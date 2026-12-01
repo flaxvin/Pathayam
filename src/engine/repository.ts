@@ -217,10 +217,17 @@ function crossCardPaymentSql(): string {
    * Card to card, both legs are on cards, so only the outgoing one is read as the
    * payer; reading both would raise the claim twice.
    */
+  /*
+   * PERF-1 · Read from the transfer index. This runs over the whole history on
+   * every scoped budget load (eight of them for one Overview), and left to
+   * itself SQLite walked the date index instead and looked up every
+   * transaction the household ever recorded to find the few that are transfers:
+   * about 55 ms a call at 55,000 transactions, against well under 1 ms this way.
+   */
   return `SELECT substr(t.date,1,7) AS month,
             a.budget_id AS account_budget, card.budget_id AS card_budget,
             SUM(t.amount) AS amount
-       FROM transactions t
+       FROM transactions t INDEXED BY idx_tx_transfer
        JOIN accounts a ON a.id = t.account_id
        JOIN transactions other
          ON other.transfer_pair_id = t.transfer_pair_id AND other.id <> t.id
