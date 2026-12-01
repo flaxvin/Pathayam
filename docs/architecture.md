@@ -12,14 +12,14 @@ configured, and two price feeds.
   stripping; production runs `dist/`, compiled by `tsc`.
 - **Runtime dependencies:** none. `package.json` declares `typescript` and
   `@types/node` as development dependencies only.
-- **Size:** ~83,000 lines of TypeScript, plus the test suite alongside it.
+- **Size:** ~93,000 lines of TypeScript, plus the test suite alongside it.
 
 ## Module layout
 
 ```
 src/
   main.ts          entry point: config, database, server
-  app.ts           route table (188 paths, 225 handlers) and middleware
+  app.ts           route table (214 paths, 255 handlers) and middleware
   config.ts        environment parsing and startup safety checks
   restore.ts       backup restore CLI
 
@@ -36,6 +36,11 @@ src/
   loans/           amortisation
   deposits/        a deposit's value from its terms — pure, no I/O
   gmail/           OAuth grant and message fetching
+  forwarding/      forwarding addresses, the inbound hand-off, held statements
+  mail/            MIME parsing, DKIM checks, hand-off signatures
+  mx/              the separate mail receiver (pathayam-mx): SMTP, relay, ACME
+  tls/             optional HTTPS listener and its Let's Encrypt certificates
+  ai/              MCP server, AI tools and writes, masking, the AI access log
   auth/            sessions, passwords, OpenID Connect, Google sign-in, API tokens, dev login
   ops/             backup, restore, error recording
   sim/             36-month household simulation
