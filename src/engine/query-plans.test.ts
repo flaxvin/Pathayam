@@ -22,7 +22,7 @@ import assert from "node:assert/strict";
 import { openDatabase, ensureHousehold, type DB } from "../db/db.ts";
 import { householdBudgetId } from "../domain/budgets.ts";
 import { cardPaymentsSinceOpening } from "../domain/card-shortfall.ts";
-import { loadEngineInput } from "./repository.ts";
+import { loadEngineInput, averageDailySpend } from "./repository.ts";
 
 interface PlanRow { id: number; parent: number; detail: string }
 
@@ -45,6 +45,24 @@ function statementsRunBy(db: DB, fn: () => void): string[] {
 function plan(db: DB, sql: string): PlanRow[] {
   const params = (sql.match(/\?/g) ?? []).map(() => "2026-01-01");
   return db.prepare(`EXPLAIN QUERY PLAN ${sql}`).all(...params) as unknown as PlanRow[];
+}
+
+/** A full scan of `table` (by alias) nested inside a correlated subquery. */
+function scansPerRow(rows: PlanRow[], alias: string): boolean {
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return rows.some((r) => {
+    if (!new RegExp(`^SCAN ${alias}\\b`).test(r.detail)) return false;
+    for (let p = byId.get(r.parent); p; p = byId.get(p.parent)) {
+      if (p.detail.startsWith("CORRELATED")) return true;
+    }
+    return false;
+  });
+}
+
+/** A list subquery (built once per statement) that scans `alias`. */
+function guardedByList(rows: PlanRow[], alias: string): boolean {
+  const lists = new Set(rows.filter((r) => r.detail.startsWith("LIST SUBQUERY")).map((r) => r.id));
+  return rows.some((r) => lists.has(r.parent) && new RegExp(`^SCAN ${alias}\\b`).test(r.detail));
 }
 
 function fresh(): DB {
@@ -75,4 +93,18 @@ test("PERF-1 · card payments since opening read the transfer index", () => {
     details.some((d) => /^SEARCH t USING (COVERING )?INDEX idx_tx_transfer\b/.test(d)),
     details.join("\n"),
   );
+});
+
+test("PERF-2 · the spending average never scans lots or loan payments once per row", () => {
+  const db = fresh();
+  const sqls = statementsRunBy(db, () => { averageDailySpend(db, "2026-06-30"); });
+  assert.ok(sqls.length >= 1);
+  for (const sql of sqls) {
+    const rows = plan(db, sql);
+    const text = rows.map((r) => r.detail).join("\n");
+    assert.equal(scansPerRow(rows, "l"), false, text);
+    // The instalment sum is still correlated, but only reached for a row the
+    // list (built once) says is a converted instalment.
+    if (scansPerRow(rows, "lp")) assert.ok(guardedByList(rows, "lp"), text);
+  }
 });
