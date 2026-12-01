@@ -9785,7 +9785,16 @@ export function buildApp(deps: AppDeps): {
       render(
         ctx, "Add a holding",
         renderAddHolding({
-          assetAccounts: listAssetAccounts(db, { viewerMemberId: viewer(ctx) }).map((a) => ({ id: a.id, name: a.name })),
+          /*
+           * td-UI-3 · "Held in" listed every asset by name, so the browser's
+           * default was whichever came first: "EPF" or "Gold coins" before
+           * "Zerodha". A fund saved there turned that asset into one worth its
+           * holdings, and its hand-entered value (₹4,80,000 of gold) left net
+           * worth without a word. Investment accounts come first now.
+           */
+          assetAccounts: listAssetAccounts(db, { viewerMemberId: viewer(ctx) })
+            .sort((x, y) => Number(y.subtype === "investment") - Number(x.subtype === "investment"))
+            .map((a) => ({ id: a.id, name: a.name })),
           budgetAccounts: listAccounts(db, { viewerMemberId: viewer(ctx) })
             .filter((a) => a.kind === "budget")
             .map((a) => ({ id: a.id, name: a.nickname || a.name })),
