@@ -34,8 +34,10 @@ export function cardPaymentsSinceOpening(db: DB, through: IsoDate): Map<string, 
   return new Map(
     queryAll<{ account_id: string; paid: number }>(
       db,
+      // PERF-1 · From the transfer index: on the date index this looked up every
+      // transaction ever recorded, on every page (the nav's review count).
       `SELECT t.account_id, SUM(t.amount) AS paid
-         FROM transactions t
+         FROM transactions t INDEXED BY idx_tx_transfer
          JOIN accounts a ON a.id = t.account_id
          JOIN transactions o ON o.transfer_pair_id = t.transfer_pair_id AND o.id <> t.id
          JOIN accounts oa ON oa.id = o.account_id
