@@ -3958,6 +3958,14 @@ export function buildApp(deps: AppDeps): {
        * Another member's session answers exactly like one that does not exist.
        */
       const sessionId = requiredField(ctx.body, "session_id");
+      /*
+       * SEC-1 · On the demo every visitor is signed in as the same member, so
+       * "your devices" are everybody else's browsers: listing them published
+       * each visitor's user agent, and Sign out let one visitor end the rest.
+       */
+      if (config.demoMode && sessionId !== a.session.id) {
+        refuseInDemo(config, "Signing other devices out");
+      }
       if (!listSessions(db, a.member.id).some((s) => s.id === sessionId)) {
         throw new NotFound("That session does not exist.");
       }
@@ -3974,7 +3982,9 @@ export function buildApp(deps: AppDeps): {
       .filter((m) => m.removed_at !== null);
     // PLAN-1 · At MAX_MEMBERS, a form to add one more would only be refused.
     const canAddMember = config.limits.maxMembers === null || members.length < config.limits.maxMembers;
-    const sessions = listSessions(db, a.member.id);
+    // SEC-1 · On the demo the member is shared by every visitor: this device only.
+    const sessions = listSessions(db, a.member.id)
+      .filter((s) => !config.demoMode || s.id === a.session.id);
     const overspendModel = householdSettings(db)?.overspend_model ?? "reduce-rta";
     const learning = learningEnabled(db);
 
