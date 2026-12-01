@@ -8473,8 +8473,13 @@ export function buildApp(deps: AppDeps): {
 
   router.post("/setup", (ctx) =>
     mutate(ctx, (a) => {
+      const monthlyIncome = amountField(field(ctx.body, "monthly_income"), "Monthly income");
+      // td-UI-2 · "-5000" was taken, and every monthly target silently left out.
+      if (monthlyIncome < 0) {
+        throw new HttpError(422, "Monthly income can't be below zero. Enter roughly what lands each month, after tax.");
+      }
       const result = applyStartingTemplate(db, actorFor(a), {
-        monthlyIncome: amountField(field(ctx.body, "monthly_income"), "Monthly income"),
+        monthlyIncome,
         hasEmis: field(ctx.body, "has_emis") === "1",
         hasSchoolFees: field(ctx.body, "has_school_fees") === "1",
         hasDomesticHelp: field(ctx.body, "has_domestic_help") === "1",
