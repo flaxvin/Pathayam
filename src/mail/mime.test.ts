@@ -17,6 +17,29 @@ test("weekly 25-11 · a header line of spaces, with or without a colon, is read 
   assert.equal(mail.text.includes("Amount Debited"), false);
 });
 
+/*
+ * IMPORT-3 (td 01-12) · Quoted-printable line padding was cut with
+ * /[ \t]+(?=\r?\n)/g: 200 KB of spaces that no line break ends took 64 s, and
+ * parseMail runs on a forwarded message before its signature or sender is
+ * looked at.
+ */
+test("td 01-12 · a quoted-printable body of spaces is read in milliseconds, padding still cut", () => {
+  for (const body of [" ".repeat(200_000) + "x", " \t".repeat(100_000) + "=41"]) {
+    const raw = new Uint8Array(Buffer.from(
+      "From: alerts@bank.example\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n" + body,
+    ));
+    const started = Date.now();
+    const mail = parseMail(raw);
+    assert.ok(Date.now() - started < 300, `${Date.now() - started} ms`);
+    assert.equal(mail.text.trim().slice(-1), body.endsWith("x") ? "x" : "A");
+  }
+  const mail = parseMail(new Uint8Array(Buffer.from(
+    "From: a@bank.example\r\nContent-Type: text/plain\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n" +
+    "INR 9 \t \r\ndebited=20 \r\nsoft=\r\nbreak  \nend",
+  )));
+  assert.equal(mail.text, "INR 9\ndebited \nsoftbreak\nend");
+});
+
 const enc = (s: string): Uint8Array => Buffer.from(s, "utf8");
 const crlf = (s: string): string => s.replace(/\r?\n/g, "\r\n");
 
