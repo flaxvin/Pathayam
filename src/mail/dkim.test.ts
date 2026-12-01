@@ -82,7 +82,7 @@ test("weekly 25-11 · a body of blank lines, a spaced header name or a spaced ta
  * signatures over 20 MB took 9 s, thousands over 24 MB over an hour.
  */
 test("td 01-12 · thousands of signatures over a large body are not each checked", async () => {
-  const junkKey = generateKeyPairSync("rsa", { modulusLength: 1024 });
+  const junkKey = rsaOther; // any resolvable key that is not the bank's
   const dnsBoth = resolver({
     "s1._domainkey.bank.example": keyRecord(rsa.publicKey),
     "j._domainkey.junk.example": keyRecord(junkKey.publicKey),
