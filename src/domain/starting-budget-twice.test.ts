@@ -87,3 +87,19 @@ describe("td-UI-1 · the starting template applied twice", () => {
     }
   });
 });
+
+describe("td-UI-2 · a negative monthly income", () => {
+  test("is refused, and nothing is built", async () => {
+    const db = freshDb();
+    seedMember(db, "m-meera", "Meera");
+    const app = await startTestApp(db, { memberId: "m-meera" });
+    try {
+      const res = await app.post("/setup", { monthly_income: "-5000" }, { headers: { Accept: "application/json" } });
+      assert.equal(res.status, 422);
+      assert.match(await res.text(), /below zero/);
+      assert.equal(names(db).length, 0);
+    } finally {
+      await app.close();
+    }
+  });
+});
