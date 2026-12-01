@@ -8481,9 +8481,12 @@ export function buildApp(deps: AppDeps): {
       });
       return {
         redirect: "/accounts/new",
-        message:
-          `${result.categories} categories ready. Now add the account your salary ` +
-          `lands in — that's when Ready to Assign becomes a real number.`,
+        // td-UI-1 · A second run adds only what is missing, often nothing.
+        message: result.categories === 0
+          ? "Your starting budget is already in place, so nothing was added. " +
+            "Add the account your salary lands in next."
+          : `${result.categories} categories ready. Now add the account your salary ` +
+            `lands in — that's when Ready to Assign becomes a real number.`,
       };
     }),
   );
