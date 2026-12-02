@@ -6,6 +6,7 @@
  * Sections appear in the priority order given there.
  */
 
+import { isUpiLiteNarration } from "../../import/upi-lite.ts";
 import { html, raw, when, type SafeHtml } from "../../http/html.ts";
 import { formatPaise, type Paise } from "../../core/money.ts";
 import { formatDate, type IsoDate } from "../../core/dates.ts";
@@ -131,6 +132,7 @@ function renderStagedRow(
    * lines that came without one.
    */
   const transferTo = others.some((a) => a.id === row.transfer_account_id) ? row.transfer_account_id : null;
+  const upiLite = isUpiLiteNarration(row.raw_narration);
   const splits = row.splits_json
     ? (JSON.parse(row.splits_json) as { categoryId: string | null; amount: Paise; memo: string | null }[])
     : null;
@@ -159,8 +161,21 @@ function renderStagedRow(
           ${when(row.duplicate_reason, () => html`
             <p class="notice notice-warning" style="margin:.5rem 0 0">${row.duplicate_reason}</p>
           `)}
-          ${when(transferTo, () => html`
+          ${when(transferTo && !upiLite, () => html`
             <span class="chip chip-info">a transfer in the file it came from</span>
+          `)}
+          <!-- CARDS-REG-3 · Loading UPI Lite moves money; it does not spend it. -->
+          ${when(upiLite && transferTo, () => html`
+            <span class="chip chip-info">a UPI Lite top-up: a transfer to your Lite wallet</span>
+          `)}
+          ${when(upiLite && !transferTo, () => html`
+            <p class="notice notice-info" style="margin:.5rem 0 0" data-upi-lite>
+              This looks like a UPI Lite top-up: money moved into the Lite balance
+              in your UPI app, not spent yet. If you keep a wallet account for it,
+              choose "Transfer to" it below. Otherwise you can
+              <a href="/accounts/new">add a wallet account</a> named UPI Lite,
+              and top-ups like this will be offered as transfers to it.
+            </p>
           `)}
           ${when(splits, () => html`
             <ul class="faint" style="margin:.4rem 0 0;padding-left:1.1rem">
