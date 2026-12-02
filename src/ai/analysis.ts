@@ -46,6 +46,7 @@ import {
   type LoanProjection,
 } from "../domain/loans.ts";
 import { assetAllocation, netWorthStatement, netWorthHistory, netWorthChange } from "../domain/networth.ts";
+import { formatTaxYear, sectionLabel, itrFormHint } from "../domain/tax-year.ts";
 import { capitalGainsByYear, queryTransactions, groupTotals, type QueryRow } from "../domain/reports.ts";
 import { listSchedules, projectCashflow, describeCashflow, type Cashflow } from "../domain/schedules.ts";
 import { listMaturities } from "../domain/deposits.ts";
@@ -143,10 +144,10 @@ function requireDate(value: string | undefined, what: string): IsoDate | undefin
   return value;
 }
 
-/** A financial year as its starting calendar year: 2026, "2026", "2026-27" or "FY 2026-27". */
+/** A financial year as its starting calendar year: 2026, "2026", "2026-27", "FY 2026-27" or "Tax year 2026-27" (TAXYEAR-1). */
 function requireFy(fy: number | string | undefined): number {
   if (fy === undefined || fy === null || fy === "") return fiscalYearOf(todayIST());
-  const m = String(fy).trim().match(/^(?:FY\s*)?(\d{4})(?:\s*[-–/]\s*(\d{2}|\d{4}))?$/i);
+  const m = String(fy).trim().match(/^(?:FY\s*|TY\s*|Tax\s+year\s*)?(\d{4})(?:\s*[-–/]\s*(\d{2}|\d{4}))?$/i);
   const year = m ? Number(m[1]) : NaN;
   if (!Number.isInteger(year) || year <= 2000 || year >= 9999) {
     throw new Refusal(`"${fy}" is not a financial year. Use its first year, e.g. ${fiscalYearOf(todayIST())} for ${formatFiscalYear(fiscalYearOf(todayIST()))}.`);
@@ -829,7 +830,8 @@ export function aiRealisedGains(
   return {
     currency: CURRENCY,
     enabled: true as const,
-    fy, fy_label: formatFiscalYear(fy), from: range.from, to: range.to,
+    // TAXYEAR-1 · Named as the law of the year names it: "Tax year 2026-27" from then on.
+    fy, fy_label: formatTaxYear(fy), from: range.from, to: range.to,
     short_term_gain: inr(year?.shortTerm ?? 0),
     long_term_gain: inr(year?.longTerm ?? 0),
     gain_with_unknown_holding_period: inr(year?.unknownPeriod ?? 0),
@@ -902,7 +904,7 @@ export function aiTaxEstimate(
 ) {
   if (!on(opts, "tax")) return disabled("The tax estimate is");
   const fy = requireFy(args.fy);
-  const base = { currency: CURRENCY, fy, fy_label: formatFiscalYear(fy) };
+  const base = { currency: CURRENCY, fy, fy_label: formatTaxYear(fy) };
   try {
     const p = taxPageModel(db, viewerMemberId, fy, false);
     const refusal = p.staleWarning ?? p.gainsRefusal ?? p.slabsRefusal ?? null;
@@ -932,6 +934,12 @@ export function aiTaxEstimate(
           }
         : null,
       no_estimate_reason: p.estimate ? null : "No income or gains for this year yet — declare a gross income on the Tax page.",
+      // TAXYEAR-1 · The sections as the Tax page labels them: the 1961 number, with the 2025 Act's beside it from TY 2026-27.
+      section_labels: Object.fromEntries(
+        (["80C", "80D", "80CCD(2)", "24(b)", "87A", "111A", "112", "112A"] as const).map((s) => [s, sectionLabel(fy, s)]),
+      ),
+      // TAXYEAR-2 · The page's one-line, estimate-only hint on the return form, or null.
+      itr_form_hint: itrFormHint(fy, p.estimate, p.gains),
       capital_gains_tax: p.gains
         ? { special_rate_tax: inr(p.gains.specialRateTax), added_to_slab_income: inr(p.gains.addToSlabIncome), exemption_used: inr(p.gains.exemptionUsed) }
         : null,
