@@ -127,7 +127,16 @@ function readFigure(text: string): number | null {
 function cells(line: string): { text: string; at: number }[] {
   const out: { text: string; at: number }[] = [];
   const re = /\S+(?:\s\S+)*/g;
-  for (let m = re.exec(line); m; m = re.exec(line)) out.push({ text: m[0], at: m.index });
+  for (let m = re.exec(line); m; m = re.exec(line)) {
+    // A figure set one space after the words before it is still its own cell.
+    const tail = /^(.*[^\s:])\s(\(?[-₹`]?\d[\d,]*\.\d+\)?%?)$/.exec(m[0]);
+    if (tail) {
+      out.push({ text: tail[1]!, at: m.index });
+      out.push({ text: tail[2]!, at: m.index + m[0].length - tail[2]!.length });
+    } else {
+      out.push({ text: m[0], at: m.index });
+    }
+  }
   return out;
 }
 
