@@ -11,7 +11,7 @@
  *     reading (it only ever takes a deduction away).
  *   - Old regime: the interest deduction is at most ₹10,000 (80TTA) or
  *     ₹50,000 (80TTB, senior known), and 80TTA is on savings interest alone.
- *   - seniorInYear: 60 by 31 March of the year's last day; 1 April is not.
+ *   - seniorInYear: 60 by 31 March of the year's last day; a 1 April birthday counts (Circular 28/2016).
  */
 
 import { test } from "node:test";
@@ -116,13 +116,16 @@ test("with the AIS fixed, a higher gross never lowers the tax; deductions stay i
   }
 });
 
-test("seniorInYear: 60 by 31 March of the year's last day", () => {
-  // FY 2026-27 ends 31-03-2027: born on or before 31-03-1967.
+test("seniorInYear: 60 by 31 March of the year's last day, a 1 April birthday included", () => {
+  // FY 2026-27 ends 31-03-2027: born on or before 01-04-1967 (CBDT Circular
+  // 28/2016: born on 1 April, the age is attained on 31 March).
   assert.equal(seniorInYear("31031967", 2026), true);
-  assert.equal(seniorInYear("01041967", 2026), false);
+  assert.equal(seniorInYear("01041967", 2026), true);
+  assert.equal(seniorInYear("02041967", 2026), false);
   assert.equal(seniorInYear("29021964", 2025), true); // a leap-day birthday, well inside
   assert.equal(seniorInYear("31-03-1966", 2025), true); // separators are ignored
-  assert.equal(seniorInYear("01041966", 2025), false);
+  assert.equal(seniorInYear("01041966", 2025), true);
+  assert.equal(seniorInYear("02041966", 2025), false);
   assert.equal(seniorInYear("", 2025), null);
   assert.equal(seniorInYear(null, 2025), null);
   assert.equal(seniorInYear("1966", 2025), null);
