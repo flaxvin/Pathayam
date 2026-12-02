@@ -382,9 +382,12 @@ export function decryptDocument(doc: PdfDocument, password: string): void {
   // identifier. Everything else is.
   const encryptNum = isRef(encryptRef ?? null) ? (encryptRef as { num: number }).num : -1;
 
+  // Objects are keyed by number and generation (Algorithm 1). Objects inside
+  // an object stream are never decrypted on their own, and those are only
+  // expanded after this, so every object here was read with its own "N G obj".
   for (const [num, value] of doc.objects) {
     if (num === encryptNum) continue;
-    doc.objects.set(num, decryptValue(doc, enc, value, num, 0));
+    doc.objects.set(num, decryptValue(doc, enc, value, num, doc.generations?.get(num) ?? 0));
   }
 }
 
