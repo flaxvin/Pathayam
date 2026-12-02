@@ -7,6 +7,17 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Hosted instances meet the DPDP Rules, 2025.** With `HOSTED` (on by itself
+  for a hosted `PLAN`), each member reads and accepts a plain privacy notice
+  before anything else, and again when it changes. Gmail and AI apps ask for
+  their own consent, and Settings → Your privacy takes each one back with one
+  button. A member can ask to be erased, or ask for the whole household to be,
+  with 48 hours to cancel; the ledger stays whole and a restore does not bring
+  anyone back. Sign-ins, consents, exports, erasures and AI connections go to a
+  security log kept a year (`SECURITY_LOG_DAYS`), and the grievance contact is
+  `GRIEVANCE_NAME` and `GRIEVANCE_EMAIL`. docs/operations.md has the processors
+  and a breach runbook. Self-hosted installs are unchanged.
+
 - **The tax estimate treats AIS income as the Act does (#33).** With an AIS
   imported for the year, the saved gross income is split into salary (at least
   the AIS's salary, and anything typed above the AIS's figures) and the AIS's
