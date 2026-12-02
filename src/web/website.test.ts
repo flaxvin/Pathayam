@@ -45,3 +45,11 @@ describe("pricing: the annual saving the page claims is true", () => {
     assert.match(terms, /Annual costs at most eight months at the monthly price/);
   });
 });
+
+describe("the home page describes hosting as a product, not a favour", () => {
+  test("a household gets a dedicated instance; nobody says they will set one up", () => {
+    const index = flat(page("index.html"));
+    assert.doesNotMatch(index, /set up a dedicated instance/);
+    assert.match(index, /Your household gets a dedicated instance, with its own server and database\./);
+  });
+});
