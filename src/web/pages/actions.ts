@@ -38,6 +38,12 @@ export function renderAddTransaction(opts: {
   members?: { id: string; name: string }[];
   /** Defaults to whoever is entering it, which is right almost every time. */
   defaultSpenderId?: string | null;
+  /**
+   * FX · With multi-currency on and an account in another currency than its
+   * budget's: those accounts' currencies, so the picker can say so and the
+   * rate fields can be offered.
+   */
+  foreign?: Record<string, { currency: string; ledger: string }>;
 }): SafeHtml {
   const { accounts, categories, payees, defaultAccountId, today } = opts;
   const budgets = opts.budgets ?? [];
@@ -103,6 +109,7 @@ export function renderAddTransaction(opts: {
           Sums work too — type <code>450+120*2</code> and it will be worked out before saving.
         </p>
       </div>
+      ${renderForeignEntry(opts.foreign)}
 
       <div class="field">
         <label for="direction">Direction</label>
@@ -295,6 +302,11 @@ export function renderTransfer(opts: {
   /** Envelopes a bank charge can be filed into, if the bank took one. */
   categories?: { id: string; name: string }[];
   error?: string | null;
+  /**
+   * FX · With multi-currency on and accounts in more than one currency: each
+   * account's currency, shown beside its name, and a second amount field.
+   */
+  currencies?: Record<string, string> | null;
 }): SafeHtml {
   const { accounts, today, categories = [] } = opts;
   /*
@@ -324,7 +336,7 @@ export function renderTransfer(opts: {
     accounts.map(
       (a) => html`
         <option value="${a.id}" ${raw(a.id === selected ? "selected" : "")}>
-          ${a.nickname || a.name}
+          ${a.nickname || a.name}${opts.currencies?.[a.id] ? ` (${opts.currencies[a.id]})` : ""}
         </option>
       `,
     );
@@ -359,6 +371,19 @@ export function renderTransfer(opts: {
           </select>
         </div>
       </div>
+
+      ${when(opts.currencies, () => html`
+        <div class="field">
+          <label for="from_amount">What left the first account, in its currency</label>
+          <input id="from_amount" name="from_amount" class="amount-input" type="text"
+                 inputmode="decimal" autocomplete="off" placeholder="0.00">
+          <p class="field-hint">
+            Only when the two accounts keep different currencies: the amount above is
+            what arrived, in the second account's currency, and this is what left. Both
+            are kept as the banks show them, and the rate between them is worked out
+            from the two.
+          </p>
+        </div>`)}
 
       <div class="field">
         <label for="date">Date</label>
@@ -397,6 +422,37 @@ export function renderTransfer(opts: {
       <a class="button button-quiet" href="/accounts">Cancel</a>
     </form>
   `;
+}
+
+/**
+ * FX · For an account in another currency than its budget's: the amount above
+ * is the bank's, and either a rate or the budget's own figure may be typed.
+ * Left blank, the stored rate for the date is used, and kept with the entry.
+ */
+function renderForeignEntry(foreign: Record<string, { currency: string; ledger: string }> | undefined): SafeHtml {
+  const accounts = Object.values(foreign ?? {});
+  if (accounts.length === 0) return html``;
+  const pairs = [...new Set(accounts.map((a) => `${a.currency} → ${a.ledger}`))].join(", ");
+  return html`
+    <details class="field" id="fx-entry">
+      <summary>In another currency (${pairs})</summary>
+      <p class="field-hint">
+        For an account in another currency, type the amount above as the bank shows it.
+        It is converted once, at the rate for the date, and both figures are kept. If you
+        know the rate your bank used, or what it came to in the budget's currency, give it
+        here instead.
+      </p>
+      <div class="row" style="gap:1rem;flex-wrap:wrap">
+        <div class="field" style="margin:0">
+          <label for="fx_rate">Rate</label>
+          <input id="fx_rate" name="fx_rate" inputmode="decimal" autocomplete="off" style="max-width:8rem">
+        </div>
+        <div class="field" style="margin:0">
+          <label for="budget_amount">Or the budget's figure</label>
+          <input id="budget_amount" name="budget_amount" inputmode="decimal" autocomplete="off" style="max-width:10rem">
+        </div>
+      </div>
+    </details>`;
 }
 
 // ---------------------------------------------------------------------------
