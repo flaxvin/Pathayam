@@ -94,6 +94,13 @@ export function eventVisibility(db: DB, viewerMemberId: string | null): EventVis
       return !rule || !scope.mentionsHidden(JSON.parse(rule.actions_json));
     }
 
+    if (event.entity === "budget") {
+      // FX · A budget's own settings (its currency) are its owner's business,
+      // and the household budget's are everybody's.
+      const budget = queryOne<{ member_id: string | null }>(db, `SELECT member_id FROM budgets WHERE id = ?`, id);
+      return !!budget && (budget.member_id === null || budget.member_id === viewerMemberId);
+    }
+
     const table = TABLES[event.entity];
     if (!table) return false;
     // The row, and everything it hangs off: a reconciliation's account, a
