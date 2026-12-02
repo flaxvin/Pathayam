@@ -19,6 +19,9 @@ import { createAccount } from "../domain/accounts.ts";
 import { createAssetAccount, listHoldings } from "../domain/assets.ts";
 import { freshDb, seedMember, startTestApp } from "./harness.test-data.ts";
 
+// No network in tests: the AMFI category lookup (UI-7) gets a stub that has no answer.
+const offline: typeof fetch = async () => new Response("not found", { status: 404 });
+
 async function setup() {
   const db = freshDb();
   seedMember(db, "m", "Ravi");
@@ -27,7 +30,7 @@ async function setup() {
     name: "Bank", kind: "budget", subtype: "savings", openingDate: "2024-01-01", openingBalance: rupees(500_000),
   }).id;
   const demat = createAssetAccount(db, actor, { name: "Demat", subtype: "investment" }).id;
-  const app = await startTestApp(db, { memberId: "m" });
+  const app = await startTestApp(db, { memberId: "m", fetchImpl: offline });
   return { db, app, bank, demat };
 }
 
@@ -143,7 +146,7 @@ describe("WEALTH-11 · the same instrument bought twice by hand", () => {
       const hers = createAssetAccount(db, priya, {
         name: "Priya demat", subtype: "investment", holderMemberId: "p", visibility: "private",
       }).id;
-      const priyaApp = await startTestApp(db, { memberId: "p" });
+      const priyaApp = await startTestApp(db, { memberId: "p", fetchImpl: offline });
       try {
         await priyaApp.post("/portfolio/add", buy(hers, "2024-01-10", "100"));
       } finally {
