@@ -14,15 +14,15 @@ import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
 import { appendEvent, registerUndoHandler, undoEvent, type Actor } from "../core/events.ts";
 import {
   nowIST, todayIST, addDays, addMonths, monthOf, daysBetween, resolveDayOfMonth,
-  formatDate, nthWeekdayOfMonth, weekdayOf, isIsoDate,
+  formatDate, nthWeekdayOfMonth, weekdayOf, isIsoDate, statementPeriodOf,
   WEEKDAY_NAMES, WEEKDAY_ORDINAL_NAMES,
-  type IsoDate, type WeekdayOrdinal,
+  type IsoDate, type WeekdayOrdinal, type CycleChange,
 } from "../core/dates.ts";
 import { formatPaise, type Paise } from "../core/money.ts";
 import { accountBalances } from "../engine/repository.ts";
 import { listLoans, projectLoan } from "./loans.ts";
 import { listMaturities } from "./deposits.ts";
-import { nextDueByDay } from "./accounts.ts";
+import { nextDueByDay, cycleChangesFor } from "./accounts.ts";
 import { Refusal, Missing } from "../core/refusal.ts";
 import { createTransaction, refusePaymentCategories, UndoRefused } from "./transactions.ts";
 
@@ -1152,7 +1152,9 @@ export function projectCashflow(
         WHERE kind = 'credit' AND closed_at IS NULL
           ${opts.budgetId ? "AND budget_id = ?" : ""}`,
       ...(opts.budgetId ? [opts.budgetId] : []),
-    ).filter((card) => !hiddenAccounts.has(card.id)).map((card) => [card.id, card]),
+    ).filter((card) => !hiddenAccounts.has(card.id))
+      // CARDS-REG-1 · A charge before a cycle change closes on the old day.
+      .map((card) => [card.id, { ...card, changes: cycleChangesFor(db, card.id) }]),
   );
 
   // Confirmed and detected schedules, distinguished (F7.8).
@@ -1272,16 +1274,12 @@ export function projectCashflow(
  * card with no due day at all, on the day (nothing better is known).
  */
 function cardPaymentDate(
-  card: { due_day: number | null; statement_day: number | null }, charged: IsoDate,
+  card: { due_day: number | null; statement_day: number | null; changes?: CycleChange[] }, charged: IsoDate,
 ): IsoDate {
   if (!card.due_day) return charged;
-  let closes = charged;
-  if (card.statement_day) {
-    for (let m = 0; m <= 1; m++) {
-      const close = resolveDayOfMonth(addMonths(monthOf(charged), m), card.statement_day, "last-day")!;
-      if (close >= charged) { closes = close; break; }
-    }
-  }
+  const closes = card.statement_day
+    ? statementPeriodOf(charged, card.statement_day, card.changes ?? []).end
+    : charged;
   for (let m = 0; ; m++) {
     const due = resolveDayOfMonth(addMonths(monthOf(closes), m), card.due_day, "last-day")!;
     if (due > closes) return due;

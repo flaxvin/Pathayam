@@ -200,7 +200,12 @@ export interface StatementPeriod {
  * Short months clamp, the same way a due date does: with a statement day of 31,
  * February's statement is dated the 28th (or the 29th).
  */
-export function statementPeriodOf(date: IsoDate, statementDay: number): StatementPeriod {
+export function statementPeriodOf(
+  date: IsoDate, statementDay: number,
+  /** CARDS-REG-1 · The card's billing-cycle changes, oldest first; see cycleStatementDates. */
+  changes: readonly CycleChange[] = [],
+): StatementPeriod {
+  if (changes.length > 0) return periodAcrossChanges(date, statementDay, changes);
   const month = monthOf(date);
   const thisMonths = resolveDayOfMonth(month, statementDay, "last-day")!;
 
@@ -214,6 +219,61 @@ export function statementPeriodOf(date: IsoDate, statementDay: number): Statemen
   const start = addDays(previous, 1);
 
   return { start, end, label: `${shortDate(start)} – ${shortDate(end)}` };
+}
+
+/**
+ * CARDS-REG-1 · One change of a card's billing cycle: statements dated on or
+ * after `from` fall on the newer day; before it, on `oldDay`.
+ */
+export interface CycleChange {
+  from: IsoDate;
+  oldDay: number;
+}
+
+/**
+ * The statement day in force on a date: the old day of the first change still
+ * ahead of it, or the card's current day once every change is behind it.
+ */
+function statementDayOn(date: IsoDate, current: number, changes: readonly CycleChange[]): number {
+  for (const change of changes) if (date < change.from) return change.oldDay;
+  return current;
+}
+
+/**
+ * CARDS-REG-1 · The statement dates a card has in one month, across its
+ * billing-cycle changes.
+ *
+ * A date is a statement date when it is the resolved day-of-month of a day
+ * that was in force on that very date. So the month a change takes effect can
+ * hold two statements (old day 5 before a change from the 10th, new day 20
+ * after it: a short cycle) or none (old day 18 on or after a change from the
+ * 10th, new day 5 before it: one long cycle). Both are what a bank does when
+ * it moves a cycle, which is why neither is smoothed over.
+ */
+function cycleStatementDates(month: MonthKey, current: number, changes: readonly CycleChange[]): IsoDate[] {
+  const days = new Set([current, ...changes.map((c) => c.oldDay)]);
+  const dates: IsoDate[] = [];
+  for (const day of days) {
+    const date = resolveDayOfMonth(month, day, "last-day")!;
+    if (statementDayOn(date, current, changes) === day && !dates.includes(date)) dates.push(date);
+  }
+  return dates.sort();
+}
+
+function periodAcrossChanges(date: IsoDate, current: number, changes: readonly CycleChange[]): StatementPeriod {
+  const month = monthOf(date);
+  let end: IsoDate | null = null;
+  // A long transition cycle spans at most two months; three is a safe bound.
+  for (let m = 0; m <= 3 && !end; m++) {
+    end = cycleStatementDates(addMonths(month, m), current, changes).find((d) => d >= date) ?? null;
+  }
+  let previous: IsoDate | null = null;
+  for (let m = 0; m >= -3 && !previous; m--) {
+    previous = cycleStatementDates(addMonths(monthOf(end!), m), current, changes)
+      .filter((d) => d < end!).at(-1) ?? null;
+  }
+  const start = addDays(previous!, 1);
+  return { start, end: end!, label: `${shortDate(start)} – ${shortDate(end!)}` };
 }
 
 /** "19 Sep" — compact enough for a table column. */

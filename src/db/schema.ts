@@ -3389,4 +3389,36 @@ ALTER TABLE deposit_terms ADD COLUMN rate_source TEXT NOT NULL DEFAULT 'own'
   CHECK (rate_source IN ('own', 'government'));
 `,
   },
+  {
+    name: "0081-a-card-billing-cycle-can-change-and-keep-its-history",
+    sql: `
+--------------------------------------------------------------------------------
+-- CARDS-REG-1 · A card's billing cycle can move, and the cycles before the move
+-- stay as they were.
+--
+-- RBI's card Directions (2025, para 29) give every cardholder the option to
+-- change a credit card's billing cycle at least once. accounts.statement_day
+-- holds one day, and the register labels every charge with the cycle it bills
+-- in from that one day, so changing it relabelled years of history: a charge
+-- on 25-03 that was on the 18-04 statement read as billing on 05-04.
+--
+-- Each change is a row: from which date statements fall on the new day, and
+-- the day they fell on before it. accounts.statement_day stays the current
+-- day, so nothing that only looks forward changes; whatever labels the past
+-- reads the day that applied then. A statement already recorded keeps its own
+-- dates in card_statements and is untouched either way.
+--------------------------------------------------------------------------------
+CREATE TABLE card_cycle_changes (
+  id             TEXT PRIMARY KEY,
+  account_id     TEXT NOT NULL REFERENCES accounts(id),
+  -- Statements dated on or after this day fall on new_day.
+  effective_from TEXT NOT NULL,
+  old_day        INTEGER NOT NULL CHECK (old_day BETWEEN 1 AND 31),
+  new_day        INTEGER NOT NULL CHECK (new_day BETWEEN 1 AND 31),
+  created_at     TEXT NOT NULL,
+  created_by     TEXT REFERENCES members(id)
+);
+CREATE INDEX idx_card_cycle_changes ON card_cycle_changes(account_id, effective_from);
+`,
+  },
 ];
