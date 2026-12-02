@@ -7,6 +7,11 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **No advance-tax instalments for seniors.** When the date of birth in
+  Settings makes you 60 or over in the year, the Tax page no longer lists four
+  instalments and what you are "short" of each. It says, in one sentence, that
+  a resident senior citizen with no business income pays no advance tax.
+
 - **Senior citizens' slabs under the old regime.** With a date of birth saved
   in Settings, the old regime's estimate uses the table for 60 to 79 (nothing
   on the first ₹3,00,000) or for 80 and over (nothing on the first ₹5,00,000),
