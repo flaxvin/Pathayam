@@ -13,7 +13,10 @@ public surface: a change that breaks one of them is a major version.
   every month it covered. It now works it out once per budget and reads each
   month from that, with the same figures as before: on a synthetic household of
   55,000 transactions a 36-month snapshot fell from about 13.5 s to 7 s, and
-  13 months of the budget grid inside it from 3.1 s to 0.7 s.
+  13 months of the budget grid inside it from 3.1 s to 0.7 s. Every page also
+  works out the month's budget once per visit, where the sidebar's review count
+  used to work it out a second time: the budget page fell from about 1.0 s to
+  0.5 s on the same household, and Add, Reports and Cards by a third.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
