@@ -141,3 +141,46 @@ export function formLabel(fy: number, form: TaxForm): string {
   const old = form === "16" ? "Form 16" : "26AS";
   return isTaxYear(fy) ? `Form ${FORMS_FROM_2026[form]} (was ${old})` : old;
 }
+
+/**
+ * TAXYEAR-2 · One cautious line on which return form may fit, or null.
+ *
+ * For AY 2026-27 (FY 2025-26) the Income-tax (Second Amendment) Rules, 2026,
+ * notified 30-03-2026, let ITR-1 (Sahaj) carry long-term gains under s112A up
+ * to ₹1,25,000, for a resident individual with total income up to ₹50 lakh,
+ * salary, up to two houses and other sources; not for a company director or
+ * someone holding unlisted equity shares. Source: SCC Online blog,
+ * "Income Tax (Amendment) Rules 2026: changes in ITR forms AY 2026-27",
+ * 02-04-2026, read 02-12-2026.
+ *
+ * Shown only for that year, and only where the gains are that one kind: some
+ * s112A gain within the exemption and nothing else — no short-term or other
+ * long-term gain, nothing slab-rated, unplaced, exempt or from a buyback. The
+ * income test is taken on the larger of the two regimes' total income, so a
+ * figure near the line is not called eligible on the kinder reading. No
+ * source was found for the forms of tax year 2026-27, so none is offered.
+ */
+export const ITR1_LTCG_LIMIT = 1_25_000 * 100;
+export const ITR1_INCOME_LIMIT = 50_00_000 * 100;
+
+export function itrFormHint(
+  fy: number,
+  estimate: { old: { totalIncome: number }; new: { totalIncome: number } } | null,
+  gains: {
+    buckets: {
+      equityLong: number; equityShort: number; otherLong: number; slabRated: number; unclassified: number;
+      exempt?: number; buybackDividend?: number; buybacks?: readonly unknown[];
+    };
+  } | null,
+): string | null {
+  if (fy !== 2025 || !estimate || !gains) return null;
+  const b = gains.buckets;
+  if (b.equityLong <= 0 || b.equityLong > ITR1_LTCG_LIMIT) return null;
+  if (b.equityShort || b.otherLong || b.slabRated || b.unclassified || b.exempt || b.buybackDividend) return null;
+  if ((b.buybacks?.length ?? 0) > 0) return null;
+  if (Math.max(estimate.old.totalIncome, estimate.new.totalIncome) > ITR1_INCOME_LIMIT) return null;
+  return "On these figures ITR-1 (Sahaj) may be the form for AY 2026-27: it now takes long-term gains on listed " +
+    "shares and equity funds up to ₹1,25,000 (s112A) where total income is up to ₹50 lakh. It is for a resident " +
+    "with at most two houses, and not for a company director or someone holding unlisted shares. An estimate, " +
+    "so check the form's own conditions before you file.";
+}

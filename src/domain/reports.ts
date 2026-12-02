@@ -10,6 +10,7 @@
  * is a dead end.
  */
 
+import { formatTaxYear } from "./tax-year.ts";
 import { notIncomeRowSql } from "./borrowed.ts";
 import type { DB } from "../db/db.ts";
 import { queryAll } from "../db/db.ts";
@@ -719,7 +720,8 @@ export function capitalGainsByYear(db: DB, viewerMemberId?: string | null): Gain
     let year = years.get(fy);
     if (!year) {
       year = {
-        fy, label: formatFiscalYear(fy),
+        // TAXYEAR-1 · A gains statement is per tax year: "Tax year 2026-27" from then on.
+        fy, label: formatTaxYear(fy),
         shortTerm: 0, longTerm: 0, unknownPeriod: 0, proceeds: 0, parcels: [],
       };
       years.set(fy, year);
