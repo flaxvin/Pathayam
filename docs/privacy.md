@@ -20,6 +20,12 @@ individual accounts.
 (visibility <> 'private' OR holder_member_id IS ?)
 ```
 
+Private always means private to the member who marks it so. On the loan,
+asset, family-lending and policy forms, picking "Private to me" while "Whose is
+it" is left at "The household's, jointly" makes the member picking it the
+holder, the same as the account form. A private thing can never have somebody
+else named as holder.
+
 A private entity is excluded from:
 
 - lists and registers;
