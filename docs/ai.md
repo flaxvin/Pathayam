@@ -67,7 +67,7 @@ financial year is named by its first year (`2026` is FY 2026-27).
 | `loans`, `loan_schedule` | Outstanding, rate, EMI, tenure; one loan's instalments. |
 | `portfolio`, `realised_gains` | Holdings, value, gain, XIRR, allocation; gains by financial year. |
 | `net_worth` | The statement and its history. |
-| `tax_estimate` | Both regimes for a financial year, as on the Tax screen. For the year in progress, `ltcg_harvest` adds the s112A exemption still unused and, per holding of the member's own, the units that could be sold oldest-first without crossing it. A year without rates is refused. |
+| `tax_estimate` | Both regimes for a financial year, as on the Tax screen. For the year in progress, `ltcg_harvest` adds the s112A exemption still unused and, per holding of the member's own, the units that could be sold oldest-first without crossing it. A year without rates is refused. `fy_label` names the year as the law of the year does ("Tax year 2026-27" from then on, "FY 2025-26 (AY 2026-27)" before); `section_labels` gives the sections as the page labels them, with the 2025 Act's number beside the old from TY 2026-27; `itr_form_hint` is the page's one-line return-form hint, or null. |
 | `cashflow` | Schedules, card dues and maturities in the coming days (30 by default). |
 | `insurance`, `goals`, `financial_independence` | The registers and estimates behind those screens. |
 | `explain` | How Ready to Assign, or one envelope's available amount, was reached. |
