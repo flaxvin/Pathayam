@@ -68,6 +68,10 @@ crore on one or two rupee digits written against it (`3Cr`, `1.25Cr`), and
 refused in between (`450Cr`, `3 Cr`), because reading either way wrongly is
 an error of 10^7.
 
+One transaction typed on Add, the edit form or a transfer can be at most ₹100
+crore. Anything above that is refused as a slip of the finger rather than
+filed.
+
 ### Reading a date
 
 CSV cells, PDF rows, alerts and typed dates all end in one calendar check
@@ -320,9 +324,15 @@ account** and against rows already pending in that account.
 |---|---|---|
 | `exact` | Same `source_id`: in the ledger, pending in Review, or dismissed from it. | Skipped. Re-importing a file adds nothing, and a dismissed row stays dismissed. |
 | `strong` | Same amount and the same bank reference, dated within 5 days of each other. | Upgrades the existing transaction automatically, with a note. A reference repeated a month later (a loan or employee number on a standing instruction) is a new transaction, not this. |
-| `manual-vs-imported` | Same amount as a transaction typed by hand, dated within 5 days of it (the counter dates it today; the bank posts it days later). | Queued for a decision, "merge" suggested. The typed side keeps its envelope, the imported side brings the bank's payee and reference. |
+| `manual-vs-imported` | Same amount as a transaction typed by hand, dated within 5 days of it (the counter dates it today; the bank posts it days later). A transfer typed by hand says so in the note ("a ₹5,000 transfer to SBI RD"). | Queued for a decision, "merge" suggested. The typed side keeps its envelope, the imported side brings the bank's payee and reference. |
 | `probable` | Same amount and the same payee (normalised: `SWIGGY*ORDER123` is Swiggy), dated within 3 days. | Queued for a decision, "merge" suggested. |
 | `weak` | Same amount within 1 day, but a different payee. | Queued at low prominence, "keep both" suggested, since two people often pay the same bill at one restaurant. |
+
+A cash withdrawal (`ATM WDL`, `NWD`, `CASH WITHDRAWAL`) is never offered as
+the twin of a transfer typed by hand unless that transfer went into a cash
+account. Without the bank's own reference, a withdrawal and a transfer to a
+deposit or another bank are two different events, and merging them would drop
+one.
 
 Tiers are checked in that order and the first that fits wins, so a reference
 match is never demoted to a fuzzy one. Same date, amount and narration without

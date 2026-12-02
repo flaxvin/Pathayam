@@ -385,6 +385,10 @@ The fee needs a category, because it is spending. Money leaving the budget
 accounts with no envelope against it would come out of Ready to Assign instead,
 and the household would find its unassigned money shrinking with no line item to
 explain it.
+The form's envelope for the charge starts on *Choose…* rather than on the
+first envelope in the list, so a fee typed in a hurry never lands in Rent. A
+charge with no envelope picked is refused, and a transfer with no charge needs
+none.
 
 It is recorded as a **third transaction, deliberately outside the transfer
 pair**. Inside the pair the two legs would no longer cancel, and every report

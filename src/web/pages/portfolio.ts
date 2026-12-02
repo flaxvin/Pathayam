@@ -38,6 +38,29 @@ export function formatReturnPct(pct: number): string {
   return Number(shown) === 0 ? "0.00%" : `${shown}%`;
 }
 
+/**
+ * UI-6 · Under a year, the return since the first purchase stands in for XIRR.
+ * Annualised over four days, a 1.5% dip read as "XIRR -85.13%".
+ */
+function youngReturn(pct: number, since: IsoDate): SafeHtml {
+  return html`
+    <div>
+      <div class="faint">Return <span class="chip">since ${formatDate(since)}</span></div>
+      <strong class="amount" style="font-size:1.15rem">${formatReturnPct(pct)}</strong>
+    </div>
+  `;
+}
+
+function youngHint(): SafeHtml {
+  return html`
+    <p class="field-hint" style="margin-bottom:0">
+      XIRR, the yearly rate, appears once the money has been in for a year.
+      Before that it stretches a few days' or months' movement into a year's
+      and reads far bigger than it is.
+    </p>
+  `;
+}
+
 export function renderPortfolio(opts: {
   rows: PortfolioRow[];
   manualAssets: {
@@ -48,6 +71,8 @@ export function renderPortfolio(opts: {
     valued: boolean;
   }[];
   portfolioXirr: number | null;
+  /** UI-6 · When the money first went in; the return is shown since then until XIRR applies. */
+  portfolioSince?: IsoDate | string | null;
   /** HARVEST-1 · The viewer's own s112A exemption left this year; absent when tax is off. */
   harvest?: HarvestHint | null;
 }): SafeHtml {
@@ -113,7 +138,10 @@ export function renderPortfolio(opts: {
             </strong>
           </div>
         `)}
+        ${when(opts.portfolioXirr === null && Boolean(opts.portfolioSince) && invested > 0, () =>
+          youngReturn((gain / invested) * 100, opts.portfolioSince as IsoDate))}
       </div>
+      ${when(opts.portfolioXirr === null && Boolean(opts.portfolioSince) && invested > 0, () => youngHint())}
     </div>
 
     ${when(opts.harvest && opts.harvest.lines.some((l) => l.longTermGain > 0), () => {
@@ -271,8 +299,8 @@ export function renderHolderFields(
           whoever holds it shown as a tag. <strong>Private</strong> means nobody
           else sees it at all — it is left out of everyone else's screens and out
           of their totals, because a total that included it would give it away.
-          It needs it to be yours, rather than the household's or somebody
-          else's.
+          It needs it to be yours, so with "The household's, jointly" above,
+          picking Private makes it yours.
         </p>
       </div>
     </div>
@@ -761,14 +789,19 @@ export function renderHoldingDetail(opts: {
         ${figure("Invested", v.costBasis)}
         ${figure("Market value", v.marketValue)}
         ${figure("Unrealised gain", v.unrealisedGain)}
-        <div>
-          <!-- R27.1: XIRR is the headline for anything with more than one lot. -->
-          <div class="faint">XIRR <span class="chip">money-weighted</span></div>
-          <strong class="amount" style="font-size:1.15rem">
-            ${v.xirr !== null ? formatReturnPct(v.xirr) : "—"}
-          </strong>
-        </div>
+        ${v.xirr === null && v.heldSince
+          ? youngReturn(v.absoluteReturn, v.heldSince)
+          : html`
+            <div>
+              <!-- R27.1: XIRR is the headline for anything with more than one lot. -->
+              <div class="faint">XIRR <span class="chip">money-weighted</span></div>
+              <strong class="amount" style="font-size:1.15rem">
+                ${v.xirr !== null ? formatReturnPct(v.xirr) : "—"}
+              </strong>
+            </div>
+          `}
       </div>
+      ${when(v.xirr === null && Boolean(v.heldSince), () => youngHint())}
 
       <p class="field-hint">
         ${v.quote
