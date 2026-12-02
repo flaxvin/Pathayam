@@ -126,9 +126,18 @@ describe("DECA-1 · 80TTA and 80TTB, old regime only", () => {
     assert.doesNotMatch(renderTax(model).value, /No date of birth is saved/);
   });
 
+  test("ENGINE-1 · born on 1 April is 60 on the 31 March before, so 80TTB for that year", () => {
+    // CBDT Circular 28/2016. Born 01-04-1967: 60 on 31-03-2027, the last day of FY 2026-27.
+    const { model } = withAis(2026, [["interest-savings", 20_000], ["interest-deposit", 45_000]], { dob: "01041967" });
+    assert.equal(model.aisSplit!.senior, true);
+    assert.equal(model.estimate!.old.interestSection, "80TTB");
+    assert.equal(model.estimate!.old.interestDeduction, rupees(50_000));
+    // A day later is the next year's senior citizen, not this one's.
+    assert.equal(seniorInYear("02041967", 2026), false);
+  });
+
   test("senior in the year: 60 at any time up to 31 March", () => {
     assert.equal(seniorInYear("31031967", 2026), true);
-    assert.equal(seniorInYear("01041967", 2026), false);
     assert.equal(seniorInYear(null, 2026), null);
     assert.equal(seniorInYear("bad", 2026), null);
   });

@@ -559,18 +559,18 @@ export function patternProblem(pattern: string): string | null {
     while (i < pattern.length) {
       const c = pattern[i]!;
       if (c === "\\") {
-        let end = i + 2;
-        const next = pattern[i + 1];
-        if ((next === "p" || next === "P" || next === "u") && pattern[end] === "{") end = pattern.indexOf("}", end) + 1 || pattern.length;
-        else if (next === "k" && pattern[end] === "<") end = pattern.indexOf(">", end) + 1 || pattern.length;
-        else if (next === "x") end = i + 4;
-        else if (next === "u") end = i + 6;
-        else if (next === "c") end = i + 3;
+        const end = i + escapeLength(pattern, i);
         i = afterAtom(end, pattern.slice(i, end), null);
       } else if (c === "[") {
+        /*
+         * IMPORT-2 (td 01-12) · Read as the "i"-flag RegExp reads it: "[^]" is
+         * a whole class (any character) and "[]" an empty one; a "]" right
+         * after the bracket does not stand for itself. Taking it as a literal
+         * ran the class on to the next "]", so `[^](\w+)+!]` was one harmless
+         * atom here and a nested repeat to the RegExp.
+         */
         let j = i + 1;
         if (pattern[j] === "^") j++;
-        if (pattern[j] === "]") j++;
         while (j < pattern.length && pattern[j] !== "]") j += pattern[j] === "\\" ? 2 : 1;
         i = afterAtom(j + 1, pattern.slice(i, j + 1), null);
       } else if (c === "(") {
@@ -620,6 +620,28 @@ export function patternProblem(pattern: string): string | null {
       "together they can take minutes to give up on a long narration. Use fewer, or split it into two rules.";
   }
   return null;
+}
+
+/**
+ * IMPORT-2 (td 01-12) · How many characters the escape at `i` takes, as a
+ * RegExp with only the "i" flag reads it (no "u": Annex B). There `\p{…}`,
+ * `\u{…}` and `\k<…>` (with no named group to refer to) are a letter and
+ * then ordinary text, `\x` and `\u` need their hex digits, and `\c` a
+ * letter. Reading them as one atom up to the "}" or ">" hid whatever stood
+ * between: `\p{(\w+)+!}` passed as a single atom and backtracked
+ * exponentially.
+ */
+function escapeLength(pattern: string, i: number): number {
+  const rest = pattern.slice(i + 1, i + 6);
+  const next = rest[0];
+  if (next === "x" && /^x[0-9a-f]{2}/i.test(rest)) return 4;
+  if (next === "u" && /^u[0-9a-f]{4}/i.test(rest)) return 6;
+  if (next === "c" && /^c[a-z]/i.test(rest)) return 3;
+  if (next === "k" && /\(\?<[A-Za-z_$]/.test(pattern)) {
+    const m = /^k<[A-Za-z_$][\w$]*>/.exec(pattern.slice(i + 1));
+    if (m) return 1 + m[0].length;
+  }
+  return 2;
 }
 
 export function ruleMatches(subject: RuleSubject, rule: Rule): boolean {

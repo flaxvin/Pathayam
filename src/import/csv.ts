@@ -131,6 +131,15 @@ function parseDelimitedOnce(
       continue;
     }
 
+    /*
+     * IMPORT-1 (td 01-12) · The field has now taken a character, so a quote
+     * later in it is literal. This was never cleared, so `12" PIZZA` opened a
+     * quoted field after all; the retry below hid that when nothing closed
+     * it, but a quoted cell further down ("CAFE, KOCHI") did close it, and
+     * every row between was merged into one narration. Leading spaces leave
+     * the field open, as `a, "x,y"` has always been read.
+     */
+    if (ch !== " " && ch !== "\t") atFieldStart = false;
     field += ch;
     i++;
   }
