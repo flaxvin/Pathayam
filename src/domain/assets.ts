@@ -1943,6 +1943,9 @@ const HOLDING_UNDO_REFUSALS: Record<string, string> = {
 
 registerUndoHandler("asset-account", (db, event) => {
   if (event.action === "create") {
+    // CAS-NPS · An NPS account made by a CAS import goes with what it recorded.
+    execute(db, `DELETE FROM nps_scheme_balances WHERE account_id = ?`, event.entityId!);
+    execute(db, `DELETE FROM nps_accounts WHERE account_id = ?`, event.entityId!);
     execute(db, `DELETE FROM asset_valuations WHERE account_id = ?`, event.entityId!);
     execute(db, `DELETE FROM accounts WHERE id = ?`, event.entityId!);
     return `Removed the asset account that was added`;

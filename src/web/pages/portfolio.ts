@@ -15,6 +15,9 @@ import { formatPaise, formatCompact, type Paise } from "../../core/money.ts";
 import { formatDate, type IsoDate } from "../../core/dates.ts";
 import { formatUnits, formatPrice } from "../../portfolio/holdings.ts";
 import type { HarvestHint } from "../../domain/ltcg-harvest.ts";
+import type { PlannedNps, PlannedDeposit } from "../../import/cas-plan.ts";
+import type { CasNotRead } from "../../import/cas.ts";
+import { NPS_SECTOR_LABELS, type NpsSector } from "../../domain/nps.ts";
 import type { HoldingView, AssetEvent } from "../../domain/assets.ts";
 import { ASSET_LABELS, ASSET_SUBTYPES, sgbKind, type AssetSubtype } from "../../domain/assets.ts";
 import { SUBTYPE_LABELS, REVALUABLE_SUBTYPES } from "../../domain/accounts.ts";
@@ -1636,41 +1639,43 @@ export function renderCasUpload(opts: {
   return html`
     <h1>Import a CAS</h1>
     <p class="muted">
-      A CDSL Consolidated Account Statement covers every folio you hold, across
-      every registrar. Import the PDF exactly as it arrived — it stays
+      A CDSL or NSDL Consolidated Account Statement covers every folio you hold,
+      across every registrar, and your NPS if you asked your CRA to include it. Import the PDF exactly as it arrived — it stays
       password-protected, and the password is used to open it and then
       forgotten.
     </p>
 
     ${when(opts.error, () => html`<p class="notice notice-error">${opts.error}</p>`)}
 
-    ${opts.accounts.length === 0
-      ? html`
-          <div class="card empty-state">
-            <p>There is no investment account to import into yet.</p>
-            <!-- UI-4 · This went to the account form, which has no investment kind. -->
-            <p><a class="button" href="/portfolio/asset/new?subtype=investment">Add one</a></p>
-          </div>
-        `
-      : html`
-          <section class="card">
-            <form method="post" action="/portfolio/cas" enctype="multipart/form-data">
-              <div class="field">
-                <label for="statement">The statement</label>
-                <input id="statement" name="statement" type="file" accept="application/pdf,.pdf" required>
-                <p class="field-hint">The PDF as the registrar sent it. Nothing is uploaded anywhere else.</p>
-              </div>
+    <section class="card">
+      <form method="post" action="/portfolio/cas" enctype="multipart/form-data">
+        <div class="field">
+          <label for="statement">The statement</label>
+          <input id="statement" name="statement" type="file" accept="application/pdf,.pdf" required>
+          <p class="field-hint">The PDF as the registrar sent it. Nothing is uploaded anywhere else.</p>
+        </div>
 
-              <div class="field">
-                <label for="password">Its password</label>
-                <input id="password" name="password" type="password"
-                       autocomplete="off" spellcheck="false">
-                <p class="field-hint">
-                  Usually your PAN in capitals. Leave it empty if the file opens
-                  without one. It is never saved.
-                </p>
-              </div>
+        <div class="field">
+          <label for="password">Its password</label>
+          <input id="password" name="password" type="password"
+                 autocomplete="off" spellcheck="false">
+          <p class="field-hint">
+            Usually your PAN in capitals. Leave it empty if the file opens
+            without one. It is never saved.
+          </p>
+        </div>
 
+        ${opts.accounts.length === 0
+          ? html`
+              <!-- CAS-NPS · NPS and deposits need no investment account; funds do. -->
+              <p class="field-hint">
+                There is no investment account for funds and shares yet, so only
+                the statement's NPS and bank deposits can be imported.
+                <!-- UI-4 · This went to the account form, which has no investment kind. -->
+                <a href="/portfolio/asset/new?subtype=investment">Add one</a> first to bring in funds too.
+              </p>
+            `
+          : html`
               <div class="field">
                 <label for="cas-account">Where new holdings go</label>
                 <select id="cas-account" name="account_id" required>
@@ -1678,14 +1683,15 @@ export function renderCasUpload(opts: {
                 </select>
                 <p class="field-hint">
                   Anything you already hold stays in the account it is already in.
+                  NPS and bank deposits have their own accounts.
                 </p>
               </div>
+            `}
 
-              <button class="button-primary" type="submit">Read it</button>
-              <a class="button button-quiet" href="/portfolio">Cancel</a>
-            </form>
-          </section>
-        `}
+        <button class="button-primary" type="submit">Read it</button>
+        <a class="button button-quiet" href="/portfolio">Cancel</a>
+      </form>
+    </section>
   `;
 }
 
@@ -1726,7 +1732,14 @@ export function renderCasReview(opts: {
   unparsed: string[];
   totals: { newLots: number; alreadyHeld: number; invested: Paise; toCheck: number };
   token: string;
+  /** CAS-NPS / CAS-DEP · The statement's NPS holding, deposits, and what in them was not read. */
+  nps?: PlannedNps[];
+  deposits?: PlannedDeposit[];
+  notRead?: CasNotRead[];
 }): SafeHtml {
+  const nps = opts.nps ?? [];
+  const deposits = opts.deposits ?? [];
+  const notRead = opts.notRead ?? [];
   const statusChip = (status: CasReviewRow["status"]) =>
     status === "new"
       ? html`<span class="chip chip-positive">New</span>`
@@ -1779,8 +1792,37 @@ export function renderCasReview(opts: {
       </section>
     `)}
 
+    ${when(notRead.length > 0, () => html`
+      <section class="card">
+        <!-- CAS-NPS / CAS-DEP · IL3 again: shown with the reason, never guessed. -->
+        <h2>Not read <span class="chip chip-warning">${notRead.length}</span></h2>
+        <p class="faint" style="margin-top:-.25rem">
+          These lines are in the statement's NPS or bank deposit section, but
+          could not be read with confidence, so nothing was taken from them.
+          Long account numbers are shortened to their last four digits here.
+        </p>
+        <div class="table-scroll">
+          <table>
+            <thead><tr><th scope="col">Section</th><th scope="col">Line</th><th scope="col">Why</th></tr></thead>
+            <tbody>
+              ${notRead.map((n) => html`
+                <tr>
+                  <td>${n.section === "nps" ? "NPS" : "Bank deposits"}</td>
+                  <td><code>${n.line}</code></td>
+                  <td>${n.reason}</td>
+                </tr>
+              `)}
+            </tbody>
+          </table>
+        </div>
+      </section>
+    `)}
+
     <form method="post" action="/portfolio/cas/confirm">
       <input type="hidden" name="token" value="${opts.token}">
+
+      ${nps.map((p, index) => renderCasNps(p, index))}
+      ${when(deposits.length > 0, () => renderCasDeposits(deposits))}
 
       ${opts.schemes.map(
         (scheme) => html`
@@ -1853,8 +1895,9 @@ export function renderCasReview(opts: {
 
       <div class="card">
         <button class="button-primary" type="submit">
-          Record ${opts.totals.newLots}
-          ${opts.totals.newLots === 1 ? "entry" : "entries"}
+          ${nps.length + deposits.length > 0
+            ? html`Record what is ticked`
+            : html`Record ${opts.totals.newLots} ${opts.totals.newLots === 1 ? "entry" : "entries"}`}
         </button>
         <a class="button button-quiet" href="/portfolio">Discard this statement</a>
         <p class="field-hint">
@@ -1863,6 +1906,168 @@ export function renderCasReview(opts: {
         </p>
       </div>
     </form>
+  `;
+}
+
+/** NPS units are printed, and stored, to four places. */
+function formatNpsUnits(units: number): string {
+  return (units / 10_000).toLocaleString("en-IN", { minimumFractionDigits: 4, maximumFractionDigits: 4 });
+}
+
+/**
+ * CAS-NPS · One PRAN's schemes, and where they will go.
+ *
+ * The PRAN is never shown whole: the parser keeps only its last four digits.
+ */
+function renderCasNps(p: PlannedNps, index: number): SafeHtml {
+  const importable = p.status === "new" || p.status === "update";
+  return html`
+    <section class="card">
+      <div class="row-between">
+        <div>
+          <strong>NPS${p.account.pranLast4 ? html` · PRAN ending ${p.account.pranLast4}` : ""}</strong>
+          ${when(p.status === "new", () => html`<span class="chip chip-positive">New account</span>`)}
+          ${when(p.status === "already-held", () => html`<span class="chip">Already recorded</span>`)}
+          ${when(p.status === "not-imported", () => html`<span class="chip chip-warning">Not imported</span>`)}
+          <div class="faint">
+            ${p.account.cra ? html`CRA ${p.account.cra} · ` : ""}
+            ${p.asOn ? html`As on ${formatDate(p.asOn)}` : html`No date given`}
+          </div>
+        </div>
+        ${when(importable, () => html`
+          <label class="row">
+            <input type="checkbox" name="nps" value="${index}" ${raw(p.disagreement === null ? "checked" : "")}>
+            Import this one
+          </label>
+        `)}
+      </div>
+
+      ${when(p.note, () => html`<p class="field-hint">${p.note}</p>`)}
+      ${when(p.disagreement !== null, () => html`
+        <p class="notice notice-warning">
+          The statement's own NPS total differs from its schemes by
+          ${formatPaise(Math.abs(p.disagreement!) as Paise)}. A scheme is probably
+          missing (see "Not read" above), so it is unticked.
+        </p>
+      `)}
+
+      ${when(p.account.schemes.length > 0, () => html`
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr>
+                <th scope="col">Scheme</th>
+                <th scope="col">Tier</th>
+                <th scope="col" class="numeric">Units</th>
+                <th scope="col" class="numeric">NAV</th>
+                <th scope="col" class="numeric">Value</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${p.account.schemes.map((s) => html`
+                <tr>
+                  <td>${s.name}${when(s.pfm, () => html`<div class="faint">${s.pfm}</div>`)}</td>
+                  <td>${s.tier}</td>
+                  <td class="numeric">${formatNpsUnits(s.units)}</td>
+                  <td class="numeric">${formatPrice(s.nav)}</td>
+                  <td class="numeric">${formatPaise(s.value)}</td>
+                </tr>
+              `)}
+            </tbody>
+            <tfoot>
+              <tr><td colspan="4"><strong>Total</strong></td>
+                <td class="numeric"><strong>${formatPaise(p.total)}</strong></td></tr>
+            </tfoot>
+          </table>
+        </div>
+      `)}
+
+      ${when(importable, () => html`
+        <div class="grid-2">
+          <div class="field">
+            <label for="nps-target-${index}">Record it in</label>
+            <select id="nps-target-${index}" name="nps_target_${index}">
+              <option value="new" ${raw(p.accountId === null ? "selected" : "")}>A new NPS account</option>
+              ${p.candidates.map((c) => html`
+                <option value="${c.id}" ${raw(c.id === p.accountId ? "selected" : "")}>${c.name}</option>
+              `)}
+            </select>
+            <p class="field-hint">
+              Pick your existing NPS balance if it is listed, or it will be counted twice.
+            </p>
+          </div>
+          <div class="field">
+            <label for="nps-sector-${index}">Whose NPS is it</label>
+            <select id="nps-sector-${index}" name="nps_sector_${index}">
+              ${(Object.keys(NPS_SECTOR_LABELS) as NpsSector[]).map((sector) => html`
+                <option value="${sector}" ${raw(sector === p.sector ? "selected" : "")}>${NPS_SECTOR_LABELS[sector]}</option>
+              `)}
+            </select>
+            <p class="field-hint">
+              It decides how much can come out as a lump sum at sixty: up to 80%
+              for most people, 60% for a government employee.
+            </p>
+          </div>
+        </div>
+      `)}
+    </section>
+  `;
+}
+
+const DEPOSIT_LABELS = { fd: "Fixed deposit", rd: "Recurring deposit", savings: "Savings", current: "Current" } as const;
+
+/** CAS-DEP · The statement's bank deposits, each with what importing it would do. */
+function renderCasDeposits(deposits: PlannedDeposit[]): SafeHtml {
+  return html`
+    <section class="card">
+      <h2>Bank deposits</h2>
+      <p class="faint" style="margin-top:-.25rem">
+        A deposit already here, with the same bank and last four digits, is
+        never added again, so your net worth does not count it twice.
+      </p>
+      <div class="table-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Bank</th>
+              <th scope="col">Kind</th>
+              <th scope="col">Account</th>
+              <th scope="col" class="numeric">Balance</th>
+              <th scope="col">Rate · matures</th>
+              <th scope="col">What happens</th>
+              <th scope="col"><span class="sr-only">Import</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            ${deposits.map((p, index) => html`
+              <tr class="${p.action === "none" ? "faint" : ""}">
+                <td>${p.deposit.bank}</td>
+                <td>${DEPOSIT_LABELS[p.deposit.type]}</td>
+                <td>••${p.deposit.last4}</td>
+                <td class="numeric">${formatPaise(p.deposit.balance)}${when(p.asOn, () => html`<div class="faint">${formatDate(p.asOn!)}</div>`)}</td>
+                <td>
+                  ${p.deposit.rateBp !== null ? `${(p.deposit.rateBp / 100).toFixed(2)}%` : "—"}
+                  ${when(p.deposit.maturity, () => html` · ${formatDate(p.deposit.maturity!)}`)}
+                </td>
+                <td>${p.note}</td>
+                <td>
+                  ${when(p.action !== "none", () => html`
+                    <label class="row">
+                      <input type="checkbox" name="deposit" value="${index}" checked>
+                      <span class="sr-only">Import this one</span>
+                    </label>
+                  `)}
+                </td>
+              </tr>
+            `)}
+          </tbody>
+        </table>
+      </div>
+      <p class="field-hint">
+        A rate or maturity date printed here is shown, not saved: add the
+        deposit's terms on its account page to have its value worked out.
+      </p>
+    </section>
   `;
 }
 
