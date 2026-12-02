@@ -1184,6 +1184,15 @@ export const SPENT_AMOUNT_SQL = `(t.amount + CASE WHEN t.id IN (
      WHERE lp.transaction_id = t.id AND l.converted_from_transaction_id IS NOT NULL), 0) ELSE 0 END)`;
 
 /**
+ * ENGINE-4 · The transactions that paid for a lot: a purchase recorded through
+ * the portfolio, which is saving, not spending (see envelopeSpendBetween).
+ * PERF-2 · Used as `NOT IN (…)`, a list built once per statement, not a scan of
+ * every lot per row: lots has no index on transaction_id.
+ */
+export const INVESTMENT_PURCHASE_IDS_SQL =
+  `SELECT l.transaction_id FROM lots l WHERE l.transaction_id IS NOT NULL`;
+
+/**
  * REV-21 · The same principal, by transaction, for callers that add up rows
  * themselves (the month close): what SPENT_AMOUNT_SQL takes off each one.
  */
@@ -1250,8 +1259,7 @@ export function envelopeSpendBetween(
         WHERE cat.payment_account_id IS NULL
           -- PERF-2 · A list built once, not a scan of every lot per row: lots has
           -- no index on transaction_id either.
-          AND c.transaction_id NOT IN (
-                SELECT l.transaction_id FROM lots l WHERE l.transaction_id IS NOT NULL)${scoped.sql}
+          AND c.transaction_id NOT IN (${INVESTMENT_PURCHASE_IDS_SQL})${scoped.sql}
         GROUP BY c.category_id
      ) WHERE net > 0`,
     // Each leg of the union is bounded to the window, so a long history
