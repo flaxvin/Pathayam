@@ -946,6 +946,10 @@ export function aiTaxEstimate(
         label: a.label, due_date: a.date, cumulative_pct: a.cumulativePct, instalment: inr(a.instalmentAmount),
         paid_by_then: inr(a.paidByThen), short_by: inr(a.shortBy),
       })),
+      // ENGINE-P3 · Why advance_tax is empty for a member 60 or over.
+      advance_tax_note: p.advanceSeniorExempt
+        ? `A resident senior citizen with no business income pays no advance tax (section ${p.advanceSeniorExempt}).`
+        : null,
       // HARVEST-1 · The s112A exemption left in the year in progress, as the
       // Tax page's card shows it; null for any other year. WEB-1 · And null
       // with FEATURE_ASSETS off, as the page leaves the card out: it lists

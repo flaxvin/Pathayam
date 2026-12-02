@@ -817,6 +817,11 @@ export interface AdvanceTaxRules {
   threshold: Paise;
   /** The instalments, as cumulative percentages of that tax. */
   instalments: readonly { due: string; cumulativePct: number; label: string }[];
+  /**
+   * ENGINE-P3 · The section that frees a resident senior citizen with no
+   * income from business or profession from advance tax.
+   */
+  seniorExemptSection: string;
 }
 
 /**
@@ -833,14 +838,24 @@ export interface AdvanceTaxRules {
  * taxguru.in/?p=1077501 and taxtmi.com on the 2025 Act. The department's site
  * itself was not reachable to read directly.
  *
- * Not modelled: a resident senior citizen with no business income owes no
- * advance tax at all (s207), and presumptive income under 44AD/44ADA is paid
- * in one instalment by 15 March. Interest for paying late or short — 234B on
+ * ENGINE-P3 · A resident senior citizen (60 or over at any time in the year)
+ * with no income under "Profits and gains of business or profession" owes no
+ * advance tax: s207 [verified 02-12-2026, incometaxindia.gov.in tutorial
+ * "Exemption from payment of advance tax to resident senior citizen", as
+ * amended by the Finance Act 2025, and incometax.gov.in "Senior Citizens and
+ * Super Senior Citizens for AY 2026-2027"]; s403 of the Income-tax Act, 2025
+ * for FY 2026-27 (read on incometaxindia "FAQs for senior citizens" by the
+ * 01-12-2026 engine pass; not reachable on 02-12-2026) [unverified this
+ * session]. The page drops the instalments for a known senior and says so.
+ *
+ * Not modelled: presumptive income under 44AD/44ADA is paid in one
+ * instalment by 15 March. Interest for paying late or short — 234B on
  * paying under 90% by the year's end, 234C on each instalment — is named on
  * the screen and never computed.
  */
 const ADVANCE_2025: AdvanceTaxRules = {
   threshold: R(10_000),
+  seniorExemptSection: "207",
   instalments: [
     { due: "06-15", cumulativePct: 15, label: "15 June" },
     { due: "09-15", cumulativePct: 45, label: "15 September" },
@@ -850,7 +865,8 @@ const ADVANCE_2025: AdvanceTaxRules = {
 };
 export const ADVANCE_TAX_RULES: Record<number, AdvanceTaxRules> = {
   2025: ADVANCE_2025,
-  2026: ADVANCE_2025,
+  // The Income-tax Act, 2025: the same threshold and dates, renumbered.
+  2026: { ...ADVANCE_2025, seniorExemptSection: "403 of the Income-tax Act, 2025" },
 };
 
 /** The current years' figures, for callers that do not name one. */
