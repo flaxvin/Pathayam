@@ -15,6 +15,8 @@ public surface: a change that breaks one of them is a major version.
   "Private to me" on a new loan, asset, family arrangement or policy, with
   "Whose is it" left at jointly, makes it yours instead of asking "Private to
   whom?".
+  A transfer's bank charge starts on "Choose…" for its envelope instead of
+  the first one in the list, so an ATM fee no longer lands in Rent.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
