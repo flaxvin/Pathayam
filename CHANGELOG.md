@@ -7,6 +7,12 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **A SIP is saving everywhere.** Units bought on Portfolio and filed to an
+  envelope such as "Investments" were already left out of FIRE and the buffer,
+  but Reports, the Overview and the month close still counted them as spending.
+  With ₹1,00,000 in, ₹30,000 of groceries and a ₹50,000 SIP, Reports now shows
+  ₹30,000 out and ₹70,000 saved, and the runway is measured on ₹30,000 a month.
+
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
   ledger than they needed: the payments made to each card, the claim raised by

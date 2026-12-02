@@ -46,9 +46,10 @@ transaction or the first budget or card account opened, whichever is earlier).
 The screen says so, but one unusual month still moves the target a long way.
 
 **Investing is not spending.** Units bought through the portfolio are left out
-of the spending the target is built on, even when paid from an envelope. An
-investment made any other way, such as a transfer to a tracking account filed
-to an envelope, still counts as spending.
+of the spending the target is built on, even when paid from an envelope. The
+same rule holds on Reports, the Overview's "Spent this month" and runway, and
+the month close. An investment made any other way, such as a transfer to a
+tracking account filed to an envelope, still counts as spending.
 
 ## Deposits
 
