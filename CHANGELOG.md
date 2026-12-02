@@ -25,6 +25,27 @@ public surface: a change that breaks one of them is a major version.
   With ₹1,00,000 in, ₹30,000 of groceries and a ₹50,000 SIP, Reports now shows
   ₹30,000 out and ₹70,000 saved, and the runway is measured on ₹30,000 a month.
 
+- **A quote mark inside a CSV narration no longer swallows rows.** A
+  narration such as `12" PIZZA` opened a quoted field mid-cell, and a later
+  quoted cell such as `"CAFE, KOCHI"` closed it, so every row in between was
+  imported as one long narration without a word. Each row now stays its own.
+
+- **pathayam.app shows a preview when shared.** Every page has a title that
+  names it ("Pricing · Pathayam"), a canonical address, and Open Graph and
+  Twitter card tags with one preview image, so a link pasted into a chat or
+  Product Hunt shows a card instead of a bare address.
+
+- **The terms say how to cancel.** They said to cancel from within the app,
+  which has no billing screen. Cancelling a hosted plan is done by writing to
+  support@pathayam.app.
+
+- **Annual plans save at least four months, as the pricing page says.** Four
+  annual prices sat a few rupees above eight months at the monthly price, so
+  "4+ months free" was not quite true. Solo on demand is now ₹1,989 a year,
+  Household ₹3,989 on demand and ₹5,429 always on, and Power ₹8,789 on
+  demand. The terms said annual was charged at ten months' price, which
+  matched no plan; they now say what the pricing page does.
+
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
   ledger than they needed: the payments made to each card, the claim raised by

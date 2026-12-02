@@ -3,12 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Pathayam</title>
+<title>Pathayam · Envelope budgeting for Indian banking</title>
 <meta name="description" content="Envelope budgeting designed for Indian banking. Self-hosted and source available, with your data on your own machine. Ask Claude, ChatGPT or Gemini about your budget, read-only unless you allow changes.">
+<link rel="canonical" href="https://pathayam.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pathayam">
+<meta property="og:title" content="Pathayam · Envelope budgeting for Indian banking">
+<meta property="og:description" content="Envelope budgeting designed for Indian banking. Self-hosted and source available, with your data on your own machine. Ask Claude, ChatGPT or Gemini about your budget, read-only unless you allow changes.">
+<meta property="og:url" content="https://pathayam.app/">
+<meta property="og:image" content="https://pathayam.app/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Pathayam: know where every rupee goes, before you spend it. Beside it, the budget screen.">
+<meta property="og:locale" content="en_IN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Pathayam · Envelope budgeting for Indian banking">
+<meta name="twitter:description" content="Envelope budgeting designed for Indian banking. Self-hosted and source available, with your data on your own machine. Ask Claude, ChatGPT or Gemini about your budget, read-only unless you allow changes.">
+<meta name="twitter:image" content="https://pathayam.app/img/og.png">
+<meta name="twitter:image:alt" content="Pathayam: know where every rupee goes, before you spend it. Beside it, the budget screen.">
 <link rel="stylesheet" href="fonts.css">
 <link rel="icon" href="img/icon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="home.css">
 </head>
@@ -245,7 +263,7 @@
         </div>
         <div>
           <dt>Masked, and logged</dt>
-          <dd>Account numbers, UPI IDs, phone numbers and PAN are masked in what the AI connection sends, unless you turn it off. Every question it asked there and every change it made is listed, and one click disconnects it.</dd>
+          <dd>Account numbers, UPI IDs, phone numbers and PAN are masked in what the AI connection answers, unless you turn it off. The same key can also read the app&rsquo;s API pages, such as the full export, unmasked, and the page where you make it says so. Every question it asked through the connection and every change it made is listed, and one click disconnects it.</dd>
         </div>
       </dl>
     </div>
@@ -321,8 +339,8 @@
         <div class="close__way" id="request">
           <h3>Let us host it for you</h3>
           <p>
-            We&rsquo;ll set up a dedicated instance for your household, with its own
-            server and database. From <span class="m">₹249</span> a month. Leave your email and
+            Your household gets a dedicated instance, with its own server and
+            database. From <span class="m">₹249</span> a month. Leave your email and
             we&rsquo;ll get in touch to agree the details.
           </p>
           <form class="waitlist" data-waitlist="home">
