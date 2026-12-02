@@ -44,8 +44,8 @@ answer 404 when the viewer may not see the entity
 
 | Route | Purpose |
 |---|---|
-| `GET /review` | Everything awaiting a decision: staged rows, duplicates, uncategorised, overspent, unfunded cards, proposed rules. |
-| `POST /review/approve`, `/review/merge`, `/review/reject` | Act on one staged row. |
+| `GET /review` | Everything awaiting a decision: staged rows, duplicates, uncategorised, overspent, unfunded cards, proposed rules. Imported rows are shown 200 at a time (`?page=N`). |
+| `POST /review/approve`, `/review/merge`, `/review/reject` | Act on one staged row; `page` returns to that page of Review. |
 | `GET /import` | CSV paste, PDF upload, saved profiles, batch history. |
 | `POST /import`, `POST /import/pdf`, `POST /import/map` | |
 | `POST /import/budget-app` | A YNAB or Actual Budget export, after `POST /import` recognised it and asked which account each of its accounts is (and, when every date reads both ways, which comes first). Transactions only: budget assignments are not imported, and the screen says why. |
