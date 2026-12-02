@@ -352,6 +352,20 @@ exemption, slab rates before that. A share whose listing was never recorded
 A `holding` is one instrument in one asset account. Its units and cost come from
 `lots`, which are FIFO.
 
+A holding of a bond or gold (not a fund or an ETF) can be marked as a
+**Sovereign Gold Bond** (`holdings.sgb_origin`, migration 0078), from its
+holding page: bought at issue from the RBI, or bought on the exchange. It is on
+the holding, not the instrument, because one series can be bought both ways.
+From 01-04-2026 a redemption is exempt only for a bond bought at issue and
+redeemed at maturity, eight years after the lot's date; anything else is taxed
+as a listed security (see [limitations](limitations.md#tax)). Unmarked, a gold
+bond is taxed as before and is never treated as exempt. The mark can be undone
+from the activity log.
+
+A sale of a share can be marked a **buyback** on the sale form. The mark is kept
+in the sale's own record (`detail_json.buyback`) and decides how the Tax page
+treats it, by the sale date.
+
 ### Events
 
 `holding_events` records:

@@ -86,6 +86,37 @@ schemes under 44AD and 44ADA; interest under 234A, 234B and 234C, which the
 screen names and does not compute; and the resident senior citizen's exemption
 from advance tax (s207).
 
+**Tax year 2026-27 is labelled as the Income-tax Act, 2025 names it
+(TAXYEAR-1).** From the year that began on 01-04-2026 the page, the AI tool and
+the gains report say "Tax year 2026-27"; earlier years keep "FY 2025-26 (AY
+2026-27)", since that return is still filed under the 1961 Act. Section numbers
+keep the old one with the new beside it, "80C (s123)", and Form 16 and 26AS read
+"Form 130 (was Form 16)" and "Form 168 (was 26AS)". The map is data keyed by
+tax year (`src/domain/tax-year.ts`), and every number in it was checked on the
+section's own page on incometaxindia.gov.in on 02-12-2026. 80E, 80G and HRA's
+10(13A) were not, so they show the old number alone. The slabs, rebate and
+standard deduction for TY 2026-27 are the same table as FY 2025-26: the
+new-regime slabs in s202(1) were read on the same date.
+
+**Which return form, as a hint (TAXYEAR-2).** For FY 2025-26 (AY 2026-27) only,
+when the year's gains are long-term listed equity within ₹1,25,000 and nothing
+else, and total income under both regimes is within ₹50 lakh, one line says
+ITR-1 may be the form, as the Income-tax (Second Amendment) Rules, 2026 allow.
+Its other conditions (resident, at most two houses, no unlisted shares, not a
+company director) are named, not checked. No source was found for the forms of
+TY 2026-27, so none is suggested for it.
+
+**Sovereign Gold Bonds and buybacks follow Budget 2026 (BUDGET26-1, -2).** A
+gold bond marked as bought at issue and redeemed at maturity is exempt and shown
+as such; bought on the exchange or redeemed early, it is taxed as a listed
+security, 12.5% after 12 months and slab rates before. Before 01-04-2026 a
+redemption at maturity is exempt whoever bought the bond; a premature
+redemption before that date is taxed here, which may overstate. A sale marked a
+buyback is a capital gain like a sale from 01-04-2026; from 01-10-2024 to
+31-03-2026 the whole amount is taken as a dividend at slab rates and the shares'
+cost as a capital loss in the gain's own head; before 01-10-2024 it is exempt.
+The additional tax a promoter pays on a buyback is not worked out.
+
 **Marginal relief on the new regime's 87A limit is worked out (TAX-4).** Just
 over ₹12,00,000 of total income the full rebate is gone, and the tax on slab
 income is cut so that it is no more than the income over ₹12,00,000: ₹12,10,000
