@@ -151,6 +151,12 @@ filed to, as in the reports. The page is read as the member looking at it, so
 another member's private envelope never appears under "Where it went", and "Is
 next month funded?" is this budget's Ready to Assign alone.
 
+"Came in" and "spent" are counted as on Reports and the Overview
+(`spendingAndIncome`): came in is money arriving in a budget account for no
+envelope, less loans paid in and sale proceeds; a refund, to a card or the
+bank, nets against its envelope's spending, floored at 0, and is never income.
+Money that left filed to no envelope is still counted as spent.
+
 ## Commitments between budgets
 
 A personal budget can commit money to the household budget: an envelope in the
