@@ -66,7 +66,8 @@ function noticeBody(ctx: NoticeContext): SafeHtml {
     </p>
 
     <h2>What we hold, and why</h2>
-    <div class="table-scroll"><table>
+    <div class="table-scroll">
+    <table>
       <thead><tr><th>What</th><th>Why</th></tr></thead>
       <tbody>
         <tr>
