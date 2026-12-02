@@ -53,3 +53,11 @@ describe("the home page describes hosting as a product, not a favour", () => {
     assert.match(index, /Your household gets a dedicated instance, with its own server and database\./);
   });
 });
+
+describe("the terms say how to cancel in a way that works", () => {
+  test("by writing to us, since the app has no billing screen", () => {
+    const terms = flat(page("terms.html"));
+    assert.doesNotMatch(terms, /from within the app/);
+    assert.match(terms, /Cancel at any time by writing to us at .*support@pathayam\.app/);
+  });
+});
