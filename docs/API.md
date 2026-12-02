@@ -156,6 +156,7 @@ enforced as a deny-list in [`tokenMayReach`](../src/auth/tokens.ts)):
 | `/sessions` | Signing the member's devices out is a decision for a person to make, so scripts cannot do it. |
 | `/gmail/connect`, `/gmail/callback`, `/gmail/disconnect`, `/gmail/keys` | Linking or unlinking a mailbox, or changing which Google client it consents to, changes what can reach the household. It does not change the budget itself. `/gmail/fetch` stays reachable. |
 | `/forwarding/create`, `/forwarding/remove` | Making, replacing or turning off a forwarding address changes what mail can reach Review. `/forwarding/retry` stays reachable. |
+| `/privacy/notice`, `/settings/privacy` | Hosted instances only. Accepting the privacy notice, withdrawing a consent and asking for erasure are the member's own decisions. |
 | `/oauth` | Approving an AI app hands out a fresh token with its own refresh token; a token that could do that would outlive its own revocation. |
 
 ```json
@@ -765,6 +766,9 @@ These return `403` to any token. Use a browser session instead.
 | GET/POST | `/auth/setup/:token` | A one-time password link, opened signed out: set a first password and be signed in. Works once, for 72 hours; every unusable link answers the same 410. Rate limited. |
 | POST | `/auth/password` | Password sign-in (F1.6). 404 unless `LOCAL_LOGIN` is set or a password already exists. |
 | GET/POST | `/settings/password` | Set or change your own password. Changing one requires the current password. |
+| GET | `/privacy/notice` · POST `/privacy/notice/accept` | Hosted only (404 otherwise): the privacy notice, and accepting it. Every page sends a member here until they have accepted the current version. |
+| GET | `/settings/privacy` | Hosted only: each consent with its own way to withdraw it, and erasure requests. |
+| POST | `/settings/privacy/erasure` · `/settings/privacy/erasure/:id/cancel` | Hosted only: ask for your own or the household's erasure (`scope`, `confirm=1`, `resolution` when a balance is outstanding), runs after 48 hours; or cancel one. |
 
 ### Public and first-run pages
 
