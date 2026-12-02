@@ -55,7 +55,9 @@ export function registeredGetPaths(): string[] {
 const SKIP = [/^\/signout/, /^\/auth\//, /^\/demo\//, /^\/assets\//, /^\/gmail\/(connect|callback)/, /^\/impersonate/];
 
 /** Pages that 404 by other configuration — password sign-in is off in the harness. */
-const CONFIG_404 = new Set(["/settings/password"]);
+// DPDP · The privacy pages exist only where HOSTED is on (src/privacy/settings.ts),
+// which is configuration, not a module; dpdp-hosted.test.ts walks them.
+const CONFIG_404 = new Set(["/settings/password", "/privacy/notice", "/settings/privacy"]);
 
 /** A route pattern for a concrete path: ids and months become placeholders. */
 function patternOf(path: string): string {

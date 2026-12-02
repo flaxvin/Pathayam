@@ -352,7 +352,9 @@ export function eraseHousehold(db: DB): void {
 export function reapplyErasures(restored: DB, replacedPath: string): { carried: number; reapplied: number } {
   let source: DatabaseSync;
   try {
-    source = new DatabaseSync(replacedPath, { readOnly: true });
+    // Not read-only: a read-only connection cannot remove the -wal and -shm it
+    // opens, and the replaced copy has to stay one file that stands alone.
+    source = new DatabaseSync(replacedPath);
   } catch {
     return { carried: 0, reapplied: 0 };
   }
