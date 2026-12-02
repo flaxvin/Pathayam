@@ -12,6 +12,7 @@
  * the human created.
  */
 
+import { isUpiLiteNarration, upiLiteWallet } from "./upi-lite.ts";
 import type { DB } from "../db/db.ts";
 import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
 import { appendEvent, historyFor, registerUndoHandler, type Actor } from "../core/events.ts";
@@ -278,7 +279,9 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
        * its own: an auto-approve rule names one envelope, and approving such a
        * row would post the transfer as spending, or the split as one line.
        */
-      const transferAccountId = proposed?.transferAccountId ?? null;
+      // CARDS-REG-3 · A UPI Lite top-up is a move to the Lite wallet, not spending.
+      const transferAccountId = proposed?.transferAccountId
+        ?? (isUpiLiteNarration(record.narration) ? upiLiteWallet(db, opts.accountId, actor.memberId) : null);
       const splits = proposed?.splits?.length ? proposed.splits : null;
       const canAutoApprove = transferAccountId === null && splits === null && mayAutoApprove(outcome, {
         payeeExists: payeeId !== null,
