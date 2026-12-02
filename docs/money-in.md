@@ -185,6 +185,11 @@ tried first.
 | The customer ID alone | HDFC account |
 | First three of the name in capitals + last four of the mobile | ESAF |
 
+Each candidate is tried both as the password a reader opens the file with and
+as the file's owner password, since several banks tell their customers the
+owner password and keep the other one to themselves. That holds for every kind
+of protection a statement arrives in, AES-256 included.
+
 The interface reports which candidate opened the file, described rather than
 quoted. The password itself is never stored or logged. Customer IDs and the
 HSBC six are shown masked, and like the rest of the identity are never
@@ -258,7 +263,9 @@ again. A mapping that reads no transaction at all is not remembered.
 ## Gmail
 
 Opt-in, separate from sign-in, scope `gmail.readonly`. Granted from Settings and
-revocable there.
+revocable there. Settings names the mailbox Google actually granted, which
+can be a different Google account from the one you sign in with; only if Gmail
+will not say does it show your sign-in address instead.
 
 `STATEMENT_SENDERS` maps sender addresses to banks; only recognised senders are
 read. Attachments are passed to the PDF path; alert bodies to the email-alert
@@ -379,7 +386,13 @@ A rule has a stage, conditions, and actions.
   optional and bounded parts that together they could backtrack for minutes
   (`\w{0,20}` eight times, `\w?` twenty times) is refused with the reason. At match time only the first 500
   characters of a narration are tested, and a bad pattern stored earlier is
-  skipped with a logged warning.
+  skipped with a logged warning. Patterns also run on a time budget, whatever
+  the check above let through: one that takes over 100 ms on a row is not run
+  again in that import, a row stops running patterns once they have taken
+  100 ms between them, and an import (a file, a mail fetch, a rule test or
+  apply) stops running them after 2 s in all. A pattern left out does not
+  match, so the row lands in Review as if that rule were not there; the
+  import's message counts those rows, and the warning names the pattern.
 - **Actions:** `setCategory`, `setPayee`, `setMemo` (set, prepend or append),
   `addTag`, `removeTag`, `setOwner`, `setCleared`, `setAccount`, `setDate`,
   `splitFixed`, plus flags to mark for review or ignore.

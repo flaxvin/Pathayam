@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { generateKeyPairSync } from "node:crypto";
 import {
-  verifyDkim, alignedPass, canonBody, canonHeader, selectHeaders, splitMessage, parseTags,
+  verifyDkim, alignedPass, alignedSignedContent, canonBody, canonHeader, selectHeaders, splitMessage, parseTags,
   type TxtResolver, type DkimResult,
 } from "./dkim.ts";
 import { signDkim, keyRecord } from "./dkim-sign.test-data.ts";
@@ -123,7 +123,26 @@ test("tag list tolerates folding whitespace and rejects duplicates", () => {
 });
 
 test("rsa-sha256 relaxed/relaxed passes", async () => {
-  assert.deepEqual(await one(signed()), { domain: "bank.example", selector: "s1", result: "pass" });
+  const { signedContent, ...rest } = await one(signed());
+  assert.deepEqual(rest, { domain: "bank.example", selector: "s1", result: "pass" });
+  assert.match(signedContent ?? "", /^[0-9a-f]{64}$/);
+});
+
+test("import P5 · what a signature covers keys the message: unsigned fields do not change it, signed ones do", async () => {
+  const noMessageId = ["from", "to", "subject", "date", "mime-version", "content-type"];
+  const original = signed({ headers: noMessageId });
+  const key = async (s: string) => alignedSignedContent(await verifyDkim(bytes(s), bankDns), "alerts@bank.example");
+  const k = await key(original);
+  assert.ok(k);
+  // A new Message-ID, a header added on top, and a later signing time: the same signed message.
+  assert.equal(await key(original.replace("<m1@bank.example>", "<other@relay.example>")), k);
+  assert.equal(await key("Received: from relay.example\r\n" + original), k);
+  assert.equal(await key(signed({ headers: noMessageId, signedAt: new Date(Date.now() + 60_000) })), k);
+  // A different alert is a different message.
+  const other = signed({ headers: noMessageId }, MAIL.replace("Rs 500.00", "Rs 501.00"));
+  assert.notEqual(await key(other), k);
+  // Nothing aligned passed: no key.
+  assert.equal(await key(original.replace("Rs 500.00", "Rs 900.00")), null);
 });
 
 test("rsa-sha256 simple/simple passes", async () => {
@@ -136,7 +155,9 @@ test("relaxed/simple passes", async () => {
 
 test("ed25519-sha256 passes", async () => {
   const s = signed({ algorithm: "ed25519-sha256", selector: "ed1", privateKey: ed.privateKey });
-  assert.deepEqual(await one(s), { domain: "bank.example", selector: "ed1", result: "pass" });
+  const { signedContent, ...rest } = await one(s);
+  assert.deepEqual(rest, { domain: "bank.example", selector: "ed1", result: "pass" });
+  assert.match(signedContent ?? "", /^[0-9a-f]{64}$/);
 });
 
 test("LF-only copy of a signed message still passes", async () => {

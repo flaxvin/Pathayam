@@ -18,10 +18,10 @@ import { createAccount } from "../domain/accounts.ts";
 import { createGroup, createCategory } from "../domain/budget.ts";
 import { nowIST } from "../core/dates.ts";
 import {
-  evaluateCondition, extractNarrationFields, patternProblem, PATTERN_INPUT_LIMIT,
-  type RuleSubject,
+  evaluateCondition, extractNarrationFields, patternProblem, PATTERN_INPUT_LIMIT, PatternBudget,
+  PATTERN_ROW_BUDGET_MS, PATTERN_FILE_BUDGET_MS, type RuleSubject,
 } from "./rules.ts";
-import { listStaged } from "./pipeline.ts";
+import { ingest, listStaged } from "./pipeline.ts";
 import { freshDb, seedMember, startTestApp } from "../web/harness.test-data.ts";
 
 const actor: Actor = { memberId: "m-ravi", source: "ui" };
@@ -166,5 +166,81 @@ describe("Decision 10 · at match time", () => {
     const cond = { field: "narration", op: "matches", value: "SWIGGY" } as const;
     assert.equal(evaluateCondition(subject(`UPI/SWIGGY/${"x".repeat(600)}`), cond), true);
     assert.equal(evaluateCondition(subject(`${"x".repeat(PATTERN_INPUT_LIMIT)}SWIGGY`), cond), false);
+  });
+});
+
+/*
+ * Decision 12 (25-11 decision 7) · Whatever the static check lets through, a
+ * slow pattern cannot hold an import: it gets a time budget per row and per
+ * file. "\w*\w?\w?\w*!" is accepted and takes about 0.1 s a row on a hostile
+ * 500-character narration (a second for the first): a 1,000-row file of
+ * those held the server for close to two minutes.
+ */
+describe("Decision 12 · a time budget for patterns", () => {
+  const cond = (value: string) => ({ field: "narration", op: "matches", value }) as const;
+
+  test("a pattern slower than the row budget is not run again; the file budget stops them all", (t) => {
+    t.mock.method(console, "warn", () => {});
+    // A scripted clock: each run reads it once before and once after.
+    const times = [0, PATTERN_ROW_BUDGET_MS + 1, 200, 201, 300, 301];
+    const budget = new PatternBudget(PATTERN_ROW_BUDGET_MS, PATTERN_ROW_BUDGET_MS + 2, () => times.shift()!);
+    const row = subject("UPI/SLOW/OK");
+    budget.startRow();
+    assert.equal(evaluateCondition(row, cond("SLOW"), budget), true, "the first run still answers");
+    budget.startRow();
+    assert.equal(evaluateCondition(row, cond("SLOW"), budget), false, "then it is left out");
+    assert.equal(evaluateCondition(row, cond("OK"), budget), true, "other patterns still run");
+    assert.equal(budget.cutShort, 1);
+    assert.deepEqual(budget.slow, ["SLOW"]);
+    // 101 + 1 ms spent: the file budget of 102 ms is used up, so nothing more runs.
+    budget.startRow();
+    assert.equal(evaluateCondition(row, cond("OK"), budget), false);
+    assert.equal(budget.cutShort, 2);
+    assert.deepEqual(times, [300, 301], "and it was not run");
+  });
+
+  test("a row's patterns stop once the row has used its budget", () => {
+    let clock = 0;
+    const budget = new PatternBudget(10, PATTERN_FILE_BUDGET_MS, () => (clock += 6));
+    budget.startRow();
+    // Each run is charged 6 ms by the clock above: the second takes the row past 10.
+    assert.equal(evaluateCondition(subject("A B C"), cond("A"), budget), true);
+    assert.equal(evaluateCondition(subject("A B C"), cond("B"), budget), true);
+    assert.equal(evaluateCondition(subject("A B C"), cond("C"), budget), false);
+    budget.startRow();
+    assert.equal(evaluateCondition(subject("A B C"), cond("C"), budget), true);
+    assert.equal(budget.cutShort, 1);
+  });
+
+  test("an import of many rows against a slow accepted pattern finishes quickly and says so", (t) => {
+    const warned: string[] = [];
+    t.mock.method(console, "warn", (...args: unknown[]) => { warned.push(args.join(" ")); });
+    const slow = "\\w*\\w?\\w?\\w*!";
+    assert.equal(patternProblem(slow), null, "accepted by the static check");
+    const db = freshDb();
+    seedMember(db, "m-ravi", "Ravi");
+    const g = createGroup(db, actor, "ZZ Group");
+    const cat = createCategory(db, actor, { groupId: g.id, name: "ZZ Eating" }).id;
+    const account = createAccount(db, actor, {
+      name: "ZZ Savings", kind: "budget", subtype: "savings", openingDate: "2026-01-01",
+    });
+    execute(db,
+      `INSERT INTO rules (id,name,stage,conditions_json,actions_json,enabled,proposed,created_at,created_by)
+       VALUES (?,?,?,?,?,1,0,?,?)`,
+      newId(), "ZZ Slow", "default",
+      JSON.stringify([{ field: "narration", op: "matches", value: slow }]),
+      JSON.stringify([{ type: "setCategory", categoryId: cat }]), nowIST(), "m-ravi");
+    const narration = "a".repeat(PATTERN_INPUT_LIMIT);
+    const records = Array.from({ length: 40 }, (_, i) => ({
+      rowNumber: i + 1, date: `2026-09-${String((i % 28) + 1).padStart(2, "0")}`, amount: -(100 + i), narration,
+      reference: null, raw: { date: "", amount: "", narration },
+    }));
+    const started = Date.now();
+    const outcome = ingest(db, actor, { accountId: account.id, source: "csv", adapter: "csv", records } as never);
+    const took = Date.now() - started;
+    assert.ok(took < 3_000, `took ${took} ms`);
+    assert.equal(listStaged(db).length, 40);
+    assert.ok(outcome.rulesCutShort >= 30, `left out on ${outcome.rulesCutShort} rows`);
+    assert.ok(warned.some((w) => /left out for the rest of this import/.test(w)), warned.join("\n"));
   });
 });
