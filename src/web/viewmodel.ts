@@ -15,7 +15,7 @@ import { Refusal } from "../core/refusal.ts";
 import { budgetsFor } from "../domain/budgets.ts";
 import { listCategories, firstBudgetMonth } from "../domain/budget.ts";
 import { hiddenTransactionSql, hiddenAccountSql } from "../domain/member-scope.ts";
-import { listStaged } from "../import/pipeline.ts";
+import { countStaged } from "../import/pipeline.ts";
 import { nextIncome, type NextIncome } from "../domain/schedules.ts";
 import {
   computeBudget, targetProgress, totalUnderfunded, computeBuffer, isFullyFunded,
@@ -343,7 +343,8 @@ export function reviewCount(db: DB, viewerMemberId: string | null, opts: { ai?: 
    * member's private statement lines and unfiled spending into everybody's
    * badge, and a badge that disagrees with the page it points at is B79 again.
    */
-  const staged = listStaged(db, { viewerMemberId }).length;
+  // IMPORT-3 · Counted, not loaded: this runs on every page the app renders.
+  const staged = countStaged(db, { viewerMemberId }).total;
   const hiddenTx = hiddenTransactionSql("t", viewerMemberId);
   const hiddenAccount = hiddenAccountSql("a", viewerMemberId);
 

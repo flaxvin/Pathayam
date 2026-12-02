@@ -111,7 +111,7 @@ import { parseBudgetApp, BUDGET_APP_NAMES, type BudgetAppParse } from "./import/
 import { importBudgetApp } from "./import/budget-app-import.ts";
 import {
   ingest, listStaged, approveStaged, approveStagedAsTransfer, rejectStaged, mergeStaged, undoBatch, listBatches, batchUndoDates,
-  importRowLimit,
+  countStaged, importRowLimit, REVIEW_PAGE_SIZE,
 } from "./import/pipeline.ts";
 import {
   householdBudgetId, budgetsFor, lastBudget, rememberBudget, ensurePersonalBudget, listBudgets, getBudget,
@@ -5658,11 +5658,23 @@ export function buildApp(deps: AppDeps): {
       }))
       .filter((c) => c.unfunded > 0);
 
+    /*
+     * IMPORT-3 · One page of imported rows at a time. All of them were
+     * rendered: 98,120 rows made a 257 MB page, for every member. A page past
+     * the end shows the last one, so a link left from before rows were
+     * approved still lands somewhere useful.
+     */
+    const stagedCounts = countStaged(db, { viewerMemberId: viewer(ctx) });
+    const stagedPages = Math.max(1, Math.ceil(stagedCounts.total / REVIEW_PAGE_SIZE));
+    const stagedPage = Math.min(reviewPageOf(ctx.query.get("page")) ?? 1, stagedPages);
+    const stagedOffset = (stagedPage - 1) * REVIEW_PAGE_SIZE;
+
     return render(
       ctx,
       "Review",
       renderReview({
-        staged: listStaged(db, { viewerMemberId: viewer(ctx) }),
+        staged: listStaged(db, { viewerMemberId: viewer(ctx), limit: REVIEW_PAGE_SIZE, offset: stagedOffset }),
+        stagedPage: { page: stagedPage, pages: stagedPages, offset: stagedOffset, ...stagedCounts },
         transferAccounts: listAccounts(db, { viewerMemberId: viewer(ctx) })
           .filter((acc) => !DERIVED_VALUE_SUBTYPES.has(acc.subtype))
           .map((acc) => ({ id: acc.id, name: acc.name })),
@@ -5821,11 +5833,22 @@ export function buildApp(deps: AppDeps): {
     return target ? new Map([[target.account_id, [target.date]]]) : new Map();
   }
 
+  /** IMPORT-3 · A page number of Review's imported rows, or null for anything else. */
+  function reviewPageOf(value: string | null | undefined): number | null {
+    return value && /^[1-9]\d{0,6}$/.test(value) ? Number(value) : null;
+  }
+
+  /** IMPORT-3 · Back to the page of Review the row was on. */
+  function reviewReturn(ctx: RequestContext): string {
+    const page = reviewPageOf(field(ctx.body, "page"));
+    return page && page > 1 ? `/review?page=${page}` : "/review";
+  }
+
   router.post("/review/approve", (ctx) => {
     const guard = confirmImportCheckpoints(
       ctx, auth(ctx),
       stagedCheckpointDates(requireVisibleStaged(ctx, requiredField(ctx.body, "staged_id")), false),
-      "/review/approve", "/review",
+      "/review/approve", reviewReturn(ctx),
     );
     if (guard) return guard;
     return mutate(ctx, (a) => {
@@ -5843,7 +5866,7 @@ export function buildApp(deps: AppDeps): {
           requireVisibleStaged(ctx, requiredField(ctx.body, "staged_id")), other.id,
         );
         return {
-          redirect: "/review",
+          redirect: reviewReturn(ctx),
           message: result.pairedWith
             ? `Recorded as a transfer with ${other.name}, matched with its own imported row.`
             : `Recorded as a transfer with ${other.name}.`,
@@ -5872,7 +5895,7 @@ export function buildApp(deps: AppDeps): {
       const proposals = learningEnabled(db) ? proposeCategoryRules(db, actorFor(a)) : [];
 
       return {
-        redirect: "/review",
+        redirect: reviewReturn(ctx),
         message:
           "Added to your ledger." +
           (proposals.length > 0
@@ -5886,7 +5909,7 @@ export function buildApp(deps: AppDeps): {
     mutate(ctx, (a) => {
       rejectStaged(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string),
         requireVisibleStaged(ctx, requiredField(ctx.body, "staged_id")));
-      return { redirect: "/review", message: "Dismissed." };
+      return { redirect: reviewReturn(ctx), message: "Dismissed." };
     }),
   );
 
@@ -5894,13 +5917,13 @@ export function buildApp(deps: AppDeps): {
     const guard = confirmImportCheckpoints(
       ctx, auth(ctx),
       stagedCheckpointDates(requireVisibleStaged(ctx, requiredField(ctx.body, "staged_id")), true),
-      "/review/merge", "/review",
+      "/review/merge", reviewReturn(ctx),
     );
     if (guard) return guard;
     return mutate(ctx, (a) => {
       mergeStaged(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string),
         requireVisibleStaged(ctx, requiredField(ctx.body, "staged_id")));
-      return { redirect: "/review", message: "Merged into the transaction you already had." };
+      return { redirect: reviewReturn(ctx), message: "Merged into the transaction you already had." };
     });
   });
 
