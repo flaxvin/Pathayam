@@ -24,7 +24,7 @@
  */
 
 import { notIncomeTransactionIds } from "./borrowed.ts";
-import { convertedPrincipalByTransaction } from "../engine/repository.ts";
+import { convertedPrincipalByTransaction, portfolioPurchaseTransactionIds } from "../engine/repository.ts";
 import type { DB } from "../db/db.ts";
 import { transact, queryAll, queryOne, execute } from "../db/db.ts";
 import { appendEvent, registerUndoHandler, type Actor } from "../core/events.ts";
@@ -143,6 +143,9 @@ export function monthCloseView(
   // purchase repays that purchase, already spent the month it was charged.
   // Only its interest is new spending.
   const repaid = convertedPrincipalByTransaction(db, from, to);
+  // ENGINE-P1 · A SIP paid through the portfolio is saving, not spending, as
+  // FIRE, Reports and the Overview read it.
+  const invested = portfolioPurchaseTransactionIds(db, from, to);
   let income = 0;
   let spending = 0;
   const byCategory = new Map<string, { name: string; amount: number }>();
@@ -156,6 +159,7 @@ export function monthCloseView(
       if (!borrowed.has(row.id)) income += row.amount;
       continue;
     }
+    if (invested.has(row.id)) continue;
     const spent = Math.max(0, -row.amount - (repaid.get(row.id) ?? 0));
     spending += spent;
 

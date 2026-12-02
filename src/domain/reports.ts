@@ -20,7 +20,7 @@ import {
   heldMoreThanMonths, type IsoDate, type MonthKey,
 } from "../core/dates.ts";
 import { csvCell } from "../core/csv.ts";
-import { SPENT_AMOUNT_SQL } from "../engine/repository.ts";
+import { SPENT_AMOUNT_SQL, PORTFOLIO_PURCHASE_IDS_SQL } from "../engine/repository.ts";
 
 export interface TransactionFilter {
   from?: IsoDate;
@@ -427,12 +427,13 @@ export function envelopeSpendByMonth(
   return queryAll<{ month: string; spent: number }>(
     db,
     `WITH categorised AS (
-       SELECT t.date AS date, t.category_id AS category_id, ${SPENT_AMOUNT_SQL} AS amount
+       SELECT t.id AS transaction_id, t.date AS date, t.category_id AS category_id,
+              ${SPENT_AMOUNT_SQL} AS amount
          FROM transactions t JOIN accounts a ON a.id = t.account_id
         WHERE t.deleted_at IS NULL AND t.is_split = 0 AND t.category_id IS NOT NULL
           AND t.date >= ? AND t.date <= ?${seen.sql}
        UNION ALL
-       SELECT t.date, s.category_id, s.amount
+       SELECT t.id, t.date, s.category_id, s.amount
          FROM transaction_splits s
          JOIN transactions t ON t.id = s.transaction_id
          JOIN accounts a ON a.id = t.account_id
@@ -443,6 +444,10 @@ export function envelopeSpendByMonth(
        FROM categorised c
        JOIN categories cat ON cat.id = c.category_id
       WHERE c.amount < 0 AND cat.payment_account_id IS NULL
+        -- ENGINE-P1 · A portfolio purchase (a SIP filed to an "Investments"
+        -- envelope) is saving, as envelopeSpendBetween already reads it for
+        -- FIRE and the buffer.
+        AND c.transaction_id NOT IN (${PORTFOLIO_PURCHASE_IDS_SQL})
         ${budgetId ? "AND cat.budget_id = ?" : ""}
       GROUP BY month ORDER BY month`,
     from, to, ...seen.params, from, to, ...seen.params, ...(budgetId ? [budgetId] : []),
