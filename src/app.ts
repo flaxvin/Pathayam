@@ -7315,7 +7315,8 @@ export function buildApp(deps: AppDeps): {
 
   /** UI-12 · Query rows plus one total per hidden source and month, newest first. */
   function withHiddenSources(rows: QueryRow[], filter: TransactionFilter): QueryRow[] {
-    const extra = hiddenSourceRows(db, filter);
+    // The filter names the viewer: filterFromQuery and /reports both set it.
+    const extra = hiddenSourceRows(db, { ...filter, viewerMemberId: filter.viewerMemberId });
     if (extra.length === 0) return rows;
     return [...rows, ...extra].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
   }
