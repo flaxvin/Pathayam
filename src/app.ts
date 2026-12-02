@@ -329,6 +329,7 @@ import {
   renderManualPrice, renderSplitForm, renderMergerForm, renderValuations, type CasReviewScheme,
 } from "./web/pages/portfolio.ts";
 import { WrongPassword } from "./import/cas.ts";
+import type { NpsSector } from "./domain/nps.ts";
 import { readStatementPdf, readCasPdf, readAisPdf, PdfBusy, PdfReadFailed, DEMO_PDF_UPLOADS_PER_IP, type PdfReadOptions } from "./import/pdf-read.ts";
 import { aisPassword } from "./import/ais.ts";
 import { checkAis, replaceAis, deleteAis } from "./domain/ais.ts";
@@ -9541,7 +9542,10 @@ export function buildApp(deps: AppDeps): {
     // handed to the parser, and never assigned to anything that outlives the
     // call — not the plan, not the stash, not the event log.
     const password = field(ctx.body, "password") ?? "";
-    const accountId = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id;
+    // CAS-NPS · Optional: a statement with only NPS and deposits needs no
+    // investment account, and its funds are simply not imported.
+    const chosenAccount = field(ctx.body, "account_id");
+    const accountId = chosenAccount ? requireVisibleAccount(ctx, chosenAccount).id : null;
 
     let statement;
     try {
@@ -9560,11 +9564,14 @@ export function buildApp(deps: AppDeps): {
       return error instanceof PdfBusy ? pdfBusy(page) : page;
     }
 
-    if (statement.schemes.length === 0) {
+    if (
+      statement.schemes.length === 0 && (statement.nps ?? []).length === 0 &&
+      (statement.deposits ?? []).length === 0 && (statement.notRead ?? []).length === 0
+    ) {
       return render(ctx, "Import a CAS", renderCasUpload({
         accounts: casDestinations(db, viewer(ctx)),
         error:
-          "That PDF opened, but no folios were found in it. If it is a CAS, " +
+          "That PDF opened, but no folios, NPS holding or bank deposits were found in it. If it is a CAS, " +
           "it may be a format this app has not seen — nothing was imported.",
       }));
     }
@@ -9580,6 +9587,9 @@ export function buildApp(deps: AppDeps): {
       unparsed: plan.unparsed,
       totals: plan.totals,
       token,
+      nps: plan.nps,
+      deposits: plan.deposits,
+      notRead: plan.notRead,
       schemes: plan.schemes.map((scheme, index): CasReviewScheme => ({
         index,
         name: scheme.scheme.name,
@@ -9621,12 +9631,24 @@ export function buildApp(deps: AppDeps): {
       }
 
       const chosen = fieldList(ctx.body, "scheme").map(Number).filter(Number.isInteger);
-      if (chosen.length === 0) {
+      // CAS-NPS / CAS-DEP · The NPS holdings and deposits ticked, and the choices beside them.
+      const nps = fieldList(ctx.body, "nps").map(Number).filter(Number.isInteger);
+      const deposits = fieldList(ctx.body, "deposit").map(Number).filter(Number.isInteger);
+      if (chosen.length === 0 && nps.length === 0 && deposits.length === 0) {
         return { redirect: "/portfolio", message: "Nothing was ticked, so nothing was imported." };
+      }
+      const npsTarget: Record<number, string> = {};
+      const npsSector: Record<number, NpsSector> = {};
+      for (const index of nps) {
+        const target = field(ctx.body, `nps_target_${index}`);
+        if (target) npsTarget[index] = target;
+        const sector = field(ctx.body, `nps_sector_${index}`);
+        if (sector === "government" || sector === "non-government") npsSector[index] = sector;
       }
 
       const result = applyCasPlan(
         db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), plan, chosen,
+        { nps, deposits, npsTarget, npsSector },
       );
       takePlan(token, a.member.id);
 
@@ -9639,6 +9661,15 @@ export function buildApp(deps: AppDeps): {
       }
       if (result.instruments > 0) {
         parts.push(`${result.instruments} new ${result.instruments === 1 ? "scheme" : "schemes"}`);
+      }
+      if (result.npsSchemes) {
+        parts.push(`${result.npsSchemes} NPS ${result.npsSchemes === 1 ? "scheme" : "schemes"}`);
+      }
+      if (result.depositsAdded) {
+        parts.push(`${result.depositsAdded} new ${result.depositsAdded === 1 ? "deposit" : "deposits"}`);
+      }
+      if (result.depositsRevalued) {
+        parts.push(`${result.depositsRevalued} ${result.depositsRevalued === 1 ? "deposit" : "deposits"} revalued`);
       }
 
       return {
