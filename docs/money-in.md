@@ -68,6 +68,10 @@ crore on one or two rupee digits written against it (`3Cr`, `1.25Cr`), and
 refused in between (`450Cr`, `3 Cr`), because reading either way wrongly is
 an error of 10^7.
 
+One transaction typed on Add, the edit form or a transfer can be at most ₹100
+crore. Anything above that is refused as a slip of the finger rather than
+filed.
+
 ### Reading a date
 
 CSV cells, PDF rows, alerts and typed dates all end in one calendar check
