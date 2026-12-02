@@ -20,6 +20,8 @@ public surface: a change that breaks one of them is a major version.
   A fund chosen from the scheme search is classed equity or debt from AMFI's
   scheme category, so the Tax page's harvest card counts it straight away;
   hybrid and index funds still wait to be classified.
+  Review no longer offers a bank's ATM withdrawal as the twin of a transfer
+  you typed to a deposit, and a transfer it does offer is named as one.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
