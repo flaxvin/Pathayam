@@ -3,8 +3,9 @@
 # The demo is the `demo` stage of the Dockerfile: a seeded SQLite database baked
 # into the image, in DEMO_MODE, with no sign-in. Every visitor shares one
 # machine and one database, and a restart resets it to the image's copy — so
-# nothing a visitor types outlives the instance and there is no reseed job to
-# forget.
+# nothing a visitor types outlives the instance. The first boot in a new IST
+# month seeds the copy again (src/demo-boot.ts), so the demo never opens on a
+# month that has already ended, however long since the last deploy.
 #
 #   fly deploy            # from here
 #   .github/workflows/fly.yml deploys the same thing on every push to main.
@@ -82,7 +83,9 @@ primary_region = 'iad'
     path = '/healthz'
     interval = '30s'
     timeout = '5s'
-    grace_period = '10s'
+    # LIVE-1 · The first boot of a month seeds the demo again before the app
+    # listens, about twenty seconds measured (thirty-odd on a slow CPU).
+    grace_period = '60s'
 
 # Memory, measured rather than guessed: under a burst of concurrent report
 # renders Node peaked at 125 MB resident. A Firecracker VM has no swap, so

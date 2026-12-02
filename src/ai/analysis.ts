@@ -774,7 +774,9 @@ export function aiPortfolio(db: DB, viewerMemberId: string, _args: Record<string
       invested: inr(invested),
       market_value: inr(value),
       unrealised_gain: inr(value - invested),
+      // UI-6 · Null until the money has been in a year; held_since says from when.
       portfolio_xirr_pct: round(data.portfolioXirr, 2),
+      held_since: data.portfolioSince,
       hand_valued_assets: inr(data.manualAssets.reduce((s, a) => s + a.value, 0)),
     },
     holdings: data.rows.map(({ view: v, accountName: acct }) => ({
@@ -798,6 +800,7 @@ export function aiPortfolio(db: DB, viewerMemberId: string, _args: Record<string
       unrealised_gain: inr(v.unrealisedGain),
       absolute_return_pct: round(v.absoluteReturn, 2),
       xirr_pct: round(v.xirr, 2),
+      held_since: v.heldSince,
       realised_gain: inr(v.realisedGain),
       dividends: inr(v.dividends),
     })),

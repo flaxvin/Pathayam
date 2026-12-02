@@ -64,6 +64,42 @@ public surface: a change that breaks one of them is a major version.
   each import, a slow one is left out for the rest of that import, and the
   import says how many rows went to Review without it.
 
+- **The demo keeps up with the calendar.** The public demo restored the
+  database baked into it at its last deploy, so a month later it opened on an
+  empty month with a negative Ready to Assign and the previous month asking to
+  be closed. On the first start in a new month it now seeds itself again and
+  keeps that copy for the rest of the month.
+
+- **Spending from another member's private account adds up.** When a member
+  pays for the household from their own private account and files it to a
+  household envelope, the budget counted it but Explain, Reports, Query and the
+  Overview's "Spent this month" did not, so Personal read ₹6,010 spent on the
+  budget and ₹2,400 everywhere else. Each now shows one unnamed line per source,
+  such as "₹3,610 spent from another member's private account", with no payee,
+  account or day, so the figures reconcile and the account stays private.
+
+- **No XIRR on a portfolio under a year old.** A portfolio four days old
+  showed "XIRR -85.13%" for a dip of 1.5%, because XIRR stretches a few days'
+  movement into a year's. Until the money has been in for a year, Portfolio and
+  each holding show the return since the first purchase instead, and XIRR takes
+  over from the anniversary.
+
+- **Smaller fixes from the 01-12 review.** An account saved without a name
+  now says "Give the account a name." rather than naming the form field. One
+  transaction above ₹100 crore, on Add, the edit form or a transfer, is
+  refused as the slip it almost certainly is, rather than filed and shown as
+  an envelope over by lakhs of crores.
+  "Private to me" on a new loan, asset, family arrangement or policy, with
+  "Whose is it" left at jointly, makes it yours instead of asking "Private to
+  whom?".
+  A transfer's bank charge starts on "Choose…" for its envelope instead of
+  the first one in the list, so an ATM fee no longer lands in Rent.
+  A fund chosen from the scheme search is classed equity or debt from AMFI's
+  scheme category, so the Tax page's harvest card counts it straight away;
+  hybrid and index funds still wait to be classified.
+  Review no longer offers a bank's ATM withdrawal as the twin of a transfer
+  you typed to a deposit, and a transfer it does offer is named as one.
+
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
   ledger than they needed: the payments made to each card, the claim raised by
