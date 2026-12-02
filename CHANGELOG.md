@@ -7,6 +7,21 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Tax year 2026-27, Sovereign Gold Bonds and buybacks.** The Tax page, the AI
+  tool and the gains report now call the year from 01-04-2026 "Tax year
+  2026-27", as the Income-tax Act, 2025 does, and keep "FY 2025-26 (AY
+  2026-27)" for the year before. From TY 2026-27 each section shows its new
+  number beside the old, such as "80C (s123)" and "87A (s156)", and Form 16 and
+  26AS read "Form 130 (was Form 16)" and "Form 168 (was 26AS)"; every number was
+  checked on the department's own pages, and the few that could not be are shown
+  as before. A gold holding can be marked as a Sovereign Gold Bond bought at
+  issue or on the exchange (migration 0078): only one bought at issue and
+  redeemed at maturity is exempt, as Budget 2026 has it, and anything else is
+  taxed as a listed security. A share's sale can be marked a buyback, and is
+  taxed by its date: a capital gain from 01-04-2026, a dividend with the cost as
+  a loss from 01-10-2024 to 31-03-2026. For FY 2025-26 the page adds a careful
+  one-line hint when ITR-1 may fit.
+
 - **The tax estimate treats AIS income as the Act does (#33).** With an AIS
   imported for the year, the saved gross income is split into salary (at least
   the AIS's salary, and anything typed above the AIS's figures) and the AIS's
