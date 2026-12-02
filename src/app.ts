@@ -54,7 +54,7 @@ import {
   saveClient, clearClient, clientView, clientForConnect, clientForConnection, canSaveClients, HOUSEHOLD,
 } from "./gmail/clients.ts";
 import { fetchGmail } from "./gmail/fetch.ts";
-import { GoogleUnreachable } from "./gmail/client.ts";
+import { GoogleUnreachable, mailboxAddress } from "./gmail/client.ts";
 import { withIdempotency, IdempotencyConflict } from "./core/idempotency.ts";
 import { parseAmount, evaluateAmountExpression, formatPaise, type Paise } from "./core/money.ts";
 import {
@@ -9156,8 +9156,15 @@ export function buildApp(deps: AppDeps): {
       code, codeVerifier: pending.verifier, fetchImpl: deps.fetchImpl,
     }));
 
+    // Import P4 · Name the mailbox Google granted, which can be another
+    // account than the one the member signs in with. The member's own address
+    // only when Gmail will not say.
+    const mailbox = await googleSaidNo(() => mailboxAddress({
+      accessToken: tokens.accessToken, fetchImpl: deps.fetchImpl,
+    }));
+
     saveConnection(db, actorFor(a), {
-      email: a.member.email, refreshToken: tokens.refreshToken, scope: tokens.scope,
+      email: mailbox ?? a.member.email, refreshToken: tokens.refreshToken, scope: tokens.scope,
       // Null marks the deployment's own client, as connections before GMAIL-BYO.
       clientId: client.source === "deployment" ? null : client.clientId,
     }, config.secretsKey);

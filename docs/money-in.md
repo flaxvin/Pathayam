@@ -263,7 +263,9 @@ again. A mapping that reads no transaction at all is not remembered.
 ## Gmail
 
 Opt-in, separate from sign-in, scope `gmail.readonly`. Granted from Settings and
-revocable there.
+revocable there. Settings names the mailbox Google actually granted, which
+can be a different Google account from the one you sign in with; only if Gmail
+will not say does it show your sign-in address instead.
 
 `STATEMENT_SENDERS` maps sender addresses to banks; only recognised senders are
 read. Attachments are passed to the PDF path; alert bodies to the email-alert
