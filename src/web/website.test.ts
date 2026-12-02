@@ -89,3 +89,54 @@ describe("every page loads its stylesheets without a second round trip", () => {
     }
   });
 });
+
+describe("every page carries its own link preview", () => {
+  const pages = readdirSync("website").filter((f) => f.endsWith(".html"));
+  const SITE = "https://pathayam.app";
+  function meta(html: string, attr: "property" | "name", key: string): string | undefined {
+    return html.match(new RegExp(`<meta ${attr}="${key}" content="([^"]*)">`))?.[1];
+  }
+
+  test("a title naming the page and Pathayam", () => {
+    for (const name of pages) {
+      const title = page(name).match(/<title>([^<]+)<\/title>/)?.[1] ?? "";
+      assert.match(title, /Pathayam/, `${name}: "${title}"`);
+      assert.match(title, / · /, `${name}: "${title}" names only one thing`);
+    }
+  });
+
+  test("one canonical link, at the address the sitemap gives it", () => {
+    const sitemap = readFileSync("website/sitemap.xml", "utf8");
+    for (const name of pages) {
+      const html = page(name);
+      const canon = [...html.matchAll(/<link rel="canonical" href="([^"]+)">/g)].map((m) => m[1]);
+      const url = name === "index.html" ? `${SITE}/` : `${SITE}/${name}`;
+      assert.deepEqual(canon, [url], name);
+      assert.ok(sitemap.includes(`<loc>${url}</loc>`), `${name}: canonical not in the sitemap`);
+    }
+  });
+
+  test("Open Graph and Twitter tags that agree with the page", () => {
+    for (const name of pages) {
+      const html = page(name);
+      const title = html.match(/<title>([^<]+)<\/title>/)![1];
+      const desc = meta(html, "name", "description");
+      const url = name === "index.html" ? `${SITE}/` : `${SITE}/${name}`;
+      assert.equal(meta(html, "property", "og:title"), title, name);
+      assert.equal(meta(html, "property", "og:description"), desc, name);
+      assert.equal(meta(html, "property", "og:url"), url, name);
+      assert.equal(meta(html, "property", "og:image"), `${SITE}/img/og.png`, name);
+      assert.ok(meta(html, "property", "og:image:alt"), `${name}: og:image without alt text`);
+      assert.equal(meta(html, "name", "twitter:card"), "summary_large_image", name);
+      assert.equal(meta(html, "name", "twitter:title"), title, name);
+      assert.equal(meta(html, "name", "twitter:image"), `${SITE}/img/og.png`, name);
+    }
+  });
+
+  test("and the image is a 1200 by 630 PNG that ships with the site", () => {
+    const png = readFileSync("website/img/og.png");
+    assert.equal(png.subarray(1, 4).toString("latin1"), "PNG");
+    assert.equal(png.readUInt32BE(16), 1200);
+    assert.equal(png.readUInt32BE(20), 630);
+  });
+});
