@@ -368,7 +368,7 @@ import {
 import { searchSchemes } from "./portfolio/providers.ts";
 import { refreshPrices, MANUAL_REFRESH, manualRefreshTooSoon, DEMO_REFRESH_NOTICE, isinChangeFor } from "./portfolio/refresh.ts";
 import { handleMcp } from "./ai/mcp.ts";
-import { buildTools, MCP_INSTRUCTIONS, writeInstructions } from "./ai/tools.ts";
+import { buildTools, MCP_INSTRUCTIONS, MCP_CURRENCY_NOTE, writeInstructions } from "./ai/tools.ts";
 import {
   isWriteTool, aiIdempotencyKey, pendingSuggestions, approveSuggestion, rejectSuggestion,
   pruneSuggestions, type AiWriteContext,
@@ -11224,7 +11224,8 @@ export function buildApp(deps: AppDeps): {
       {
         server: {
           name: "pathayam", title: "Pathayam", version: VERSION,
-          instructions: write ? writeInstructions(write.mode) : MCP_INSTRUCTIONS,
+          instructions: (write ? writeInstructions(write.mode) : MCP_INSTRUCTIONS)
+            + (config.features.multiCurrency ? MCP_CURRENCY_NOTE : ""),
         },
         tools: buildTools(db, a.member.id, { features: config.features }, write),
         transformResult: tokenRedacts(token) ? redactValue : undefined,
