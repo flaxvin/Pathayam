@@ -118,6 +118,10 @@ const FORBIDDEN_PREFIXES = [
    * have nothing to give a bearer anyway — they take codes, not tokens.
    */
   "/oauth",
+  // DPDP · Accepting the privacy notice, withdrawing consent and asking for
+  // erasure are the person's own decisions, made in a browser.
+  "/privacy/notice",
+  "/settings/privacy",
 ];
 
 /*
