@@ -30,8 +30,10 @@ import { decryptDocument, isEncrypted, WrongPassword } from "../pdf/decrypt.ts";
 import { extractText } from "../pdf/text.ts";
 import { calendarDate, type IsoDate } from "../core/dates.ts";
 import type { Paise } from "../core/money.ts";
+import { takeCasSections, type CasNpsAccount, type CasDeposit, type CasNotRead } from "./cas-sections.ts";
 
 export { WrongPassword };
+export type { CasNpsAccount, CasNpsScheme, CasDeposit, CasNotRead } from "./cas-sections.ts";
 
 /** One transaction row from the statement. */
 export interface CasRow {
@@ -72,6 +74,12 @@ export interface CasStatement {
   schemes: CasScheme[];
   /** IL3: lines inside a scheme block that looked like rows but did not parse. */
   unparsed: string[];
+  /** CAS-NPS · The NPS holding, one entry per PRAN. Absent on a statement built by hand. */
+  nps?: CasNpsAccount[];
+  /** CAS-DEP · Bank deposit accounts, when the depository includes them. */
+  deposits?: CasDeposit[];
+  /** CAS-NPS / CAS-DEP · Lines in those sections that could not be read, and why. */
+  notRead?: CasNotRead[];
 }
 
 const MONTHS: Record<string, string> = {
@@ -201,7 +209,9 @@ export function parseCasPdf(bytes: Uint8Array, password: string): CasStatement {
  * household that can only get a text export still has a route in.
  */
 export function parseCasText(text: string): CasStatement {
-  const { schemes: demat, rest } = takeDematHoldings(text.split("\n").map((l) => l.trimEnd()));
+  // NPS and deposits first: an NPS table shares the demat table's heading.
+  const sections = takeCasSections(text.split("\n").map((l) => l.trimEnd()));
+  const { schemes: demat, rest } = takeDematHoldings(sections.rest);
   const lines = rest;
   const schemes: CasScheme[] = [...demat];
   const unparsed: string[] = [];
@@ -333,7 +343,7 @@ export function parseCasText(text: string): CasStatement {
   }
 
   close();
-  return { period, schemes, unparsed };
+  return { period, schemes, unparsed, nps: sections.nps, deposits: sections.deposits, notRead: sections.notRead };
 }
 
 /**
