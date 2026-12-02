@@ -6,6 +6,7 @@
  * Sections appear in the priority order given there.
  */
 
+import { isEpfoCredit } from "../../import/epfo.ts";
 import { html, raw, when, type SafeHtml } from "../../http/html.ts";
 import { formatPaise, type Paise } from "../../core/money.ts";
 import { formatDate, type IsoDate } from "../../core/dates.ts";
@@ -159,9 +160,10 @@ function renderStagedRow(
           ${when(row.duplicate_reason, () => html`
             <p class="notice notice-warning" style="margin:.5rem 0 0">${row.duplicate_reason}</p>
           `)}
-          ${when(transferTo, () => html`
-            <span class="chip chip-info">a transfer in the file it came from</span>
-          `)}
+          ${when(transferTo, () => isEpfoCredit(row.raw_narration, row.amount)
+            // RATES-4 · Proposed by the importer, not the file: say why.
+            ? html`<span class="chip chip-info" data-epfo>from EPFO: proposed as money out of your EPF, not income</span>`
+            : html`<span class="chip chip-info">a transfer in the file it came from</span>`)}
           ${when(splits, () => html`
             <ul class="faint" style="margin:.4rem 0 0;padding-left:1.1rem">
               ${splits!.map((l) => html`
