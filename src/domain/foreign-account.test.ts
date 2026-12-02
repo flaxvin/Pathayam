@@ -181,3 +181,48 @@ test("FX-4 · re-splitting a foreign row in dollars keeps its rupee total", () =
   assert.equal(getTransaction(db, t.id)!.amount, -841_20);
   assert.deepEqual(identityProblems(db, "2026-12"), []);
 });
+
+describe("FX-5 · balances in two currencies, reconciling, revaluing", () => {
+  test("the bank's balance and the budget's are both kept, and reconciling uses the bank's", async () => {
+    const { nativeBalances } = await import("./fx.ts");
+    const { reconcile, clearedBalanceAsOf } = await import("./reconciliation.ts");
+    const { db, usd, food } = household();
+    createTransaction(db, actor, { accountId: usd.id, amount: -12_34, date: "2026-11-15", categoryId: food.id, cleared: true });
+    assert.equal(nativeBalances(db).get(usd.id)!.working, 987_66);
+    assert.equal(clearedBalanceAsOf(db, usd.id, "2026-11-30"), 987_66);
+    // The bank says $980: a $7.66 adjustment, converted at the day's rate.
+    const result = reconcile(db, actor, { accountId: usd.id, bankBalance: 980_00, asOf: "2026-11-30", allowAdjustment: true });
+    assert.equal(result.status, "reconciled");
+    assert.equal(nativeBalances(db).get(usd.id)!.working, 980_00);
+    assert.deepEqual(identityProblems(db, "2026-12"), []);
+  });
+
+  test("revaluing settles the exchange-rate difference into Ready to Assign, exactly", async () => {
+    const { fxPosition, revalueAccount } = await import("./revalue.ts");
+    const { rtaOf } = await import("../engine/identity.test-data.ts");
+    const { db, usd } = household();
+    const before = fxPosition(db, getAccount(db, usd.id)!, "2026-12-02")!;
+    assert.equal(before.book, 84_120_00);
+    assert.equal(before.value, 85_000_00);
+    assert.equal(before.difference, 880_00);
+    const rta = rtaOf(db, "2026-12");
+    const t = revalueAccount(db, actor, usd.id, { date: "2026-12-02" });
+    assert.equal(t.native_amount, 0);
+    assert.equal(t.amount, 880_00);
+    assert.equal(rtaOf(db, "2026-12"), rta + 880_00);
+    assert.equal(fxPosition(db, getAccount(db, usd.id)!, "2026-12-02")!.difference, 0);
+    assert.throws(() => revalueAccount(db, actor, usd.id, { date: "2026-12-02" }), /already at that rate/);
+    assert.deepEqual(identityProblems(db, "2026-12"), []);
+  });
+
+  test("an account at nil in dollars with a rupee remainder must be revalued to close", async () => {
+    const { closeAccount } = await import("./accounts.ts");
+    const { revalueAccount } = await import("./revalue.ts");
+    const { db, bank, usd } = household();
+    createTransfer(db, actor, { fromAccountId: usd.id, toAccountId: bank.id, fromAmount: 1_000_00, amount: 85_000_00, date: "2026-12-01" });
+    assert.throws(() => closeAccount(db, actor, usd.id), /Revalue it/);
+    revalueAccount(db, actor, usd.id, { date: "2026-12-02" });
+    closeAccount(db, actor, usd.id);
+    assert.deepEqual(identityProblems(db, "2026-12"), []);
+  });
+});

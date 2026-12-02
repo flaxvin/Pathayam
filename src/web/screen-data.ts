@@ -50,6 +50,7 @@ import { homeLoanInterestFor } from "../domain/home-loan-interest.ts";
 import { capitalGainsTaxFor, type GainsTax } from "../domain/capital-gains-tax.ts";
 import { ltcgHarvestHint, type HarvestHint } from "../domain/ltcg-harvest.ts";
 import { accountBalances, creditOutstanding } from "../engine/repository.ts";
+import { fxPosition } from "../domain/revalue.ts";
 import { cardFunding } from "../engine/engine.ts";
 import { xirr } from "../portfolio/holdings.ts";
 import { buildBudgetView } from "./viewmodel.ts";
@@ -140,6 +141,8 @@ export function accountRows(
         holderName: account.holder_member_id ? memberNames.get(account.holder_member_id) ?? null : null,
         balances: balances.get(account.id)!,
         derived: derivedWorth(db, account, viewerMemberId),
+        // FX · A foreign account shows the bank's figure, with the budget's beside it.
+        fx: fxPosition(db, account),
         // DEPOSITS · A deposit with terms is worth what they say, as on net worth.
         deposit: getDepositTerms(db, account.id)
           ? (() => {

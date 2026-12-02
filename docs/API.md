@@ -584,7 +584,7 @@ only (out of a token's reach).
 | Method | Path | Token | Purpose |
 |---|---|---|---|
 | GET | `/accounts` | R | All accounts and balances. |
-| GET/POST | `/accounts/new` | R/W | Create an account. |
+| GET/POST | `/accounts/new` | R/W | Create an account. With `FEATURE_MULTI_CURRENCY` on it also takes `currency` (the account's own; default its budget's) and `opening_rate` (blank uses the stored rate for the opening date); the opening balance is then in that currency. Off, any `currency` but the base is a 400. |
 | GET | `/accounts/:id` | R | One account's register. |
 | POST | `/accounts/:id/edit` · `/accounts/:id/close` · `/accounts/:id/reopen` | W | Rename, close (never delete) and reopen an account. |
 | POST | `/accounts/:id/deposit` | W | Set or change a deposit's terms (`deposit_kind` `fd`/`rd`/`ppf`/`epf`/`other`, `deposit_principal`, `deposit_instalment`, `deposit_rate` as a percentage, `deposit_compounding`, `deposit_start_date`, `deposit_maturity_date`, `deposit_payout` `cumulative`/`periodic`). A fixed deposit, recurring deposit or other-asset tracking account only. `/accounts/new` takes the same fields. |
@@ -594,10 +594,11 @@ only (out of a token's reach).
 | POST | `/accounts/:id/cards` | W | Add a card to the account (`label`, optional `last4` and `holder_member_id`). |
 | POST | `/accounts/:id/cards/:cardId/close` | W | Close an add-on card. |
 | GET | `/cards` | R | Every credit card in due-date order, with what is unfunded. |
-| GET/POST | `/accounts/:id/reconcile` | R/W | Reconcile to a statement balance. |
-| GET/POST | `/add` | R/W | Create a transaction, with its envelope lines (`split_category_N` / `split_amount_N`; the first carries no amount and takes the remainder). |
+| GET/POST | `/accounts/:id/reconcile` | R/W | Reconcile to a statement balance. An account in another currency than its budget's is reconciled in its own currency. |
+| POST | `/accounts/:id/revalue` | W | Settle a foreign account's exchange-rate difference into Ready to Assign, at `rate` or the stored rate for today. Only with `FEATURE_MULTI_CURRENCY` on; 404 otherwise. |
+| GET/POST | `/add` | R/W | Create a transaction, with its envelope lines (`split_category_N` / `split_amount_N`; the first carries no amount and takes the remainder). In an account in another currency than its budget's, the amounts are in the account's currency, and `fx_rate` or `budget_amount` may be given (else the stored rate for the date). Either field is a 400 with `FEATURE_MULTI_CURRENCY` off. |
 | GET | `/transfer` | R | The transfer form. Accounts whose value is derived (loans, family loans) are not offered. |
-| POST | `/transfer` | W | Transfer between accounts. |
+| POST | `/transfer` | W | Transfer between accounts. `amount` is what arrived, in the destination's currency; between accounts in two currencies `from_amount` (what left, in the source's) is required and the rate is implied. `from_amount` is a 400 with `FEATURE_MULTI_CURRENCY` off. |
 | GET | `/transaction/:id` | R | Transaction detail, splits, history. |
 | POST | `/transaction/:id` | W | Edit a transaction, including its envelope lines (same fields as `/add`). A legacy `category_id` is still read when no lines are sent; an *empty* one on an already-split transaction means "not mentioned", not "file it nowhere". **Partial edits:** a field you do not send keeps its stored value (`amount`, `direction`, `date`, `payee`, `memo`, `tags`, `owner_member_id`, the envelope lines, `cleared` and `reimbursable`), so `date=07-09-2026` alone moves only the date. A field you *do* send is applied: an empty `memo` clears it, an empty `payee` removes it, an empty `tags` removes them all, an empty `owner_member_id` makes it the household's; a blank `amount` is refused and a blank `date` keeps the old one. For the two flags, `cleared=1` / `reimbursable=1` sets and any other value (e.g. `0`) unsets. The web form also sends `cleared_present=1` and `reimbursable_present=1`, because an unticked checkbox sends nothing: a marker with no flag means "unticked", no marker and no flag means "not mentioned". |
 | POST | `/transaction/:id/delete` | W | Delete (undoable). |

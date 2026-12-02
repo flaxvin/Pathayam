@@ -616,6 +616,34 @@ function refuseUnlessNil(db: DB, account: Account): void {
         WHERE account_id = ? AND deleted_at IS NULL`,
       account.id,
     )?.total ?? 0);
+    /*
+     * FX · A foreign account can reach nil in its own currency and still carry
+     * a budget figure: the money left at a different rate from the one it came
+     * in at. That remainder is an exchange-rate gain or loss, and Revalue puts
+     * it where it belongs before the account can close.
+     */
+    const native = account.opening_balance_native !== null && account.opening_balance_native !== undefined
+      || queryOne(db, `SELECT 1 FROM transactions WHERE account_id = ? AND native_amount IS NOT NULL LIMIT 1`, account.id)
+      ? (account.opening_balance_native ?? account.opening_balance) + (queryOne<{ total: number }>(
+        db,
+        `SELECT COALESCE(SUM(COALESCE(native_amount, amount)), 0) AS total FROM transactions
+          WHERE account_id = ? AND deleted_at IS NULL`,
+        account.id,
+      )?.total ?? 0)
+      : null;
+    if (native !== null && native !== 0) {
+      throw new Refusal(
+        `${account.name} still holds ${formatIn(native, account.currency)}. Move it to another ` +
+        "account first — then close this one.",
+      );
+    }
+    if (native === 0 && balance !== 0) {
+      throw new Refusal(
+        `${account.name} is at nil in ${account.currency}, but its budget figure is still ` +
+        `${formatIn(balance, budgetCurrency(db, account.budget_id))}: the exchange-rate difference on ` +
+        "the money that passed through it. Revalue it at today's rate first, then close it.",
+      );
+    }
     if (balance !== 0) {
       throw new Refusal(
         balance > 0

@@ -114,3 +114,59 @@ export function currenciesInUse(
     base,
   ).map((r) => r.currency);
 }
+
+export interface NativeBalance {
+  accountId: string;
+  currency: string;
+  ledgerCurrency: string;
+  /** In the account's own currency, as its bank shows it. */
+  cleared: number;
+  uncleared: number;
+  working: number;
+}
+
+/**
+ * FX · Every foreign account's balance in its own currency: the opening
+ * balance as the bank had it plus every transaction's bank figure. Empty when
+ * no account is foreign, which is every household with the module off.
+ * Read live, never from the rollup: the rollup sums budget figures.
+ */
+export function nativeBalances(db: DB, asOf?: IsoDate): Map<string, NativeBalance> {
+  const out = new Map<string, NativeBalance>();
+  let foreign: { id: string; currency: string; ledger: string; opening: number; opening_date: string }[];
+  try {
+    foreign = queryAll(
+      db,
+      `SELECT a.id, a.currency, b.currency AS ledger, a.opening_date,
+              COALESCE(a.opening_balance_native, a.opening_balance) AS opening
+         FROM accounts a JOIN budgets b ON b.id = a.budget_id
+        WHERE a.kind <> 'tracking' AND a.currency <> b.currency`,
+    );
+  } catch (err) {
+    if (/no such column/.test(String(err))) return out;
+    throw err;
+  }
+  for (const a of foreign) {
+    const opening = asOf && a.opening_date > asOf ? 0 : a.opening;
+    out.set(a.id, {
+      accountId: a.id, currency: a.currency, ledgerCurrency: a.ledger,
+      cleared: opening, uncleared: 0, working: opening,
+    });
+  }
+  if (out.size === 0) return out;
+  const ids = [...out.keys()];
+  for (const r of queryAll<{ account_id: string; cleared: number; amount: number }>(
+    db,
+    `SELECT account_id, cleared, SUM(COALESCE(native_amount, amount)) AS amount
+       FROM transactions
+      WHERE deleted_at IS NULL AND account_id IN (${ids.map(() => "?").join(",")})
+        ${asOf ? "AND date <= ?" : ""}
+      GROUP BY account_id, cleared`,
+    ...ids, ...(asOf ? [asOf] : []),
+  )) {
+    const entry = out.get(r.account_id)!;
+    if (r.cleared) entry.cleared += r.amount; else entry.uncleared += r.amount;
+    entry.working += r.amount;
+  }
+  return out;
+}
