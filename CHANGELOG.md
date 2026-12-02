@@ -22,7 +22,10 @@ public surface: a change that breaks one of them is a major version.
   years of the spending average fell from 266 ms to 174 ms. Your own data
   download (`/export.json`) is now written out a row at a time instead of being
   built as one long piece of text first. The file is the same, byte for byte,
-  and the server needs about 200 MB less to send a 65 MB export.
+  and the server needs about 200 MB less to send a 65 MB export. The
+  Categories page no longer lists every envelope inside each envelope's row
+  for merging; **Merge…** opens a page with the one list instead. With 158
+  envelopes the page was 2 MB, and is now about 630 KB.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
