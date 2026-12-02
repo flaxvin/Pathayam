@@ -8,6 +8,7 @@
  * - an idempotency key on every mutation (R36.1, N20)
  */
 
+import { prettyJsonChunks, batched } from "./core/json-stream.ts";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { DB } from "./db/db.ts";
 import { queryAll, queryOne, execute, newId , transact } from "./db/db.ts";
@@ -203,7 +204,7 @@ import {
   LEGACY_GOAL_GROUP, getGoal,
 } from "./domain/goals.ts";
 import {
-  renderMore, renderPayees, renderRules, conditionValueText, renderCategories, renderFirstRun,
+  renderMore, renderPayees, renderRules, conditionValueText, renderCategories, renderCategoryMerge, renderFirstRun,
   renderTokens,
   type PayeeRow, type RuleRow,
 } from "./web/pages/manage.ts";
@@ -8347,31 +8348,55 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /** The Categories grid of one budget, as this viewer may see it. */
+  function categoryGrid(ctx: RequestContext, budgetId: string) {
+    const view = buildBudgetView(db, undefined, budgetId, viewer(ctx));
+    return listGroups(db, budgetId).map((g) => ({
+      id: g.id,
+      name: g.name,
+      kind: g.kind,
+      categories: [...view.categories.values()]
+        .filter((c) => c.groupId === g.id)
+        .map((c) => {
+          const t = c.isPaymentCategory ? null : getTarget(db, c.id);
+          return {
+            id: c.id, name: c.name, hidden: c.hidden,
+            balance: c.state.balance, isPayment: c.isPaymentCategory,
+            target: t ? { amount: t.amount ?? 0, date: t.target_date, type: t.type } : null,
+          };
+        }),
+    }));
+  }
+
   router.get("/categories", (ctx) => {
     const budgetId = budgetParam(ctx);
-    const view = buildBudgetView(db, undefined, budgetId, viewer(ctx));
     const budget = getBudget(db, budgetId);
     return render(
       ctx, "Categories",
       renderCategories(
-        listGroups(db, budgetId).map((g) => ({
-          id: g.id,
-          name: g.name,
-          kind: g.kind,
-          categories: [...view.categories.values()]
-            .filter((c) => c.groupId === g.id)
-            .map((c) => {
-              const t = c.isPaymentCategory ? null : getTarget(db, c.id);
-              return {
-                id: c.id, name: c.name, hidden: c.hidden,
-                balance: c.state.balance, isPayment: c.isPaymentCategory,
-                target: t ? { amount: t.amount ?? 0, date: t.target_date, type: t.type } : null,
-              };
-            }),
-        })),
+        categoryGrid(ctx, budgetId),
         budget ? { id: budget.id, name: budget.name, kind: budget.kind } : undefined,
       ),
     );
+  });
+
+  // td-12-01 nit · The merge list, once, rather than on every row of Categories.
+  router.get("/categories/:id/merge", (ctx) => {
+    const id = requireVisibleCategory(ctx, ctx.params.id!)!;
+    const own = getCategory(db, id)!;
+    const groups = categoryGrid(ctx, own.budget_id ?? householdBudgetId(db));
+    const group = groups.find((g) => g.categories.some((c) => c.id === id));
+    const category = group?.categories.find((c) => c.id === id);
+    if (!group || !category) throw new NotFound("That envelope does not exist.");
+    if (category.isPayment || group.kind !== "normal") {
+      throw new Refusal("This envelope is managed by the app, so it can't be merged.");
+    }
+    return render(ctx, `Merge ${category.name}`, renderCategoryMerge({
+      category,
+      targets: groups.flatMap((g) => g.categories
+        .filter((c) => c.id !== id && !c.isPayment)
+        .map((c) => ({ id: c.id, name: c.name, group: g.name }))),
+    }));
   });
 
   // 15 · A group belongs to the budget being looked at, which is how a personal
@@ -11021,7 +11046,12 @@ export function buildApp(deps: AppDeps): {
   router.get("/export.json", (ctx) => {
     const a = auth(ctx);
     return {
-      body: JSON.stringify(exportForMember(db, a.member.id), null, 2),
+      /*
+       * td-12-01 P-D · Written a row at a time, the same bytes as before. As one
+       * pretty-printed string, a 55,000-transaction household's 65 MB export
+       * took the server from about 340 MB to nearly 900 MB.
+       */
+      stream: batched(prettyJsonChunks(exportForMember(db, a.member.id))),
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": `attachment; filename="pathayam-${todayIST()}.json"`,

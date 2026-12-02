@@ -3354,4 +3354,17 @@ CREATE TABLE ais_lines (
 CREATE INDEX idx_ais_lines_member_fy ON ais_lines (member_id, fy);
 `,
   },
+  {
+    name: "0078-instalments-and-lots-are-found-by-their-transaction",
+    sql: `
+--------------------------------------------------------------------------------
+-- td-12-01 P-B · What a transaction spent asks whether it was a card EMI
+-- instalment (loan_payments) or an investment purchase (lots), and neither
+-- table could be searched by the transaction: each question read every
+-- instalment or every lot. Indexes only; no row changes.
+--------------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS idx_loan_payments_transaction ON loan_payments (transaction_id);
+CREATE INDEX IF NOT EXISTS idx_lots_transaction ON lots (transaction_id);
+`,
+  },
 ];
