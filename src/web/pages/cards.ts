@@ -14,6 +14,7 @@
 import { html, raw, when, type SafeHtml } from "../../http/html.ts";
 import { formatPaise, type Paise } from "../../core/money.ts";
 import { formatDate, type IsoDate } from "../../core/dates.ts";
+import type { InterestFreeNote } from "../../domain/card-shortfall.ts";
 
 export interface CardDue {
   accountId: string;
@@ -40,6 +41,8 @@ export interface CardDue {
   /** B127 · What has come off the card since the statement was issued. */
   paidSinceStatement: Paise;
   paymentCategoryId: string | null;
+  /** CARDS-REG-2 · The interest-free period gone, or about to go; null otherwise. */
+  interestFree?: InterestFreeNote | null;
 }
 
 /**
@@ -226,6 +229,13 @@ function renderCard(card: CardDue, month: string): SafeHtml {
           ${when(card.paymentCategoryId, () => html`
             <a href="/move?to=${card.paymentCategoryId}&amount=${(card.unfunded / 100).toFixed(2)}&month=${month}">Fund it</a>
           `)}
+        </p>
+      `)}
+
+      ${when(card.interestFree, () => html`
+        <p class="notice ${card.interestFree!.kind === "lost" ? "notice-error" : "notice-warning"}"
+           style="margin-top:.75rem" data-interest-free="${card.interestFree!.kind}">
+          ${card.interestFree!.text}
         </p>
       `)}
 
