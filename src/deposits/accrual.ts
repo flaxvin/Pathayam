@@ -15,6 +15,10 @@
  * | `epf` | the principal on the start date, then the register | monthly on the balance the month opened with, credited each 31 March |
  * | `other` | the principal, then each register entry from its own date | compounded at the chosen frequency |
  *
+ * A PPF or EPF can follow the government's rate (RATES-1, `rateSource`):
+ * each month then earns the rate `government-rates.ts` gives for it, so a
+ * change next quarter leaves the past alone. Every other deposit has one rate.
+ *
  * A compounding period is counted from the date the money went in, in calendar
  * months (a quarter is three), so a deposit made on the 31st compounds on the
  * last day of a shorter month. The part of a period not yet complete earns
@@ -46,8 +50,9 @@
 import type { Paise } from "../core/money.ts";
 import { Refusal } from "../core/refusal.ts";
 import {
-  addMonths, daysBetween, daysInMonth, isIsoDate, lastDayOfMonth, monthOf, type IsoDate,
+  addMonths, daysBetween, daysInMonth, isIsoDate, lastDayOfMonth, monthOf, type IsoDate, type MonthKey,
 } from "../core/dates.ts";
+import { canFollowGovernment, governmentRateFor, GOVERNMENT_RATES, type RateTable } from "./rate-lookup.ts";
 
 /** Fractional paise. Internal to this module only. */
 type Exact = number;
@@ -93,6 +98,16 @@ export const DEFAULT_COMPOUNDING: Record<DepositKind, Compounding> = {
  */
 export const READS_REGISTER: ReadonlySet<DepositKind> = new Set(["ppf", "epf", "other"]);
 
+/**
+ * RATES-1 · Where a deposit's rate comes from. `own`: the one rate in its
+ * terms, for its whole life (every deposit before this, and every FD or RD).
+ * `government`: a PPF or EPF that earns, month by month, the rate in
+ * `government-rates.ts` — so a past quarter keeps its own rate when the
+ * government changes the next one.
+ */
+export const RATE_SOURCES = ["own", "government"] as const;
+export type RateSource = (typeof RATE_SOURCES)[number];
+
 /** Highest annual rate taken seriously, in basis points: the loans' ceiling of 100%. */
 export const MAX_RATE_BP = 10_000;
 
@@ -102,8 +117,14 @@ export interface DepositTerms {
   principal: Paise;
   /** An RD's monthly instalment. Null for every other kind. */
   instalment: Paise | null;
-  /** Annual rate in basis points: 7.10% is 710. */
+  /**
+   * Annual rate in basis points: 7.10% is 710. When the rate follows the
+   * government's, this is the rate in force when the terms were saved, kept
+   * for the description only; each month's own rate is what accrues.
+   */
   rateBp: number;
+  /** Absent means `own`, as every deposit was before RATES-1. */
+  rateSource?: RateSource;
   compounding: Compounding;
   startDate: IsoDate;
   maturityDate: IsoDate | null;
@@ -183,9 +204,9 @@ export function instalmentDates(terms: DepositTerms, end: IsoDate): IsoDate[] {
  * the day asked about earns nothing yet.
  */
 function providentFund(
-  terms: DepositTerms, end: IsoDate, contributions: Contribution[], cutoff: number,
+  terms: DepositTerms, end: IsoDate, contributions: Contribution[], cutoff: number, table: RateTable,
 ): Paise {
-  const r = terms.rateBp / 10_000;
+  const rateOf = monthlyRate(terms, table);
   const events = [
     { date: terms.startDate, amount: terms.principal },
     ...contributions.filter((c) => c.date >= terms.startDate && c.date <= end),
@@ -214,7 +235,7 @@ function providentFund(
       lowest = Math.min(lowest, running);
     }
     balance = running;
-    accrued += (Math.max(0, lowest) * r) / 12;
+    accrued += (Math.max(0, lowest) * rateOf(month)) / 12;
 
     if (month.endsWith("-03")) {
       balance += roundPaise(accrued);
@@ -224,14 +245,46 @@ function providentFund(
   return (balance + roundPaise(accrued)) as Paise;
 }
 
+/** The annual rate, as a fraction, that a PPF or EPF earns in `month`. */
+function monthlyRate(terms: DepositTerms, table: RateTable): (month: MonthKey) => number {
+  if (terms.rateSource === "government" && canFollowGovernment(terms.kind)) {
+    const kind = terms.kind;
+    return (month) => governmentRateFor(kind, month, table).rateBp / 10_000;
+  }
+  const r = terms.rateBp / 10_000;
+  return () => r;
+}
+
+/**
+ * RATES-1 · For a deposit following the government rate, the months from its
+ * start to `on` (or its maturity) whose rate was assumed because the table
+ * does not cover them, as the first and last such month of each run. Empty
+ * for a deposit on its own rate.
+ */
+export function assumedRateMonths(
+  terms: DepositTerms, on: IsoDate, table: RateTable = GOVERNMENT_RATES,
+): { from: MonthKey; to: MonthKey }[] {
+  if (terms.rateSource !== "government" || !canFollowGovernment(terms.kind) || on < terms.startDate) return [];
+  const runs: { from: MonthKey; to: MonthKey }[] = [];
+  const last = monthOf(endFor(terms, on));
+  for (let month = monthOf(terms.startDate); month <= last; month = addMonths(month, 1)) {
+    if (!governmentRateFor(terms.kind, month, table).assumed) continue;
+    const run = runs.at(-1);
+    if (run && addMonths(run.to, 1) === month) run.to = month;
+    else runs.push({ from: month, to: month });
+  }
+  return runs;
+}
+
 /**
  * What the deposit is worth at the end of `on`. Nothing before it starts; its
  * matured value after it matures.
  *
  * `contributions` is the register, read only by the kinds in READS_REGISTER.
+ * `table` is the government's rates, read only by a PPF or EPF following them.
  */
 export function depositValueOn(
-  terms: DepositTerms, on: IsoDate, contributions: Contribution[] = [],
+  terms: DepositTerms, on: IsoDate, contributions: Contribution[] = [], table: RateTable = GOVERNMENT_RATES,
 ): Paise {
   if (on < terms.startDate) return 0 as Paise;
   const end = endFor(terms, on);
@@ -241,9 +294,9 @@ export function depositValueOn(
 
   switch (terms.kind) {
     case "ppf":
-      return providentFund(terms, end, counted, 5);
+      return providentFund(terms, end, counted, 5, table);
     case "epf":
-      return providentFund(terms, end, counted, 0);
+      return providentFund(terms, end, counted, 0, table);
     case "rd": {
       const each = terms.instalment ?? 0;
       let total: Exact = 0;
@@ -289,6 +342,7 @@ export function checkTerms(input: {
   startDate: string;
   maturityDate?: string | null;
   payout?: string | null;
+  rateSource?: string | null;
 }): DepositTerms {
   if (!(DEPOSIT_KINDS as readonly string[]).includes(input.kind)) {
     throw new Refusal(`Pick a kind of deposit: ${DEPOSIT_KINDS.map((k) => DEPOSIT_KIND_LABELS[k]).join(", ")}.`);
@@ -296,6 +350,16 @@ export function checkTerms(input: {
   const kind = input.kind as DepositKind;
   if (!Number.isInteger(input.rateBp) || input.rateBp < 0 || input.rateBp > MAX_RATE_BP) {
     throw new Refusal("The rate is a yearly percentage from 0 to 100, to two decimal places — 7.1 for 7.10%.");
+  }
+  const rateSource = (input.rateSource || "own") as RateSource;
+  if (!(RATE_SOURCES as readonly string[]).includes(rateSource)) {
+    throw new Refusal("Say whether the rate is the one given here or the government's.");
+  }
+  if (rateSource === "government" && !canFollowGovernment(kind)) {
+    throw new Refusal(
+      `Only a PPF or EPF can follow the government's rate. A ${DEPOSIT_KIND_LABELS[kind].toLowerCase()} ` +
+      "keeps the rate it was opened at, so give that rate.",
+    );
   }
   const compounding = (input.compounding || DEFAULT_COMPOUNDING[kind]) as Compounding;
   if (!(COMPOUNDINGS as readonly string[]).includes(compounding)) {
@@ -336,6 +400,6 @@ export function checkTerms(input: {
   }
   return {
     kind, principal, instalment, rateBp: input.rateBp, compounding,
-    startDate: input.startDate, maturityDate, payout,
+    startDate: input.startDate, maturityDate, payout, rateSource,
   };
 }

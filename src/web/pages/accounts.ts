@@ -15,6 +15,8 @@ import {
   DEPOSIT_KINDS, DEPOSIT_KIND_LABELS, COMPOUNDINGS, COMPOUNDING_LABELS, DEFAULT_COMPOUNDING,
   READS_REGISTER, type DepositTerms,
 } from "../../deposits/accrual.ts";
+import { quarterOn } from "../../deposits/rate-lookup.ts";
+import { SCHEME_LABELS } from "../../deposits/government-rates.ts";
 import type { AccountKind } from "../../domain/accounts.ts";
 
 /** What each kind means, said once, where the choice is made. */
@@ -299,6 +301,8 @@ export function renderAccountDetail(opts: {
     maturity: { date: IsoDate; amount: Paise } | null;
     standing: { value: Paise; asOf: IsoDate; source: "hand" | "terms" } | null;
     today: IsoDate;
+    /** RATES-1 · Assumed government rates and a stale rate table, as sentences. */
+    rateNotes: string[];
   } | null;
 }): SafeHtml {
   const { account, balances, rows, cards, funding } = opts;
@@ -634,7 +638,8 @@ export function renderAccountDetail(opts: {
  * everywhere, because one route reads them.
  */
 export function depositTermsFields(prefix: string, terms: DepositTerms | null, opts: { optional?: boolean } = {}): SafeHtml {
-  const rate = terms ? (terms.rateBp / 100).toString() : "";
+  // RATES-1 · A PPF or EPF following the government shows an empty rate: that is how it is chosen.
+  const rate = terms && terms.rateSource !== "government" ? (terms.rateBp / 100).toString() : "";
   const amount = (p: number | null | undefined) => (p ? (p / 100).toFixed(2) : "");
   return html`
     <div class="grid-2">
@@ -650,7 +655,8 @@ export function depositTermsFields(prefix: string, terms: DepositTerms | null, o
       <div class="field">
         <label for="${prefix}-rate">Interest rate, % a year</label>
         <input id="${prefix}-rate" name="deposit_rate" inputmode="decimal" autocomplete="off"
-               placeholder="7.1" value="${rate}">
+               placeholder="7.1" value="${rate}" aria-describedby="${prefix}-rate-hint">
+        <p class="field-hint" id="${prefix}-rate-hint">${governmentRateHint()}</p>
       </div>
     </div>
     <div class="grid-2">
@@ -705,6 +711,24 @@ export function depositTermsFields(prefix: string, terms: DepositTerms | null, o
 }
 
 /**
+ * RATES-1 · Under the rate field: how to follow the government's rate, and
+ * this quarter's published small-savings rates, because a post-office
+ * deposit keeps the rate it was opened at and that is the one to type in.
+ */
+function governmentRateHint(today = todayIST()): SafeHtml {
+  const quarter = quarterOn(today);
+  const listed = quarter
+    ? (["ppf", "ssy", "scss", "nsc", "kvp", "mis", "td1", "td5", "rd"] as const)
+      .map((k) => `${SCHEME_LABELS[k]} ${(quarter.rates[k] / 100).toFixed(1)}%`).join(", ")
+    : null;
+  return html`
+    For a PPF or EPF, leave it empty to follow the government's rate: each quarter (EPF:
+    each year) earns its own published rate.
+    ${listed ? html`Published rates from ${formatDate(quarter!.from)}: ${listed}.` : html``}
+  `;
+}
+
+/**
  * UI-6 · A PPF, EPF or other deposit added with its current balance and no
  * principal takes that balance as its principal and the as-of date as its
  * start (see POST /accounts/new). Said on the page, because the start date
@@ -741,6 +765,11 @@ function renderDepositPanel(
                   `}
             </p>
             <p class="faint">${deposit.description}.</p>
+            ${when(deposit.rateNotes.length > 0, () => html`
+              <ul class="faint" data-rate-notes>
+                ${deposit.rateNotes.map((n) => html`<li>${n}</li>`)}
+              </ul>
+            `)}
             ${when(grewFromOpening(account, terms), () => html`
               <p class="faint">
                 It was
