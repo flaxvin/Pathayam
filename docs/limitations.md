@@ -389,6 +389,23 @@ bodies. iOS does not permit reading SMS at all.
 addresses. The fetch loop is tested against a stubbed Gmail; against Google
 itself it cannot be tested automatically, because that requires a live grant.
 
+**UPI Lite spends are not on the bank statement.** A UPI Lite top-up is
+recognised from its narration and offered as a transfer to a wallet account
+named for Lite; what is then spent from Lite never reaches the bank statement,
+so it is recorded on the wallet by hand or not at all. Narrations are matched
+by the words UPI Lite only; a bank that writes it some other way is not
+recognised.
+
+**A schedule is not matched to an import by itself.** Marking a schedule paid
+posts its transaction; the bank's row for it is then caught by duplicate
+detection, which allows five days either side, enough for a UPI AutoPay debit
+run off-peak the day after it falls due. An unmarked schedule is not ticked off
+by an import.
+
+**UPI P2P collect requests are not singled out.** NPCI ended person-to-person
+collect requests from 01-10-2025; a narration that looks like one after that
+date is imported like any other row, not flagged.
+
 ## Offline and sync
 
 **No offline mode, except for entering a spend.** The application is

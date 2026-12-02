@@ -7,6 +7,22 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Cards: billing-cycle changes, the interest-free period, UPI Lite and UPI
+  credit lines.** A card's billing cycle can be changed from a date on the
+  card's page (*Billing cycle*), as RBI's 2025 card Directions let every
+  cardholder do at least once: charges before the date keep the cycle they
+  billed in, and the cashflow projection pays them by it. The account edit
+  form's statement day stays a correction for a day entered wrong. Migration
+  0081 adds `card_cycle_changes`. When a card's last statement is still unpaid
+  after its due date, Cards and the digest say that new purchases may attract
+  interest from the date of purchase, because the interest-free period is
+  suspended while a previous bill is outstanding; before the due date they say
+  so when the payment envelope holds less than what is left. An imported UPI
+  Lite top-up is offered as a transfer to your UPI Lite wallet account, and
+  Review suggests adding one when there is none. A UPI payment made from a
+  credit line is recorded on a `credit` account, as it always could be; the
+  docs now say so.
+
 - **The tax estimate treats AIS income as the Act does (#33).** With an AIS
   imported for the year, the saved gross income is split into salary (at least
   the AIS's salary, and anything typed above the AIS's figures) and the AIS's
