@@ -7,6 +7,10 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **The terms say how to cancel.** They said to cancel from within the app,
+  which has no billing screen. Cancelling a hosted plan is done by writing to
+  support@pathayam.app.
+
 - **Annual plans save at least four months, as the pricing page says.** Four
   annual prices sat a few rupees above eight months at the monthly price, so
   "4+ months free" was not quite true. Solo on demand is now ₹1,989 a year,
