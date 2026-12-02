@@ -33,8 +33,16 @@ import {
 import { totalUnits, formatUnits } from "../portfolio/holdings.ts";
 import { Refusal } from "../core/refusal.ts";
 import { memberScope } from "../domain/member-scope.ts";
-import type { CasRow, CasScheme, CasStatement } from "./cas.ts";
+import type { CasRow, CasScheme, CasStatement, CasNpsAccount, CasDeposit, CasNotRead } from "./cas.ts";
 import { unitsDisagreement, readCasRowAs, CAS_READING } from "./cas.ts";
+import { createAccount } from "../domain/accounts.ts";
+import { createAssetAccount, recordValuation, latestValuation } from "../domain/assets.ts";
+import { getDepositTerms } from "../domain/deposits.ts";
+import {
+  npsAccountsByPran, getNpsAccount, looksLikeNps, setNpsAccount, hasNpsSnapshot, recordNpsSnapshot,
+  type NpsSector,
+} from "../domain/nps.ts";
+import { bankForInstitution } from "./pdf-statements.ts";
 
 /**
  * A row's identity, from the row's own content.
@@ -162,6 +170,56 @@ export interface CasPlan {
   schemes: PlannedScheme[];
   unparsed: string[];
   totals: { newLots: number; alreadyHeld: number; invested: Paise; toCheck: number };
+  /** CAS-NPS · One per PRAN in the statement. */
+  nps?: PlannedNps[];
+  /** CAS-DEP · One per deposit account in the statement. */
+  deposits?: PlannedDeposit[];
+  /** Lines in those sections that were not read, and why: shown, never guessed. */
+  notRead?: CasNotRead[];
+}
+
+/**
+ * CAS-NPS · Where a PRAN's schemes will land.
+ *
+ *   new           · no NPS account here yet: one will be made
+ *   update        · lands in an existing account (linked by PRAN, or the one
+ *                   retirement balance whose name says NPS)
+ *   already-held  · that account already has this statement's date
+ *   not-imported  · cannot be imported, and `note` says why
+ */
+export interface PlannedNps {
+  account: CasNpsAccount;
+  asOn: IsoDate | null;
+  status: "new" | "update" | "already-held" | "not-imported";
+  accountId: string | null;
+  accountName: string | null;
+  /** Other retirement balances the person may choose instead. */
+  candidates: { id: string; name: string }[];
+  sector: NpsSector;
+  total: Paise;
+  /** The statement's own total minus the schemes', when they differ by more than a rupee. */
+  disagreement: Paise | null;
+  note: string | null;
+}
+
+/**
+ * CAS-DEP · What a deposit in the statement would do.
+ *
+ * The household's own statement imports came first, so a deposit already here
+ * (the same bank and last four digits, in any account, anybody's) is never
+ * added again: net worth would count it twice.
+ *
+ *   create   · a fixed or recurring deposit not tracked here: a tracking account is made
+ *   revalue  · tracked here, valued by hand: a valuation at the statement's balance
+ *   none     · nothing to write, and `note` says why
+ */
+export interface PlannedDeposit {
+  deposit: CasDeposit;
+  asOn: IsoDate | null;
+  action: "create" | "revalue" | "none";
+  accountId: string | null;
+  accountName: string | null;
+  note: string;
 }
 
 /**
@@ -297,7 +355,148 @@ export function planCasImport(
     schemes,
     unparsed: statement.unparsed,
     totals: { newLots: totalNew, alreadyHeld: totalHeld, invested: invested as Paise, toCheck: totalCheck },
+    nps: (statement.nps ?? []).map((account) => planNps(db, account, statement.period?.to ?? null, scope)),
+    deposits: planDeposits(db, statement.deposits ?? [], statement.period?.to ?? null, scope),
+    notRead: statement.notRead ?? [],
   };
+}
+
+type Scope = ReturnType<typeof memberScope> | null;
+
+function accountLabel(row: { name: string; nickname: string | null }): string {
+  return row.nickname || row.name;
+}
+
+function planNps(db: DB, account: CasNpsAccount, periodEnd: IsoDate | null, scope: Scope): PlannedNps {
+  const total = account.schemes.reduce((t, s) => t + s.value, 0) as Paise;
+  const asOn = account.asOn ?? periodEnd;
+  const difference = account.reportedValue === null ? 0 : account.reportedValue - total;
+  const base: PlannedNps = {
+    account, asOn, status: "new", accountId: null, accountName: null, candidates: [],
+    sector: "non-government", total,
+    disagreement: Math.abs(difference) > 100 ? difference as Paise : null,
+    note: null,
+  };
+  if (account.schemes.length === 0) {
+    return { ...base, status: "not-imported", note: "No scheme in this NPS section could be read." };
+  }
+  if (!asOn) {
+    return { ...base, status: "not-imported", note: "The statement gives no date for this holding." };
+  }
+
+  const retirement = queryAll<{ id: string; name: string; nickname: string | null; institution: string | null }>(
+    db,
+    `SELECT id, name, nickname, institution FROM accounts
+      WHERE kind = 'tracking' AND subtype = 'retirement' AND closed_at IS NULL ORDER BY name`,
+  );
+  const visible = retirement.filter((a) => !scope?.hides(a.id));
+  const candidates = visible.map((a) => ({ id: a.id, name: accountLabel(a) }));
+
+  const linked = account.pranLast4 ? npsAccountsByPran(db, account.pranLast4) : [];
+  const mine = linked.find((n) => visible.some((a) => a.id === n.accountId));
+  if (!mine && linked.length > 0) {
+    // Somebody else's private NPS: making a second one would count it twice.
+    return {
+      ...base, status: "not-imported",
+      note: "This PRAN is already tracked in the household, in an account you cannot see.",
+    };
+  }
+
+  // Linked by PRAN; else the one hand-entered retirement balance that says NPS
+  // and is not another PRAN's.
+  const target = mine
+    ? visible.find((a) => a.id === mine.accountId)!
+    : (() => {
+        const named = visible.filter((a) => looksLikeNps(a) && !getNpsAccount(db, a.id)?.pranLast4);
+        return named.length === 1 ? named[0]! : null;
+      })();
+  if (!target) return { ...base, candidates };
+
+  const sector = getNpsAccount(db, target.id)?.sector ?? "non-government";
+  if (hasNpsSnapshot(db, target.id, asOn)) {
+    return {
+      ...base, status: "already-held", accountId: target.id, accountName: accountLabel(target), candidates, sector,
+      note: "This statement's NPS holding is already recorded.",
+    };
+  }
+  return {
+    ...base, status: "update", accountId: target.id, accountName: accountLabel(target), candidates, sector,
+    note: mine ? null : `Your "${accountLabel(target)}" will be linked to this PRAN and valued from it.`,
+  };
+}
+
+/**
+ * A bank, reduced to what two spellings of it share: the statement parser's
+ * own bank ids first ("HDFC BANK LTD" and "HDFC Bank" are both hdfc), else the
+ * name without the words every bank's name carries.
+ */
+export function bankKey(text: string | null | undefined): string | null {
+  if (!text || text.trim() === "") return null;
+  const known = bankForInstitution(text);
+  if (known) return known;
+  const words = text.toLowerCase().replace(/[^a-z0-9 ]+/g, " ").split(/\s+/)
+    .filter((w) => w !== "" && !["the", "bank", "ltd", "limited", "co", "india"].includes(w));
+  return words.length > 0 ? words.join(" ") : null;
+}
+
+const DEPOSIT_SUBTYPE = { fd: "fixed-deposit", rd: "recurring-deposit", savings: "savings", current: "current" } as const;
+const DEPOSIT_WORD = { fd: "FD", rd: "RD", savings: "savings", current: "current" } as const;
+
+function planDeposits(db: DB, deposits: CasDeposit[], periodEnd: IsoDate | null, scope: Scope): PlannedDeposit[] {
+  const accounts = queryAll<{
+    id: string; name: string; nickname: string | null; kind: string; subtype: string;
+    institution: string | null; last4: string | null;
+  }>(
+    db,
+    `SELECT id, name, nickname, kind, subtype, institution, last4 FROM accounts
+      WHERE closed_at IS NULL AND last4 IS NOT NULL AND last4 <> ''`,
+  );
+  const seen = new Set<string>();
+
+  return deposits.map((deposit): PlannedDeposit => {
+    const asOn = deposit.asOn ?? periodEnd;
+    const key = bankKey(deposit.bank);
+    const base = { deposit, asOn, accountId: null, accountName: null };
+    const identity = `${key}|${deposit.last4}`;
+    if (seen.has(identity)) {
+      return { ...base, action: "none", note: "Listed twice in this statement; counted once." };
+    }
+    seen.add(identity);
+
+    const match = accounts.find((a) =>
+      a.last4!.replace(/\D/g, "").endsWith(deposit.last4) &&
+      key !== null && (bankKey(a.institution) === key || bankKey(a.name) === key));
+
+    if (match && scope?.hides(match.id)) {
+      return { ...base, action: "none", note: "Already tracked in the household, in an account you cannot see." };
+    }
+    if (match) {
+      const named = { ...base, accountId: match.id, accountName: accountLabel(match) };
+      const handValued = match.kind === "tracking" &&
+        ["fixed-deposit", "recurring-deposit", "asset"].includes(match.subtype) && !getDepositTerms(db, match.id);
+      if (!handValued || !asOn) {
+        return {
+          ...named, action: "none",
+          note: `Already here as ${accountLabel(match)}. Its balance comes from what you record there, so nothing is added.`,
+        };
+      }
+      const latest = latestValuation(db, match.id, asOn);
+      if (latest && latest.asOf >= asOn) {
+        return { ...named, action: "none", note: `Already here as ${accountLabel(match)}, valued on or after this date.` };
+      }
+      return { ...named, action: "revalue", note: `Already here as ${accountLabel(match)}: valued at this balance.` };
+    }
+
+    if (deposit.type === "savings" || deposit.type === "current") {
+      return {
+        ...base, action: "none",
+        note: `Not tracked here. Add it under Accounts, with its last four digits ${deposit.last4}, ` +
+          "and the next statement will recognise it.",
+      };
+    }
+    if (!asOn) return { ...base, action: "none", note: "The statement gives no date for this balance." };
+    return { ...base, action: "create", note: `A new ${DEPOSIT_WORD[deposit.type]} account will be added.` };
+  });
 }
 
 export interface CasApplyResult {
@@ -305,6 +504,21 @@ export interface CasApplyResult {
   sales: number;
   dividends: number;
   instruments: number;
+  /** CAS-NPS · PRANs whose schemes were recorded, and how many schemes. */
+  npsAccounts?: number;
+  npsSchemes?: number;
+  /** CAS-DEP · Deposit accounts added, and hand-valued ones revalued. */
+  depositsAdded?: number;
+  depositsRevalued?: number;
+}
+
+/** CAS-NPS / CAS-DEP · Which of a plan's NPS and deposit lines the person ticked, and their choices. */
+export interface CasSectionChoices {
+  nps?: number[];
+  /** Per NPS index: an existing retirement account's id, or "new". */
+  npsTarget?: Record<number, string>;
+  npsSector?: Record<number, NpsSector>;
+  deposits?: number[];
 }
 
 /**
@@ -318,10 +532,11 @@ export interface CasApplyResult {
  * The whole statement is one event batch, so it undoes as one action.
  */
 export function applyCasPlan(
-  db: DB, actor: Actor, plan: CasPlan, schemeIndexes: number[],
+  db: DB, actor: Actor, plan: CasPlan, schemeIndexes: number[], choices: CasSectionChoices = {},
 ): CasApplyResult {
   return transact(db, () => {
     const result: CasApplyResult = { lots: 0, sales: 0, dividends: 0, instruments: 0 };
+    applySections(db, actor, plan, choices, result);
 
     for (const index of schemeIndexes) {
       const planned = plan.schemes[index];
@@ -423,11 +638,71 @@ export function applyCasPlan(
           ? `, ${result.dividends} ${result.dividends === 1 ? "payout" : "payouts"}` : "") +
         (result.instruments > 0
           ? `, ${result.instruments} new ${result.instruments === 1 ? "scheme" : "schemes"}` : "") +
-        `, ${formatPaise(plan.totals.invested)} invested`,
+        `, ${formatPaise(plan.totals.invested)} invested` +
+        (result.npsSchemes ? `, ${result.npsSchemes} NPS ${result.npsSchemes === 1 ? "scheme" : "schemes"}` : "") +
+        (result.depositsAdded ? `, ${result.depositsAdded} ${result.depositsAdded === 1 ? "deposit" : "deposits"} added` : "") +
+        (result.depositsRevalued ? `, ${result.depositsRevalued} revalued` : ""),
     });
 
     return result;
   });
+}
+
+/** CAS-NPS / CAS-DEP · Write the ticked NPS holdings and deposits. Inside applyCasPlan's transaction. */
+function applySections(
+  db: DB, actor: Actor, plan: CasPlan, choices: CasSectionChoices, result: CasApplyResult,
+): void {
+  for (const index of choices.nps ?? []) {
+    const planned = plan.nps?.[index];
+    if (!planned || planned.status === "not-imported" || planned.status === "already-held" || !planned.asOn) continue;
+    const chosen = choices.npsTarget?.[index];
+    let accountId = chosen === "new" ? null : chosen ?? planned.accountId;
+    if (accountId && !planned.candidates.some((c) => c.id === accountId) && accountId !== planned.accountId) {
+      throw new Refusal("That retirement balance is not one this statement can go into.");
+    }
+    if (accountId && hasNpsSnapshot(db, accountId, planned.asOn)) continue;
+    if (!accountId) {
+      accountId = createAssetAccount(db, actor, {
+        name: planned.account.pranLast4 ? `NPS · PRAN ending ${planned.account.pranLast4}` : "NPS",
+        subtype: "retirement",
+        institution: planned.account.cra ? `NPS (${planned.account.cra})` : "NPS",
+        holderMemberId: actor.memberId,
+        asOf: planned.asOn,
+      }).id;
+    }
+    setNpsAccount(db, actor, accountId, {
+      ...(planned.account.pranLast4 ? { pranLast4: planned.account.pranLast4 } : {}),
+      ...(planned.account.cra ? { cra: planned.account.cra } : {}),
+      sector: choices.npsSector?.[index] ?? planned.sector,
+    });
+    recordNpsSnapshot(db, actor, accountId, planned.asOn, planned.account.schemes.map((s) => ({
+      tier: s.tier, scheme: s.name, pfm: s.pfm, schemeClass: s.schemeClass,
+      units: s.units, nav: s.nav, value: s.value,
+    })));
+    result.npsAccounts = (result.npsAccounts ?? 0) + 1;
+    result.npsSchemes = (result.npsSchemes ?? 0) + planned.account.schemes.length;
+  }
+
+  for (const index of choices.deposits ?? []) {
+    const planned = plan.deposits?.[index];
+    if (!planned || !planned.asOn) continue;
+    const d = planned.deposit;
+    if (planned.action === "revalue" && planned.accountId) {
+      recordValuation(db, actor, {
+        accountId: planned.accountId, value: d.balance, asOf: planned.asOn, note: "From a CAS",
+      });
+      result.depositsRevalued = (result.depositsRevalued ?? 0) + 1;
+    } else if (planned.action === "create" && (d.type === "fd" || d.type === "rd")) {
+      createAccount(db, actor, {
+        name: `${d.bank} ${DEPOSIT_WORD[d.type]} ${d.last4}`,
+        kind: "tracking", subtype: DEPOSIT_SUBTYPE[d.type],
+        institution: d.bank, last4: d.last4,
+        openingBalance: d.balance, openingDate: planned.asOn,
+        holderMemberId: actor.memberId,
+      });
+      result.depositsAdded = (result.depositsAdded ?? 0) + 1;
+    }
+  }
 }
 
 /**
