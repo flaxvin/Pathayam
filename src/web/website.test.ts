@@ -9,7 +9,7 @@
 
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 function page(name: string): string {
   return readFileSync(`website/${name}`, "utf8");
@@ -68,5 +68,24 @@ describe("the home page's masking claim covers only what is masked", () => {
     assert.doesNotMatch(index, /masked in what the AI connection sends/);
     assert.match(index, /masked in what the AI connection answers/);
     assert.match(index, /The same key can also read the app&rsquo;s API pages, such as the full export, unmasked/);
+  });
+});
+
+describe("every page loads its stylesheets without a second round trip", () => {
+  const pages = readdirSync("website").filter((f) => f.endsWith(".html"));
+
+  test("no stylesheet on the site uses @import", () => {
+    for (const css of readdirSync("website").filter((f) => f.endsWith(".css"))) {
+      assert.doesNotMatch(page(css), /@import/, `${css} imports another stylesheet`);
+    }
+  });
+
+  test("each page links tokens.css, then base.css, then style.css", () => {
+    for (const name of pages) {
+      const links = [...page(name).matchAll(/<link rel="stylesheet" href="([^"]+)">/g)].map((m) => m[1]!);
+      const order = ["tokens.css", "base.css", "style.css"].map((f) => links.indexOf(f));
+      assert.ok(order.every((i) => i >= 0), `${name} misses one of tokens.css, base.css, style.css`);
+      assert.deepEqual([...order].sort((a, b) => a - b), order, `${name} links them out of order`);
+    }
   });
 });
