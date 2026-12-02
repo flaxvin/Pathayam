@@ -690,8 +690,8 @@ only (out of a token's reach).
 | GET | `/portfolio/:id` | R | One instrument. |
 | GET/POST | `/portfolio/add` | R/W | Add a holding. `?instrument=<id>` (where "Choose" on a searched scheme lands) buys that instrument; the POST takes `instrument_id` for it. |
 | GET/POST | `/portfolio/:id/sell` | R/W | Record a sale. |
-| GET/POST | `/portfolio/cas` | R/W | Import a CDSL CAS. |
-| POST | `/portfolio/cas/confirm` | W | Confirm a parsed CAS. |
+| GET/POST | `/portfolio/cas` | R/W | Import a CDSL or NSDL CAS: funds, shares, NPS and bank deposits. `account_id` is optional when only NPS and deposits are to be imported. |
+| POST | `/portfolio/cas/confirm` | W | Confirm a parsed CAS. `scheme`, `nps` and `deposit` name the ticked lines; `nps_target_<i>` (an account id or `new`) and `nps_sector_<i>` (`non-government` or `government`) go with each NPS line. |
 | GET/POST | `/portfolio/safegold` | R/W | Import a SafeGold statement (digital gold). A SafeGold PDF posted to `/import/pdf` lands on the same review. |
 | GET | `/portfolio/safegold/review` | R | The review of a SafeGold plan a Gmail fetch read, by its `token`. |
 | POST | `/portfolio/safegold/confirm` | W | Confirm a parsed SafeGold statement; `accept_mismatch=1` imports one whose rows miss its closing balance. |
