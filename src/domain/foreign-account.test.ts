@@ -226,3 +226,36 @@ describe("FX-5 · balances in two currencies, reconciling, revaluing", () => {
     assert.deepEqual(identityProblems(db, "2026-12"), []);
   });
 });
+
+describe("FX-6 · net worth in the base currency", () => {
+  test("a foreign balance is at book value with its exchange-rate difference on a line of its own", async () => {
+    const { netWorthStatement } = await import("./networth.ts");
+    const { db, usd } = household();
+    const statement = netWorthStatement(db, "2026-12-02");
+    const lines = statement.assetGroups.flatMap((g) => g.lines);
+    assert.equal(lines.find((l) => l.accountId === usd.id)!.value, 84_120_00);
+    const fx = lines.find((l) => /Exchange-rate difference/.test(l.label))!;
+    assert.equal(fx.value, 880_00, "$1,000 at 85 against 84.12");
+  });
+
+  test("an account in a dollar budget is converted at the date's rate", async () => {
+    const { netWorthStatement } = await import("./networth.ts");
+    const { db } = household();
+    const own = ensurePersonalBudget(db, RAVI, "Ravi");
+    setBudgetCurrency(db, actor, own.id, "USD");
+    const mine = createAccount(db, actor, {
+      name: "Fictional US savings", kind: "budget", subtype: "savings", budgetId: own.id,
+      openingBalance: 200_00, openingDate: "2026-11-01",
+    });
+    const lines = netWorthStatement(db, "2026-12-02").assetGroups.flatMap((g) => g.lines);
+    assert.equal(lines.find((l) => l.accountId === mine.id)!.value, 17_000_00);
+  });
+
+  test("all in rupees: no exchange-rate line at all", async () => {
+    const { netWorthStatement } = await import("./networth.ts");
+    const db = freshHousehold();
+    createAccount(db, actor, { name: "Fictional savings", kind: "budget", subtype: "savings", openingBalance: 100_00 });
+    const lines = netWorthStatement(db).assetGroups.flatMap((g) => g.lines);
+    assert.equal(lines.some((l) => /Exchange-rate/.test(l.label)), false);
+  });
+});
