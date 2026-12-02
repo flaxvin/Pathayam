@@ -111,6 +111,7 @@ import { parseBudgetApp, BUDGET_APP_NAMES, type BudgetAppParse } from "./import/
 import { importBudgetApp } from "./import/budget-app-import.ts";
 import {
   ingest, listStaged, approveStaged, approveStagedAsTransfer, rejectStaged, mergeStaged, undoBatch, listBatches, batchUndoDates,
+  importRowLimit,
 } from "./import/pipeline.ts";
 import {
   householdBudgetId, budgetsFor, lastBudget, rememberBudget, ensurePersonalBudget, listBudgets, getBudget,
@@ -5925,6 +5926,7 @@ export function buildApp(deps: AppDeps): {
       banks: BANKS.map((b) => ({ id: b.id, name: b.name, passwordHint: b.passwordHint })),
       error,
       pdf,
+      rowLimit: importRowLimit(config),
     }));
   }
 
@@ -6002,6 +6004,7 @@ export function buildApp(deps: AppDeps): {
       const outcome = ingest(db, actorFor(a, "import", ctx.req.headers["idempotency-key"] as string), {
         accountId, source: "csv", adapter: "csv", fileName,
         records: result.records, errors: result.errors, rowsRead: result.rowsRead,
+        maxRows: importRowLimit(config),
       });
 
       // A guess that worked is worth remembering, so next month asks nothing.
@@ -6228,6 +6231,7 @@ export function buildApp(deps: AppDeps): {
       records: parsed.records,
       errors: parsed.errors,
       rowsRead: parsed.rowsRead,
+      maxRows: importRowLimit(config),
     });
 
     const parts: string[] = [];
@@ -6325,6 +6329,7 @@ export function buildApp(deps: AppDeps): {
       const outcome = ingest(db, actorFor(a, "import"), {
         accountId, source: "csv", adapter: "csv", fileName,
         records: result.records, errors: result.errors, rowsRead: result.rowsRead,
+        maxRows: importRowLimit(config),
       });
 
       return {
@@ -6400,7 +6405,7 @@ export function buildApp(deps: AppDeps): {
     return mutate(ctx, (a) => {
       const { plan, outcomes } = importBudgetApp(
         db, actorFor(a, "import", ctx.req.headers["idempotency-key"] as string),
-        { parse, accounts, viewerMemberId: viewer(ctx), fileName },
+        { parse, accounts, viewerMemberId: viewer(ctx), fileName, maxRows: importRowLimit(config) },
       );
       const sum = (pick: (o: (typeof outcomes)[number]) => number) => outcomes.reduce((s, o) => s + pick(o), 0);
       const toReview = sum((o) => o.staged - o.autoApproved);

@@ -20,7 +20,7 @@ import { queryAll } from "../db/db.ts";
 import type { Actor } from "../core/events.ts";
 import type { Paise } from "../core/money.ts";
 import { listCategories } from "../domain/budget.ts";
-import { ingest, type IngestResult } from "./pipeline.ts";
+import { ingest, checkImportSize, type IngestResult } from "./pipeline.ts";
 import type { ParseError, RawRecord } from "./csv.ts";
 import type { BudgetAppParse, SourceCategory } from "./budget-apps.ts";
 
@@ -164,14 +164,21 @@ export function importBudgetApp(
     accounts: Map<string, string>;
     viewerMemberId: string | null;
     fileName: string;
+    /** IMPORT-2 · The most rows the whole file may bring in: `importRowLimit(config)`. */
+    maxRows?: number;
   },
 ): BudgetAppImportResult {
   const plan = planBudgetAppImport(input.parse, input.accounts, envelopesFor(db, input.viewerMemberId));
+  // IMPORT-2 · The limit is the file's, not each account's: one batch per
+  // account would otherwise let a file of ten accounts in at ten times it.
+  let rows = 0;
+  for (const { records, errors } of plan.byAccount.values()) rows += records.length + errors.length;
+  checkImportSize(rows, input.maxRows);
   const outcomes: IngestResult[] = [];
   for (const [accountId, { records, errors }] of plan.byAccount) {
     outcomes.push(ingest(db, actor, {
       accountId, source: "csv", adapter: input.parse.app, fileName: input.fileName,
-      records, errors, rowsRead: records.length + errors.length,
+      records, errors, rowsRead: records.length + errors.length, maxRows: input.maxRows,
     }));
   }
   return { plan, outcomes };

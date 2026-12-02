@@ -105,6 +105,44 @@ export interface IngestOptions {
   records: RawRecord[];
   errors?: ParseError[];
   rowsRead?: number;
+  /**
+   * IMPORT-2 · The most rows this import may stage: `importRowLimit(config)`.
+   * Left out, the self-hosted limit still applies, so no importer is unlimited.
+   */
+  maxRows?: number;
+}
+
+/**
+ * IMPORT-2 · The most rows one import may bring in.
+ *
+ * Nothing limited a file but the 12 MB body cap. A 98,120-row CSV held the
+ * request thread for about 9 s while it was staged, and Review then rendered
+ * all of it: a 257 MB page, for every member, and on the demo for every
+ * visitor. 20,000 is years of a busy account's statements; the demo, shared by
+ * everybody who visits, gets a tenth of that.
+ */
+export const IMPORT_ROW_LIMIT = 20_000;
+export const DEMO_IMPORT_ROW_LIMIT = 2_000;
+
+export function importRowLimit(config: { demoMode: boolean }): number {
+  return config.demoMode ? DEMO_IMPORT_ROW_LIMIT : IMPORT_ROW_LIMIT;
+}
+
+/** IMPORT-2 · A file with more rows than one import may take. Nothing was written. */
+export class ImportTooLarge extends Refusal {}
+
+/**
+ * IMPORT-2 · Refuse a file over the limit, before anything is staged. Rows that
+ * could not be read count too: they are kept with the batch and listed.
+ */
+export function checkImportSize(rows: number, limit: number = IMPORT_ROW_LIMIT): void {
+  if (rows <= limit) return;
+  const n = (v: number) => v.toLocaleString("en-IN");
+  throw new ImportTooLarge(
+    `That file has ${n(rows)} rows, and one import takes at most ${n(limit)} rows. ` +
+    `Nothing was imported. Split the file by date range (for example, a few months ` +
+    `at a time) and import each part.`,
+  );
 }
 
 export interface IngestResult {
@@ -123,6 +161,7 @@ export interface IngestResult {
  * source id, and an exact match is skipped rather than staged again.
  */
 export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult {
+  checkImportSize(opts.records.length + (opts.errors?.length ?? 0), opts.maxRows);
   return transact(db, () => {
     const batchId = newId();
     const rows = opts.records;
