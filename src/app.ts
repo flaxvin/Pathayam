@@ -1316,6 +1316,18 @@ export function buildApp(deps: AppDeps): {
   }
 
   /**
+   * UI-13 · "Private to me" picked with "Whose is it" left at "The
+   * household's, jointly" was refused ("Private to whom?"), though the choice
+   * already says whose: the person picking it. The account form has always
+   * read it that way; the loan, asset, family-lending and policy forms now do
+   * too. A holder named explicitly is left for refuseForeignPrivate to judge.
+   */
+  function privateHolder(a: AuthContext, holder: string | null | undefined, visibility: string | null | undefined): string | null {
+    if (visibility === "private" && !holder) return a.member.id;
+    return holder ?? null;
+  }
+
+  /**
    * FRESH-WEB-2 / WEB-1 · An edit may leave a record private only to whoever is
    * making the edit, and only if it was theirs or nobody's to begin with. A
    * create passes `before` as null, so the same rule holds there (WEB-4).
@@ -6564,8 +6576,8 @@ export function buildApp(deps: AppDeps): {
       const historyFrom = field(ctx.body, "history_from");
       const firstDue = field(ctx.body, "first_instalment_date");
 
-      const holder = guardedField(ctx, "holder_member_id", requireMember);
       const visibility = field(ctx.body, "visibility") === "private" ? "private" : "household";
+      const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, holder, visibility, "loan");
 
@@ -6790,8 +6802,8 @@ export function buildApp(deps: AppDeps): {
       requireLoanVisible(ctx);
       const loan = getLoan(db, ctx.params.id!);
       if (!loan) throw new NotFound("That loan does not exist.");
-      const holder = guardedField(ctx, "holder_member_id", requireMember);
       const visibility = field(ctx.body, "visibility") === "private" ? "private" : "household";
+      const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       refuseForeignPrivate(
         a, getAccount(db, loan.account_id)?.holder_member_id ?? null, holder, visibility, "loan",
       );
@@ -8567,8 +8579,8 @@ export function buildApp(deps: AppDeps): {
   router.post("/family/new", (ctx) =>
     mutate(ctx, (a) => {
       const agreed = field(ctx.body, "agreed_total");
-      const holder = guardedField(ctx, "holder_member_id", requireMember);
       const visibility = field(ctx.body, "visibility") === "private" ? "private" : undefined;
+      const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, holder, visibility, "loan");
       const loan = createFamilyLoan(db, actorFor(a), {
@@ -8742,6 +8754,7 @@ export function buildApp(deps: AppDeps): {
   router.post("/insurance/new", (ctx) =>
     mutate(ctx, (a) => {
       const input = policyInput(ctx);
+      input.holderMemberId = privateHolder(a, input.holderMemberId, input.visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, input.holderMemberId ?? null, input.visibility, "policy");
       input.holderMemberId = holderOrSoleMember(input.holderMemberId);
@@ -8769,6 +8782,7 @@ export function buildApp(deps: AppDeps): {
     mutate(ctx, (a) => {
       const id = requireVisiblePolicy(ctx);
       const input = policyInput(ctx);
+      input.holderMemberId = privateHolder(a, input.holderMemberId, input.visibility);
       refuseForeignPrivate(
         a, getPolicy(db, id)?.holder_member_id ?? null, input.holderMemberId ?? null,
         input.visibility, "policy",
@@ -10351,8 +10365,8 @@ export function buildApp(deps: AppDeps): {
       // value typed for one would be stored and never read.
       const subtype = requiredField(ctx.body, "subtype") as "physical";
       const valueRaw = (subtype as string) === "investment" ? undefined : field(ctx.body, "value");
-      const holder = guardedField(ctx, "holder_member_id", requireMember);
       const visibility = field(ctx.body, "visibility") === "private" ? "private" : "household";
+      const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, holder, visibility, "asset");
       const account = createAssetAccount(db, actorFor(a), {

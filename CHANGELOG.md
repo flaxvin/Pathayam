@@ -12,6 +12,9 @@ public surface: a change that breaks one of them is a major version.
   transaction above ₹100 crore, on Add, the edit form or a transfer, is
   refused as the slip it almost certainly is, rather than filed and shown as
   an envelope over by lakhs of crores.
+  "Private to me" on a new loan, asset, family arrangement or policy, with
+  "Whose is it" left at jointly, makes it yours instead of asking "Private to
+  whom?".
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
