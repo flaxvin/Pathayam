@@ -7,6 +7,12 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **The demo keeps up with the calendar.** The public demo restored the
+  database baked into it at its last deploy, so a month later it opened on an
+  empty month with a negative Ready to Assign and the previous month asking to
+  be closed. On the first start in a new month it now seeds itself again and
+  keeps that copy for the rest of the month.
+
 - **Spending from another member's private account adds up.** When a member
   pays for the household from their own private account and files it to a
   household envelope, the budget counted it but Explain, Reports, Query and the
