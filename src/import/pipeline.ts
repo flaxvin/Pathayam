@@ -13,7 +13,7 @@
  */
 
 import type { DB } from "../db/db.ts";
-import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
+import { newId, transact, queryAll, queryOne, execute, type SqlParam } from "../db/db.ts";
 import { appendEvent, historyFor, registerUndoHandler, type Actor } from "../core/events.ts";
 import { nowIST, addDays, type IsoDate } from "../core/dates.ts";
 import type { Paise } from "../core/money.ts";
@@ -565,9 +565,11 @@ export function loadRules(db: DB): Rule[] {
 // The review queue (S4)
 // ---------------------------------------------------------------------------
 
-export function listStaged(
-  db: DB, opts: { batchId?: string; viewerMemberId?: string | null } = {},
-): StagedRow[] {
+/** IMPORT-3 · How many imported rows Review shows at a time. */
+export const REVIEW_PAGE_SIZE = 200;
+
+/** 15 · The pending rows this viewer may see, as SQL. */
+function stagedScope(opts: { batchId?: string; viewerMemberId?: string | null }): { sql: string; params: SqlParam[] } {
   /*
    * 15 · A statement line is as private as the account it came from. The queue
    * listed every member's pending rows to everybody — raw narration, amount and
@@ -576,15 +578,46 @@ export function listStaged(
    */
   const hidden = opts.viewerMemberId === undefined
     ? null : hiddenAccountSql("a", opts.viewerMemberId);
+  return {
+    sql: `FROM staged_transactions s JOIN accounts a ON a.id = s.account_id
+      WHERE s.status = 'pending' ${opts.batchId ? "AND s.batch_id = ?" : ""}
+        ${hidden ? `AND NOT ${hidden.sql}` : ""}`,
+    params: [...(opts.batchId ? [opts.batchId] : []), ...(hidden?.params ?? [])],
+  };
+}
+
+export function listStaged(
+  db: DB,
+  opts: {
+    batchId?: string; viewerMemberId?: string | null;
+    /** IMPORT-3 · One page of the queue; left out, all of it. */
+    limit?: number; offset?: number;
+  } = {},
+): StagedRow[] {
+  const scope = stagedScope(opts);
+  const page = opts.limit !== undefined;
+  // The id breaks ties, so a page boundary between rows of one date is stable.
   return queryAll<StagedRow>(
     db,
-    `SELECT s.* FROM staged_transactions s JOIN accounts a ON a.id = s.account_id
-      WHERE s.status = 'pending' ${opts.batchId ? "AND s.batch_id = ?" : ""}
-        ${hidden ? `AND NOT ${hidden.sql}` : ""}
-      ORDER BY s.duplicate_tier IS NULL, s.date DESC`,
-    ...(opts.batchId ? [opts.batchId] : []),
-    ...(hidden?.params ?? []),
+    `SELECT s.* ${scope.sql}
+      ORDER BY s.duplicate_tier IS NULL, s.date DESC, s.id
+      ${page ? "LIMIT ? OFFSET ?" : ""}`,
+    ...scope.params,
+    ...(page ? [opts.limit!, opts.offset ?? 0] : []),
   );
+}
+
+/** IMPORT-3 · How many rows are waiting, without loading them. */
+export function countStaged(
+  db: DB, opts: { batchId?: string; viewerMemberId?: string | null } = {},
+): { total: number; duplicates: number } {
+  const scope = stagedScope(opts);
+  const row = queryOne<{ total: number; duplicates: number | null }>(
+    db,
+    `SELECT COUNT(*) AS total, SUM(s.duplicate_of_id IS NOT NULL) AS duplicates ${scope.sql}`,
+    ...scope.params,
+  );
+  return { total: row?.total ?? 0, duplicates: row?.duplicates ?? 0 };
 }
 
 /** B99 · Thrown when an expense would enter the ledger with no envelope. */
