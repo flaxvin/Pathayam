@@ -28,7 +28,8 @@ import { purgeForwarded } from "./forwarding/held.ts";
 import { runBackupJob, recordJobRun } from "./ops/backup.ts";
 import { recordRequestFailure, pruneRequestFailures } from "./ops/errors.ts";
 import { refreshPrices } from "./portfolio/refresh.ts";
-import { everyIstMidnight, nightlyPriceRefresh } from "./portfolio/nightly.ts";
+import { everyIstMidnight, everyIstAt, nightlyPriceRefresh } from "./portfolio/nightly.ts";
+import { dailyFxRefresh, fxRunMissed, FX_HOUR_IST } from "./portfolio/fx-daily.ts";
 
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 } as const;
 
@@ -270,6 +271,30 @@ function main(): void {
       });
   });
 
+  // FX-daily · Exchange rates at 04:00 IST, for every currency in use (none
+  // fetched when nothing is foreign). A box that was off at four runs it a
+  // minute after start instead of waiting a day.
+  const runFx = () => {
+    void dailyFxRefresh(db, config)
+      .then((result) => {
+        if (!result) return;
+        log({
+          level: result.failed.length > 0 ? "warn" : "info",
+          msg: "daily exchange rates",
+          updated: result.updated.length,
+          failed: result.failed.length,
+        });
+      })
+      .catch((err) => {
+        log({ level: "error", msg: "daily exchange rates threw", error: String(err) });
+      });
+  };
+  const fxDaily = everyIstAt(FX_HOUR_IST, runFx);
+  if (fxRunMissed(db)) {
+    const fxCatchUp = setTimeout(runFx, 60 * 1000);
+    fxCatchUp.unref();
+  }
+
   server.listen(config.port, config.host, () => {
     log({
       level: "info",
@@ -291,6 +316,7 @@ function main(): void {
       log({ level: "info", msg: "shutting down", signal });
       certificates?.stop();
       nightly.stop();
+      fxDaily.stop();
       void httpsFrontend?.close();
       server.close(() => {
         db.close();
