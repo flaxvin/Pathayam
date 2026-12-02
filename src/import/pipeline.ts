@@ -28,6 +28,7 @@ import {
 } from "./rules.ts";
 import type { RawRecord, ParseError, ProposedSplit } from "./csv.ts";
 import { createHash } from "node:crypto";
+import { exponentOf, divideHalfEven, isCurrency } from "../core/currency.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 
 /**
@@ -117,6 +118,29 @@ export interface IngestResult {
 }
 
 /**
+ * FX-8 · The statement readers give hundredths, as every rupee statement is
+ * written. An account in a currency with other minor units (yen has none, the
+ * Kuwaiti dinar three) takes its rows in its own: rounded half to even once,
+ * here, so the review queue, the dedupe and the ledger all see the same figure.
+ */
+function inAccountMinorUnits(db: DB, accountId: string, records: RawRecord[]): RawRecord[] {
+  const account = queryOne<{ currency: string }>(db, `SELECT currency FROM accounts WHERE id = ?`, accountId);
+  const exponent = account && isCurrency(account.currency) ? exponentOf(account.currency) : 2;
+  if (exponent === 2) return records;
+  const scale = (amount: number) => exponent > 2
+    ? amount * 10 ** (exponent - 2)
+    : Number(divideHalfEven(BigInt(amount), 10n ** BigInt(2 - exponent)));
+  return records.map((record) => ({
+    ...record,
+    amount: scale(record.amount),
+    proposed: record.proposed && {
+      ...record.proposed,
+      splits: record.proposed.splits?.map((line) => ({ ...line, amount: scale(line.amount) })) ?? null,
+    },
+  }));
+}
+
+/**
  * Run raw records through the pipeline into a batch.
  *
  * Re-running the same file is idempotent (I5): each row carries a stable
@@ -125,7 +149,7 @@ export interface IngestResult {
 export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult {
   return transact(db, () => {
     const batchId = newId();
-    const rows = opts.records;
+    const rows = inAccountMinorUnits(db, opts.accountId, opts.records);
 
     execute(
       db,
@@ -441,11 +465,14 @@ function loadCandidates(
     memo: string | null; source: string; source_id: string | null; raw_narration: string | null;
   }>(
     db,
-    `SELECT t.id, t.date, t.amount, p.name AS payee, t.memo, t.source, t.source_id, t.raw_narration
+    // FX · A statement line is in the account's own currency, so it is
+    // matched against each row's bank figure (native_amount, NULL unless the
+    // account is in another currency than its budget's).
+    `SELECT t.id, t.date, COALESCE(t.native_amount, t.amount) AS amount, p.name AS payee, t.memo, t.source, t.source_id, t.raw_narration
        FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id
       WHERE t.account_id = ? AND t.deleted_at IS NULL AND t.date BETWEEN ? AND ?
      UNION
-     SELECT t.id, t.date, t.amount, p.name AS payee, t.memo, t.source, t.source_id, t.raw_narration
+     SELECT t.id, t.date, COALESCE(t.native_amount, t.amount) AS amount, p.name AS payee, t.memo, t.source, t.source_id, t.raw_narration
        FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id
       WHERE t.account_id = ? AND t.deleted_at IS NULL
         AND t.source_id IN (SELECT value FROM json_each(?))
@@ -742,6 +769,16 @@ export function approveStagedAsTransfer(
       throw new Refusal("That is the account this row came from. Pick the other side of the transfer.");
     }
     if (row.amount === 0) throw new Refusal("A transfer of nothing is not a transfer.");
+    // FX · One statement line is one of the two figures; the other bank's is
+    // needed too, and only the transfer form takes both.
+    const here = queryOne<{ currency: string }>(db, `SELECT currency FROM accounts WHERE id = ?`, row.account_id);
+    const there = queryOne<{ currency: string }>(db, `SELECT currency FROM accounts WHERE id = ?`, otherAccountId);
+    if (here && there && here.currency !== there.currency) {
+      throw new Refusal(
+        `The two accounts keep different currencies (${here.currency} and ${there.currency}), so this ` +
+        "line is only one of the two amounts. Record it with Transfer, giving both, and reject this row.",
+      );
+    }
 
     const counterpart = queryOne<StagedRow>(
       db,
