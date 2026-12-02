@@ -114,6 +114,23 @@ function row(label: string, value: Paise, opts: { muted?: boolean; strong?: bool
   `;
 }
 
+/**
+ * ENGINE-P2 · Which of the old regime's age tables the card used, and what an
+ * unknown age costs.
+ */
+function ageBandNote(e: RegimeEstimate): SafeHtml {
+  const text = e.ageBand === "very-senior"
+    ? html`Slabs for 80 or over in the year, from the date of birth saved in Settings: nothing is due on the first ₹5,00,000.`
+    : e.ageBand === "senior"
+      ? html`Slabs for 60 to 79 in the year, from the date of birth saved in Settings: nothing is due on the first ₹3,00,000.`
+      : e.ageBand === "under-60"
+        ? html`Slabs for under 60 in the year, from the date of birth saved in Settings.`
+        : html`Slabs for under 60. No date of birth is saved in
+            <a href="/settings#statements">Settings</a>; at 60 or over the old regime asks
+            less, so save it to have it used.`;
+  return html`<p class="field-hint" data-testid="age-band">${text}</p>`;
+}
+
 function regimeCard(e: RegimeEstimate, isBetter: boolean): SafeHtml {
   return html`
     <div class="card" style="${isBetter ? "border-color:var(--good)" : ""}">
@@ -146,6 +163,7 @@ function regimeCard(e: RegimeEstimate, isBetter: boolean): SafeHtml {
           </tbody>
         </table>
       </div>
+      ${e.regime === "old" ? ageBandNote(e) : html``}
       ${e.regime === "new" && (e.chapterViA === 0)
         ? html`<p class="field-hint">The new regime allows no 80C, 80D, HRA or interest on a home you live in. Anything entered for those is ignored here, by design; employer NPS is not.</p>`
         : html``}

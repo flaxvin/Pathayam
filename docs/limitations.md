@@ -99,6 +99,23 @@ comparison open, the estimate compares only the slab tax with the income over
 the limit, which never understates. The old regime has no such relief: its
 ₹5,00,000 limit is a cliff.
 
+**The old regime's slabs follow age (ENGINE-P2).** The date of birth saved
+under statement passwords in Settings picks the table: under 60, nothing on
+the first ₹2,50,000; 60 to 79 at any time in the year, nothing on the first
+₹3,00,000; 80 or over, nothing on the first ₹5,00,000 and no 5% slab. A
+61-year-old with ₹8,00,000 taxable is shown ₹72,800 rather than ₹75,400, and
+the change can tip which regime is lower. Somebody born on 1 April counts as
+60 or 80 on the 31 March before (CBDT Circular 28/2016). The old regime's card
+names the table it used. Limits of this:
+
+- **With no date of birth saved** the under-60 table is used and the card says
+  so, which can only overstate a senior's tax.
+- **Residence is assumed**: the higher tables are for a resident.
+- **The new regime** has one table for every age, so nothing changes there.
+- **Checked** on 02-12-2026 against the department's "Tax Rates" page for
+  FY 2025-26 (AY 2026-27). FY 2026-27 carries the same tables, as the Finance
+  Bill 2026 left the rates alone; that was read on 01-12-2026.
+
 **Home loan interest under 24(b) is carried from the ledger (TAX-1).** A loan
 marked as for a house its owner lives in contributes the interest accrued in
 the financial year (each instalment's interest spread over the days it pays
@@ -282,8 +299,8 @@ the basic exemption, the unused part is set against 111A, then 112, then 112A
 gains (the order most favourable to the person; the Act fixes none); 87A never
 relieves 112A tax, and under the new regime relieves no special-rate tax at
 all; and the surcharge on special-rate tax stops at 15%. The basic-exemption
-adjustment assumes a resident under 60. The old regime's ₹3,00,000 and
-₹5,00,000 senior limits are not modelled, so a senior's figure is overstated.
+adjustment assumes a resident, and under the old regime it uses the age table
+the date of birth chooses (₹2,50,000, ₹3,00,000 or ₹5,00,000).
 
 **Income is not derived from the ledger, only prefilled.** Income is
 prefilled from money that arrived in visible budget accounts, which is not

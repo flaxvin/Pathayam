@@ -22,7 +22,7 @@ import { execute, queryAll, queryOne, newId } from "../db/db.ts";
 import { nowIST, fiscalYearRange, formatFiscalYear } from "../core/dates.ts";
 import type { Paise } from "../core/money.ts";
 import { Refusal } from "../core/refusal.ts";
-import { assertKnownYear } from "./tax.ts";
+import { assertKnownYear, type AgeBand } from "./tax.ts";
 import { getIdentity } from "../import/identity.ts";
 import type { AisCategory, AisLine, AisStatement } from "../import/ais.ts";
 import { isClearlyTds } from "../import/ais.ts";
@@ -339,8 +339,21 @@ export function aisIncomeSplit(gross: Paise, s: AisSummary): AisIncomeSplit {
  * FY 2026-27 instead of 80TTB (₹50,000 on all deposit interest).
  */
 export function seniorInYear(dob: string | null | undefined, fy: number): boolean | null {
+  const band = ageBandInYear(dob, fy);
+  return band === null ? null : band !== "under-60";
+}
+
+/**
+ * ENGINE-P2 · The old regime's age band in financial year `fy`: 80 or over at
+ * any time in the year is "very-senior", 60 or over "senior" [verified
+ * 02-12-2026, incometaxindia.gov.in "Tax Rates"]. Circular 28/2016 covers a
+ * 1 April birthday at 80 as at 60. Null when no date of birth is saved.
+ */
+export function ageBandInYear(dob: string | null | undefined, fy: number): AgeBand | null {
   const digits = (dob ?? "").replace(/\D/g, "");
   if (digits.length !== 8) return null;
   const born = `${digits.slice(4, 8)}-${digits.slice(2, 4)}-${digits.slice(0, 2)}`;
-  return born <= `${fy + 1 - 60}-04-01`;
+  if (born <= `${fy + 1 - 80}-04-01`) return "very-senior";
+  if (born <= `${fy + 1 - 60}-04-01`) return "senior";
+  return "under-60";
 }
