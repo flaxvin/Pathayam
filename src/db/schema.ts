@@ -3354,4 +3354,71 @@ CREATE TABLE ais_lines (
 CREATE INDEX idx_ais_lines_member_fy ON ais_lines (member_id, fy);
 `,
   },
+  {
+    name: "0082-a-hosted-household-records-consent-erasure-and-sign-ins",
+    sql: `
+--------------------------------------------------------------------------------
+-- DPDP · What a hosted instance owes the people whose data it holds, under the
+-- Digital Personal Data Protection Rules, 2025 (G.S.R. 846(E), 13-11-2025;
+-- Rules 3, 6 and 8 in force from 13-05-2027). Used only where HOSTED is on
+-- (src/privacy/settings.ts); a self-hosted install creates the tables and
+-- never writes to them.
+--
+-- privacy_consents · Each consent a member gave, and when they took it back.
+-- 'notice' is the privacy notice, by version, so a new version asks again;
+-- 'gmail' and 'ai' are the two purposes that send data somewhere else. ref
+-- names the connection (an oauth grant or an api token) for 'ai'. Rows are
+-- never updated except to set withdrawn_at, so the history is the evidence.
+--
+-- erasure_requests · A member's or the whole household's request to be
+-- erased, which waits 48 hours so it can be cancelled, then runs. member_id
+-- and requested_by are not foreign keys on purpose: the request is the record
+-- that the erasure happened and has to outlive the member it erased.
+--
+-- security_log · Sign-ins, consent changes, exports, erasures and AI
+-- connections, for the operator. Kept a year at least (Rule 6(1)(e) and
+-- 8(3)), then pruned. No amounts, no names, no form bodies: an event kind, a
+-- member id, a short detail and the client address the request came from.
+--------------------------------------------------------------------------------
+CREATE TABLE privacy_consents (
+  id           TEXT PRIMARY KEY,
+  member_id    TEXT NOT NULL REFERENCES members(id),
+  purpose      TEXT NOT NULL CHECK (purpose IN ('notice', 'gmail', 'ai')),
+  version      TEXT NOT NULL,
+  ref          TEXT,
+  given_at     TEXT NOT NULL,
+  withdrawn_at TEXT
+);
+CREATE INDEX idx_privacy_consents_member ON privacy_consents (member_id, purpose);
+
+CREATE TABLE erasure_requests (
+  id            TEXT PRIMARY KEY,
+  scope         TEXT NOT NULL CHECK (scope IN ('member', 'household')),
+  member_id     TEXT,
+  requested_by  TEXT NOT NULL,
+  requested_at  TEXT NOT NULL,
+  due_at        TEXT NOT NULL,
+  -- 15 §6A · What happens to a balance between them and the household, chosen
+  -- by them when they asked; null when nothing was outstanding.
+  resolution    TEXT CHECK (resolution IN ('release', 'family-loan', 'call-it-even')),
+  cancelled_at  TEXT,
+  cancelled_by  TEXT,
+  completed_at  TEXT,
+  -- Why a due request did not run (a balance needing a new decision), shown
+  -- to the member until they choose again or cancel.
+  held_reason   TEXT,
+  CHECK ((scope = 'member') = (member_id IS NOT NULL))
+);
+
+CREATE TABLE security_log (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  at         TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  member_id  TEXT,
+  detail     TEXT,
+  ip_hint    TEXT
+);
+CREATE INDEX idx_security_log_at ON security_log (at);
+`,
+  },
 ];
