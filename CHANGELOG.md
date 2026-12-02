@@ -8,7 +8,10 @@ public surface: a change that breaks one of them is a major version.
 ## Unreleased
 
 - **Smaller fixes from the 01-12 review.** An account saved without a name
-  now says "Give the account a name." rather than naming the form field.
+  now says "Give the account a name." rather than naming the form field. One
+  transaction above ₹100 crore, on Add, the edit form or a transfer, is
+  refused as the slip it almost certainly is, rather than filed and shown as
+  an envelope over by lakhs of crores.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
