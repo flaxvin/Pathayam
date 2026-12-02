@@ -85,6 +85,28 @@ public surface: a change that breaks one of them is a major version.
   security log kept a year (`SECURITY_LOG_DAYS`), and the grievance contact is
   `GRIEVANCE_NAME` and `GRIEVANCE_EMAIL`. docs/operations.md has the processors
   and a breach runbook. Self-hosted installs are unchanged.
+- **Faster pages on a long history.** Every page counts what needs review
+  for the sidebar, and three of the queries behind it read far more of the
+  ledger than they needed: the payments made to each card, the claim raised by
+  paying another budget's card, and the spending average's check for
+  investment purchases and card EMI instalments. On a synthetic household of
+  55,000 transactions the Overview fell from about 1.7 s to 0.6 s and an
+  ordinary page from 250 ms to 150 ms. Nothing shown changes.
+
+- **Fixes from a weekly review (#35).** The evening price refresh runs again:
+  the midnight run had marked each day done at 00:00, so funds (after 23:00
+  IST) and shares (after 18:00) waited for the next midnight. A CSV whose
+  amount or date cell is a long run of spaces, a YNAB or Actual export with
+  such an amount, and a forwarded mail of many blank lines no longer hold up
+  the server. A payee rule pattern of repeated choices or exact repeats is
+  refused when saved. The AI connector's tax estimate and analysis.json list
+  80TTA/80TTB and employer NPS, so their breakdown adds up to the Tax page's
+  taxable income. Review's duplicate note reads "₹2,340.50 by hand on
+  25-11-2026"; an envelope's *Explain this number* gives the envelope's share
+  of a split row; Portfolio shows XIRR 0.00% rather than -0.00%.
+
+- **A new website (#37).** pathayam.app has one shared design across every
+  page. The guides, the API reference and the legal pages keep their content.
 
 - **The tax estimate treats AIS income as the Act does (#33).** With an AIS
   imported for the year, the saved gross income is split into salary (at least
