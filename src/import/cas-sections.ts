@@ -248,7 +248,10 @@ function readNps(lines: string[], start: number, out: CasNpsAccount[], notRead: 
     }
     if (i === start) { identify(text); continue; }
 
-    if (mode !== "holding" && (OTHER_SECTION.test(text) || DEPOSIT_START.test(text))) break;
+    // Something else begins. A holding table that never printed its total
+    // ends here too, and its last row is read with what it had.
+    if (OTHER_SECTION.test(text) || DEPOSIT_START.test(text)) break;
+    if (mode === "holding" && HOLDING_HEADING.test(text) && !npsTableFollows(lines, i)) break;
 
     if (/statement\s+of\s+transactions/i.test(text)) { flush(); mode = "txn"; continue; }
 
@@ -297,7 +300,7 @@ function readNps(lines: string[], start: number, out: CasNpsAccount[], notRead: 
     const startsRow =
       /^NPS\s*TRUST/i.test(words[0] ?? "") ||
       (row === null && NPS_ROW_TEXT.test(joined) && /PENSION\s+FUND|SCHEME\s+[ECGA]\b/i.test(joined)) ||
-      (complete && NPS_CLASS.test(joined) && NPS_TIER.test(joined));
+      (complete && words.length > 0 && (NPS_CLASS.test(joined) || /PENSION\s+FUND/i.test(joined)));
 
     if (startsRow) {
       flush();
