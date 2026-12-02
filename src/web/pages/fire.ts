@@ -219,6 +219,32 @@ export function renderFire(opts: { projection: FireProjection }): SafeHtml {
           </p>
         `)}
 
+        ${when(p.nps.length > 0, () => html`
+          <!-- CAS-NPS · Said on screen: NPS used to be counted here whole. -->
+          <h3>NPS</h3>
+          ${p.nps.map((n) => html`
+            <p class="faint">
+              <strong>${n.label}</strong>:
+              ${n.tierII > 0 ? html`Tier II, ${formatPaise(n.tierII)}, can be withdrawn at any time and is counted as available now. ` : ""}
+              Of Tier I, ${formatPaise(n.tierI)}, ${n.rule}
+              So ${formatPaise(n.lumpSum)} is counted at ${p.assumptions.unlockAge}${n.annuity > 0
+                ? html` and ${formatPaise(n.annuity)} is not: it becomes a pension, not money you can draw on`
+                : ""}.
+              ${n.sectorAssumed
+                ? html`This assumes a non-government NPS; a government employee's exits 60/40. Importing a CAS lets you say which.`
+                : n.sector === "government"
+                  ? html`As a government employee's NPS, it exits 60/40.`
+                  : ""}
+            </p>
+          `)}
+          <p class="faint">
+            These are PFRDA's exit rules from December 2025, applied to today's
+            balance; what applies is the balance when you exit. The pension the
+            annuity pays is real income, but this page does not add it. Earlier
+            versions of this page counted the whole NPS at ${p.assumptions.unlockAge}.
+          </p>
+        `)}
+
         ${when(p.excludedLines.length > 0, () => html`
           <h3>Not counted</h3>
           ${lineTable(p.excludedLines, true)}
