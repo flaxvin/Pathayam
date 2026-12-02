@@ -524,6 +524,49 @@ redemption, and a systematic transfer as a switch: "STP Out" a redemption,
 "STP In" a purchase, and a "Systematic Transfer" that names no direction by the
 sign of its units. A reversed row of any kind is shown and not imported.
 
+### CAS: NPS and bank deposits
+
+A depository CAS (CDSL or NSDL) can also carry the household's NPS, when the
+subscriber has asked their CRA to include it, and, from about January 2027,
+bank deposit accounts. Both are read, shown on the review screen, and recorded
+only when ticked.
+
+**NPS.** Each PRAN becomes one retirement balance, and each scheme in it (any
+number, in Tier I and Tier II, under PFRDA's Multiple Scheme Framework) is
+recorded with its units, NAV and value as on the statement's date. The account
+is valued at their total, so net worth reads it like any other retirement
+balance. A later statement updates the same account, matched by the PRAN's
+last four digits; the same statement again is shown as already recorded. An
+NPS balance already typed in by hand (one retirement balance whose name says
+NPS) is filled in rather than doubled, and the review lets you pick another.
+The review also asks whose NPS it is, because the exit rules differ. NPS
+transactions are not imported: the holding they add up to is.
+
+**Bank deposits.** Each deposit is matched against every account already here
+by bank and last four digits, including accounts made by statement imports and
+accounts the importer cannot see. A match is never added again. A hand-valued
+FD or RD that matches is revalued at the statement's balance; an account kept
+from its own statements is left alone. An FD or RD not tracked yet is added as
+a tracking account. A savings or current account not tracked yet is only
+listed: add it under Accounts, as a budget account or one you only watch, and
+the next statement will recognise it.
+
+**Not read.** A line in either section that looks like data but cannot be read
+with confidence (a scheme with no tier, units × NAV that do not make the value
+printed, several figures with no column headings, a deposit with no type or
+account digits) is listed under "Not read" with the reason. Nothing is guessed
+from it. Long numbers in those lines are cut to their last four digits.
+
+**What the layouts rest on** (checked 02-12-2026):
+
+| Fact | Status | Source |
+|---|---|---|
+| NPS can be included in the depository CAS, with the subscriber's consent through the CRA | Verified | PFRDA circular PFRDA/2023/26/Sup-CRA/07, 10-08-2023 |
+| Depositories may include bank deposit accounts in the CAS through Account Aggregators, by 31-12-2026 | Verified | RBI, Statement on Developmental and Regulatory Policies, 07-10-2026 |
+| CDSL NPS section: "NPS-SP : CRA  PRAN ID : …", a transaction block, "HOLDING STATEMENT AS ON …", rows of scheme (wrapped over two lines, ending "SCHEME x - TIER y"), fund manager, units and NAV to four places, closed by "Portfolio Value … as on …" | Second-hand | The fixtures of an independent parser built on real CDSL statements (casparser, adityadhikale, MIT). No official sample is published. |
+| NSDL NPS section | Assumed | Not found. The same reader is used, and one-line rows (scheme, units, NAV, value) are also accepted. |
+| Deposits section: a heading line that says only "Bank Deposits" or "Deposit Accounts", then a table under a header row or "Label : value" blocks; columns bank, account (masked), type, balance, and optionally principal, rate and maturity | Assumed | No format has been published. Check this against the first real January 2027 statement. |
+
 ## Net worth
 
 ```
@@ -794,6 +837,17 @@ figure multiplied by roughly thirty, so an error arrives multiplied too.
 | Counted | Held apart | Not counted |
 |---|---|---|
 | Budget accounts, investments, deposits, commodities | Retirement balances (EPF, NPS) | Physical assets, and anything with no asset class set |
+
+**NPS** follows PFRDA's exit rules of December 2025 (press release of
+19-12-2025): Tier II can be withdrawn at any time and is counted as available
+now. Of Tier I, only what can come out as a lump sum is counted at the unlock
+age: up to 80% for a non-government subscriber, 60% for a government employee,
+all of it for a corpus up to ₹8 lakh, and between ₹8 and ₹12 lakh the larger of
+₹6 lakh and that share. The rest buys a pension (an annuity) and is listed
+under Not counted. The rule is applied to today's Tier I balance, and the tiers
+are split as on the latest CAS. A retirement balance typed in by hand whose name
+says NPS is treated the same way, as a non-government NPS. Before this, the
+whole NPS was counted at sixty.
 
 A home is on the net-worth statement and not here, because you cannot sell a
 tenth of it each year. Everything excluded is listed on the screen with its reason, so
