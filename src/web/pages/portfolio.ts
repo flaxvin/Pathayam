@@ -19,6 +19,7 @@ import type { HoldingView, AssetEvent } from "../../domain/assets.ts";
 import { ASSET_LABELS, ASSET_SUBTYPES, type AssetSubtype } from "../../domain/assets.ts";
 import { SUBTYPE_LABELS, REVALUABLE_SUBTYPES } from "../../domain/accounts.ts";
 import { donutChart, lineChart, seriesColor, waterfall } from "../charts.ts";
+import { digitalGoldNote, isDigitalGold } from "./safegold.ts";
 import type {
   NetWorthStatement, NetWorthChange, NetWorthGroup, Snapshot,
 } from "../../domain/networth.ts";
@@ -781,6 +782,8 @@ export function renderHoldingDetail(opts: {
           : html`No price recorded yet, so the value above uses average cost.
                  <a href="/portfolio/${v.holding.id}/price">Enter one</a>`}
       </p>
+
+      ${when(isDigitalGold(v.instrument), () => digitalGoldNote())}
 
       ${when(opts.isinChange, () => html`
         <!-- PRICES-3 · Priced by symbol after an ISIN change, a split would show as a crash. -->

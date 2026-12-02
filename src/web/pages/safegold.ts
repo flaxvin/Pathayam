@@ -11,7 +11,35 @@ import { html, when, type SafeHtml } from "../../http/html.ts";
 import { formatPaise, type Paise } from "../../core/money.ts";
 import { formatDate } from "../../core/dates.ts";
 import { formatGrams } from "../../import/safegold.ts";
-import type { SafeGoldPlan, PlannedGoldRow } from "../../import/safegold-plan.ts";
+import { SAFEGOLD_SYMBOL, type SafeGoldPlan, type PlannedGoldRow } from "../../import/safegold-plan.ts";
+
+/**
+ * RATES-2 · What digital gold is, said plainly where SafeGold appears: on the
+ * import screen and on the holding. SEBI's press release PR No. 70/2025 of
+ * 08-11-2025 (sebi.gov.in, attachdocs/nov-2025/1762580259409.pdf, read
+ * 02-12-2026) says such products are "neither notified as securities nor
+ * regulated as commodity derivatives", and names gold ETFs, Electronic Gold
+ * Receipts and exchange-traded commodity derivatives as the SEBI-regulated
+ * ways to hold gold. Information, not advice, and no alarm: the holding is
+ * still tracked exactly as before.
+ */
+export function digitalGoldNote(): SafeHtml {
+  return html`
+    <p class="field-hint" data-digital-gold-note>
+      <strong>About digital gold.</strong> SafeGold sells gold that it stores on
+      your behalf. SEBI said on 08-11-2025 that digital gold is not a security and
+      is not regulated by SEBI, so the securities market's investor protections do
+      not cover it. Gold ETFs and Electronic Gold Receipts (EGRs) are the
+      SEBI-regulated ways to hold gold; both trade on the stock exchanges and can be
+      tracked here as holdings.
+    </p>
+  `;
+}
+
+/** RATES-2 · Whether an instrument is SafeGold's, or another provider's digital gold. */
+export function isDigitalGold(instrument: { symbol: string | null; name: string }): boolean {
+  return instrument.symbol === SAFEGOLD_SYMBOL || /safe\s*gold|digital gold|e-?gold\b/i.test(instrument.name);
+}
 
 export function renderSafeGoldUpload(opts: { error?: string | null }): SafeHtml {
   return html`
@@ -22,6 +50,7 @@ export function renderSafeGoldUpload(opts: { error?: string | null }): SafeHtml 
       what it cost you, GST included; each sale realises a gain. Nothing is
       recorded until you have seen what it would do.
     </p>
+    ${digitalGoldNote()}
 
     ${when(opts.error, () => html`<p class="notice notice-error">${opts.error}</p>`)}
 

@@ -156,4 +156,22 @@ describe("IMP-32 · uploading a SafeGold statement", () => {
       assert.equal(queryAll(app.db, `SELECT id FROM lots`).length, 0);
     });
   });
+
+  test("RATES-2 · the import screen and the holding say what digital gold is, and name the SEBI-regulated options", async () => {
+    await withApp(async (app) => {
+      const form = await (await app.get("/portfolio/safegold")).text();
+      assert.match(form, /data-digital-gold-note/);
+      assert.match(form, /not regulated by SEBI/);
+      assert.match(form, /Gold ETFs and Electronic Gold Receipts \(EGRs\)/);
+
+      const page = await (await upload(app, "/portfolio/safegold", safeGoldPdf(statement(TWO_ROWS)))).text();
+      await app.post("/portfolio/safegold/confirm", { token: tokenOf(page)! });
+      const [holding] = queryAll<{ id: string }>(app.db, `SELECT id FROM holdings`);
+      const detail = await (await app.get(`/portfolio/${holding!.id}`)).text();
+      assert.match(detail, /data-digital-gold-note/);
+      // No alarm words: the note informs, it does not warn.
+      assert.doesNotMatch(detail.slice(detail.indexOf("data-digital-gold-note"), detail.indexOf("</p>", detail.indexOf("data-digital-gold-note"))),
+        /risk|danger|scam|unsafe|warning/i);
+    });
+  });
 });
