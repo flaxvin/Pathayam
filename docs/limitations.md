@@ -52,10 +52,18 @@ to an envelope, still counts as spending.
 
 ## Deposits
 
-**One rate for a deposit's whole life.** A PPF's or EPF's rate is reset by the
-government each quarter or year; a deposit's terms carry one rate, and changing
+**The government rate table is updated by release.** A PPF or EPF can follow
+the government's rate, quarter by quarter (see loans-and-assets.md), but the
+table is data in the code: a new quarter's rate counts only once a release adds
+it, and until then the last known rate is assumed and the page says so. A
+deposit with its own rate still has one rate for its whole life, and changing
 it re-prices every past day too. Net worth snapshots already written keep the
 figure they were taken with.
+
+**Electronic Gold Receipts are priced by hand.** Gold ETFs are priced each
+evening from the NSE and BSE closing files. EGRs trade in NSE's separate EGR
+segment, whose prices are in a file of their own that is not read; add an EGR
+as a commodity holding (it counts as gold) and enter its price.
 
 **No interest after maturity, and no renewal.** A matured deposit is held at
 its maturity value until somebody records what happened to the money. A bank
