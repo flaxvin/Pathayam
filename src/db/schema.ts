@@ -3354,4 +3354,22 @@ CREATE TABLE ais_lines (
 CREATE INDEX idx_ais_lines_member_fy ON ais_lines (member_id, fy);
 `,
   },
+  {
+    name: "0078-a-gold-bond-knows-how-it-was-bought",
+    sql: `
+--------------------------------------------------------------------------------
+-- BUDGET26-1 · Whether a holding is a Sovereign Gold Bond, and how it was
+-- bought. From 1 April 2026 a bond's redemption is exempt only for an
+-- individual who held it "from the date of original issue till maturity"
+-- (s70(1)(x), Income-tax Act 2025, as the Union Budget 2026 amended it). A
+-- bond bought on the exchange, or redeemed early, is taxed as a listed
+-- security. 'issue' = subscribed at issue from the RBI; 'exchange' = bought on
+-- the exchange; NULL = not an SGB, or not recorded, which is taxed as before
+-- and so can never understate the tax. On the holding, not the instrument:
+-- one series can be bought at issue in one account and on NSE in another.
+--------------------------------------------------------------------------------
+ALTER TABLE holdings ADD COLUMN sgb_origin TEXT
+  CHECK (sgb_origin IS NULL OR sgb_origin IN ('issue', 'exchange'));
+`,
+  },
 ];
