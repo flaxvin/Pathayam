@@ -844,6 +844,7 @@ function accountDependants(db: DB, id: string): string[] {
     loan_disbursements: "a loan disbursement", asset_valuations: "valuations",
     family_loans: "a family loan", card_statements: "card statements", payees: "payees",
     deposit_terms: "deposit terms",
+    nps_accounts: "its NPS details", nps_scheme_balances: "NPS scheme balances",
   };
   const found: string[] = [];
   const tables = queryAll<{ name: string }>(db, `SELECT name FROM sqlite_master WHERE type = 'table'`);
