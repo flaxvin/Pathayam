@@ -114,8 +114,11 @@ import {
 } from "./import/pipeline.ts";
 import {
   householdBudgetId, budgetsFor, lastBudget, rememberBudget, ensurePersonalBudget, listBudgets, getBudget,
-  personalBudgetFor,
+  personalBudgetFor, budgetCurrencyLock, setBudgetCurrency,
 } from "./domain/budgets.ts";
+import { isCurrency } from "./core/currency.ts";
+import { baseCurrency } from "./domain/fx.ts";
+import { renderBudgetCurrencies, currencyField } from "./web/pages/currency.ts";
 import {
   ensureCommitmentEnvelope, commitmentEnvelope, guardCommitmentEnvelope, anyCommitments,
 } from "./domain/commitments.ts";
@@ -1051,6 +1054,23 @@ export function buildApp(deps: AppDeps): {
     const posted = field(ctx.body, "budget");
     if (posted && budgetsFor(db, viewer(ctx)).some((b) => b.id === posted)) return posted;
     return budgetParam(ctx);
+  }
+
+  /**
+   * FX · The currency a form posted, gated server-side: with
+   * FEATURE_MULTI_CURRENCY off only the base currency is accepted (a crafted
+   * post does not open a foreign budget or account), and a blank field means
+   * the base currency, which is what every form posted before the module.
+   */
+  function postedCurrency(ctx: RequestContext, fallback = baseCurrency(db)): string {
+    const posted = (field(ctx.body, "currency") ?? "").trim().toUpperCase();
+    if (!posted) return fallback;
+    if (!config.features.multiCurrency) {
+      if (posted === fallback) return posted;
+      throw new HttpError(400, "This household keeps everything in one currency.");
+    }
+    if (!isCurrency(posted)) throw new HttpError(400, "Pick a currency from the list.");
+    return posted;
   }
 
   /** Which budget this request is about: the one asked for, else the last used. */
@@ -2704,7 +2724,8 @@ export function buildApp(deps: AppDeps): {
    */
   router.post("/budgets/personal", (ctx) => {
     return mutate(ctx, (a) => {
-      const budget = ensurePersonalBudget(db, a.member.id, a.member.name);
+      const currency = postedCurrency(ctx, getBudget(db, householdBudgetId(db))?.currency ?? "INR");
+      const budget = ensurePersonalBudget(db, a.member.id, a.member.name, currency);
       rememberBudget(db, a.member.id, budget.id);
       /*
        * 15 §3 · The envelope for the household comes with the budget.
@@ -2714,7 +2735,11 @@ export function buildApp(deps: AppDeps): {
        * only ever one right answer to that question.
        */
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
-      ensureCommitmentEnvelope(db, actor, budget.id);
+      // FX · A commitment is one figure both budgets hold, so a budget in
+      // another currency than the household's has no envelope for it.
+      if (budget.currency === getBudget(db, householdBudgetId(db))?.currency) {
+        ensureCommitmentEnvelope(db, actor, budget.id);
+      }
       // `03` J1 · Never an empty grid. A few envelopes to start from, which can
       // all be renamed or deleted.
       startPersonalBudget(db, actor, budget.id);
@@ -2724,6 +2749,17 @@ export function buildApp(deps: AppDeps): {
       };
     });
   });
+
+  // FX · A budget's currency, while it is empty. Gated in features.ts.
+  router.post("/budgets/:id/currency", (ctx) =>
+    mutate(ctx, (a) => {
+      const budget = budgetsFor(db, viewer(ctx)).find((b) => b.id === ctx.params.id);
+      if (!budget) throw new NotFound("That budget does not exist.");
+      const currency = postedCurrency(ctx, budget.currency);
+      const after = setBudgetCurrency(db, actorFor(a), budget.id, currency);
+      return { redirect: "/settings#currencies", message: `${after.name}'s budget is in ${after.currency}.` };
+    }),
+  );
 
   /*
    * P3 · What each of us has put toward the shared money.
@@ -2824,7 +2860,11 @@ export function buildApp(deps: AppDeps): {
         }
       : undefined;
 
-    return render(ctx, "The household's money", renderHousehold(view, canOpenOwn, mine));
+    return render(ctx, "The household's money", renderHousehold(view, canOpenOwn, mine,
+      config.features.multiCurrency
+        ? currencyField("own-currency", "Its currency", getBudget(db, householdBudgetId(db))?.currency ?? "INR",
+          "Pick another currency only if your own money is kept in it. A budget in another currency than the household's can't commit to it through an envelope; move money across as a transfer.")
+        : undefined));
   });
 
   router.post("/assign", (ctx) =>
@@ -4012,6 +4052,13 @@ export function buildApp(deps: AppDeps): {
             <button type="submit">Save</button>
           </form>
         </section>
+
+        ${when(config.features.multiCurrency, () => renderBudgetCurrencies(
+          budgetsFor(db, viewer(ctx)).map((b) => ({
+            id: b.id, name: b.name, currency: b.currency, lock: budgetCurrencyLock(db, b.id),
+          })),
+          baseCurrency(db),
+        ))}
 
         ${when(
           !config.demoMode && (config.features.gmail || config.features.gmailByo),

@@ -25,7 +25,7 @@ import type { Paise } from "../core/money.ts";
 import type { MonthKey } from "../core/dates.ts";
 import { Refusal } from "../core/refusal.ts";
 import { createGroup, createCategory, listCategories, type Category } from "./budget.ts";
-import { HOUSEHOLD_BUDGET_ID, householdBudgetId, getBudget, listBudgets } from "./budgets.ts";
+import { HOUSEHOLD_BUDGET_ID, householdBudgetId, getBudget, listBudgets, refuseCrossCurrencyClaim } from "./budgets.ts";
 
 /** The group a commitment envelope lives in. Internal, so it carries no manual controls. */
 export const COMMITMENT_GROUP = "The household";
@@ -64,6 +64,7 @@ export function ensureCommitmentEnvelope(
     throw new Refusal("A budget cannot commit money to itself.");
   }
   if (!getBudget(db, toBudgetId)) throw new Refusal("That budget does not exist.");
+  refuseCrossCurrencyClaim(db, budgetId, toBudgetId);
 
   return transact(db, () => {
     const group =
@@ -298,6 +299,7 @@ export function prepareTransferClaim(
   if (from.kind !== "credit" && to.kind !== "credit") return;
   if (from.kind === "tracking" || to.kind === "tracking") return;
   if (!from.budget_id || !to.budget_id || from.budget_id === to.budget_id) return;
+  refuseCrossCurrencyClaim(db, from.budget_id, to.budget_id);
 
   /*
    * Which arrangement lets the two budgets owe each other: the household is
@@ -346,6 +348,7 @@ export function prepareClaim(
   categoryBudget: string | null,
 ): void {
   if (!accountBudget || !categoryBudget || accountBudget === categoryBudget) return;
+  refuseCrossCurrencyClaim(db, accountBudget, categoryBudget);
 
   if (!sharedInstrumentBetween(db, accountId, accountBudget, categoryBudget)) {
     const from = getBudget(db, accountBudget)?.name ?? "that budget";
