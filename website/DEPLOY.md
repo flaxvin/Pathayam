@@ -168,6 +168,16 @@ everything else. `src/web/sitemap.test.ts` fails if a page is added, renamed or
 removed without the sitemap following. Otherwise nothing would report the
 problem, and the first sign would be a page that never appears in search.
 
+### Link previews
+
+Every page has a canonical link, Open Graph and Twitter card tags, and one
+shared preview image, [`img/og.png`](img/og.png) (1200 by 630: the headline
+beside the budget screen). The tags use absolute `https://pathayam.app/` URLs,
+because a chat app or Product Hunt fetches them from outside the site. A new
+page needs the same block in its head; `src/web/website.test.ts` fails until
+it has one. To check a page once it is live, paste its address into a chat or
+the [LinkedIn Post Inspector](https://www.linkedin.com/post-inspector/).
+
 ### Check nothing leaks
 
 The site loads no third-party resource: fonts are served from
