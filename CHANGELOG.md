@@ -7,6 +7,12 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **No XIRR on a portfolio under a year old.** A portfolio four days old
+  showed "XIRR -85.13%" for a dip of 1.5%, because XIRR stretches a few days'
+  movement into a year's. Until the money has been in for a year, Portfolio and
+  each holding show the return since the first purchase instead, and XIRR takes
+  over from the anniversary.
+
 - **Smaller fixes from the 01-12 review.** An account saved without a name
   now says "Give the account a name." rather than naming the form field. One
   transaction above ₹100 crore, on Add, the edit form or a transfer, is

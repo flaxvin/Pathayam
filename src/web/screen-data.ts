@@ -51,7 +51,7 @@ import { capitalGainsTaxFor, type GainsTax } from "../domain/capital-gains-tax.t
 import { ltcgHarvestHint, type HarvestHint } from "../domain/ltcg-harvest.ts";
 import { accountBalances, creditOutstanding } from "../engine/repository.ts";
 import { cardFunding } from "../engine/engine.ts";
-import { xirr } from "../portfolio/holdings.ts";
+import { xirr, heldSince, oldEnoughForXirr } from "../portfolio/holdings.ts";
 import { buildBudgetView } from "./viewmodel.ts";
 import type { AccountRow } from "./pages/accounts.ts";
 import type { CardDue } from "./pages/cards.ts";
@@ -425,6 +425,8 @@ export function portfolioData(
     asOf: string | null; stale: boolean; valued: boolean;
   }[];
   portfolioXirr: number | null;
+  /** UI-6 · The first purchase still held; under a year old there is no XIRR. */
+  portfolioSince: string | null;
 } {
   const { viewerMemberId, scope } = opts;
   const balances = accountBalances(db);
@@ -500,7 +502,11 @@ export function portfolioData(
       };
     });
 
-  return { rows, manualAssets, portfolioXirr: flows.length >= 2 ? xirr(flows) : null };
+  const since = heldSince(flows);
+  return {
+    rows, manualAssets, portfolioSince: since,
+    portfolioXirr: flows.length >= 2 && oldEnoughForXirr(since, todayIST()) ? xirr(flows) : null,
+  };
 }
 
 /**
