@@ -793,6 +793,8 @@ export function renderImport(opts: {
    * is put back — the digits box and the password box come back empty.
    */
   pdf?: { accountId: string; askDigits: 4 | 6; error: string } | null;
+  /** IMPORT-2 · The most rows one file may bring in, said before it is chosen. */
+  rowLimit?: number;
   preview?: {
     accountId: string;
     fileName: string;
@@ -911,6 +913,10 @@ export function renderImport(opts: {
       <button class="button-primary" type="submit">Read it</button>
       <p class="field-hint">
         Nothing goes into your ledger yet — every row lands in Review first.
+        ${when(opts.rowLimit, () => html`
+          One file can bring in up to ${opts.rowLimit!.toLocaleString("en-IN")} rows; split a
+          longer one by date range.
+        `)}
       </p>
     </form>
     `)}
