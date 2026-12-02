@@ -182,7 +182,7 @@ export function createRequestListener(options: ServerOptions): (req: IncomingMes
         response = (await match.handler(ctx)) ?? { status: 204 };
       }
 
-      send(ctx, response);
+      await send(ctx, response);
     } catch (err) {
       const handled = onError?.(err, ctx);
       if (handled) {
@@ -214,9 +214,18 @@ export function createRequestListener(options: ServerOptions): (req: IncomingMes
   }
 }
 
-export function send(ctx: RequestContext, response: Response): void {
+export function send(ctx: RequestContext, response: Response): void | Promise<void> {
   const { res } = ctx;
-  if (res.writableEnded) return;
+  // A streamed body that failed part-way has its headers out already.
+  if (res.writableEnded || res.headersSent) return;
+
+  if (response.stream) {
+    res.writeHead(response.status ?? 200, {
+      "Content-Type": "application/octet-stream",
+      ...response.headers,
+    });
+    return writeStream(res, response.stream);
+  }
 
   if (response.redirect) {
     // Fetch cannot follow a cross-document redirect usefully, so the client
@@ -259,6 +268,32 @@ export function send(ctx: RequestContext, response: Response): void {
     ...response.headers,
   });
   res.end(text);
+}
+
+/**
+ * td-12-01 P-D · Writes each piece, waiting for "drain" whenever the socket's
+ * buffer is full, so a slow client holds back the producer instead of the whole
+ * body piling up in memory. Other requests are served between pieces. A client
+ * that goes away ends the loop; the headers are already sent by then, so a
+ * fault part-way can only cut the response short, which is what it does.
+ */
+async function writeStream(res: ServerResponse, chunks: Iterable<string>): Promise<void> {
+  try {
+    for (const chunk of chunks) {
+      if (res.destroyed) return;
+      if (!res.write(chunk)) {
+        await new Promise<void>((resume) => {
+          const done = () => { res.off("drain", done); res.off("close", done); resume(); };
+          res.on("drain", done);
+          res.on("close", done);
+        });
+      }
+    }
+    res.end();
+  } catch (err) {
+    res.destroy(err instanceof Error ? err : new Error(String(err)));
+    throw err;
+  }
 }
 
 /**
