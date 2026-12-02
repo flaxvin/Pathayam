@@ -914,6 +914,9 @@ export function aiTaxEstimate(
       // card lists them; without them the lines above did not add up to it.
       employer_nps_80ccd2: inr(r.employerNps),
       interest_deduction: inr(r.interestDeduction), interest_deduction_section: r.interestSection,
+      // ENGINE-P2 · The old regime's age table used: null under the new
+      // regime, or under the old with no date of birth (the under-60 table).
+      slab_age_band: r.ageBand,
       taxable_income: inr(r.taxable), tax_before_rebate: inr(r.taxBeforeRebate), rebate_87a: inr(r.rebate), marginal_relief_87a: inr(r.marginalRelief),
       tax_on_capital_gains: inr(r.specialRateTax), surcharge: inr(r.surcharge), cess: inr(r.cess),
       total_tax: inr(r.total), effective_rate_pct: r.effectiveRatePct,

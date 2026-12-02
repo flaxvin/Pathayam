@@ -35,7 +35,7 @@ import { getDepositTerms, listMaturities } from "../domain/deposits.ts";
 import { netWorthStatement, netWorthHistory } from "../domain/networth.ts";
 import { listSchedules, projectCashflow, describeCashflow } from "../domain/schedules.ts";
 import { policiesDueBy, policyTaxSuggestion, applyPolicySuggestion } from "../domain/insurance.ts";
-import { aisSummary, applyAisSuggestion, aisIncomeSplit, seniorInYear } from "../domain/ais.ts";
+import { aisSummary, applyAisSuggestion, aisIncomeSplit, seniorInYear, ageBandInYear } from "../domain/ais.ts";
 import { getIdentity } from "../import/identity.ts";
 import { envelopeSpendByMonth } from "../domain/reports.ts";
 import { spendingInsights } from "../domain/insights.ts";
@@ -592,6 +592,9 @@ export function taxPageModel(
       }
     : {};
 
+  // ENGINE-P2 · The old regime's age table, from the date of birth in Settings.
+  const ageBand = ageBandInYear(getIdentity(db, memberId)?.dob, fy);
+
   let estimate = null;
   let advance: AdvanceInstalment[] = [];
   let settlement = null;
@@ -599,7 +602,7 @@ export function taxPageModel(
   // is a debt-fund gain was told to "enter a gross income" and shown nothing.
   if ((gross > 0 || (gains?.addToSlabIncome ?? 0) > 0 || (gains?.specialRateTax ?? 0) > 0)
       && !staleRatesWarning(fy) && !gainsRefusal && !slabsRefusal) {
-    estimate = estimateTax(fy, gross, { ...stored, s24b, ...fromAisDeductions }, gains);
+    estimate = estimateTax(fy, gross, { ...stored, s24b, ...fromAisDeductions, ageBand }, gains);
     settlement = { old: settle(estimate.old, paid), new: settle(estimate.new, paid) };
     // TAX-3 · Section 208 tests the year's tax after TDS, not before.
     const liability = Math.max(
