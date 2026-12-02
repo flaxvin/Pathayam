@@ -9,7 +9,9 @@ public surface: a change that breaks one of them is a major version.
 
 - **Fixes from the 1 December review.** Settings no longer lists a device
   whose session has already run out; it used to stay there until the nightly
-  tidy-up, a day or two later.
+  tidy-up, a day or two later. The forwarding receiver ends a message only at
+  `<CR><LF>.<CR><LF>`; a dot line beside a bare line feed stays part of the
+  message, so it cannot be used to tuck a second message in behind the first.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
