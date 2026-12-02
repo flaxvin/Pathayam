@@ -271,8 +271,8 @@ export function renderHolderFields(
           whoever holds it shown as a tag. <strong>Private</strong> means nobody
           else sees it at all — it is left out of everyone else's screens and out
           of their totals, because a total that included it would give it away.
-          It needs it to be yours, rather than the household's or somebody
-          else's.
+          It needs it to be yours, so with "The household's, jointly" above,
+          picking Private makes it yours.
         </p>
       </div>
     </div>
