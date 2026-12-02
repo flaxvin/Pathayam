@@ -54,6 +54,13 @@ message and breaks it**, which is why the guide on Settings asks for a filter.
 SPF is not consulted: on a forwarded message it describes the forwarder, not
 the bank.
 
+Each forwarded message is told from another by what the bank's signature
+covers (its signed header fields and its body), not by its Message-ID, which
+a bank need not sign. The same alert arriving twice, even under a new
+Message-ID, is skipped as already imported. Two real spends of the same amount
+on the same day are still two rows, since their alerts differ in what the
+bank signed.
+
 The one message read from outside the sender list is Gmail's own *Forwarding
 Confirmation* (from `forwarding-noreply@google.com`, signed by `google.com`).
 Its code, and its link, are shown on Settings for a week, because Gmail
