@@ -16,7 +16,9 @@ public surface: a change that breaks one of them is a major version.
   a new generation number) now opens cleanly instead of reading as noise. An
   AES-256 statement whose bank gave you the owner password opens with it, as
   older kinds of protected statement already did, rather than saying the
-  password is wrong.
+  password is wrong. Settings names the Gmail mailbox you actually connected,
+  even when you picked a different Google account from your sign-in one on
+  Google's consent screen.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
