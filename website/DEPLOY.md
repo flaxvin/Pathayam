@@ -1,7 +1,7 @@
 # Deploying the website
 
-The site is static: HTML, a shared stylesheet (`style.css`, which imports
-`tokens.css` and `base.css`) plus one per page, one script, images and fonts. Any
+The site is static: HTML, three shared stylesheets (`tokens.css`, `base.css`
+and `style.css`, linked in that order) plus one per page, one script, images and fonts. Any
 static host serves it. Nothing here needs a build step.
 
 ```
