@@ -19,7 +19,10 @@ public surface: a change that breaks one of them is a major version.
   0.5 s on the same household, and Add, Reports and Cards by a third.
   Migration 0078 adds two indexes, so a card EMI instalment and an investment
   purchase are found from their transaction without reading every one: five
-  years of the spending average fell from 266 ms to 174 ms.
+  years of the spending average fell from 266 ms to 174 ms. Your own data
+  download (`/export.json`) is now written out a row at a time instead of being
+  built as one long piece of text first. The file is the same, byte for byte,
+  and the server needs about 200 MB less to send a 65 MB export.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
