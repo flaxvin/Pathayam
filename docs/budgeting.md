@@ -77,7 +77,9 @@ nets against that envelope's spending in its month, floored at 0, so ₹50,000
 bought and refunded is nothing spent. In on that report is money arriving in
 budget accounts for no envelope (Ready to Assign), with refunds, loans paid in
 and sale proceeds left out, and Net is In less Out. FIRE and the buffer
-(`envelopeSpendBetween`) net refunds the same way.
+(`envelopeSpendBetween`) net refunds the same way. A purchase recorded through
+the portfolio (a transaction named on a lot) is saving, not spending, on every
+one of these, even when it is filed to an envelope.
 
 ### Funded and unfunded
 
@@ -155,7 +157,8 @@ next month funded?" is this budget's Ready to Assign alone.
 (`spendingAndIncome`): came in is money arriving in a budget account for no
 envelope, less loans paid in and sale proceeds; a refund, to a card or the
 bank, nets against its envelope's spending, floored at 0, and is never income.
-Money that left filed to no envelope is still counted as spent.
+Money that left filed to no envelope is still counted as spent; a purchase
+recorded through the portfolio is not spent.
 
 ## Commitments between budgets
 

@@ -20,7 +20,9 @@ import {
   heldMoreThanMonths, type IsoDate, type MonthKey,
 } from "../core/dates.ts";
 import { csvCell } from "../core/csv.ts";
-import { SPENT_AMOUNT_SQL, convertedPrincipalByTransaction } from "../engine/repository.ts";
+import {
+  SPENT_AMOUNT_SQL, INVESTMENT_PURCHASE_IDS_SQL, convertedPrincipalByTransaction,
+} from "../engine/repository.ts";
 
 export interface TransactionFilter {
   from?: IsoDate;
@@ -442,6 +444,12 @@ export function incomeAndSpending(
  * spent on Reports and the Overview. The floor keeps a refund of something
  * bought in an earlier month from eating other envelopes' spending; that
  * month's figure stays as it was.
+ *
+ * ENGINE-4 · A purchase recorded through the portfolio (a transaction named on
+ * a lot) is saving, not spending, as envelopeSpendBetween has it for FIRE and
+ * the buffer. ₹1,00,000 in, ₹30,000 of groceries and a ₹50,000 SIP filed to an
+ * "Investments" envelope read as Out ₹80,000 and net saved ₹20,000, and the
+ * Overview's runway was measured on ₹80,000 a month.
  */
 export function envelopeSpendByMonth(
   db: DB, from: IsoDate, to: IsoDate, budgetId?: string, viewerMemberId?: string | null,
@@ -452,12 +460,13 @@ export function envelopeSpendByMonth(
   return queryAll<{ month: string; spent: number }>(
     db,
     `WITH categorised AS (
-       SELECT t.date AS date, t.category_id AS category_id, ${SPENT_AMOUNT_SQL} AS amount
+       SELECT t.id AS transaction_id, t.date AS date, t.category_id AS category_id,
+              ${SPENT_AMOUNT_SQL} AS amount
          FROM transactions t JOIN accounts a ON a.id = t.account_id
         WHERE t.deleted_at IS NULL AND t.is_split = 0 AND t.category_id IS NOT NULL
           AND t.date >= ? AND t.date <= ?${seen.sql}
        UNION ALL
-       SELECT t.date, s.category_id, s.amount
+       SELECT t.id, t.date, s.category_id, s.amount
          FROM transaction_splits s
          JOIN transactions t ON t.id = s.transaction_id
          JOIN accounts a ON a.id = t.account_id
@@ -469,6 +478,7 @@ export function envelopeSpendByMonth(
          FROM categorised c
          JOIN categories cat ON cat.id = c.category_id
         WHERE cat.payment_account_id IS NULL
+          AND c.transaction_id NOT IN (${INVESTMENT_PURCHASE_IDS_SQL})
           ${budgetId ? "AND cat.budget_id = ?" : ""}
         GROUP BY month, c.category_id
      )
@@ -493,6 +503,8 @@ export function envelopeSpendByMonth(
  *   in, beside the ₹50,000 spent: net right, income and savings rate wrong.
  * - Payment envelopes settle a card and are not spending (R6); a card EMI
  *   instalment's converted principal repays a purchase already spent (ENG-17).
+ * - A purchase recorded through the portfolio (a transaction named on a lot)
+ *   is saving, not spending (ENGINE-4).
  * - Money filed to nothing that left is spending, as it always was at the
  *   close; an unfiled inflow outside the budget accounts (a card refund nobody
  *   filed) nets against it rather than counting as income.
@@ -508,6 +520,12 @@ export function spendingAndIncome(
   const payment = new Set(queryAll<{ id: string }>(
     db, `SELECT id FROM categories WHERE payment_account_id IS NOT NULL`,
   ).map((r) => r.id));
+  const invested = new Set(queryAll<{ id: string }>(
+    db,
+    `SELECT t.id FROM transactions t
+      WHERE t.date >= ? AND t.date <= ? AND t.id IN (${INVESTMENT_PURCHASE_IDS_SQL})`,
+    from, to,
+  ).map((r) => r.id));
   const budgetAccounts = new Set(queryAll<{ id: string }>(
     db, `SELECT id FROM accounts WHERE kind = 'budget'`,
   ).map((r) => r.id));
@@ -519,6 +537,7 @@ export function spendingAndIncome(
     // A transfer is the same money in a different place.
     if (line.isTransfer) continue;
     if (line.categoryId && payment.has(line.categoryId)) continue;
+    if (invested.has(line.id)) continue;
     const spent = line.amount < 0
       ? Math.max(0, -line.amount - (repaid.get(line.id) ?? 0))
       : -line.amount;
