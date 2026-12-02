@@ -215,6 +215,23 @@ export interface GainsBuckets {
   /** Why each unclassified amount could not be placed. */
   unclassifiedReasons: { instrument: string; gain: Paise; reason: string }[];
   /**
+   * BUDGET26-1 · Gains the Act exempts outright: a Sovereign Gold Bond
+   * redeemed at maturity by its original subscriber, and a buyback before
+   * 1 October 2024. Not taxed, and not in any head above; listed so the screen
+   * can say why. Absent from buckets built by hand (tests) is none.
+   */
+  exempt?: Paise;
+  exemptReasons?: { instrument: string; gain: Paise; reason: string }[];
+  /**
+   * BUDGET26-2 · A buyback from 1 October 2024 to 31 March 2026: the whole
+   * amount received was a deemed dividend, taxed at slab rates as income from
+   * other sources, and the shares' cost a capital loss (already in the heads
+   * above, as a negative gain). Joins slab income through `addToSlabIncome`.
+   */
+  buybackDividend?: Paise;
+  /** BUDGET26-2 · Each sale marked a buyback this year, and how it was treated. */
+  buybacks?: { instrument: string; date: IsoDate; proceeds: Paise; treatment: BuybackTreatment }[];
+  /**
    * The three special-rate buckets again, split by the rules period each sale
    * fell in. Needed only for a year with more than one — 2024-25, split on 23
    * July 2024. Absent, the whole year's buckets are in its one period.
@@ -233,7 +250,73 @@ export interface PeriodGains {
 const EMPTY: GainsBuckets = {
   equityLong: 0 as Paise, equityShort: 0 as Paise, otherLong: 0 as Paise,
   slabRated: 0 as Paise, unclassified: 0 as Paise, unclassifiedReasons: [],
+  exempt: 0 as Paise, exemptReasons: [], buybackDividend: 0 as Paise, buybacks: [],
 };
+
+/**
+ * BUDGET26-1 · Sovereign Gold Bonds, as the Union Budget 2026 left them.
+ *
+ * Redemption of an SGB was exempt for any individual who held it at
+ * redemption (s47(viic) of the 1961 Act). From 1 April 2026 the exemption, now
+ * in s70(1)(x) of the 2025 Act, covers a bond "held by an individual from the
+ * date of original issue till maturity": bought at issue from the RBI and
+ * redeemed when its eight years are up. A bond bought on the exchange, or one
+ * redeemed early in a premature window, is taxed like any other listed
+ * security: long-term after 12 months, then 12.5% (s112, s197 of the 2025
+ * Act), and at slab rates before. Source: NISM, "How Budget 2026 changes
+ * Sovereign Gold Bond (SGB) taxation", nism.ac.in/blog, read 02-12-2026,
+ * quoting the amended clause and the department's FAQ ("Premature redemption,
+ * even after completion of the prescribed lock-in period, shall not be
+ * eligible for exemption").
+ *
+ * Before 1 April 2026 this keeps the older, wider exemption only where it is
+ * certain: a bond redeemed at maturity, whoever bought it. An earlier
+ * premature redemption is taxed here, which can overstate; the screen says so.
+ */
+export const SGB_RULE_FROM: IsoDate = "2026-04-01";
+/** An SGB matures eight years after issue. */
+export const SGB_TENOR_MONTHS = 96;
+
+/** Whether a bond bought on `acquired` has reached its eighth anniversary by `soldOn`. */
+export function sgbMatured(acquired: IsoDate, soldOn: IsoDate): boolean {
+  // "More than 96 months" by the day after is "96 months or more" on the day.
+  return heldMoreThanMonths(acquired, addDays(soldOn, 1), SGB_TENOR_MONTHS);
+}
+
+/**
+ * BUDGET26-2 · Share buybacks, which have been taxed three ways in two years.
+ *
+ *  - Before 1 October 2024 the company paid tax on the buyback (s115QA) and
+ *    the shareholder's income from it was exempt (s10(34A)).
+ *  - From 1 October 2024 to 31 March 2026 the whole amount received was a
+ *    deemed dividend (s2(22)(f)), taxed at slab rates with no deduction for
+ *    cost, and the cost of the shares became a capital loss.
+ *  - From 1 April 2026, s69 of the 2025 Act as amended by the Finance Act
+ *    2026: "the difference between the cost of acquisition and the value of
+ *    consideration so received" is a capital gain, in the year the company
+ *    buys the shares back. For a shareholder who is not a promoter that is an
+ *    ordinary sale: s196 (old 111A) at 20% held 12 months or less, s198 (old
+ *    112A) at 12.5% above ₹1,25,000 held longer.
+ *
+ * Sources, read 02-12-2026: incometaxindia.gov.in/w/section-69-127 (the
+ * section's text); taxguru.in "Buy-back of shares: taxability under Income-tax
+ * Act 2025" (the dates of each regime and the 2024-26 dividend-and-loss
+ * treatment); taxmann.com on Wipro's buyback (s198 with the ₹1,25,000
+ * exemption and s196 for non-promoters); Business Today 03-09-2026 ("changed
+ * the rules three times in 18 months"). Not modelled: the additional tax on a
+ * promoter (s69(2)), which the screen names.
+ */
+export const BUYBACK_AS_DIVIDEND_FROM: IsoDate = "2024-10-01";
+export const BUYBACK_AS_GAINS_FROM: IsoDate = "2026-04-01";
+
+export type BuybackTreatment = "exempt" | "dividend-and-loss" | "capital-gain";
+
+/** How a buyback on `date` is taxed in the shareholder's hands. */
+export function buybackTreatment(date: IsoDate): BuybackTreatment {
+  if (date >= BUYBACK_AS_GAINS_FROM) return "capital-gain";
+  if (date >= BUYBACK_AS_DIVIDEND_FROM) return "dividend-and-loss";
+  return "exempt";
+}
 
 /**
  * WEALTH-14 · Listed equity bought before 1 February 2018 is grandfathered
@@ -290,11 +373,13 @@ export function gainsBucketsForYear(db: DB, fy: number, memberId: string): Gains
   const sales = queryAll<{
     date: IsoDate; realised_gain: number | null; detail_json: string | null;
     instrument_id: string; instrument: string; asset_class: string | null; region: string | null; currency: string;
-    kind: string; listed: number | null; holder: string | null;
+    kind: string; listed: number | null; holder: string | null; amount: number | null;
+    sgb_origin: "issue" | "exchange" | null;
   }>(
     db,
-    `SELECT e.date, e.realised_gain, e.detail_json,
+    `SELECT e.date, e.realised_gain, e.detail_json, e.amount,
             h.instrument_id, i.name AS instrument, i.asset_class, i.region, i.currency, i.kind, i.listed,
+            h.sgb_origin,
             a.holder_member_id AS holder
        FROM holding_events e
        JOIN holdings h ON h.id = e.holding_id
@@ -306,7 +391,7 @@ export function gainsBucketsForYear(db: DB, fy: number, memberId: string): Gains
   );
 
   const out: GainsBuckets = {
-    ...EMPTY, unclassifiedReasons: [],
+    ...EMPTY, unclassifiedReasons: [], exemptReasons: [], buybacks: [],
     byPeriod: periods.map((p) => ({
       from: p.from, equityLong: 0 as Paise, equityShort: 0 as Paise, otherLong: 0 as Paise,
     })),
@@ -346,10 +431,39 @@ export function gainsBucketsForYear(db: DB, fy: number, memberId: string): Gains
     let parcels: {
       tradeDate?: IsoDate; units?: number; cost: number; proceeds: number; holdingPeriodDays: number;
     }[] = [];
+    let buyback = false;
     try {
-      parcels = sale.detail_json ? (JSON.parse(sale.detail_json).parcels ?? []) : [];
+      const detail = sale.detail_json ? JSON.parse(sale.detail_json) : {};
+      parcels = detail.parcels ?? [];
+      buyback = detail.buyback === true;
     } catch {
       parcels = [];
+    }
+
+    /*
+     * BUDGET26-2 · A sale marked a buyback is taxed by the regime of its date
+     * (see `buybackTreatment`). From 1 April 2026 it is a sale like any other
+     * and goes through the parcels below unchanged.
+     */
+    const treatment = buyback ? buybackTreatment(sale.date) : null;
+    if (treatment) {
+      out.buybacks!.push({
+        instrument: sale.instrument, date: sale.date, proceeds: (sale.amount ?? 0) as Paise, treatment,
+      });
+    }
+    if (treatment === "exempt") {
+      const gain = (sale.realised_gain ?? 0) as Paise;
+      out.exempt = (out.exempt! + gain) as Paise;
+      out.exemptReasons!.push({
+        instrument: sale.instrument, gain,
+        reason: "a buyback before 1 October 2024: the company paid the tax, and the shareholder's gain was exempt (s10(34A))",
+      });
+      continue;
+    }
+    // From 1 October 2024 to 31 March 2026: the money is a dividend, the cost a loss.
+    const dividendWindow = treatment === "dividend-and-loss";
+    if (dividendWindow) {
+      out.buybackDividend = (out.buybackDividend! + (sale.amount ?? 0)) as Paise;
     }
 
     const cls = (sale.asset_class ?? null) as AssetClass | null;
@@ -381,8 +495,46 @@ export function gainsBucketsForYear(db: DB, fy: number, memberId: string): Gains
     };
 
     for (const parcel of parcels) {
-      let gain = (parcel.proceeds - parcel.cost) as Paise;
+      // BUDGET26-2 · A 2024-26 buyback's sale consideration is nil: what was received is a dividend.
+      const proceeds = dividendWindow ? 0 : parcel.proceeds;
+      let gain = (proceeds - parcel.cost) as Paise;
       if (gain === 0) continue;
+
+      /*
+       * BUDGET26-1 · A holding marked as a Sovereign Gold Bond is decided by
+       * how it was bought and when it was redeemed, before its asset class is
+       * looked at: the bond is the same whatever class it was filed under.
+       */
+      if (sale.sgb_origin !== null) {
+        const acquired = acquiredOn(parcel, sale.date);
+        const matured = sgbMatured(acquired, sale.date);
+        if (matured && (sale.sgb_origin === "issue" || sale.date < SGB_RULE_FROM)) {
+          out.exempt = (out.exempt! + gain) as Paise;
+          out.exemptReasons!.push({
+            instrument: sale.instrument, gain,
+            reason: sale.sgb_origin === "issue"
+              ? "a Sovereign Gold Bond bought at issue and redeemed at maturity is exempt"
+              : "a Sovereign Gold Bond redeemed at maturity before 1 April 2026 was exempt for any individual",
+          });
+          continue;
+        }
+        // Bought on the exchange, or redeemed early: a listed security, 12 months.
+        if (heldMoreThanMonths(acquired, sale.date, LONG_TERM_MONTHS.equity)) {
+          if (rules.otherLongIndexed) {
+            out.unclassified = (out.unclassified + gain) as Paise;
+            out.unclassifiedReasons.push({
+              instrument: sale.instrument, gain,
+              reason: "a Sovereign Gold Bond sold before 23 July 2024 and held long falls under the s112 " +
+                "rules before that date — not computed here",
+            });
+          } else {
+            place("otherLong", gain);
+          }
+        } else {
+          out.slabRated = (out.slabRated + gain) as Paise;
+        }
+        continue;
+      }
 
       if (cls === null || cls === "hybrid" || cls === "other") {
         out.unclassified = (out.unclassified + gain) as Paise;
@@ -435,8 +587,8 @@ export function gainsBucketsForYear(db: DB, fy: number, memberId: string): Gains
               continue;
             }
             // s55(2)(ac): the higher of the cost and the lower of FMV and proceeds.
-            const cost = Math.max(parcel.cost, Math.min(fmv, parcel.proceeds));
-            gain = (parcel.proceeds - cost) as Paise;
+            const cost = Math.max(parcel.cost, Math.min(fmv, proceeds));
+            gain = (proceeds - cost) as Paise;
           }
           place("equityLong", gain);
         } else {
@@ -690,7 +842,8 @@ export function taxOnGains(fy: number, buckets: GainsBuckets): GainsTax {
     fy, buckets, exemptionUsed,
     equityLongTax, equityShortTax, otherLongTax,
     specialRateTax: (equityLongTax + equityShortTax + otherLongTax) as Paise,
-    addToSlabIncome: Math.max(0, buckets.slabRated) as Paise,
+    // BUDGET26-2 · A 2024-26 buyback's deemed dividend is slab income too.
+    addToSlabIncome: (Math.max(0, buckets.slabRated) + (buckets.buybackDividend ?? 0)) as Paise,
     ...(only ? {
       special: {
         s111a: total(equityShort), s111aBp: only.equityShortBp,
