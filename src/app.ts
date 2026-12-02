@@ -60,7 +60,7 @@ import { parseAmount, evaluateAmountExpression, formatPaise, rupees, type Paise 
 import {
   parseDate, todayIST, nowIST, addDays, addMonths, monthOf, isMonthKey, formatMonth, formatDate,
   formatDateTime, fiscalYearOf, formatFiscalYear, statementPeriodOf, type MonthKey, type IsoDate,
-  type WeekdayOrdinal,
+  type WeekdayOrdinal, lastDayOfMonth,
 } from "./core/dates.ts";
 import { buildBudgetView, reviewCount } from "./web/viewmodel.ts";
 import { cardPaymentsSinceOpening } from "./domain/card-shortfall.ts";
@@ -187,9 +187,9 @@ import {
   derivedWorth, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope,
 } from "./web/screen-data.ts";
 import {
-  queryTransactions, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
+  queryTransactions, hiddenSourceRows, hiddenSourceSpending, hiddenSourceSentence, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
   outstandingReimbursements, capitalGainsByYear, loanInterestByFinancialYear, categoryTrend,
-  spendingCalendar, spendByTag, rowsToCsv, type GroupBy, type TransactionFilter,
+  spendingCalendar, spendByTag, rowsToCsv, type GroupBy, type TransactionFilter, type QueryRow,
 } from "./domain/reports.ts";
 import { spendingInsights } from "./domain/insights.ts";
 import {
@@ -3256,6 +3256,23 @@ export function buildApp(deps: AppDeps): {
         ? line
         : { ...line, what: `${line.what} — ${formatPaise(Math.abs(share))} of it in ${category.name}` };
     });
+
+    /*
+     * UI-12 · Spending from a source this viewer may not see, filed here: one
+     * line per source, with the amount and nothing else, so the lines add up
+     * to the "spent" above without naming an account, payee or day.
+     */
+    const hiddenSources = new Map<number, { amount: number; reason: "account" | "envelope" }>();
+    for (const l of hiddenSourceSpending(db, viewer(ctx), {
+      from: `${month}-01`, to: lastDayOfMonth(month), categoryIds: [category.id],
+    })) {
+      const entry = hiddenSources.get(l.source) ?? { amount: 0, reason: l.reason };
+      entry.amount += l.amount;
+      hiddenSources.set(l.source, entry);
+    }
+    for (const { amount, reason } of hiddenSources.values()) {
+      lines.push({ when: "", who: "", what: hiddenSourceSentence(reason, amount) });
+    }
 
     return explainResponse(ctx, {
       title: category.name,
@@ -7296,6 +7313,13 @@ export function buildApp(deps: AppDeps): {
     };
   }
 
+  /** UI-12 · Query rows plus one total per hidden source and month, newest first. */
+  function withHiddenSources(rows: QueryRow[], filter: TransactionFilter): QueryRow[] {
+    const extra = hiddenSourceRows(db, filter);
+    if (extra.length === 0) return rows;
+    return [...rows, ...extra].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }
+
   function queryPage(ctx: RequestContext, title?: string) {
     const { filter, period } = filterFromQuery(ctx);
     const groupBy = (ctx.query.get("group_by") ?? "category") as GroupBy;
@@ -7304,7 +7328,10 @@ export function buildApp(deps: AppDeps): {
      * the arithmetic over the whole set. The cap was always about how much HTML
      * to produce; it had quietly become the basis of the totals as well.
      */
-    const all = queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER });
+    // UI-12 · With a total per hidden source, so the figures match the budget's.
+    const all = withHiddenSources(
+      queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER }), filter,
+    );
 
     return render(
       ctx,
@@ -7371,7 +7398,7 @@ export function buildApp(deps: AppDeps): {
     return {
       // B96 · No cap here. A CSV is carried off and totalled elsewhere, so a
       // silently partial one is worse than a slow one.
-      body: rowsToCsv(queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER })),
+      body: rowsToCsv(withHiddenSources(queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER }), filter)),
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="query-${todayIST()}.csv"`,
@@ -7392,11 +7419,13 @@ export function buildApp(deps: AppDeps): {
         ? asked
         : undefined;
 
+    const spendFilter: TransactionFilter = {
+      from: period.from, to: period.to, direction: "out", budgetId: scope,
+      viewerMemberId: viewer(ctx),
+    };
+    // UI-12 · Hidden sources count toward their envelope, unnamed.
     const categorySpend = groupTotals(
-      queryTransactions(db, {
-        from: period.from, to: period.to, direction: "out", budgetId: scope,
-        viewerMemberId: viewer(ctx),
-      }),
+      withHiddenSources(queryTransactions(db, spendFilter), spendFilter),
       "category",
     )
       .map((g) => ({ key: g.key, label: g.label, value: Math.abs(g.total) }))
