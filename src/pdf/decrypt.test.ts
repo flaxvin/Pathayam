@@ -7,9 +7,9 @@
 
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { createHash, createCipheriv, createDecipheriv } from "node:crypto";
 import { readDocument, expandObjectStreams } from "./objects.ts";
-import { decryptDocument } from "./decrypt.ts";
+import { decryptDocument, WrongPassword } from "./decrypt.ts";
 import { extractText } from "./text.ts";
 import { rc4 } from "./rc4.ts";
 import { FIXTURES, CAS_PASSWORD } from "./fixtures.test-data.ts";
@@ -33,6 +33,87 @@ function encryptEntry(file: string, key: string): Uint8Array {
   assert.ok(m, `no /${key}`);
   return unhex(m[1]!);
 }
+
+// ---------------------------------------------------------------------------
+// Revision 6 (AES-256)
+// ---------------------------------------------------------------------------
+
+/** Algorithm 2.B, written from the standard. */
+function hash2B(password: Uint8Array, salt: Uint8Array, udata: Uint8Array): Uint8Array {
+  let k = new Uint8Array(createHash("sha256").update(password).update(salt).update(udata).digest());
+  for (let round = 0; ; round++) {
+    const k1 = Buffer.concat(Array.from({ length: 64 }, () => Buffer.concat([password, k, udata])));
+    const c = createCipheriv("aes-128-cbc", k.subarray(0, 16), k.subarray(16, 32));
+    c.setAutoPadding(false);
+    const e = Buffer.concat([c.update(k1), c.final()]);
+    let sum = 0;
+    for (let i = 0; i < 16; i++) sum += e[i]!;
+    k = new Uint8Array(createHash(["sha256", "sha384", "sha512"][sum % 3]!).update(e).digest());
+    if (round >= 63 && e[e.length - 1]! <= round + 1 - 32) break;
+  }
+  return k.subarray(0, 32);
+}
+
+function aes256NoIv(key: Uint8Array, data: Uint8Array, encrypt: boolean): Uint8Array {
+  const c = (encrypt ? createCipheriv : createDecipheriv)("aes-256-cbc", key, new Uint8Array(16));
+  c.setAutoPadding(false);
+  return new Uint8Array(Buffer.concat([c.update(data), c.final()]));
+}
+
+/**
+ * The qpdf AES-256 fixture with new passwords: the same file key (so every
+ * string and stream stays as qpdf encrypted it), wrapped again for a user
+ * password nobody is told and the owner password the bank tells the customer.
+ * Algorithms 8 and 9, with fixed salts.
+ */
+function rekeyAes256(userPassword: string, ownerPassword: string): Uint8Array {
+  const file = latin1(FIXTURES.aes_256);
+  const u = encryptEntry(file, "U");
+  const fileKey = aes256NoIv(
+    hash2B(utf8(CAS_PASSWORD), u.subarray(40, 48), new Uint8Array(0)),
+    encryptEntry(file, "UE"),
+    false,
+  );
+
+  const uSalts = utf8("uvsaltukeysalt!!").subarray(0, 16);
+  const newU = Buffer.concat([hash2B(utf8(userPassword), uSalts.subarray(0, 8), new Uint8Array(0)), uSalts]);
+  const newUE = aes256NoIv(hash2B(utf8(userPassword), uSalts.subarray(8, 16), new Uint8Array(0)), fileKey, true);
+  const oSalts = utf8("ovsaltokeysalt!!").subarray(0, 16);
+  const newO = Buffer.concat([hash2B(utf8(ownerPassword), oSalts.subarray(0, 8), newU), oSalts]);
+  const newOE = aes256NoIv(hash2B(utf8(ownerPassword), oSalts.subarray(8, 16), newU), fileKey, true);
+
+  const out = file
+    .replace(/\/U <[0-9a-f]+>/, `/U <${hex(newU)}>`)
+    .replace(/\/UE <[0-9a-f]+>/, `/UE <${hex(newUE)}>`)
+    .replace(/\/O <[0-9a-f]+>/, `/O <${hex(newO)}>`)
+    .replace(/\/OE <[0-9a-f]+>/, `/OE <${hex(newOE)}>`);
+  return fromLatin1(out);
+}
+
+describe("PDF decryption · import P1 an AES-256 statement opened with its owner password", () => {
+  test("the test's own Algorithm 2.B agrees with qpdf, for both passwords", () => {
+    const file = latin1(FIXTURES.aes_256);
+    const u = encryptEntry(file, "U");
+    const o = encryptEntry(file, "O");
+    const pw = utf8(CAS_PASSWORD);
+    assert.equal(hex(hash2B(pw, u.subarray(32, 40), new Uint8Array(0))), hex(u.subarray(0, 32)));
+    assert.equal(hex(hash2B(pw, o.subarray(32, 40), u.subarray(0, 48))), hex(o.subarray(0, 32)));
+  });
+
+  const bank = rekeyAes256("CUST-00042-internal", "RAVI0101");
+
+  test("the owner password the bank gives out opens it", () => {
+    const text = read(bank, "RAVI0101");
+    assert.match(text, /Consolidated Account Statement/);
+    assert.match(text, /INF179K01XQ0/);
+  });
+
+  test("the user password still opens it, and anything else is refused", () => {
+    assert.match(read(bank, "CUST-00042-internal"), /Consolidated Account Statement/);
+    assert.throws(() => read(bank, "RAVI0102"), WrongPassword);
+    assert.throws(() => read(bank, ""), WrongPassword);
+  });
+});
 
 // ---------------------------------------------------------------------------
 // Revisions 2 to 4 (RC4): generation numbers

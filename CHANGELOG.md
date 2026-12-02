@@ -13,7 +13,10 @@ public surface: a change that breaks one of them is a major version.
   `<CR><LF>.<CR><LF>`; a dot line beside a bare line feed stays part of the
   message, so it cannot be used to tuck a second message in behind the first.
   A protected PDF that was edited after it was made (a part saved again under
-  a new generation number) now opens cleanly instead of reading as noise.
+  a new generation number) now opens cleanly instead of reading as noise. An
+  AES-256 statement whose bank gave you the owner password opens with it, as
+  older kinds of protected statement already did, rather than saying the
+  password is wrong.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
