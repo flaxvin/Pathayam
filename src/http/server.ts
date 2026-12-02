@@ -9,6 +9,7 @@
  *   rather than only at login.
  */
 
+import { withRequestMemo } from "../core/request-memo.ts";
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { SafeHtml } from "./html.ts";
 import {
@@ -99,7 +100,8 @@ export function createRequestListener(options: ServerOptions): (req: IncomingMes
   const secure = baseUrl.startsWith("https://");
 
   return (req, res) => {
-    void handle(req, res).catch((err) => {
+    // td-12-01 P-A · Each request gets its own memo (core/request-memo.ts).
+    void withRequestMemo(() => handle(req, res)).catch((err) => {
       // Nothing below should reach here; if it does, fail closed rather than
       // leaving the socket open.
       logger?.({ level: "error", msg: "unhandled", error: String(err) });
