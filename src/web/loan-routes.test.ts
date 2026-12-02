@@ -68,7 +68,7 @@ describe("WEALTH-17 · a replayed prepayment is applied once", () => {
 
 describe("WEALTH-38 · adding a loan checks what it is given", () => {
   const base = (bank: string): Record<string, string> => ({
-    lender: "Fictional Lender", loan_type: "personal", sanctioned: "100000", sanction_date: "2026-01-01",
+    lender: "Fictional Lender", loan_type: "personal", sanctioned: "100000", sanction_date: "2026-01-01", current_outstanding: "100000",
     interest_model: "reducing", annual_rate: "12", tenure_months: "12", repayment_account_id: bank,
   });
 

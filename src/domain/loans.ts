@@ -25,7 +25,7 @@ import { familyLoanNetWorth } from "./family-loans.ts";
 import { latestValuation } from "./assets.ts";
 import {
   buildSchedule, emiFor, flatRateLoan, flatSchedule, flatMonthlyInterest, moratorium, preEmi, drift,
-  lifetimeMetrics, MAX_ANNUAL_RATE_PCT, MAX_TENURE_MONTHS,
+  lifetimeMetrics, shiftMonths, MAX_ANNUAL_RATE_PCT, MAX_TENURE_MONTHS,
   type Schedule, type InterestModel, type LifetimeMetrics,
 } from "../loans/amortisation.ts";
 import { householdBudgetId, ensurePersonalBudget } from "./budgets.ts";
@@ -957,11 +957,12 @@ function keepInstalment(db: DB, actor: Actor, loanId: string, emi: Paise): void 
   const until = loan.emi_pinned_until && loan.emi_pinned_until > todayIST() ? loan.emi_pinned_until : null;
   execute(db, `UPDATE loans SET emi_pinned = ?, emi_pinned_until = ? WHERE id = ?`, emi, until, loanId);
 
-  const paid = queryOne<{ n: number }>(
+  // LOAN-1 · With the instalments due before the loan was added.
+  const paid = (queryOne<{ n: number }>(
     db,
     `SELECT COUNT(*) AS n FROM loan_payments WHERE loan_id = ? AND kind = 'instalment' AND principal > 0`,
     loanId,
-  )?.n ?? 0;
+  )?.n ?? 0) + (instalmentsBeforeAdded(db, loan)?.instalments ?? 0);
 
   // buildSchedule runs until the balance is actually cleared, so with the
   // instalment pinned it answers how many months that takes — which is the
@@ -1626,8 +1627,85 @@ export function outstandingPrincipal(
         WHERE loan_id = ? AND date <= ?`,
       loanId, asOf ?? "9999-12-31",
     )?.total ?? 0;
+  // LOAN-1 · Instalments due before the loan was added, taken as paid.
+  const before = instalmentsBeforeAdded(db, loan, asOf)?.principal ?? 0;
 
-  return Math.max(0, opening + disbursed - repaid);
+  return Math.max(0, opening + disbursed - repaid - before);
+}
+
+/**
+ * LOAN-1 · A loan added after its instalments began (weekly 02-12 UI-3).
+ *
+ * A ₹8,00,000 car loan whose first instalment fell 17 months before it was
+ * added, with nothing said about what was owed, showed the whole ₹8,00,000
+ * outstanding and "About 60 instalments left", while its own schedule beside
+ * it listed 17 instalments already past. The schedule now runs from the first
+ * instalment, and the instalments due before the loan was added (strictly
+ * before that day; one due on it is the household's to record) are counted
+ * as gone:
+ *
+ * - with no current outstanding, they are taken as paid on schedule, so what
+ *   is owed, the instalments left and net worth come from the one schedule
+ *   (`assumed`, with the principal and interest they carried);
+ * - with one, that figure is what is owed and nothing is assumed about how it
+ *   got there, but the instalments left still follow the calendar.
+ *
+ * Read when needed rather than written as payment rows, so a loan added before
+ * this is corrected too, and nothing needs undoing if the loan's dates are.
+ * Null — the loan as before — when the first instalment is not yet past at
+ * the add date; for a moratorium or a card EMI, which have schedules of their
+ * own; when nothing had been drawn by then; and when any payment is recorded
+ * before the add date, since then the household is entering that history
+ * itself. A re-anchor to the lender's balance is not such history: it is
+ * measured against this figure. With no first instalment date, the first is
+ * taken as a month after the sanction.
+ */
+export interface BeforeAdded {
+  instalments: number;
+  assumed: boolean;
+  principal: Paise;
+  interest: Paise;
+}
+
+export function instalmentsBeforeAdded(db: DB, loan: Loan, asOf?: IsoDate): BeforeAdded | null {
+  if (loan.loan_type === "credit-card-emi") return null;
+  if (loan.interest_model !== "reducing" && loan.interest_model !== "flat") return null;
+  const addedOn = loan.created_at.slice(0, 10) as IsoDate;
+  const first = firstInstalmentOf(loan);
+  if (first >= addedOn) return null;
+
+  const recordedBefore = queryOne<{ n: number }>(
+    db,
+    `SELECT COUNT(*) AS n FROM loan_payments WHERE loan_id = ? AND date < ? AND NOT ${IS_REANCHOR_SQL}`,
+    loan.id, addedOn,
+  )?.n ?? 0;
+  if (recordedBefore > 0) return null;
+
+  const tenure = loan.original_tenure_months ?? loan.tenure_months;
+  let instalments = 0;
+  while (instalments < tenure) {
+    const due = shiftMonths(first, instalments);
+    if (due >= addedOn || (asOf !== undefined && due > asOf)) break;
+    instalments++;
+  }
+  if (instalments === 0) return null;
+
+  const openingOwed = Math.max(0, -(getAccount(db, loan.account_id)?.opening_balance ?? 0));
+  if (openingOwed > 0) return { instalments, assumed: false, principal: 0, interest: 0 };
+
+  const drawn = recordedDisbursements(db, loan.id, addedOn) + loan.disbursed_at_creation;
+  if (drawn <= 0) return null;
+  const rate = firstRate(db, loan.id);
+  const schedule = loan.interest_model === "flat"
+    ? flatSchedule({ principal: drawn, originalPrincipal: drawn, annualFlatPct: rate, months: tenure })
+    : buildSchedule({ principal: drawn, annualRatePct: rate, months: tenure });
+  const last = schedule.instalments[instalments - 1]!;
+  return { instalments, assumed: true, principal: drawn - last.closing, interest: last.cumulativeInterest };
+}
+
+/** The first instalment's due date, or a month after the sanction when none was given. */
+export function firstInstalmentOf(loan: Pick<Loan, "first_instalment_date" | "sanction_date">): IsoDate {
+  return loan.first_instalment_date ?? shiftMonths(loan.sanction_date, 1);
 }
 
 // ---------------------------------------------------------------------------
@@ -1677,6 +1755,8 @@ export interface LoanProjection {
    * the issuer posts it. Null for any other loan, whose interest carries none.
    */
   interestGst: { next: Paise; remaining: Paise } | null;
+  /** LOAN-1 · Instalments due before the loan was added, counted as gone. */
+  beforeAdded: BeforeAdded | null;
 }
 
 export function projectLoan(db: DB, loanId: string): LoanProjection | null {
@@ -1697,16 +1777,28 @@ export function projectLoan(db: DB, loanId: string): LoanProjection | null {
     .reduce((sum, p) => sum + p.principal, 0);
   const charges = payments.filter((p) => p.kind === "charge").reduce((sum, p) => sum + p.amount, 0);
 
-  const instalmentsPaid = payments.filter(repaysAnInstalment).length;
+  // LOAN-1 · Instalments due before the loan was added are gone too.
+  const beforeAdded = instalmentsBeforeAdded(db, loan);
+  const instalmentsPaid = payments.filter(repaysAnInstalment).length + (beforeAdded?.instalments ?? 0);
   const remainingMonths = Math.max(1, loan.tenure_months - instalmentsPaid);
 
+  /*
+   * LOAN-1 · With what was owed given at the add date, the baseline is that
+   * figure over the instalments then left, not over the whole tenure: against
+   * the whole tenure the 17 months already gone read as interest "saved".
+   */
+  const givenPart = beforeAdded && !beforeAdded.assumed ? beforeAdded.instalments : 0;
+  const baselineDated = loan.first_instalment_date
+    ? { firstInstalmentDate: loan.first_instalment_date, instalmentsBefore: givenPart }
+    : {};
+  const baselineMonths = Math.max(1, (loan.original_tenure_months ?? loan.tenure_months) - givenPart);
   const baseline =
     principalBase > 0 && flat
       ? flatSchedule({
           principal: principalBase, originalPrincipal: principalBase,
           annualFlatPct: firstRate(db, loanId),
-          months: loan.original_tenure_months ?? loan.tenure_months,
-          firstInstalmentDate: loan.first_instalment_date ?? undefined,
+          months: baselineMonths,
+          ...baselineDated,
         })
     : principalBase > 0
       ? buildSchedule({
@@ -1714,8 +1806,8 @@ export function projectLoan(db: DB, loanId: string): LoanProjection | null {
           annualRatePct: firstRate(db, loanId),
           // The loan as first scheduled — not as it stands after a prepayment
           // shortened it, or a rate reset taken by instalment stretched it.
-          months: loan.original_tenure_months ?? loan.tenure_months,
-          firstInstalmentDate: loan.first_instalment_date ?? undefined,
+          months: baselineMonths,
+          ...baselineDated,
         })
       : emptySchedule();
 
@@ -1844,8 +1936,10 @@ export function projectLoan(db: DB, loanId: string): LoanProjection | null {
     metrics: lifetimeMetrics({
       disbursed: principalBase,
       actualInterestPaid: paidInterest,
-      actualPrincipalRepaid: paidPrincipal,
-      projectedRemainingInterest: schedule.totalInterest,
+      // LOAN-1 · Taken as paid on schedule: principal off the debt, and the
+      // interest they carried counted with the projected, never as paid.
+      actualPrincipalRepaid: paidPrincipal + (beforeAdded?.principal ?? 0),
+      projectedRemainingInterest: schedule.totalInterest + (beforeAdded?.interest ?? 0),
       baselineInterest: baseline.totalInterest,
       // B51: both sides must come from the same derivation. Hardcoding
       // `loan.tenure_months` here while `projectedMonths` derived from the
@@ -1853,7 +1947,7 @@ export function projectLoan(db: DB, loanId: string): LoanProjection | null {
       // projected months — reported `tenure_months` instalments "saved" (240 on
       // a fresh 20-year loan). `baseline.months` is 0 for an undrawn loan, so
       // the two agree and the phantom saving disappears.
-      baselineMonths: baseline.months,
+      baselineMonths: baseline.months + givenPart,
       projectedMonths: instalmentsPaid + schedule.months,
       // EMI-GST-1 · GST already charged is among the charges; what is still to
       // come on the schedule is a cost of borrowing as much as the interest is.
@@ -1869,6 +1963,7 @@ export function projectLoan(db: DB, loanId: string): LoanProjection | null {
             .equivalentReducingRatePct
         : null,
     interestGst,
+    beforeAdded,
   };
 }
 

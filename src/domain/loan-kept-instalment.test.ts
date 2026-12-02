@@ -36,6 +36,9 @@ function setup(tenureMonths = 12) {
     sanctionDate: "2025-01-01", interestModel: "reducing", annualRatePct: 12,
     tenureMonths, currentOutstanding: rupees(1_00_000), repaymentAccountId: bank,
   });
+  // LOAN-1 · Added on its sanction day, as these figures assume: added today, the
+  // instalments due since would be counted as gone.
+  execute(db, `UPDATE loans SET created_at = ? WHERE id = ?`, `${"2025-01-01"}T10:00:00+05:30`, loan.id);
   return { db, bank, loan };
 }
 

@@ -10,7 +10,7 @@ import { html, raw, when, type SafeHtml } from "../../http/html.ts";
 import { formatPaise, formatCompact, type Paise } from "../../core/money.ts";
 import { formatDate, heldMoreThanMonths, type IsoDate } from "../../core/dates.ts";
 import type { LoanProjection, Loan, LoanPayment, Disbursement, DebtRow } from "../../domain/loans.ts";
-import { LOAN_TYPE_LABELS, GST_PCT, gstOnInterest, isMoratoriumCapitalisation } from "../../domain/loans.ts";
+import { LOAN_TYPE_LABELS, GST_PCT, gstOnInterest, isMoratoriumCapitalisation, firstInstalmentOf } from "../../domain/loans.ts";
 import type { PrepaymentComparison, Schedule, RateResetOptions } from "../../loans/amortisation.ts";
 import { lineChart, horizontalBars } from "../charts.ts";
 import { renderHolderFields } from "./portfolio.ts";
@@ -571,10 +571,30 @@ export function renderLoanDetail(opts: {
       </p>
     `)}
 
-    ${when(startedBeforeAdded(loan), () => html`
-      <!-- UI-12 · A loan added part-way through: the projection runs the whole
-           tenure from today on what is owed today, so its instalments left and
-           its monthly figure are not the lender's. Said, not left to be found. -->
+    ${when(p.beforeAdded !== null, () => html`
+      <!-- LOAN-1 · A loan added after its instalments began: the schedule runs
+           from the first instalment, and those due before it was added are
+           counted as gone, so what is owed, the instalments left and net worth
+           all come from one schedule. Said, with what it assumed. -->
+      <p class="notice notice-info">
+        The first instalment was due on ${formatDate(firstInstalmentOf(loan))}, before you added
+        this loan on ${formatDate(loan.created_at.slice(0, 10) as IsoDate)}.
+        ${p.beforeAdded!.assumed
+          ? html`The ${p.beforeAdded!.instalments} instalments due before you added it are taken
+              as paid on schedule (${formatPaise(p.beforeAdded!.principal)} of principal), so what
+              you owe, the instalments left and the monthly figure below follow that schedule.
+              Your lender's figures will differ a little;
+              <a href="/loans/${loan.id}/statement">record a statement</a> to match them.`
+          : html`The ${p.beforeAdded!.instalments} instalments due before you added it are counted
+              as gone, and what you owe is the figure you gave; the instalments left and the
+              monthly figure below spread it over the rest of the tenure.`}
+      </p>
+    `)}
+    ${when(p.beforeAdded === null && startedBeforeAdded(loan), () => html`
+      <!-- UI-12 · A loan added part-way through whose schedule is not run
+           from its first instalment (a moratorium, say): the projection runs
+           the whole tenure from today on what is owed today, so its figures
+           are not the lender's. -->
       <p class="notice notice-info">
         This loan was sanctioned on ${formatDate(loan.sanction_date)} and added on
         ${formatDate(loan.created_at.slice(0, 10) as IsoDate)}, so the instalments left and the
@@ -1246,11 +1266,12 @@ export function renderNewLoanForm(opts: {
           "from" that date rather than presented as complete.
         </p>
         <p class="field-hint">
-          <!-- UI-12 · Said before the loan is saved, not discovered after. -->
-          <strong>Started before today?</strong> The instalments left and the EMI are
-          worked out on what you owe today over the whole tenure, as if the loan
-          began now — so for a loan already part-way through they can differ from
-          your lender's.
+          <!-- UI-12 / LOAN-1 · Said before the loan is saved, not discovered after. -->
+          <strong>Started before today?</strong> Needed if the first instalment is already
+          past (or, with no first instalment date, the loan was sanctioned more than a month
+          ago): take it from your lender's app or latest statement. Enter the tenure as the
+          full tenure on the sanction letter; the instalments already due are counted as gone,
+          and what you owe is spread over the rest.
         </p>
       </fieldset>
 
