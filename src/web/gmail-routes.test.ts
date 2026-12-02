@@ -11,7 +11,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { freshDb, seedMember, startTestApp } from "./harness.test-data.ts";
-import { saveConnection } from "../gmail/connection.ts";
+import { saveConnection, getConnection } from "../gmail/connection.ts";
 
 const GOOGLE = { clientId: "cid", clientSecret: "sec" };
 const refusing = (async () => new Response('{"error":"invalid_grant"}', { status: 400 })) as typeof fetch;
@@ -99,5 +99,52 @@ describe("Gmail when Google refuses", () => {
     } finally {
       await app.close();
     }
+  });
+});
+
+describe("import P4 · the connection names the mailbox Google granted", () => {
+  const google = (profile: () => Response) => (async (url: string | URL | Request) => {
+    const u = String(url);
+    if (u.includes("oauth2.googleapis.com/token")) {
+      return Response.json({ access_token: "at", refresh_token: "1//rt", expires_in: 3600, scope: "s" });
+    }
+    if (u.endsWith("/users/me/profile")) return profile();
+    return Response.json({});
+  }) as typeof fetch;
+
+  async function connect(impl: typeof fetch) {
+    const db = freshDb();
+    seedMember(db, "m-ravi", "Ravi");
+    const app = await startTestApp(db, { memberId: "m-ravi", config: { google: GOOGLE }, fetchImpl: impl });
+    try {
+      const start = await app.get("/gmail/connect");
+      const state = new URL(start.headers.get("location")!).searchParams.get("state")!;
+      const res = await app.get(`/gmail/callback?state=${state}&code=x`);
+      return { db, res, failures: app.failures, settings: res.status < 400 ? await (await app.get("/settings")).text() : "" };
+    } finally {
+      await app.close();
+    }
+  }
+
+  test("another Google account picked on the consent screen is the one Settings names", async () => {
+    const { db, res, failures, settings } = await connect(google(() =>
+      Response.json({ emailAddress: "Ravi.Statements@Example.org", historyId: "1" })));
+    assert.equal(res.status, 303);
+    assert.equal(getConnection(db, "m-ravi")!.email, "ravi.statements@example.org");
+    assert.match(settings, /ravi\.statements@example\.org/);
+    assert.deepEqual(failures, []);
+  });
+
+  test("Gmail not saying which mailbox falls back to the member's address, and still connects", async () => {
+    const { db, res } = await connect(google(() => new Response("{}", { status: 403 })));
+    assert.equal(res.status, 303);
+    assert.equal(getConnection(db, "m-ravi")!.email, "m-ravi@example.com");
+  });
+
+  test("Gmail unreachable at that step is Google out of reach, and saves nothing", async () => {
+    const { db, res, failures } = await connect(google(() => new Response("busy", { status: 503 })));
+    assert.equal(res.status, 502);
+    assert.equal(getConnection(db, "m-ravi"), null);
+    assert.deepEqual(failures, []);
   });
 });
