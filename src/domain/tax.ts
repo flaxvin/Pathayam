@@ -101,7 +101,19 @@ export interface RegimeRules {
    */
   s80ttaCap: Paise | null;
   s80ttbCap: Paise | null;
+  /**
+   * ENGINE-P2 · The slabs for a resident aged 60 to 79 and 80 or over at any
+   * time in the year, where the regime has them (the old regime only; 115BAC
+   * has one table for every age). Absent means the age changes nothing.
+   */
+  ageSlabs?: { senior: Slab[]; verySenior: Slab[] };
 }
+
+/**
+ * ENGINE-P2 · Which of the old regime's age tables applies: under 60, 60 to
+ * 79 ("senior") or 80 and over ("very senior"), at any time in the year.
+ */
+export type AgeBand = "under-60" | "senior" | "very-senior";
 
 const RUPEE = 100;
 const L = (lakhs: number): Paise => Math.round(lakhs * 100_000 * RUPEE) as Paise;
@@ -129,6 +141,31 @@ function roundPayable(amount: Paise): Paise {
 const OLD_SLABS: Slab[] = [
   { from: R(0),      to: L(2.5), rateBp: 0 },
   { from: L(2.5),    to: L(5),   rateBp: 500 },
+  { from: L(5),      to: L(10),  rateBp: 2000 },
+  { from: L(10),     to: null,   rateBp: 3000 },
+];
+
+/*
+ * ENGINE-P2 · The old regime's age tables. Resident senior citizen (60 or more
+ * but under 80 at any time in the year): nil to ₹3,00,000, 5% to ₹5,00,000,
+ * then as below 60. Resident super senior (80 or more): nil to ₹5,00,000, no
+ * 5% slab. [verified 02-12-2026, incometaxindia.gov.in "Tax Rates" (normal
+ * tax regime, AY 2026-27 and AY 2025-26) and incometax.gov.in "Senior
+ * Citizens and Super Senior Citizens for AY 2026-2027"] for FY 2025-26.
+ * FY 2026-27 shares this table through RULES[2026]: the Finance Bill 2026
+ * memorandum keeps the rates (checked by the 01-12-2026 engine pass; the
+ * memorandum could not be fetched again on 02-12-2026) [unverified this
+ * session].
+ */
+const OLD_SENIOR_SLABS: Slab[] = [
+  { from: R(0),      to: L(3),   rateBp: 0 },
+  { from: L(3),      to: L(5),   rateBp: 500 },
+  { from: L(5),      to: L(10),  rateBp: 2000 },
+  { from: L(10),     to: null,   rateBp: 3000 },
+];
+
+const OLD_VERY_SENIOR_SLABS: Slab[] = [
+  { from: R(0),      to: L(5),   rateBp: 0 },
   { from: L(5),      to: L(10),  rateBp: 2000 },
   { from: L(10),     to: null,   rateBp: 3000 },
 ];
@@ -203,6 +240,7 @@ export const RULES: Record<number, Record<Regime, RegimeRules>> = {
        */
       s80ttaCap: R(10_000),
       s80ttbCap: R(50_000),
+      ageSlabs: { senior: OLD_SENIOR_SLABS, verySenior: OLD_VERY_SENIOR_SLABS },
     },
     new: {
       slabs: [
@@ -379,6 +417,12 @@ export interface Deductions {
    * unknown age can only understate the deduction, never overstate it.
    */
   senior?: boolean | null;
+  /**
+   * ENGINE-P2 · The age band in the year, from the date of birth in Settings.
+   * Chooses the old regime's slabs; omitted or null (no date of birth) uses
+   * the under-60 table, which can only overstate the tax of somebody older.
+   */
+  ageBand?: AgeBand | null;
 }
 
 export interface HraInput {
@@ -428,6 +472,12 @@ export interface RegimeEstimate {
   interestDeduction: Paise;
   /** Which of the two `interestDeduction` is, or null when it is zero. */
   interestSection: "80TTA" | "80TTB" | null;
+  /**
+   * ENGINE-P2 · The age table the slabs came from: null where the regime has
+   * one table for every age (new), or no date of birth is known (old, which
+   * then uses the under-60 table).
+   */
+  ageBand: AgeBand | null;
   taxable: Paise;
   taxBeforeRebate: Paise;
   rebate: Paise;
@@ -579,7 +629,18 @@ export function estimateUnder(
       - interestDeduction,
   ) as Paise;
 
-  const taxBeforeRebate = taxOnSlabs(taxable, rules.slabs);
+  /*
+   * ENGINE-P2 · The old regime's age tables. Without them a 61-year-old with
+   * ₹8,00,000 taxable was shown ₹75,400 under the old regime against ₹72,800,
+   * and an 85-year-old ₹13,000 too much, which could tip the comparison to
+   * the new regime. The unused basic exemption set against gains below is the
+   * same table's nil slab.
+   */
+  const ageBand = rules.ageSlabs && deductions.ageBand ? deductions.ageBand : null;
+  const slabs = ageBand === "very-senior" ? rules.ageSlabs!.verySenior
+    : ageBand === "senior" ? rules.ageSlabs!.senior
+    : rules.slabs;
+  const taxBeforeRebate = taxOnSlabs(taxable, slabs);
   const sp = gains?.special ?? null;
 
   /*
@@ -593,7 +654,7 @@ export function estimateUnder(
    * ₹4,00,000 nil slab leaves nothing to pay. It is applied to the 20% gains
    * first, because the Act fixes no order and this one is the person's best.
    */
-  const basicExemption = rules.slabs[0]?.rateBp === 0 ? (rules.slabs[0].to ?? 0) : 0;
+  const basicExemption = slabs[0]?.rateBp === 0 ? (slabs[0].to ?? 0) : 0;
   let shortfall = Math.max(0, basicExemption - taxable);
   const setOff = (gain: number): number => {
     const used = Math.min(shortfall, gain);
@@ -713,7 +774,7 @@ export function estimateUnder(
     regime, gross: grossWithGains,
     standardDeduction,
     hraExempt, homeLoanInterest, chapterViA, employerNps,
-    interestDeduction: interestDeduction as Paise, interestSection, taxable,
+    interestDeduction: interestDeduction as Paise, interestSection, ageBand, taxable,
     taxBeforeRebate, rebate, marginalRelief, specialRateTax, surcharge, cess, total,
     totalIncome, basicExemptionAgainstGains: basicExemptionAgainstGains as Paise,
     // WEALTH-10 · Over all the income the total is tax on, special-rate gains

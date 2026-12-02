@@ -7,6 +7,13 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Senior citizens' slabs under the old regime.** With a date of birth saved
+  in Settings, the old regime's estimate uses the table for 60 to 79 (nothing
+  on the first ₹3,00,000) or for 80 and over (nothing on the first ₹5,00,000),
+  and the card says which one it used. A 61-year-old with ₹8,00,000 taxable is
+  now shown ₹72,800 rather than ₹75,400, and the lower regime is chosen on the
+  right figures.
+
 - **A SIP is saving everywhere.** Units bought on Portfolio and filed to an
   envelope such as "Investments" were already left out of FIRE and the buffer,
   but Reports, the Overview and the month close still counted them as spending.
