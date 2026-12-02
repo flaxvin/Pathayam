@@ -339,7 +339,80 @@ function valueList(value: Condition["value"]): string[] {
   return list.filter((v) => v !== null && v !== undefined).map((v) => String(v).toLowerCase());
 }
 
-export function evaluateCondition(subject: RuleSubject, condition: Condition): boolean {
+/** Decision 12 · The most one row's patterns may take, all rules together. */
+export const PATTERN_ROW_BUDGET_MS = 100;
+/** Decision 12 · The most one import (a file, a fetch, a rule test) may spend on patterns. */
+export const PATTERN_FILE_BUDGET_MS = 2_000;
+
+/**
+ * Decision 12 (25-11 decision 7) · A time budget for "matches a pattern",
+ * whatever patternProblem let through. The static check has been slipped past
+ * four times; this does not depend on it.
+ *
+ * A RegExp cannot be stopped once it starts, so the budget is kept between
+ * calls. A pattern that takes longer than PATTERN_ROW_BUDGET_MS on one row is
+ * not run again in this import; a row whose patterns have used that much
+ * runs no more of them; and once the import has spent PATTERN_FILE_BUDGET_MS
+ * in all, no pattern runs for the rest of it. A pattern that is not run does
+ * not match, so the row lands in Review as if the rule were not there, and
+ * `cutShort` counts those rows so the import can say so.
+ */
+export class PatternBudget {
+  private fileSpent = 0;
+  private rowSpent = 0;
+  private rowCut = false;
+  private readonly retired = new Set<string>();
+  /** Rows on which some pattern was left out. */
+  cutShort = 0;
+  /** The patterns retired for taking too long, in the order it happened. */
+  readonly slow: string[] = [];
+
+  private readonly perRowMs: number;
+  private readonly perFileMs: number;
+  private readonly now: () => number;
+
+  constructor(
+    perRowMs = PATTERN_ROW_BUDGET_MS,
+    perFileMs = PATTERN_FILE_BUDGET_MS,
+    now: () => number = () => performance.now(),
+  ) {
+    this.perRowMs = perRowMs;
+    this.perFileMs = perFileMs;
+    this.now = now;
+  }
+
+  /** Call before each row's rules. */
+  startRow(): void {
+    this.rowSpent = 0;
+    this.rowCut = false;
+  }
+
+  /** Runs `test` for `pattern` if the budget allows, or answers false. */
+  run(pattern: string, test: () => boolean): boolean {
+    if (this.retired.has(pattern) || this.rowSpent >= this.perRowMs || this.fileSpent >= this.perFileMs) {
+      if (!this.rowCut) { this.rowCut = true; this.cutShort++; }
+      return false;
+    }
+    const started = this.now();
+    try {
+      return test();
+    } finally {
+      const took = this.now() - started;
+      this.rowSpent += took;
+      this.fileSpent += took;
+      if (took >= this.perRowMs && !this.retired.has(pattern)) {
+        this.retired.add(pattern);
+        this.slow.push(pattern);
+        console.warn(`rules: a "matches a pattern" condition took ${Math.round(took)} ms on one row ` +
+          `and was left out for the rest of this import: ${JSON.stringify(pattern.slice(0, 80))}`);
+      }
+    }
+  }
+}
+
+export function evaluateCondition(
+  subject: RuleSubject, condition: Condition, budget?: PatternBudget,
+): boolean {
   const actual = fieldValue(subject, condition.field);
   const { op, value } = condition;
 
@@ -395,7 +468,8 @@ export function evaluateCondition(subject: RuleSubject, condition: Condition): b
       }
       try {
         const subjectText = actual === null ? "" : String(actual);
-        return new RegExp(pattern, "i").test(subjectText.slice(0, PATTERN_INPUT_LIMIT));
+        const test = () => new RegExp(pattern, "i").test(subjectText.slice(0, PATTERN_INPUT_LIMIT));
+        return budget ? budget.run(pattern, test) : test();
       } catch {
         return false;
       }
@@ -644,11 +718,11 @@ function escapeLength(pattern: string, i: number): number {
   return 2;
 }
 
-export function ruleMatches(subject: RuleSubject, rule: Rule): boolean {
+export function ruleMatches(subject: RuleSubject, rule: Rule, budget?: PatternBudget): boolean {
   if (!rule.enabled || rule.conditions.length === 0) return false;
   return rule.match === "all"
-    ? rule.conditions.every((c) => evaluateCondition(subject, c))
-    : rule.conditions.some((c) => evaluateCondition(subject, c));
+    ? rule.conditions.every((c) => evaluateCondition(subject, c, budget))
+    : rule.conditions.some((c) => evaluateCondition(subject, c, budget));
 }
 
 /**
@@ -693,7 +767,11 @@ export function orderRules(rules: Rule[]): Rule[] {
 // Execution
 // ---------------------------------------------------------------------------
 
-export function applyRules(subject: RuleSubject, rules: Rule[]): RuleOutcome {
+/**
+ * Pass one `budget` for a whole import and every row shares it (decision
+ * 12); without one, patterns run unbudgeted, as for a single row.
+ */
+export function applyRules(subject: RuleSubject, rules: Rule[], budget?: PatternBudget): RuleOutcome {
   const outcome: RuleOutcome = {
     subject: { ...subject, tags: [...subject.tags] },
     appliedRuleIds: [],
@@ -703,8 +781,9 @@ export function applyRules(subject: RuleSubject, rules: Rule[]): RuleOutcome {
     ignored: false,
   };
 
+  budget?.startRow();
   for (const rule of orderRules(rules)) {
-    if (!ruleMatches(outcome.subject, rule)) continue;
+    if (!ruleMatches(outcome.subject, rule, budget)) continue;
     outcome.appliedRuleIds.push(rule.id);
 
     for (const action of rule.actions) {
@@ -794,15 +873,17 @@ export function mayAutoApprove(
 export function testRule(
   rule: Rule,
   subjects: RuleSubject[],
-): { matched: number; samples: { before: RuleSubject; after: RuleSubject }[] } {
+  budget = new PatternBudget(),
+): { matched: number; samples: { before: RuleSubject; after: RuleSubject }[]; cutShort: number } {
   const samples: { before: RuleSubject; after: RuleSubject }[] = [];
   let matched = 0;
   for (const subject of subjects) {
-    if (!ruleMatches(subject, rule)) continue;
+    budget.startRow();
+    if (!ruleMatches(subject, rule, budget)) continue;
     matched++;
     if (samples.length < 10) {
-      samples.push({ before: subject, after: applyRules(subject, [rule]).subject });
+      samples.push({ before: subject, after: applyRules(subject, [rule], budget).subject });
     }
   }
-  return { matched, samples };
+  return { matched, samples, cutShort: budget.cutShort };
 }

@@ -386,7 +386,13 @@ A rule has a stage, conditions, and actions.
   optional and bounded parts that together they could backtrack for minutes
   (`\w{0,20}` eight times, `\w?` twenty times) is refused with the reason. At match time only the first 500
   characters of a narration are tested, and a bad pattern stored earlier is
-  skipped with a logged warning.
+  skipped with a logged warning. Patterns also run on a time budget, whatever
+  the check above let through: one that takes over 100 ms on a row is not run
+  again in that import, a row stops running patterns once they have taken
+  100 ms between them, and an import (a file, a mail fetch, a rule test or
+  apply) stops running them after 2 s in all. A pattern left out does not
+  match, so the row lands in Review as if that rule were not there; the
+  import's message counts those rows, and the warning names the pattern.
 - **Actions:** `setCategory`, `setPayee`, `setMemo` (set, prepend or append),
   `addTag`, `removeTag`, `setOwner`, `setCleared`, `setAccount`, `setDate`,
   `splitFixed`, plus flags to mark for review or ignore.

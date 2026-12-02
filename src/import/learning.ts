@@ -20,7 +20,7 @@ import { hiddenTransactionSql } from "../domain/member-scope.ts";
 import { nowIST } from "../core/dates.ts";
 import { Missing } from "../core/refusal.ts";
 import type { Rule, RuleStage } from "./rules.ts";
-import { extractNarrationFields, applyRules, type RuleSubject } from "./rules.ts";
+import { extractNarrationFields, applyRules, PatternBudget, type RuleSubject } from "./rules.ts";
 
 export interface Proposal {
   id: string;
@@ -448,9 +448,10 @@ export function previewRetroactive(db: DB, rule: Rule, viewerMemberId: string | 
 
   const matches: RetroactiveMatch[] = [];
   let changing = 0;
+  const budget = new PatternBudget(); // Decision 12
 
   for (const subject of ruleSubjects(db, viewerMemberId)) {
-    const outcome = applyRules(subject, [rule]);
+    const outcome = applyRules(subject, [rule], budget);
     if (outcome.appliedRuleIds.length === 0) continue;
 
     const proposed = outcome.subject.categoryId;
@@ -480,9 +481,10 @@ export function applyRetroactive(db: DB, actor: Actor, rule: Rule): number {
   return transact(db, () => {
     let changed = 0;
     const eventIds: string[] = [];
+    const budget = new PatternBudget(); // Decision 12
 
     for (const subject of ruleSubjects(db, actor.memberId)) {
-      const outcome = applyRules(subject, [rule]);
+      const outcome = applyRules(subject, [rule], budget);
       if (outcome.appliedRuleIds.length === 0) continue;
 
       const proposed = outcome.subject.categoryId;
