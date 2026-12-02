@@ -7,7 +7,10 @@ import { test, describe, before } from "node:test";
 import assert from "node:assert/strict";
 import { openDatabase, ensureHousehold, type DB } from "../db/db.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
-import { todayIST, monthOf, addDays } from "../core/dates.ts";
+import { todayIST, monthOf, addDays, addMonths } from "../core/dates.ts";
+import { budgetsFor } from "../domain/budgets.ts";
+import { monthInReach } from "../engine/repository.ts";
+import { buildBudgetView, computeBudgetThrough } from "../web/viewmodel.ts";
 import { simulateHousehold } from "../sim/scenario.ts";
 import { listMembers } from "../auth/sessions.ts";
 import {
@@ -130,6 +133,44 @@ describe("AI · every function runs on the demo household", () => {
     assert.equal(snap.spending_by_month.length, 4, "three months back and this one");
     assert.ok(snap.spending_by_month.every((m) => m.top_payees.length <= 20));
     assert.ok(!("transactions" in snap), "the register is not in the snapshot");
+  });
+
+  test("the snapshot folds each budget once, however many months it covers (td-12-01 P-C)", () => {
+    // loadEngineInput reads the assignments table once per fold; count those reads.
+    const original = db.prepare;
+    let folds = 0;
+    db.prepare = function (this: DB, sql: string) {
+      if (/s\.month AS month, s\.category_id AS category_id/.test(sql)) folds++;
+      return original.call(this, sql);
+    } as typeof db.prepare;
+    const count = (months: number) => {
+      folds = 0;
+      aiSnapshot(db, members[0]!, { months });
+      return folds;
+    };
+    try {
+      const one = count(1);
+      const many = count(36);
+      // Thirty-seven months used to be thirty-seven folds of the whole history per budget.
+      assert.equal(many, one, `1 month took ${one} folds, 36 months took ${many}`);
+    } finally {
+      db.prepare = original;
+    }
+  });
+
+  test("each month read from one fold is the month a fold of its own gives", () => {
+    const viewer = members[0]!;
+    const current = monthOf(todayIST());
+    for (const b of budgetsFor(db, viewer)) {
+      const computed = computeBudgetThrough(db, current, b.id);
+      for (let back = 0; back <= 14; back++) {
+        const month = addMonths(current, -back);
+        if (!monthInReach(db, month)) continue;
+        const alone = buildBudgetView(db, month, b.id, viewer);
+        const shared = buildBudgetView(db, month, b.id, viewer, computed);
+        assert.deepEqual(shared, alone, `${b.name} ${month}`);
+      }
+    }
   });
 
   test("a disabled feature is a section that says so, not a throw", () => {
