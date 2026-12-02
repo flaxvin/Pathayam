@@ -258,8 +258,8 @@ of this:
 - **While "Use these figures" is pending**, the estimate is still on the saved
   gross; the split applies once the form is saved.
 - **Residence is assumed**, as elsewhere in the estimate (80TTB is for a
-  resident senior citizen). Somebody born on 1 April is not counted as 60 in
-  the year before, which can only understate the deduction.
+  resident senior citizen). Somebody born on 1 April counts as 60 on the
+  31 March before (CBDT Circular 28/2016).
 - **FY 2026-27** carries the same limits. The ₹50,000 senior-citizen deduction
   under the Income-tax Act, 2025 (s153(1)(b), normal regime only) was checked
   on 21-11-2026; the ₹10,000 savings-interest deduction's place in that Act

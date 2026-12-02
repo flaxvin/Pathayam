@@ -15,7 +15,8 @@ self-hosted install it is whatever the disk provides. The application does not
 encrypt the file itself, because its key would have to live on the same machine
 (the reasoning of `08` S9); stored credentials are sealed under `SECRETS_KEY`.
 Every change is recorded in the event log with its actor; reads are not logged
-(R37.7), except reads by an AI connection, which go to `ai_access_log`. Privacy between members separates people who trust each other;
+(R37.7), except an AI connection's questions through `/mcp`, which go to
+`ai_access_log` (its token's reads of other API pages do not; see below). Privacy between members separates people who trust each other;
 it is not an adversarial boundary.
 
 ## Authentication

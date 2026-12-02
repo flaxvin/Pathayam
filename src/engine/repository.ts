@@ -217,10 +217,17 @@ function crossCardPaymentSql(): string {
    * Card to card, both legs are on cards, so only the outgoing one is read as the
    * payer; reading both would raise the claim twice.
    */
+  /*
+   * PERF-1 · Read from the transfer index. This runs over the whole history on
+   * every scoped budget load (eight of them for one Overview), and left to
+   * itself SQLite walked the date index instead and looked up every
+   * transaction the household ever recorded to find the few that are transfers:
+   * about 55 ms a call at 55,000 transactions, against well under 1 ms this way.
+   */
   return `SELECT substr(t.date,1,7) AS month,
             a.budget_id AS account_budget, card.budget_id AS card_budget,
             SUM(t.amount) AS amount
-       FROM transactions t
+       FROM transactions t INDEXED BY idx_tx_transfer
        JOIN accounts a ON a.id = t.account_id
        JOIN transactions other
          ON other.transfer_pair_id = t.transfer_pair_id AND other.id <> t.id
@@ -1163,9 +1170,18 @@ export function averageDailySpend(
  * about ₹1,26,000 of spending in its year. A plan not converted here (one taken
  * before the app) has no purchase on record, so its instalments count whole.
  */
-export const SPENT_AMOUNT_SQL = `(t.amount + COALESCE((
+/*
+ * PERF-2 · loan_payments has no index on transaction_id, so the sum is a scan of
+ * every instalment ever recorded, and run for every row it was asked about it
+ * made the trailing 90 days of spending cost 140 ms at 55,000 transactions (1.2 s
+ * over five years). The IN list is built once per statement, so only a row that
+ * really is a converted instalment pays for the sum.
+ */
+export const SPENT_AMOUNT_SQL = `(t.amount + CASE WHEN t.id IN (
+    SELECT lp.transaction_id FROM loan_payments lp JOIN loans l ON l.id = lp.loan_id
+     WHERE l.converted_from_transaction_id IS NOT NULL) THEN COALESCE((
     SELECT SUM(lp.principal) FROM loan_payments lp JOIN loans l ON l.id = lp.loan_id
-     WHERE lp.transaction_id = t.id AND l.converted_from_transaction_id IS NOT NULL), 0))`;
+     WHERE lp.transaction_id = t.id AND l.converted_from_transaction_id IS NOT NULL), 0) ELSE 0 END)`;
 
 /**
  * REV-21 · The same principal, by transaction, for callers that add up rows
@@ -1232,7 +1248,10 @@ export function envelopeSpendBetween(
          FROM categorised c
          LEFT JOIN categories cat ON cat.id = c.category_id
         WHERE cat.payment_account_id IS NULL
-          AND NOT EXISTS (SELECT 1 FROM lots l WHERE l.transaction_id = c.transaction_id)${scoped.sql}
+          -- PERF-2 · A list built once, not a scan of every lot per row: lots has
+          -- no index on transaction_id either.
+          AND c.transaction_id NOT IN (
+                SELECT l.transaction_id FROM lots l WHERE l.transaction_id IS NOT NULL)${scoped.sql}
         GROUP BY c.category_id
      ) WHERE net > 0`,
     // Each leg of the union is bounded to the window, so a long history
