@@ -40,7 +40,8 @@ import { buildHouseholdView } from "./household-view.ts";
 import { projectCashflow } from "./schedules.ts";
 import { memberScope } from "./member-scope.ts";
 import { householdBudgetId } from "./budgets.ts";
-import { cameWithTheCard } from "./card-shortfall.ts";
+import { cameWithTheCard, interestFreeNote } from "./card-shortfall.ts";
+import { lastCardStatement, creditedSinceStatement } from "./accounts.ts";
 
 /** F14.2 · Each of these is individually mutable per member. */
 export const DIGEST_KINDS = [
@@ -151,6 +152,32 @@ export function digestFor(
         ? `/move?to=${envelope.id}&amount=${(card.unfunded / 100).toFixed(2)}&month=${monthOf(today)}`
         : `/accounts/${card.accountId}`,
       urgent: true,
+    });
+  }
+
+  /*
+   * CARDS-REG-2 · The interest-free period, gone or about to go (para 23(3) of
+   * RBI's card Directions; see interestFreeNote). Under the same mutable kind as
+   * the shortfall above, since both are "this card's payment is not covered".
+   * A card already named above for its shortfall still gets this line: the
+   * shortfall is about the envelope, this is about what new purchases cost.
+   */
+  for (const card of view.cards) {
+    if (scope.accounts.has(card.accountId)) continue;
+    const statement = lastCardStatement(db, card.accountId);
+    if (!statement) continue;
+    const note = interestFreeNote({
+      statement: { amount: statement.amount, due: statement.due_date },
+      paidSinceStatement: creditedSinceStatement(db, card.accountId, statement.statement_date),
+      setAside: card.setAside,
+    }, today);
+    if (!note) continue;
+    const name = cardNames.get(card.accountId)?.name ?? "card";
+    add({
+      kind: "card-due",
+      text: `${name}: ${note.text}`,
+      href: "/cards",
+      urgent: note.kind === "lost",
     });
   }
 
