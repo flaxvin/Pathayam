@@ -475,6 +475,26 @@ export function holdingCashFlows(
   ];
 }
 
+/**
+ * UI-6 · How old money has to be before its XIRR is shown. XIRR annualises,
+ * so on a portfolio four days old a ₹595 dip on ₹40,000 (-1.5%) read as
+ * "XIRR -85.13%". Under a year the absolute return since the first purchase
+ * is the honest figure; from a year the yearly rate means what it says.
+ */
+export const XIRR_MIN_DAYS = 365;
+
+/** The first dated flow: when the money first went in. */
+export function heldSince(flows: CashFlow[]): IsoDate | null {
+  let first: IsoDate | null = null;
+  for (const f of flows) if (first === null || f.date < first) first = f.date;
+  return first;
+}
+
+/** UI-6 · Whether money held since `since` is old enough at `asOf` for an XIRR. */
+export function oldEnoughForXirr(since: IsoDate | null, asOf: IsoDate): boolean {
+  return since !== null && daysBetween(since, asOf) >= XIRR_MIN_DAYS;
+}
+
 /** R27.2 · Absolute return must not stand alone where the two differ by 2pp. */
 export function mustShowXirr(absolute: number, moneyWeighted: number | null): boolean {
   if (moneyWeighted === null) return false;

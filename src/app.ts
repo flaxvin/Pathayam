@@ -56,11 +56,11 @@ import {
 import { fetchGmail } from "./gmail/fetch.ts";
 import { GoogleUnreachable, mailboxAddress } from "./gmail/client.ts";
 import { withIdempotency, IdempotencyConflict } from "./core/idempotency.ts";
-import { parseAmount, evaluateAmountExpression, formatPaise, type Paise } from "./core/money.ts";
+import { parseAmount, evaluateAmountExpression, formatPaise, rupees, type Paise } from "./core/money.ts";
 import {
   parseDate, todayIST, nowIST, addDays, addMonths, monthOf, isMonthKey, formatMonth, formatDate,
   formatDateTime, fiscalYearOf, formatFiscalYear, statementPeriodOf, type MonthKey, type IsoDate,
-  type WeekdayOrdinal,
+  type WeekdayOrdinal, lastDayOfMonth,
 } from "./core/dates.ts";
 import { buildBudgetView, reviewCount } from "./web/viewmodel.ts";
 import { cardPaymentsSinceOpening } from "./domain/card-shortfall.ts";
@@ -187,9 +187,9 @@ import {
   derivedWorth, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope,
 } from "./web/screen-data.ts";
 import {
-  queryTransactions, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
+  queryTransactions, hiddenSourceRows, hiddenSourceSpending, hiddenSourceSentence, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
   outstandingReimbursements, capitalGainsByYear, loanInterestByFinancialYear, categoryTrend,
-  spendingCalendar, spendByTag, rowsToCsv, type GroupBy, type TransactionFilter,
+  spendingCalendar, spendByTag, rowsToCsv, type GroupBy, type TransactionFilter, type QueryRow,
 } from "./domain/reports.ts";
 import { spendingInsights } from "./domain/insights.ts";
 import {
@@ -366,7 +366,7 @@ import {
 import {
   units as toUnits, price as toUnitPrice, formatUnits, parseUnitPrice, type MicroRupees,
 } from "./portfolio/holdings.ts";
-import { searchSchemes } from "./portfolio/providers.ts";
+import { searchSchemes, fetchSchemeCategory, assetClassFromSchemeCategory } from "./portfolio/providers.ts";
 import { refreshPrices, MANUAL_REFRESH, manualRefreshTooSoon, DEMO_REFRESH_NOTICE, isinChangeFor } from "./portfolio/refresh.ts";
 import { handleMcp } from "./ai/mcp.ts";
 import { buildTools, MCP_INSTRUCTIONS, writeInstructions } from "./ai/tools.ts";
@@ -1322,6 +1322,18 @@ export function buildApp(deps: AppDeps): {
   }
 
   /**
+   * UI-13 · "Private to me" picked with "Whose is it" left at "The
+   * household's, jointly" was refused ("Private to whom?"), though the choice
+   * already says whose: the person picking it. The account form has always
+   * read it that way; the loan, asset, family-lending and policy forms now do
+   * too. A holder named explicitly is left for refuseForeignPrivate to judge.
+   */
+  function privateHolder(a: AuthContext, holder: string | null | undefined, visibility: string | null | undefined): string | null {
+    if (visibility === "private" && !holder) return a.member.id;
+    return holder ?? null;
+  }
+
+  /**
    * FRESH-WEB-2 / WEB-1 · An edit may leave a record private only to whoever is
    * making the edit, and only if it was theirs or nobody's to begin with. A
    * create passes `before` as null, so the same rule holds there (WEB-4).
@@ -1594,6 +1606,23 @@ export function buildApp(deps: AppDeps): {
     }
     const value = evaluateAmountExpression(raw) ?? parseAmount(raw);
     if (value === null) throw new HttpError(400, `"${raw}" isn't an amount I can read.`);
+    return value;
+  }
+
+  /**
+   * UI-11 · The amount of one transaction, typed on Add, the edit form or a
+   * transfer. ₹99,99,99,99,99,999 (ten lakh crore) was taken as a grocery
+   * spend and the envelope reported itself over by as much; one digit more
+   * and the box said it could not read it. Nothing a household records in one
+   * go comes near ₹100 crore, so above that the amount is refused as the slip
+   * it almost certainly is.
+   */
+  const TRANSACTION_AMOUNT_MAX = rupees(100_00_00_000);
+  function transactionAmountField(raw: string | undefined, name = "Amount"): Paise {
+    const value = amountField(raw, name) as Paise;
+    if (Math.abs(value) > TRANSACTION_AMOUNT_MAX) {
+      throw new Refusal("That is more than ₹100 crore — check the amount.");
+    }
     return value;
   }
 
@@ -3234,6 +3263,23 @@ export function buildApp(deps: AppDeps): {
         : { ...line, what: `${line.what} — ${formatPaise(Math.abs(share))} of it in ${category.name}` };
     });
 
+    /*
+     * UI-12 · Spending from a source this viewer may not see, filed here: one
+     * line per source, with the amount and nothing else, so the lines add up
+     * to the "spent" above without naming an account, payee or day.
+     */
+    const hiddenSources = new Map<number, { amount: number; reason: "account" | "envelope" }>();
+    for (const l of hiddenSourceSpending(db, viewer(ctx), {
+      from: `${month}-01`, to: lastDayOfMonth(month), categoryIds: [category.id],
+    })) {
+      const entry = hiddenSources.get(l.source) ?? { amount: 0, reason: l.reason };
+      entry.amount += l.amount;
+      hiddenSources.set(l.source, entry);
+    }
+    for (const { amount, reason } of hiddenSources.values()) {
+      lines.push({ when: "", who: "", what: hiddenSourceSentence(reason, amount) });
+    }
+
     return explainResponse(ctx, {
       title: category.name,
       figure: category.state.balance,
@@ -3324,7 +3370,7 @@ export function buildApp(deps: AppDeps): {
       const keepsLonger = cardNumber !== undefined && cardNumber !== null
         && cardNumber.length === 4 && cardNumber === before.last4;
       updateAccount(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), id, {
-        name: requiredField(ctx.body, "name"),
+        name: accountNameField(ctx.body),
         nickname: text("nickname"),
         institution: text("institution"),
         last4: cardNumber === undefined ? undefined : cardNumber?.slice(-4) ?? null,
@@ -3364,8 +3410,19 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /**
+   * UI-10 · An account saved without a name answered '"name" is required.',
+   * the form's field key in quotes. Now it is a sentence.
+   */
+  function accountNameField(body: Record<string, string | string[]>): string {
+    const name = field(body, "name");
+    if (name === undefined || name.trim() === "") throw new Refusal("Give the account a name.");
+    return name;
+  }
+
   router.post("/accounts/new", (ctx) =>
     mutate(ctx, (a) => {
+      accountNameField(ctx.body);
       const openingRaw = field(ctx.body, "opening_balance");
       const openingDateRaw = field(ctx.body, "opening_date");
       /*
@@ -3421,7 +3478,7 @@ export function buildApp(deps: AppDeps): {
       // IMP-18 · A card account takes up to eight trailing digits; any other, four.
       const cardNumber = parseCardNumber(field(ctx.body, "last4"), { card: kind === "credit" }) ?? null;
       const account = createAccount(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
-        name: requiredField(ctx.body, "name"),
+        name: accountNameField(ctx.body),
         kind,
         subtype,
         institution: field(ctx.body, "institution") || null,
@@ -3726,7 +3783,7 @@ export function buildApp(deps: AppDeps): {
       if (guard) return guard;
     }
     return mutate(ctx, (a) => {
-      const magnitude = Math.abs(amountField(field(ctx.body, "amount")));
+      const magnitude = Math.abs(transactionAmountField(field(ctx.body, "amount")));
       const direction = field(ctx.body, "direction") ?? "out";
       const dateRaw = field(ctx.body, "date");
       const tags = (field(ctx.body, "tags") ?? "")
@@ -3877,7 +3934,7 @@ export function buildApp(deps: AppDeps): {
       createTransfer(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         fromAccountId,
         toAccountId,
-        amount: Math.abs(amountField(field(ctx.body, "amount"))),
+        amount: Math.abs(transactionAmountField(field(ctx.body, "amount"))),
         date: dateField(field(ctx.body, "date")),
         fee: feeAmount > 0
           ? { amount: feeAmount as Paise, categoryId: requireVisibleCategory(ctx, feeCategory!)! }
@@ -5046,7 +5103,7 @@ export function buildApp(deps: AppDeps): {
       // D7 · No amount field at all keeps the amount; a blank box is still refused.
       const magnitude = amountRaw === undefined
         ? Math.abs(transaction.amount)
-        : Math.abs(amountField(amountRaw));
+        : Math.abs(transactionAmountField(amountRaw));
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
       /*
        * A post that does not say which way the money went keeps the way it
@@ -6545,8 +6602,8 @@ export function buildApp(deps: AppDeps): {
       const historyFrom = field(ctx.body, "history_from");
       const firstDue = field(ctx.body, "first_instalment_date");
 
-      const holder = guardedField(ctx, "holder_member_id", requireMember);
       const visibility = field(ctx.body, "visibility") === "private" ? "private" : "household";
+      const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, holder, visibility, "loan");
 
@@ -6771,8 +6828,8 @@ export function buildApp(deps: AppDeps): {
       requireLoanVisible(ctx);
       const loan = getLoan(db, ctx.params.id!);
       if (!loan) throw new NotFound("That loan does not exist.");
-      const holder = guardedField(ctx, "holder_member_id", requireMember);
       const visibility = field(ctx.body, "visibility") === "private" ? "private" : "household";
+      const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       refuseForeignPrivate(
         a, getAccount(db, loan.account_id)?.holder_member_id ?? null, holder, visibility, "loan",
       );
@@ -7265,6 +7322,14 @@ export function buildApp(deps: AppDeps): {
     };
   }
 
+  /** UI-12 · Query rows plus one total per hidden source and month, newest first. */
+  function withHiddenSources(rows: QueryRow[], filter: TransactionFilter): QueryRow[] {
+    // The filter names the viewer: filterFromQuery and /reports both set it.
+    const extra = hiddenSourceRows(db, { ...filter, viewerMemberId: filter.viewerMemberId });
+    if (extra.length === 0) return rows;
+    return [...rows, ...extra].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }
+
   function queryPage(ctx: RequestContext, title?: string) {
     const { filter, period } = filterFromQuery(ctx);
     const groupBy = (ctx.query.get("group_by") ?? "category") as GroupBy;
@@ -7273,7 +7338,10 @@ export function buildApp(deps: AppDeps): {
      * the arithmetic over the whole set. The cap was always about how much HTML
      * to produce; it had quietly become the basis of the totals as well.
      */
-    const all = queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER });
+    // UI-12 · With a total per hidden source, so the figures match the budget's.
+    const all = withHiddenSources(
+      queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER }), filter,
+    );
 
     return render(
       ctx,
@@ -7340,7 +7408,7 @@ export function buildApp(deps: AppDeps): {
     return {
       // B96 · No cap here. A CSV is carried off and totalled elsewhere, so a
       // silently partial one is worse than a slow one.
-      body: rowsToCsv(queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER })),
+      body: rowsToCsv(withHiddenSources(queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER }), filter)),
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="query-${todayIST()}.csv"`,
@@ -7361,11 +7429,13 @@ export function buildApp(deps: AppDeps): {
         ? asked
         : undefined;
 
+    const spendFilter: TransactionFilter = {
+      from: period.from, to: period.to, direction: "out", budgetId: scope,
+      viewerMemberId: viewer(ctx),
+    };
+    // UI-12 · Hidden sources count toward their envelope, unnamed.
     const categorySpend = groupTotals(
-      queryTransactions(db, {
-        from: period.from, to: period.to, direction: "out", budgetId: scope,
-        viewerMemberId: viewer(ctx),
-      }),
+      withHiddenSources(queryTransactions(db, spendFilter), spendFilter),
       "category",
     )
       .map((g) => ({ key: g.key, label: g.label, value: Math.abs(g.total) }))
@@ -8548,8 +8618,8 @@ export function buildApp(deps: AppDeps): {
   router.post("/family/new", (ctx) =>
     mutate(ctx, (a) => {
       const agreed = field(ctx.body, "agreed_total");
-      const holder = guardedField(ctx, "holder_member_id", requireMember);
       const visibility = field(ctx.body, "visibility") === "private" ? "private" : undefined;
+      const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, holder, visibility, "loan");
       const loan = createFamilyLoan(db, actorFor(a), {
@@ -8723,6 +8793,7 @@ export function buildApp(deps: AppDeps): {
   router.post("/insurance/new", (ctx) =>
     mutate(ctx, (a) => {
       const input = policyInput(ctx);
+      input.holderMemberId = privateHolder(a, input.holderMemberId, input.visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, input.holderMemberId ?? null, input.visibility, "policy");
       input.holderMemberId = holderOrSoleMember(input.holderMemberId);
@@ -8750,6 +8821,7 @@ export function buildApp(deps: AppDeps): {
     mutate(ctx, (a) => {
       const id = requireVisiblePolicy(ctx);
       const input = policyInput(ctx);
+      input.holderMemberId = privateHolder(a, input.holderMemberId, input.visibility);
       refuseForeignPrivate(
         a, getPolicy(db, id)?.holder_member_id ?? null, input.holderMemberId ?? null,
         input.visibility, "policy",
@@ -9829,8 +9901,22 @@ export function buildApp(deps: AppDeps): {
     );
   });
 
-  router.post("/portfolio/add", (ctx) =>
-    mutate(ctx, (a) => {
+  router.post("/portfolio/add", (ctx) => {
+    // Signed in before anything is asked of MFAPI on anyone's behalf.
+    auth(ctx);
+    requireAssets();
+    /*
+     * UI-7 · A fund chosen from the search started with no class, so Tax's
+     * harvest table left it out ("no asset class is set") until somebody
+     * classified it on Allocation, though a Flexi Cap fund is plainly equity.
+     * AMFI's category is asked for once, before the write, and settles equity
+     * and debt; anything else stays for the household to say.
+     */
+    const schemeCodeRaw = field(ctx.body, "scheme_code");
+    const lookup = schemeCodeRaw && !field(ctx.body, "instrument_id") && field(ctx.body, "step") === "details"
+      ? fetchSchemeCategory(schemeCodeRaw, { fetchImpl: deps.fetchImpl }).catch(() => null)
+      : Promise.resolve(null);
+    return lookup.then((category) => mutate(ctx, (a) => {
       requireAssets();
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
 
@@ -9879,10 +9965,16 @@ export function buildApp(deps: AppDeps): {
           return getInstrument(db, found.id)!;
         }
         // Review 3: an ISIN or symbol matches only instruments this member can see.
-        return findOrCreateInstrument(db, actor, {
+        const made = findOrCreateInstrument(db, actor, {
           ...typed, symbol: symbol ? symbol.trim().toUpperCase() || null : null, isin, listed,
           provider: schemeCode ? "mfapi" : "manual",
         }, hidden);
+        const assetClass = assetClassFromSchemeCategory(category);
+        if (assetClass && made.asset_class === null) {
+          classifyInstrument(db, actor, made.id, { assetClass });
+          return getInstrument(db, made.id)!;
+        }
+        return made;
       };
       const instrument = chosenId
         ? getInstrument(db, requireVisibleInstrument(ctx, chosenId))!
@@ -9927,8 +10019,8 @@ export function buildApp(deps: AppDeps): {
         redirect: "/portfolio",
         message: `Added ${formatUnits(lot.units)} units of ${instrument.name}.`,
       };
-    }),
-  );
+    }));
+  });
 
   router.get("/portfolio/allocation", (ctx) => {
     requireAssets();
@@ -10339,8 +10431,8 @@ export function buildApp(deps: AppDeps): {
       // value typed for one would be stored and never read.
       const subtype = requiredField(ctx.body, "subtype") as "physical";
       const valueRaw = (subtype as string) === "investment" ? undefined : field(ctx.body, "value");
-      const holder = guardedField(ctx, "holder_member_id", requireMember);
       const visibility = field(ctx.body, "visibility") === "private" ? "private" : "household";
+      const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, holder, visibility, "asset");
       const account = createAssetAccount(db, actorFor(a), {

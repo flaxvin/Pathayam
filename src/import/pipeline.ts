@@ -243,6 +243,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
           reference: record.reference ?? extracted.reference,
           source: opts.source,
           sourceId,
+          narration: record.narration,
         },
         // Ledger rows first, so a transaction wins a tie with a queued row.
         [...existing, ...pending],
@@ -454,22 +455,35 @@ function loadCandidates(
   const dates = rows.map((r) => r.date).sort();
   const from = addDays(dates[0]!, -STRONG_WINDOW_DAYS);
   const to = addDays(dates[dates.length - 1]!, STRONG_WINDOW_DAYS);
+  // UI-8 · The account on a transfer leg's other side, named only when the
+  // whole household can see it.
+  const peer = `
+    LEFT JOIN transactions pt ON t.transfer_pair_id IS NOT NULL
+      AND pt.transfer_pair_id = t.transfer_pair_id AND pt.id <> t.id
+    LEFT JOIN accounts pa ON pa.id = pt.account_id`;
+  const peerColumns = `pa.id AS peer_id,
+            CASE WHEN pa.visibility = 'private' THEN NULL ELSE COALESCE(pa.nickname, pa.name) END AS peer_name,
+            pa.subtype AS peer_subtype`;
   return queryAll<{
     id: string; date: string; amount: number; payee: string | null;
     memo: string | null; source: string; source_id: string | null; raw_narration: string | null;
+    peer_id: string | null; peer_name: string | null; peer_subtype: string | null;
   }>(
     db,
-    `SELECT t.id, t.date, t.amount, p.name AS payee, t.memo, t.source, t.source_id, t.raw_narration
-       FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id
+    `SELECT t.id, t.date, t.amount, p.name AS payee, t.memo, t.source, t.source_id, t.raw_narration,
+            ${peerColumns}
+       FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id ${peer}
       WHERE t.account_id = ? AND t.deleted_at IS NULL AND t.date BETWEEN ? AND ?
      UNION
-     SELECT t.id, t.date, t.amount, p.name AS payee, t.memo, t.source, t.source_id, t.raw_narration
-       FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id
+     SELECT t.id, t.date, t.amount, p.name AS payee, t.memo, t.source, t.source_id, t.raw_narration,
+            ${peerColumns}
+       FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id ${peer}
       WHERE t.account_id = ? AND t.deleted_at IS NULL
         AND t.source_id IN (SELECT value FROM json_each(?))
       ORDER BY 2 DESC`,
     accountId, from, to, accountId, JSON.stringify(sourceIds),
   ).map((r) => ({
+    transferPeer: r.peer_id ? { name: r.peer_name, cash: r.peer_subtype === "cash" } : null,
     id: r.id,
     accountId,
     date: r.date,

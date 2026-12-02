@@ -20,6 +20,12 @@ individual accounts.
 (visibility <> 'private' OR holder_member_id IS ?)
 ```
 
+Private always means private to the member who marks it so. On the loan,
+asset, family-lending and policy forms, picking "Private to me" while "Whose is
+it" is left at "The household's, jointly" makes the member picking it the
+holder, the same as the account form. A private thing can never have somebody
+else named as holder.
+
 A private entity is excluded from:
 
 - lists and registers;
@@ -38,6 +44,18 @@ statement still counts their own private accounts; the history does not.
 
 Categories and groups are scoped by `budget_id`: a member sees envelopes in the
 household budget and in their own.
+
+A member may pay for the household from their own private account and file it
+to a household envelope. The envelope's figures count it for everyone, so
+Explain, Reports, Query (and its CSV) and the Overview's "Spent this month"
+count it too, as one line per hidden source, envelope and month: "₹3,610 spent
+from another member's private account (their commitment to the household
+covers it)". The line carries no payee, account, memo or day, and does not link
+anywhere. In Query it appears only when the filter is one a total can answer
+(period, envelope, scope); an account, payee, text, tag or amount filter leaves
+it out. `hiddenSourceSpending` in `src/domain/reports.ts` builds it, and
+`src/web/hidden-source-spending.test.ts` checks that nothing about the account
+reaches the other member.
 
 ## Enforcement
 
