@@ -23,6 +23,7 @@ import type { Actor } from "../core/events.ts";
 import { daysBetween, todayIST, type IsoDate } from "../core/dates.ts";
 import type { Paise } from "../core/money.ts";
 import { ingest } from "../import/pipeline.ts";
+import { PatternBudget } from "../import/rules.ts";
 import type { RawRecord } from "../import/csv.ts";
 import { accountsByLast4For, cardsByLast4For } from "../domain/accounts.ts";
 import { hiddenAccountSql } from "../domain/member-scope.ts";
@@ -266,6 +267,8 @@ export function startMailIngest(
   // Accumulate records per account, then ingest once per account so dedupe and
   // the batch log behave the same as an uploaded file.
   const alertRecords = new Map<string, { records: RawRecord[]; adapter: string }>();
+  // Decision 12 · One time budget for rule patterns across the whole run.
+  const patternBudget = new PatternBudget();
 
   return {
     async message(item) {
@@ -315,7 +318,7 @@ export function startMailIngest(
     finish() {
       for (const [accountId, bucket] of alertRecords) {
         const outcome = ingest(db, actor, {
-          accountId, source: "email", adapter: bucket.adapter, records: bucket.records,
+          accountId, source: "email", adapter: bucket.adapter, records: bucket.records, patternBudget,
         });
         result.alerts.staged += outcome.staged;
         result.autoApproved += outcome.autoApproved;

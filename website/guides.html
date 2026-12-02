@@ -764,7 +764,9 @@ refused when you save or try the rule, with the reason and a safer way to write 
 So is a pattern with so many optional parts (<code>?</code> or <code>{0,20}</code>, many
 times over) that together they would do the same.
 A pattern can be up to 200 characters, and is tested against the first 500 characters
-of a description.</p>
+of a description. Patterns also have a time limit while an import runs: one that turns
+out slow is left out for the rest of that import rather than holding it up, and the
+import tells you how many rows went to Review without it, so you can look at the rule.</p>
 <h4>Why it learns from filing rather than importing</h4>
 <p>Filing counts wherever it happens: the review queue, the transaction screen or
 anywhere else. If you file the same delivery service by hand many times, the app

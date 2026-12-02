@@ -364,6 +364,12 @@ export function latin1(bytes: Uint8Array): string {
 
 export interface PdfDocument {
   objects: Map<number, PdfValue>;
+  /**
+   * The generation each object in `objects` was read with, where it is not
+   * 0. An incrementally updated file can reuse a number at a higher
+   * generation, and decryption keys every object by both.
+   */
+  generations?: Map<number, number>;
   trailer: PdfDict;
   /** The raw bytes, kept because decryption needs the file's /ID. */
   bytes: Uint8Array;
@@ -376,6 +382,7 @@ export interface PdfDocument {
  */
 export function readDocument(bytes: Uint8Array): PdfDocument {
   const objects = new Map<number, PdfValue>();
+  const generations = new Map<number, number>();
   const text = latin1(bytes);
 
   /*
@@ -399,10 +406,13 @@ export function readDocument(bytes: Uint8Array): PdfDocument {
   let m: RegExpExecArray | null;
   while ((m = objRe.exec(text)) !== null) {
     const num = Number(m[1]);
+    const gen = Number(m[2]);
     const start = m.index + m[0].length;
     const lexer = new Lexer(bytes.subarray(0, endOfObject(start)), start);
     try {
       objects.set(num, lexer.parseValue());
+      if (gen === 0) generations.delete(num);
+      else generations.set(num, gen);
     } catch {
       // One unreadable object must not cost the whole document.
     }
@@ -429,7 +439,7 @@ export function readDocument(bytes: Uint8Array): PdfDocument {
     }
   }
 
-  return { objects, trailer, bytes };
+  return { objects, trailer, bytes, generations };
 }
 
 /** Follow a reference, as many times as it takes. */
