@@ -366,6 +366,27 @@ describe("a stray quote cannot swallow the rest of the file", () => {
     assert.equal(result.records[0]!.narration, '"SHOP A');
   });
 
+  /*
+   * IMPORT-1 (td 01-12) · The mid-field quote still opened a quoted field; it
+   * only looked fixed because nothing closed it. A quoted cell further down
+   * closed it, and the rows between were merged into one narration.
+   */
+  test("a mid-field quote is not closed by a quoted cell further down", () => {
+    const text = [
+      "Date,Narration,Amount",
+      '01-09-2026,12" PIZZA,-200.00',
+      "02-09-2026,SHOP B,-300.00",
+      '03-09-2026,"CAFE, KOCHI",-400.00',
+      "04-09-2026,SHOP D,-500.00",
+    ].join("\n");
+    const { result } = parseStatement(text);
+    assert.deepEqual(result.records.map((r) => r.narration), ['12" PIZZA', "SHOP B", "CAFE, KOCHI", "SHOP D"]);
+    assert.deepEqual(result.records.map((r) => r.amount), [-20000, -30000, -40000, -50000]);
+    assert.deepEqual(parseDelimited('a,PIZZA "BIG" X,3'), [["a", 'PIZZA "BIG" X', "3"]]);
+    // A space before an opening quote has always been allowed.
+    assert.deepEqual(parseDelimited('a, "x,y",3'), [["a", " x,y", "3"]]);
+  });
+
   test("a properly quoted multi-line narration still works", () => {
     const parsed = parseDelimited('a,b\n1,"x\ny"\n2,z');
     assert.deepEqual(parsed, [["a", "b"], ["1", "x\ny"], ["2", "z"]]);

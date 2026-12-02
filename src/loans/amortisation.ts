@@ -545,6 +545,12 @@ export function comparePrepayment(input: {
       advantage > 0
         ? `Reducing the tenure saves ₹${formatIndian(advantage)} more than reducing the EMI, ` +
           `and closes the loan ${base.months - tenure.months} instalments early.`
+        // td-UI-5 · A 0% loan (a no-cost EMI) saves nothing either way, and was
+        // told "Reducing the EMI saves ₹0 more here, which is unusual".
+        : advantage === 0
+        ? `Both save the same here (₹${formatIndian(tenureSaved)}). Reducing the tenure ` +
+          `closes the loan ${base.months - tenure.months} instalments early; reducing the EMI ` +
+          `lowers each instalment instead.`
         : `Reducing the EMI saves ₹${formatIndian(-advantage)} more here, which is unusual — ` +
           `check the figures before committing.`,
     prepaymentCharge,

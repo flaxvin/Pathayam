@@ -325,15 +325,22 @@ export function aisIncomeSplit(gross: Paise, s: AisSummary): AisIncomeSplit {
  * DECA-1 · Whether someone born on `dob` (DDMMYYYY, as Settings keeps it for
  * statement passwords) is a senior citizen in financial year `fy`: 60 or over
  * at any time during the year [verified 21-11-2026, incometax.gov.in "Senior
- * Citizens and Super Senior Citizens for AY 2026-2027"], so 60 by 31 March of
- * its last day. Null when no date of birth is saved. The general rule that an
- * age is attained the day before the birthday would also count somebody born
- * on 1 April; this does not, which can only understate the deduction.
- * Residence is assumed, as elsewhere in the estimate.
+ * Citizens and Super Senior Citizens for AY 2026-2027"]. Null when no date of
+ * birth is saved. Residence is assumed, as elsewhere in the estimate.
+ *
+ * ENGINE-1 · An age is attained on the day before the birthday, so somebody
+ * born on 1 April is 60 on the 31 March before — the last day of the year —
+ * and is a senior citizen for that year. CBDT Circular 28/2016 says exactly
+ * this for 1 April birthdays [verified 01-12-2026, incometaxindia.gov.in,
+ * "Circular No. 28/2016 - Clarification regarding attaining prescribed age of
+ * 60 years/80 years on 31st March itself in case of senior/very senior
+ * citizens whose date of birth falls on 1st April"]. This stopped at 31 March,
+ * so a saver born 01-04-1967 got 80TTA (₹10,000 on savings interest only) for
+ * FY 2026-27 instead of 80TTB (₹50,000 on all deposit interest).
  */
 export function seniorInYear(dob: string | null | undefined, fy: number): boolean | null {
   const digits = (dob ?? "").replace(/\D/g, "");
   if (digits.length !== 8) return null;
   const born = `${digits.slice(4, 8)}-${digits.slice(2, 4)}-${digits.slice(0, 2)}`;
-  return born <= `${fy + 1 - 60}-03-31`;
+  return born <= `${fy + 1 - 60}-04-01`;
 }
