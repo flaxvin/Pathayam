@@ -589,6 +589,7 @@ only (out of a token's reach).
 | POST | `/accounts/:id/deposit` | W | Set or change a deposit's terms (`deposit_kind` `fd`/`rd`/`ppf`/`epf`/`other`, `deposit_principal`, `deposit_instalment`, `deposit_rate` as a percentage, `deposit_compounding`, `deposit_start_date`, `deposit_maturity_date`, `deposit_payout` `cumulative`/`periodic`). A fixed deposit, recurring deposit or other-asset tracking account only. `/accounts/new` takes the same fields. |
 | POST | `/accounts/:id/deposit/remove` | W | Take a deposit's terms off; it is worth its balance again. |
 | GET/POST | `/accounts/:id/statement` | R/W | Record a card statement: amount, date, due date, minimum. |
+| POST | `/accounts/:id/billing-cycle` | W | Change a card's billing cycle from a date: new statement day, optional new due day, `from` (YYYY-MM-DD). Cycles before the date keep the old day. Undoable. |
 | GET | `/accounts/:id/cards` | R | Cards on one account, including add-ons. |
 | POST | `/accounts/:id/cards` | W | Add a card to the account (`label`, optional `last4` and `holder_member_id`). |
 | POST | `/accounts/:id/cards/:cardId/close` | W | Close an add-on card. |
