@@ -100,6 +100,26 @@ public surface: a change that breaks one of them is a major version.
   Review no longer offers a bank's ATM withdrawal as the twin of a transfer
   you typed to a deposit, and a transfer it does offer is named as one.
 
+- **A large household's data reads without holding up the server.** The
+  analysis snapshot (the AI connection's snapshot and
+  `/export/analysis.json`) worked out each budget's whole history again for
+  every month it covered. It now works it out once per budget and reads each
+  month from that, with the same figures as before: on a synthetic household of
+  55,000 transactions a 36-month snapshot fell from about 13.5 s to 7 s, and
+  13 months of the budget grid inside it from 3.1 s to 0.7 s. Every page also
+  works out the month's budget once per visit, where the sidebar's review count
+  used to work it out a second time: the budget page fell from about 1.0 s to
+  0.5 s on the same household, and Add, Reports and Cards by a third.
+  Migration 0078 adds two indexes, so a card EMI instalment and an investment
+  purchase are found from their transaction without reading every one: five
+  years of the spending average fell from 266 ms to 174 ms. Your own data
+  download (`/export.json`) is now written out a row at a time instead of being
+  built as one long piece of text first. The file is the same, byte for byte,
+  and the server needs about 200 MB less to send a 65 MB export. The
+  Categories page no longer lists every envelope inside each envelope's row
+  for merging; **Merge…** opens a page with the one list instead. With 158
+  envelopes the page was 2 MB, and is now about 630 KB.
+
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
   ledger than they needed: the payments made to each card, the claim raised by
