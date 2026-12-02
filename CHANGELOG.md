@@ -15,6 +15,12 @@ public surface: a change that breaks one of them is a major version.
   income. The month close counts them the same way: a card refund was
   "came in", which overstated income and the savings rate.
 
+- **Investing is not spending, everywhere.** Units bought through the
+  portfolio and filed to an envelope were left out of FIRE and the buffer but
+  counted as spending on Reports, the Overview (and its runway) and the month
+  close. ₹1,00,000 in, ₹30,000 of groceries and a ₹50,000 SIP now reads Out
+  ₹30,000 and net saved ₹70,000, and the runway is measured on ₹30,000 a month.
+
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
   ledger than they needed: the payments made to each card, the claim raised by
