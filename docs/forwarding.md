@@ -103,6 +103,12 @@ A receive-only SMTP server with no dependencies: `EHLO`, `STARTTLS` when given a
 certificate, `SIZE` (25 MiB by default), pipelining, at most 20 recipients. It
 writes no mail to disk (only its own certificate, when it gets one from Let's Encrypt) and logs envelope facts only, never a body or subject.
 
+Lines of a message may end in a bare LF, and are stored with CRLF. The end of
+the data is the one exception: only `<CR><LF>.<CR><LF>` ends it. A dot line
+with a bare LF on either side stays in the message as text, the way a relay in
+front would read it, so it cannot be used to slip a second message in behind
+the first (the "SMTP smuggling" trick).
+
 | Variable | Default | Notes |
 |---|---|---|
 | `MX_DOMAIN` | required | The `INBOUND_DOMAIN` it answers for. |
