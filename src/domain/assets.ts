@@ -107,6 +107,8 @@ export interface HoldingRecord {
   instrument_id: string;
   note: string | null;
   closed_at: string | null;
+  /** BUDGET26-1 · Migration 0078: a Sovereign Gold Bond bought at issue or on the exchange; null otherwise. */
+  sgb_origin?: "issue" | "exchange" | null;
 }
 
 export const ASSET_SUBTYPES = [
