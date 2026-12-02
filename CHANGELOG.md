@@ -12,6 +12,8 @@ public surface: a change that breaks one of them is a major version.
   tidy-up, a day or two later. The forwarding receiver ends a message only at
   `<CR><LF>.<CR><LF>`; a dot line beside a bare line feed stays part of the
   message, so it cannot be used to tuck a second message in behind the first.
+  A protected PDF that was edited after it was made (a part saved again under
+  a new generation number) now opens cleanly instead of reading as noise.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
