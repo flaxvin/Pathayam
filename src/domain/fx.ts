@@ -24,8 +24,15 @@ export function baseCurrency(db: DB): string {
 
 export function budgetCurrency(db: DB, budgetId: string | null | undefined): string {
   if (!budgetId) return baseCurrency(db);
-  return queryOne<{ currency: string }>(db, `SELECT currency FROM budgets WHERE id = ?`, budgetId)
-    ?.currency ?? "INR";
+  try {
+    return queryOne<{ currency: string }>(db, `SELECT currency FROM budgets WHERE id = ?`, budgetId)
+      ?.currency ?? "INR";
+  } catch (err) {
+    // A database still short of migration 0079 (a test that builds history on
+    // an old schema): every budget was in rupees then.
+    if (/no such column: currency/.test(String(err))) return "INR";
+    throw err;
+  }
 }
 
 export interface CurrencyAccount {

@@ -14,6 +14,8 @@
  * the budget's identity exact while exchange rates move.
  */
 
+import { formatRupees } from "./money.ts";
+
 /** ISO 4217 code, three capital letters. */
 export type CurrencyCode = string;
 
@@ -218,6 +220,14 @@ export function formatForeign(
   const sym = SYMBOLS[code];
   const prefix = sym ?? `${code} `;
   return `${negative ? "-" : ""}${prefix}${body}`;
+}
+
+/**
+ * Any amount in its own currency: rupees through formatPaise (lakhs and
+ * crores, L1), everything else through formatForeign.
+ */
+export function formatIn(minor: number, code: CurrencyCode): string {
+  return code === "INR" ? formatRupees(minor) : formatForeign(minor, code);
 }
 
 /** Spoken form, for screen readers: "1,234 US dollars 50 cents" style. */
