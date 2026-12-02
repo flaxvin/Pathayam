@@ -342,7 +342,7 @@ import {
 } from "./import/cas-plan.ts";
 import {
   createAssetAccount, listAssetAccounts, listValuableAccounts, findOrCreateInstrument,
-  setInstrumentListed, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, recordSplit, recordMerger,
+  setInstrumentListed, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, recordSplit, recordMerger,
   recordValuation, latestValuation, listHoldings, viewHolding, priceHistory, previewHoldingSale,
   getInstrument, findManualInstrument, listInstruments, classifyInstrument, ASSET_CLASSES,
   ASSET_CLASS_LABELS, exportHoldingsCsv, exportLotsCsv, exportPriceHistoryCsv, exportNetWorthCsv,
@@ -9929,6 +9929,18 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  // BUDGET26-1 · Whether a holding is a Sovereign Gold Bond, and how it was bought.
+  router.post("/portfolio/:id/sgb", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const holdingId = requireVisibleHolding(ctx, ctx.params.id!);
+      const raw = field(ctx.body, "sgb_origin");
+      const origin = raw === "issue" || raw === "exchange" ? raw : null;
+      setHoldingSgbOrigin(db, actorFor(a), holdingId, origin);
+      return { redirect: `/portfolio/${encodeURIComponent(holdingId)}`, message: "Saved." };
+    }),
+  );
+
   // PRICES-1 · A share's or ETF's ISIN and exchange symbol, from its holding page.
   router.post("/portfolio/instrument/:id/identifier", (ctx) =>
     mutate(ctx, (a) => {
@@ -10151,6 +10163,8 @@ export function buildApp(deps: AppDeps): {
         toAccountId: visibleAccountField(ctx, "to_account_id"),
         // R33 · Converted at the sale-date rate; blank uses the stored one.
         fxRate: fxRaw ? Number(fxRaw) : null,
+        // BUDGET26-2 · The company bought the shares back.
+        buyback: field(ctx.body, "buyback") === "1",
       });
 
       return {
