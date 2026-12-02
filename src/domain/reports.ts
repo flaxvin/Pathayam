@@ -17,7 +17,7 @@ import { queryAll } from "../db/db.ts";
 import type { Paise } from "../core/money.ts";
 import { hiddenTransactionSql } from "./member-scope.ts";
 import {
-  todayIST, addDays, addMonths, daysInMonth, monthOf, fiscalYearOf, fiscalYearRange, formatFiscalYear,
+  todayIST, addDays, addMonths, daysInMonth, monthOf, fiscalYearOf, fiscalYearRange,
   heldMoreThanMonths, type IsoDate, type MonthKey,
 } from "../core/dates.ts";
 import { csvCell } from "../core/csv.ts";

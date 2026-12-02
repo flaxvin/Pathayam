@@ -1821,6 +1821,12 @@ export function recordReturnOfCapital(
 
 registerUndoHandler("holding", (db, event) => {
   if (event.action === "safegold-import") return undoStatementImport(db, event);
+  // BUDGET26-1 · Puts back how the bond was recorded as bought.
+  if (event.action === "sgb-origin") {
+    const before = (event.before ?? {}) as { sgb_origin?: "issue" | "exchange" | null };
+    execute(db, `UPDATE holdings SET sgb_origin = ? WHERE id = ?`, before.sgb_origin ?? null, event.entityId!);
+    return `Put back whether the holding is a Sovereign Gold Bond`;
+  }
   if (event.action === "purchase") {
     const lot = event.after as Lot;
     /*
