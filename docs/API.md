@@ -573,6 +573,7 @@ only (out of a token's reach).
 | GET/POST | `/auto-assign` | R/W | Fund-to-target, with preview, for one budget (`?budget=`, else the last one viewed), from that budget's Ready to Assign. |
 | GET | `/overview` | R | Runway, due-soon bills, the month at a glance. |
 | POST | `/budgets/personal` | W | Create your own personal budget, if you do not have one (`15` §2). |
+| POST | `/budgets/:id/currency` | W | Set a budget's currency (`currency`, an ISO code) while it has no transactions, opening balances or assignments. Only with `FEATURE_MULTI_CURRENCY` on; 404 otherwise. With the module on, `/budgets/personal` also takes `currency`. |
 | GET | `/more` | R | The hub of everything not in the primary nav. |
 | POST | `/copy-last-month` | W | Copy last month's assignments into this one. |
 | GET | `/explain/ready-to-assign` | R | Why RTA is what it is. |

@@ -12,7 +12,9 @@ import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
 import { appendEvent, registerUndoHandler, type Actor, type LoggedEvent } from "../core/events.ts";
 import { nowIST, todayIST, formatDate, addDays, type IsoDate } from "../core/dates.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
-import { formatPaise, type Paise } from "../core/money.ts";
+import { formatPaise, allocateByWeight, type Paise } from "../core/money.ts";
+import { convertMinor, formatIn, impliedRate } from "../core/currency.ts";
+import { isForeignAccount, ledgerCurrency, rateOn } from "./fx.ts";
 import { getAccount, DERIVED_VALUE_SUBTYPES, MANAGED_SUBTYPES } from "./accounts.ts";
 import { prepareClaim, prepareTransferClaim } from "./commitments.ts";
 import { dependantsOf } from "./dependants.ts";
@@ -46,6 +48,81 @@ export interface Transaction {
   created_by: string | null;
   updated_at: string;
   deleted_at: string | null;
+  /** FX · Only on a foreign account: the bank's figure, and the frozen rate. */
+  native_amount?: number | null;
+  fx_rate?: number | null;
+  fx_rate_source?: "market" | "manual" | "implied" | null;
+}
+
+/**
+ * FX · How a foreign account's figure becomes its budget's.
+ *
+ * Without it the rate is the stored one for the transaction's date (R33),
+ * frozen with the row. `rate` is a rate somebody typed; `ledgerAmount` is the
+ * budget's figure itself, when both sides were typed (a transfer, a card
+ * statement in two currencies), and the rate is then the one they imply.
+ */
+export interface FxInput {
+  rate?: number | null;
+  ledgerAmount?: Paise | null;
+}
+
+export interface FxResolved {
+  ledger: Paise;
+  native: number;
+  rate: number;
+  source: "market" | "manual" | "implied";
+}
+
+/**
+ * FX · The budget's figure for `native` units of a foreign account's money, or
+ * null when the account is not foreign (its figure is already the budget's).
+ */
+export function resolveFx(
+  db: DB,
+  account: { kind: string; currency: string; budget_id: string | null; name: string },
+  native: number, date: IsoDate, fx: FxInput | undefined,
+): FxResolved | null {
+  if (!isForeignAccount(db, account)) return null;
+  const ledgerCode = ledgerCurrency(db, account);
+  if (fx?.ledgerAmount !== undefined && fx.ledgerAmount !== null) {
+    const ledger = fx.ledgerAmount;
+    if (native !== 0 && ledger !== 0 && Math.sign(native) !== Math.sign(ledger)) {
+      throw new Refusal("The two amounts go opposite ways. Both are money in, or both money out.");
+    }
+    const rate = fx.rate ?? (native === 0 || ledger === 0 ? 0 : impliedRate(native, account.currency, ledger, ledgerCode));
+    return { ledger, native, rate, source: fx.rate ? "manual" : "implied" };
+  }
+  const rate = fx?.rate ?? rateOn(db, account.currency, ledgerCode, date)?.rate ?? null;
+  if (rate === null) {
+    throw new Refusal(
+      `There is no ${account.currency} to ${ledgerCode} rate stored for ${date}. Type the rate ` +
+      `(${ledgerCode} for one ${account.currency}), or the ${ledgerCode} amount, and it will be kept with it.`,
+    );
+  }
+  const ledger = convertMinor(native, account.currency, ledgerCode, rate);
+  if (native !== 0 && ledger === 0) {
+    throw new Refusal(`That is less than the smallest ${ledgerCode} amount the budget can hold.`);
+  }
+  return { ledger, native, rate, source: fx?.rate ? "manual" : "market" };
+}
+
+/**
+ * FX · Native split lines into the budget's figure, summing to it exactly:
+ * each line converted half to even at the row's rate, and the paisa or two
+ * that rounding leaves over put on the largest line.
+ */
+function convertLines(lines: SplitInput[], ledger: Paise, from: string, to: string, rate: number): SplitInput[] {
+  const shares = rate > 0
+    ? lines.map((l) => convertMinor(l.amount, from, to, rate))
+    : allocateByWeight(Math.abs(ledger), lines.map((l) => Math.abs(l.amount))).map((v) => v * Math.sign(ledger));
+  const rest = ledger - shares.reduce((a, b) => a + b, 0);
+  if (rest !== 0) {
+    let largest = 0;
+    shares.forEach((v, i) => { if (Math.abs(v) > Math.abs(shares[largest]!)) largest = i; });
+    shares[largest] = shares[largest]! + rest;
+  }
+  return lines.map((l, i) => ({ ...l, amount: shares[i]! }));
 }
 
 export interface SplitInput {
@@ -75,6 +152,12 @@ export interface CreateTransactionInput {
   sourceId?: string | null;
   importBatchId?: string | null;
   raw?: { payee?: string; amount?: string; date?: string; narration?: string };
+  /**
+   * FX · For a foreign account `amount` (and every split line) is in the
+   * account's own currency, as the bank shows it, and is converted to the
+   * budget's once, here. See FxInput.
+   */
+  fx?: FxInput;
 }
 
 export class FiledIntoPaymentCategory extends Refusal {}
@@ -195,8 +278,22 @@ export function createTransaction(
      * the keyboard or a statement line that is really a notice. Accepting it
      * left rows in the register that no figure on any screen accounts for.
      */
-    if (input.amount === 0) {
+    const fx = resolveFx(db, account, input.amount, input.date ?? todayIST(), input.fx);
+    /*
+     * FX · A revaluation moves the budget's figure of a foreign account and not
+     * the bank's: nothing native, a ledger amount. That is the one zero allowed.
+     */
+    if (input.amount === 0 && !(fx && fx.ledger !== 0)) {
       throw new Refusal("A transaction has to move some money. Enter an amount above zero.");
+    }
+    if (fx) {
+      input = {
+        ...input,
+        amount: fx.ledger,
+        splits: input.splits?.length
+          ? convertLines(input.splits, fx.ledger, account.currency, ledgerCurrency(db, account), fx.rate)
+          : input.splits,
+      };
     }
 
     refusePaymentCategories(db, [
@@ -255,6 +352,14 @@ export function createTransaction(
       actor.memberId,
       now,
     );
+    if (fx) {
+      // Written only on a foreign row, so a database built on an older
+      // schema (and every same-currency row) is touched exactly as before.
+      execute(
+        db, `UPDATE transactions SET native_amount = ?, fx_rate = ?, fx_rate_source = ? WHERE id = ?`,
+        fx.native, fx.rate, fx.source, id,
+      );
+    }
 
     if (isSplit) {
       input.splits!.forEach((s, i) => {
@@ -276,7 +381,9 @@ export function createTransaction(
       entityId: id,
       action: "create",
       after: created,
-      summary: `${input.amount < 0 ? "Spent" : "Received"} ${formatPaise(Math.abs(input.amount))} on ${formatDate(created.date)}`,
+      summary: fx && fx.native === 0
+        ? `Revalued ${account.nickname || account.name} by ${formatIn(fx.ledger, ledgerCurrency(db, account))} on ${formatDate(created.date)}`
+        : `${input.amount < 0 ? "Spent" : "Received"} ${fx ? formatIn(Math.abs(fx.native), account.currency) : formatIn(Math.abs(input.amount), ledgerCurrency(db, account))} on ${formatDate(created.date)}`,
     });
     return created;
   });
@@ -354,6 +461,12 @@ export interface UpdateTransactionInput {
   cardId?: string | null;
   reimbursable?: boolean;
   tags?: string[];
+  /**
+   * FX · A new rate for a foreign account's row (the amount, if given, is in
+   * the account's currency). Without it an edited amount keeps the row's
+   * frozen rate: an edit corrects a figure, it does not re-price the past.
+   */
+  fxRate?: number | null;
 }
 
 /**
@@ -404,6 +517,61 @@ export function updateTransaction(
      * that says it was edited while it was gone.
      */
     if (before.deleted_at) throw new Refusal(DELETED_TRANSACTION);
+
+    /*
+     * FX · On a foreign account the posted amount and lines are the bank's
+     * figures. They become the budget's here, at the frozen rate (or a new one
+     * typed), and from here on the edit is in the budget's figures like any
+     * other. A transfer between two currencies is two figures somebody typed,
+     * so its amount is not edited: delete it and record it again.
+     */
+    const editAccount = getAccount(db, before.account_id);
+    const fxSets: [string, number | string | null][] = [];
+    if (editAccount && isForeignAccount(db, editAccount) && (patch.amount !== undefined || patch.fxRate || patch.splits?.length)) {
+      const native = patch.amount ?? before.native_amount ?? before.amount;
+      const rate = patch.fxRate ?? before.fx_rate ?? null;
+      const changes = native !== (before.native_amount ?? before.amount) || (patch.fxRate && patch.fxRate !== before.fx_rate);
+      if (!changes) {
+        // The same figure: lines re-filed at the row's own rate, to its own total.
+        patch = {
+          ...patch,
+          amount: undefined,
+          splits: patch.splits?.length
+            ? convertLines(patch.splits, before.amount, editAccount.currency, ledgerCurrency(db, editAccount), before.fx_rate ?? 0)
+            : patch.splits,
+        };
+      } else {
+        if (before.transfer_pair_id) {
+          throw new Refusal(
+            "This is one side of a transfer between two currencies, with both amounts typed. " +
+            "To change it, delete the transfer and record it again.",
+          );
+        }
+        const fx = resolveFx(db, editAccount, native, patch.date ?? before.date, { rate });
+        patch = {
+          ...patch,
+          amount: fx!.ledger,
+          splits: patch.splits?.length
+            ? convertLines(patch.splits, fx!.ledger, editAccount.currency, ledgerCurrency(db, editAccount), fx!.rate)
+            : patch.splits,
+        };
+        fxSets.push(["native_amount", fx!.native], ["fx_rate", fx!.rate], ["fx_rate_source", patch.fxRate ? "manual" : (before.fx_rate_source ?? "market")]);
+      }
+    } else if (patch.amount !== undefined && before.transfer_pair_id && before.partner) {
+      // A same-currency leg whose partner is foreign (or in another budget's
+      // currency): the two figures are not each other's negatives.
+      const partnerAccount = getAccount(db, before.partner.account_id);
+      if (partnerAccount && editAccount && (
+        isForeignAccount(db, partnerAccount) ||
+        ledgerCurrency(db, partnerAccount) !== ledgerCurrency(db, editAccount)
+      ) && patch.amount !== before.amount) {
+        throw new Refusal(
+          "This is one side of a transfer between two currencies, with both amounts typed. " +
+          "To change it, delete the transfer and record it again.",
+        );
+      }
+    }
+
     if (patch.amount !== undefined && patch.amount !== before.amount) {
       refuseClosedAccounts(db, withPair(db, id, before.transfer_pair_id));
     }
@@ -508,6 +676,7 @@ export function updateTransaction(
     if (patch.ownerMemberId !== undefined) set("owner_member_id", patch.ownerMemberId);
     if (patch.cardId !== undefined) set("card_id", patch.cardId);
     if (patch.reimbursable !== undefined) set("reimbursable", patch.reimbursable ? 1 : 0);
+    for (const [col, value] of fxSets) set(col, value);
 
     if (patch.splits !== undefined) {
       execute(db, `DELETE FROM transaction_splits WHERE transaction_id = ?`, id);
@@ -710,8 +879,16 @@ export interface TransferInput {
    * createTransfer.
    */
   managedBy?: "family-loans";
-  /** A positive amount: what arrives in the destination account. */
+  /** A positive amount: what arrives in the destination account, in its currency. */
   amount: Paise;
+  /**
+   * FX · What left the source account, in *its* currency, when the two
+   * accounts keep different ones. Both are typed (the bank's two figures), and
+   * the rate between them is implied, never applied. Omitted means the same
+   * figure as `amount`, which is every transfer between accounts in one
+   * currency.
+   */
+  fromAmount?: Paise;
   date?: IsoDate;
   memo?: string | null;
   cleared?: boolean;
@@ -914,10 +1091,22 @@ export function createTransfer(db: DB, actor: Actor, input: TransferInput): [Tra
       refusePaymentCategories(db, [fee.categoryId]);
     }
 
+    /*
+     * FX · Each leg is kept in its own budget's figure, and each foreign leg
+     * also keeps the bank's. Between two accounts of one budget the two
+     * budget figures have to be each other's negatives, or the money would
+     * appear or vanish on the way (01 §3), so the leg in the budget's own
+     * currency decides both and the other leg's rate is implied by it.
+     */
+    const fromAmount = input.fromAmount ?? input.amount;
+    if (fromAmount <= 0) throw new Refusal("Enter what left the first account, above zero.");
+    const legs = transferLedger(db, from, to, fromAmount, input.amount, date);
+
     const out = createTransaction(db, actor, {
       accountId: input.fromAccountId,
-      amount: -input.amount,
+      amount: -fromAmount,
       date, memo, cleared: input.cleared,
+      ...(legs.from !== null ? { fx: { ledgerAmount: -legs.from } } : {}),
     });
     const back = createTransaction(db, actor, {
       accountId: input.toAccountId,
@@ -925,6 +1114,7 @@ export function createTransfer(db: DB, actor: Actor, input: TransferInput): [Tra
       date,
       memo: isCardPayment ? `Card payment from ${nameOn(to, from)}` : `Transfer from ${nameOn(to, from)}`,
       cleared: input.cleared,
+      ...(legs.to !== null ? { fx: { ledgerAmount: legs.to } } : {}),
     });
 
     execute(db, `UPDATE transactions SET transfer_pair_id = ? WHERE id IN (?, ?)`, pairId, out.id, back.id);
@@ -940,6 +1130,8 @@ export function createTransfer(db: DB, actor: Actor, input: TransferInput): [Tra
     const feeRow = !fee ? null : createTransaction(db, actor, {
       accountId: input.fromAccountId,
       amount: -fee.amount as Paise,
+      // FX · A charge in a foreign account is priced at the transfer's own rate.
+      ...(out.fx_rate ? { fx: { rate: out.fx_rate } } : {}),
       date,
       categoryId: fee.categoryId,
       memo: isCardPayment
@@ -952,18 +1144,60 @@ export function createTransfer(db: DB, actor: Actor, input: TransferInput): [Tra
       entity: "transfer", entityId: pairId, action: "create",
       after: {
         from: from.name, to: to.name, amount: input.amount, date,
+        ...(fromAmount !== input.amount || from.currency !== to.currency
+          ? { fromAmount, fromCurrency: from.currency, toCurrency: to.currency } : {}),
         // MONEY-CORE-5 · The fee's id, so undoing the transfer takes it too.
         ...(fee ? { fee: fee.amount, feeTransactionId: feeRow!.id } : {}),
       },
       summary:
-        (isCardPayment
-          ? `Paid ${formatPaise(input.amount)} to ${to.name} from ${from.name}`
-          : `Moved ${formatPaise(input.amount)} from ${from.name} to ${to.name}`) +
-        (fee ? `, plus ${formatPaise(fee.amount)} in charges` : ""),
+        (from.currency === to.currency
+          ? (isCardPayment
+            ? `Paid ${formatIn(input.amount, to.currency)} to ${to.name} from ${from.name}`
+            : `Moved ${formatIn(input.amount, to.currency)} from ${from.name} to ${to.name}`)
+          : `${isCardPayment ? "Paid" : "Moved"} ${formatIn(fromAmount, from.currency)} from ${from.name}, ` +
+            `${formatIn(input.amount, to.currency)} into ${to.name}`) +
+        (fee ? `, plus ${formatIn(fee.amount, from.currency)} in charges` : ""),
     });
 
     return [getTransaction(db, out.id)!, getTransaction(db, back.id)!];
   });
+}
+
+/**
+ * FX · Each leg's budget figure, or null for a leg whose account is not
+ * foreign (its own figure is already its budget's). Positive magnitudes.
+ */
+function transferLedger(
+  db: DB,
+  from: { kind: string; currency: string; budget_id: string | null; name: string },
+  to: { kind: string; currency: string; budget_id: string | null; name: string },
+  fromNative: Paise, toNative: Paise, date: IsoDate,
+): { from: Paise | null; to: Paise | null } {
+  const fromForeign = isForeignAccount(db, from);
+  const toForeign = isForeignAccount(db, to);
+  if (!fromForeign && !toForeign) return { from: null, to: null };
+  const fromLedger = ledgerCurrency(db, from);
+  const toLedger = ledgerCurrency(db, to);
+
+  /** One leg's figure, from its own native amount or the other side's. */
+  const single = (
+    account: typeof from, native: Paise, ledger: string, other: typeof from, otherNative: Paise,
+  ): Paise => {
+    if (other.currency === ledger) return otherNative;
+    return resolveFx(db, account, native, date, undefined)!.ledger;
+  };
+
+  const internal = from.kind !== "tracking" && to.kind !== "tracking" && from.budget_id === to.budget_id;
+  if (internal) {
+    // One figure for both: the plain leg's, else the destination's converted.
+    const shared = !toForeign ? toNative : !fromForeign ? fromNative
+      : single(to, toNative, toLedger, from, fromNative);
+    return { from: fromForeign ? shared : null, to: toForeign ? shared : null };
+  }
+  return {
+    from: fromForeign ? single(from, fromNative, fromLedger, to, toNative) : null,
+    to: toForeign ? single(to, toNative, toLedger, from, fromNative) : null,
+  };
 }
 
 // ---------------------------------------------------------------------------
@@ -1715,11 +1949,18 @@ registerUndoHandler("transaction", (db, event) => {
   const COLUMNS = [
     "account_id", "card_id", "date", "amount", "payee_id", "category_id",
     "is_split", "memo", "cleared", "owner_member_id", "reimbursable",
+    // FX · A foreign row's bank figure and rate go back with its amount.
+    "native_amount", "fx_rate", "fx_rate_source",
   ] as const;
   const edited = event.after as Partial<EditSnapshot> | undefined;
   const changed = (c: keyof EditSnapshot) =>
     !edited || !(c in edited) || JSON.stringify(edited[c] ?? null) !== JSON.stringify(snapshot[c] ?? null);
-  const present = COLUMNS.filter((c) => c in snapshot && changed(c));
+  const present: (typeof COLUMNS[number])[] = COLUMNS.filter((c) => c in snapshot && changed(c));
+  if (present.includes("amount") && snapshot.native_amount != null) {
+    for (const c of ["native_amount", "fx_rate", "fx_rate_source"] as const) {
+      if (c in snapshot && !present.includes(c)) present.push(c);
+    }
+  }
   let linesBack = Array.isArray(snapshot.splits) && changed("splits");
   /*
    * Split lines and the amount they add up to go back together, or neither
