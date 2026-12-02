@@ -244,6 +244,12 @@ import { countRequestFailures, recentRequestFailures } from "./ops/errors.ts";
  * app is mostly used on, that is a slow page for a queue nobody clears in one
  * go anyway. Fifteen is a sitting; the rest are still counted in the heading.
  */
+/**
+ * Decision 12 · Said after a count of rows on which a rule's pattern took too
+ * long and was left out (rules.ts PatternBudget).
+ */
+const SLOW_RULE_NOTE = "where a slow rule pattern was left out (check it on Rules)";
+
 const UNCATEGORISED_PAGE = 15;
 
 /** The furthest the Schedules page projects cash: ten years of days. */
@@ -6020,6 +6026,7 @@ export function buildApp(deps: AppDeps): {
       if (outcome.duplicates) parts.push(`${outcome.duplicates} possible duplicates`);
       if (outcome.skipped) parts.push(`${outcome.skipped} already present`);
       if (outcome.errors) parts.push(`${outcome.errors} rows I couldn't read`);
+      if (outcome.rulesCutShort) parts.push(`${outcome.rulesCutShort} ${SLOW_RULE_NOTE}`);
 
       return {
         redirect: toReview > 0 ? "/review" : "/import",
@@ -6237,6 +6244,7 @@ export function buildApp(deps: AppDeps): {
     if (outcome.duplicates > 0) parts.push(`${outcome.duplicates} suspected duplicates`);
     if (outcome.skipped > 0) parts.push(`${outcome.skipped} already present`);
     if (parsed.errors.length > 0) parts.push(`${parsed.errors.length} unreadable rows`);
+    if (outcome.rulesCutShort > 0) parts.push(`${outcome.rulesCutShort} ${SLOW_RULE_NOTE}`);
 
     // The statement's own closing balance, which is the strongest confirmation
     // available that every row was read and read correctly.
@@ -6411,6 +6419,7 @@ export function buildApp(deps: AppDeps): {
       if (sum((o) => o.duplicates)) parts.push(`${sum((o) => o.duplicates)} possible duplicates`);
       if (sum((o) => o.skipped)) parts.push(`${sum((o) => o.skipped)} already present`);
       if (sum((o) => o.errors)) parts.push(`${sum((o) => o.errors)} rows I couldn't read`);
+      if (sum((o) => o.rulesCutShort)) parts.push(`${sum((o) => o.rulesCutShort)} ${SLOW_RULE_NOTE}`);
       return {
         redirect: toReview > 0 ? "/review" : "/import",
         message: `Read ${sum((o) => o.batch.rows_read)} rows from ${BUDGET_APP_NAMES[parse.app]} — ${parts.join(", ")}. ` +

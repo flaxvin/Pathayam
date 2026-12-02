@@ -20,7 +20,10 @@ public surface: a change that breaks one of them is a major version.
   even when you picked a different Google account from your sign-in one on
   Google's consent screen. A forwarded bank alert that arrives a second time
   under a new Message-ID is skipped as already imported, instead of waiting in
-  Review as a possible duplicate.
+  Review as a possible duplicate. A rule pattern that turns out slow can no
+  longer hold up an import: patterns now run on a time budget for each row and
+  each import, a slow one is left out for the rest of that import, and the
+  import says how many rows went to Review without it.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the

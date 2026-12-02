@@ -24,7 +24,7 @@ import { hiddenAccountSql } from "../domain/member-scope.ts";
 import { findDuplicate, STRONG_WINDOW_DAYS, type Candidate, type DuplicateMatch } from "./dedupe.ts";
 import {
   applyRules, extractNarrationFields, mayAutoApprove,
-  type Rule, type RuleSubject,
+  PatternBudget, type Rule, type RuleSubject,
 } from "./rules.ts";
 import type { RawRecord, ParseError, ProposedSplit } from "./csv.ts";
 import { createHash } from "node:crypto";
@@ -105,6 +105,11 @@ export interface IngestOptions {
   records: RawRecord[];
   errors?: ParseError[];
   rowsRead?: number;
+  /**
+   * Decision 12 · A pattern budget shared with other ingests of the same run
+   * (every account of one mail fetch). A fresh one per call when absent.
+   */
+  patternBudget?: PatternBudget;
 }
 
 export interface IngestResult {
@@ -114,6 +119,12 @@ export interface IngestResult {
   duplicates: number;
   skipped: number;
   errors: number;
+  /**
+   * Decision 12 · Rows on which a slow "matches a pattern" rule was left out
+   * to keep the import moving (rules.ts PatternBudget). They are staged as
+   * if that rule were not there.
+   */
+  rulesCutShort: number;
 }
 
 /**
@@ -174,6 +185,9 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
       ).map((r) => r.source_id),
     );
 
+    // Decision 12 · One time budget for every pattern in this file.
+    const patternBudget = opts.patternBudget ?? new PatternBudget();
+    const cutBefore = patternBudget.cutShort;
     let staged = 0;
     let autoApproved = 0;
     let duplicates = 0;
@@ -214,7 +228,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
         merchant: proposed ? importedPayee : extracted.merchant,
       };
 
-      const outcome = applyRules(subject, rules);
+      const outcome = applyRules(subject, rules, patternBudget);
       if (outcome.ignored) {
         skipped++;
         continue;
@@ -344,19 +358,23 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
     );
 
     const batch = queryOne<ImportBatch>(db, `SELECT * FROM import_batches WHERE id = ?`, batchId)!;
+    const rulesCutShort = patternBudget.cutShort - cutBefore;
 
     appendEvent(db, actor, {
       entity: "import-batch",
       entityId: batchId,
       action: "create",
-      after: { staged, autoApproved, duplicates, skipped },
+      after: { staged, autoApproved, duplicates, skipped, ...(rulesCutShort ? { rulesCutShort } : {}) },
       summary:
         `Imported ${opts.fileName ?? "a file"}: ${staged} rows to review` +
         (duplicates ? `, ${duplicates} possible duplicates` : "") +
-        (skipped ? `, ${skipped} already present` : ""),
+        (skipped ? `, ${skipped} already present` : "") +
+        (rulesCutShort ? `, a slow rule pattern left out on ${rulesCutShort} rows` : ""),
     });
 
-    return { batch, staged, autoApproved, duplicates, skipped, errors: opts.errors?.length ?? 0 };
+    return {
+      batch, staged, autoApproved, duplicates, skipped, errors: opts.errors?.length ?? 0, rulesCutShort,
+    };
   });
 }
 
