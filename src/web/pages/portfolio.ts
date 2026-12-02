@@ -16,7 +16,7 @@ import { formatDate, type IsoDate } from "../../core/dates.ts";
 import { formatUnits, formatPrice } from "../../portfolio/holdings.ts";
 import type { HarvestHint } from "../../domain/ltcg-harvest.ts";
 import type { HoldingView, AssetEvent } from "../../domain/assets.ts";
-import { ASSET_LABELS, ASSET_SUBTYPES, type AssetSubtype } from "../../domain/assets.ts";
+import { ASSET_LABELS, ASSET_SUBTYPES, sgbKind, type AssetSubtype } from "../../domain/assets.ts";
 import { SUBTYPE_LABELS, REVALUABLE_SUBTYPES } from "../../domain/accounts.ts";
 import { donutChart, lineChart, seriesColor, waterfall } from "../charts.ts";
 import type {
@@ -876,6 +876,30 @@ export function renderHoldingDetail(opts: {
       </section>
     `)}
 
+    ${when(sgbKind(v.instrument), () => html`
+      <!-- BUDGET26-1 · An SGB's redemption is exempt only if bought at issue and held to maturity. -->
+      <section class="card" id="sgb">
+        <h2>Sovereign Gold Bond</h2>
+        <form method="post" action="/portfolio/${v.holding.id}/sgb">
+          <div class="field">
+            <label for="sgb_origin">Is this a Sovereign Gold Bond?</label>
+            <select id="sgb_origin" name="sgb_origin">
+              <option value="" ${raw(!v.holding.sgb_origin ? "selected" : "")}>No, or not recorded</option>
+              <option value="issue" ${raw(v.holding.sgb_origin === "issue" ? "selected" : "")}>Yes, bought at issue from the RBI</option>
+              <option value="exchange" ${raw(v.holding.sgb_origin === "exchange" ? "selected" : "")}>Yes, bought on the exchange</option>
+            </select>
+            <p class="field-hint">
+              From 01-04-2026 the gain on redemption is tax-free only for a bond bought
+              at issue and held to maturity, eight years after issue. A bond bought on
+              the exchange, or redeemed early, is taxed like other listed securities:
+              12.5% after 12 months, your slab rate before.
+            </p>
+          </div>
+          <button type="submit" class="button-small">Save</button>
+        </form>
+      </section>
+    `)}
+
     ${when(v.instrument.kind === "bond", () => html`
       <!-- BONDS-1 · A bond's tax turns on whether it is listed (s112 or s50AA). -->
       <section class="card">
@@ -1090,6 +1114,21 @@ export function renderSalePreview(opts: {
               <p class="field-hint">Taken off the proceeds and added to the cost.</p>
             </div>
           </div>
+          ${when(v.instrument.kind === "equity", () => html`
+            <!-- BUDGET26-2 · A buyback is taxed by its date's rules, not always as a sale. -->
+            <div class="field">
+              <label class="row" style="gap:.5rem">
+                <input type="checkbox" name="buyback" value="1">
+                The company bought these shares back (a buyback)
+              </label>
+              <p class="field-hint">
+                From 01-04-2026 a buyback is taxed as a capital gain, like a sale. From
+                01-10-2024 to 31-03-2026 the whole amount was a dividend, taxed at your
+                slab rate, and the shares' cost a capital loss. A promoter pays more,
+                which this app does not work out.
+              </p>
+            </div>
+          `)}
           <div class="field">
             <label for="to_account">Where do the proceeds land?</label>
             <select id="to_account" name="to_account_id">
