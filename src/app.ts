@@ -353,6 +353,7 @@ import {
   DEPOSIT_SUBTYPES, type DepositTermsInput,
 } from "./domain/deposits.ts";
 import { checkTerms, READS_REGISTER, type DepositKind } from "./deposits/accrual.ts";
+import { canFollowGovernment, governmentRateFor } from "./deposits/rate-lookup.ts";
 import {
   netWorthStatement, snapshotNetWorth, netWorthChange, netWorthHistory,
   assetAllocation,
@@ -1629,8 +1630,14 @@ export function buildApp(deps: AppDeps): {
     const kind = field(body, "deposit_kind")?.trim();
     if (!kind) return null;
     const rateRaw = (field(body, "deposit_rate") ?? "").trim().replace(/%$/, "").trim();
-    if (!/^\d{1,3}(\.\d{1,2})?$/.test(rateRaw)) {
-      throw new Refusal("The rate is a yearly percentage to two decimal places, like 7.1 or 7.25.");
+    // RATES-1 · A PPF or EPF with the rate left empty follows the government's
+    // rate, month by month; the rate saved is today's, for the description.
+    const followsGovernment = rateRaw === "" && canFollowGovernment(kind);
+    if (!followsGovernment && !/^\d{1,3}(\.\d{1,2})?$/.test(rateRaw)) {
+      throw new Refusal(
+        "The rate is a yearly percentage to two decimal places, like 7.1 or 7.25. " +
+        "For a PPF or EPF, leave it empty to follow the government's rate.",
+      );
     }
     const optionalAmount = (name: string, label: string) => {
       const raw = field(body, name);
@@ -1641,7 +1648,10 @@ export function buildApp(deps: AppDeps): {
       kind,
       principal: optionalAmount("deposit_principal", "Principal"),
       instalment: optionalAmount("deposit_instalment", "Monthly instalment"),
-      rateBp: Math.round(Number(rateRaw) * 100),
+      rateBp: followsGovernment
+        ? governmentRateFor(kind, monthOf(todayIST())).rateBp
+        : Math.round(Number(rateRaw) * 100),
+      rateSource: followsGovernment ? "government" : "own",
       compounding: field(body, "deposit_compounding") || null,
       startDate: dateField(field(body, "deposit_start_date"), "Started on"),
       maturityDate: maturityRaw?.trim() ? dateField(maturityRaw, "Matures on") : null,
@@ -3633,6 +3643,7 @@ export function buildApp(deps: AppDeps): {
                 computed: computed?.value ?? null,
                 basisDate: computed?.basisDate ?? null,
                 maturity: computed?.maturity ?? null,
+                rateNotes: computed?.rateNotes ?? [],
                 standing: standing && computed
                   ? { value: standing.value, asOf: standing.asOf, source: standing.source }
                   : null,
