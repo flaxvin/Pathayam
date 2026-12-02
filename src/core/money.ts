@@ -9,8 +9,29 @@
  * Implements L1, L2, L11 of `02` §6.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
+import { exponentOf, formatForeign, speakForeign } from "./currency.ts";
+
 /** A whole number of paise. 100 paise = ₹1. */
 export type Paise = number;
+
+/*
+ * FX · The currency a screen's figures are in. Every amount in a budget is in
+ * that budget's currency, and the budget screens print hundreds of them
+ * through formatPaise, so the screen says once which currency it is showing
+ * and each figure follows. Unset — every request with multi-currency off, and
+ * every screen that is not one budget's — is the rupee, exactly as before.
+ */
+const displayStore = new AsyncLocalStorage<string>();
+
+/** Run `fn` with its figures written in `code`. The rupee needs no context. */
+export function withDisplayCurrency<T>(code: string, fn: () => T): T {
+  return code === "INR" ? displayStore.exit(fn) : displayStore.run(code, fn);
+}
+
+export function displayCurrency(): string {
+  return displayStore.getStore() ?? "INR";
+}
 
 export const RUPEE = 100;
 
@@ -99,6 +120,15 @@ export interface FormatOptions {
 
 /** ₹12,34,567.89 — the canonical display form (L1). */
 export function formatPaise(amount: Paise, opts: FormatOptions = {}): string {
+  const code = displayCurrency();
+  if (code !== "INR") {
+    return formatForeign(amount, code, { alwaysDecimals: opts.alwaysPaise, symbol: opts.symbol });
+  }
+  return formatRupees(amount, opts);
+}
+
+/** Always rupees, whatever screen asks. */
+export function formatRupees(amount: Paise, opts: FormatOptions = {}): string {
   const { symbol = true, alwaysPaise = false, signBeforeSymbol = true } = opts;
   /*
    * B77 · Round before splitting rupees from paise.
@@ -136,6 +166,8 @@ export function formatPaise(amount: Paise, opts: FormatOptions = {}): string {
  * the user is expected to act on.
  */
 export function formatCompact(amount: Paise): string {
+  const code = displayCurrency();
+  if (code !== "INR") return compactForeign(amount, code);
   const negative = amount < 0;
   const abs = Math.abs(amount);
   const r = abs / RUPEE;
@@ -150,6 +182,17 @@ export function formatCompact(amount: Paise): string {
   return formatPaise(amount);
 }
 
+/** FX · Thousands and millions, for a currency that is not counted in lakhs. */
+function compactForeign(amount: number, code: string): string {
+  const unit = 10 ** exponentOf(code);
+  const major = Math.abs(amount) / unit;
+  const sign = amount < 0 ? "-" : "";
+  const sym = formatForeign(0, code).replace(/0$/, "");
+  if (major >= 1_000_000) return `${sign}${sym}${trimZeros(major / 1_000_000)}M`;
+  if (major >= 1_000) return `${sign}${sym}${trimZeros(major / 1_000)}K`;
+  return formatForeign(amount, code);
+}
+
 function trimZeros(n: number): string {
   return n.toFixed(2).replace(/\.?0+$/, "");
 }
@@ -159,6 +202,7 @@ function trimZeros(n: number): string {
  * so amounts are given an explicit spoken label.
  */
 export function speakPaise(amount: Paise): string {
+  if (displayCurrency() !== "INR") return speakForeign(amount, displayCurrency());
   const negative = amount < 0;
   const abs = Math.round(Math.abs(amount));
   const whole = Math.trunc(abs / RUPEE);
