@@ -237,7 +237,9 @@ envelope while the envelope's own budget decides whose money it is. Moved
 across, it vanished from its own grid while its money still counted there.
 
 Compare `deleteCategory`, which insists the balance is already zero and only
-remaps transactions. Use Merge when the balance needs to be kept.
+remaps transactions. Use Merge when the balance needs to be kept. On the
+Categories page, **Merge…** on an envelope's row opens a short page with the
+envelopes of the same budget it can go into.
 
 **Deleting an envelope with history needs somewhere for that history to go.**
 Delete removes the envelope's assignments, and the engine stops reading a
