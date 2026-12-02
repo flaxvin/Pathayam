@@ -472,6 +472,30 @@ running process:
 With `FEATURE_ASSETS` off none of these makes an outbound request. Details,
 sources and ceilings: [loans-and-assets.md](loans-and-assets.md).
 
+## Small-savings and EPF rates
+
+A PPF or EPF set to follow the government's rate reads the table in
+`src/deposits/government-rates.ts`. It is data, and it changes only by a
+release: nothing is fetched. The next update is due around **31-12-2026**, when
+the Ministry of Finance announces the rates for January to March 2027.
+
+To add a quarter:
+
+1. Read the Department of Posts SB Order (India Post, "SB Orders") or the
+   Ministry of Finance office memorandum for the quarter. Most quarters say the
+   rates "shall remain unchanged"; a quarter that changes one gives the full
+   table.
+2. Add one entry at the end of `SMALL_SAVINGS_QUARTERS`: the quarter, its first
+   and last day, the rates in basis points (7.1% is 710; an unchanged quarter
+   reuses the previous rates object), and the order you read in `source`.
+3. For the EPF, add one entry to `EPF_YEARS` once EPFO's rate for a year is
+   recommended by its Central Board of Trustees (around February) or ratified.
+4. Run `node --test --experimental-strip-types src/deposits/government-rates.test.ts`.
+   It checks the quarters run on without a gap. Add a line to CHANGELOG.md.
+
+Until a quarter is added, months after the table use the last known rate and
+the account page says so; a PPF's page also says the table has run out.
+
 ## Health
 
 `/health` reports the last backup and its verification, the schema version,

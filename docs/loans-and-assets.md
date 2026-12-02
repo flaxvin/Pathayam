@@ -655,6 +655,17 @@ What you paid and what it is worth are never assumed to be the same number.
 Adding to a pot prefills the new value with the old one and lets you correct it:
 gold bought at a premium is worth the market rate the moment you own it.
 
+**Digital gold, gold ETFs and EGRs.** A SafeGold holding (imported from its
+statement) is digital gold. The import screen and the holding carry a short
+note: SEBI said on 08-11-2025 (press release 70/2025) that digital gold is
+neither a security nor a regulated commodity derivative, so the securities
+market's investor protections do not cover it, and that gold ETFs and
+Electronic Gold Receipts are the SEBI-regulated ways to hold gold. The holding
+is tracked exactly as before. A gold ETF is added as an ETF with its ISIN and
+priced each evening from the exchanges' files like any ETF; set its class to
+gold on the holding. An EGR is added as a commodity, which counts as gold, and
+priced by hand (see limitations.md).
+
 ## A deposit that values itself
 
 A fixed or recurring deposit, a PPF or an EPF can carry its **terms**: the
@@ -694,6 +705,23 @@ then. ₹1,00,000 at 7% compounded quarterly for a year is 1,00,000 × 1.0175⁴
 ₹1,07,185.90; ₹5,000 a month for a year at 7% quarterly matures at ₹62,315.00;
 ₹1,50,000 in a PPF on 1 April at 7.1% is ₹1,60,650 on 31 March.
 
+**Following the government's rate.** A PPF's rate is reset every quarter and an
+EPF's every financial year. Leave the rate empty on a PPF or EPF and it follows
+the government's published rate: each month earns the rate in force that month,
+from the table in `src/deposits/government-rates.ts`, so a change next quarter
+leaves the past alone. The rate saved with the terms is the one in force that
+day, for the description only. Months the table does not cover use the nearest
+rate in it and the account page names them as assumed: months after its last
+quarter (the next rate is not announced, or not yet added), the EPF year still
+running (EPFO declares a year's rate after it ends), and months before the
+table starts (October 2023 for the PPF, April 2023 for the EPF). Once the
+table's last quarter has passed, a PPF's page also says the table needs its
+next quarter. A rate typed in is the deposit's own, for its whole life, exactly
+as before; every deposit saved before this keeps its own rate. An FD, RD or
+other deposit always has its own rate, because a post-office TD, RD, NSC, KVP,
+SCSS or MIS keeps the rate it was opened at; the rate field lists this
+quarter's published rates to make that rate easy to find.
+
 **Computed, or valued by hand.** The computed figure has a **basis date**: the
 latest of the day the terms were last saved, the start date and, for a PPF, EPF
 or other deposit, the last contribution on or before the day asked about. A hand
@@ -711,6 +739,14 @@ money is in the deposit until it is moved), and in the Overview's due-soon list
 when inside its two weeks. Nothing is posted: record the money where it lands,
 then close the account or set new terms if it was renewed. For a PPF, EPF or
 other deposit the maturity amount counts only what has been paid in so far.
+
+**Money from EPFO.** A bank credit whose narration says EPFO, EPF WITHDRAWAL,
+EPF SETTLEMENT or the like (by NEFT or UPI) is a withdrawal from the EPF, not
+income. When the household has exactly one EPF account the importer can see
+(an account with EPF terms, or one named EPF or provident fund; not a PPF, and
+not a retirement account valued from holdings), the row waits in Review as a
+proposed transfer from it, with a note saying why. It is never approved on its
+own. With no such account, or more than one, the row is staged as before.
 
 **Privacy.** Terms are the account's: every route resolves the account through
 the visibility guard, a private deposit's maturity is listed only for its
