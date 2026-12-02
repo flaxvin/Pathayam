@@ -7,6 +7,11 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **pathayam.app shows a preview when shared.** Every page has a title that
+  names it ("Pricing · Pathayam"), a canonical address, and Open Graph and
+  Twitter card tags with one preview image, so a link pasted into a chat or
+  Product Hunt shows a card instead of a bare address.
+
 - **The terms say how to cancel.** They said to cancel from within the app,
   which has no billing screen. Cancelling a hosted plan is done by writing to
   support@pathayam.app.
