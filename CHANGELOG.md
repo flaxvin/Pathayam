@@ -12,7 +12,8 @@ public surface: a change that breaks one of them is a major version.
   Reports' "Income and spending" and the Overview's "Spent this month" and
   runway, as FIRE and the buffer already did. ₹50,000 bought on a card and
   refunded to it showed ₹50,000 spent; a refund into the bank was counted as
-  income.
+  income. The month close counts them the same way: a card refund was
+  "came in", which overstated income and the savings rate.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the

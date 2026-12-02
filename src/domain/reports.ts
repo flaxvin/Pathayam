@@ -10,7 +10,7 @@
  * is a dead end.
  */
 
-import { notIncomeRowSql } from "./borrowed.ts";
+import { notIncomeRowSql, notIncomeTransactionIds } from "./borrowed.ts";
 import type { DB } from "../db/db.ts";
 import { queryAll } from "../db/db.ts";
 import type { Paise } from "../core/money.ts";
@@ -20,7 +20,7 @@ import {
   heldMoreThanMonths, type IsoDate, type MonthKey,
 } from "../core/dates.ts";
 import { csvCell } from "../core/csv.ts";
-import { SPENT_AMOUNT_SQL } from "../engine/repository.ts";
+import { SPENT_AMOUNT_SQL, convertedPrincipalByTransaction } from "../engine/repository.ts";
 
 export interface TransactionFilter {
   from?: IsoDate;
@@ -477,6 +477,69 @@ export function envelopeSpendByMonth(
       GROUP BY month ORDER BY month`,
     from, to, ...seen.params, from, to, ...seen.params, ...(budgetId ? [budgetId] : []),
   ).map((r) => ({ month: r.month, spent: r.spent as Paise }));
+}
+
+/**
+ * ENGINE-3 · The same basis as Reports and the Overview, over lines a caller
+ * already holds (the month close reads its budget's rows through either end,
+ * as `queryTransactions` does). Keep it in step with `incomeVsExpense`'s In
+ * and `envelopeSpendByMonth`:
+ *
+ * - **Came in** is money filed to no envelope arriving in a budget account,
+ *   less a loan paid in and a sale's proceeds (ENG-22/23).
+ * - **Spent** nets each envelope over the lines given, floored at 0, so a
+ *   refund (to a card or the bank) takes back its own envelope's spending and
+ *   is never income. The close counted a ₹50,000 card refund as ₹50,000 came
+ *   in, beside the ₹50,000 spent: net right, income and savings rate wrong.
+ * - Payment envelopes settle a card and are not spending (R6); a card EMI
+ *   instalment's converted principal repays a purchase already spent (ENG-17).
+ * - Money filed to nothing that left is spending, as it always was at the
+ *   close; an unfiled inflow outside the budget accounts (a card refund nobody
+ *   filed) nets against it rather than counting as income.
+ *
+ * The lines are expected to be one month's: the floor is per envelope over
+ * what is passed.
+ */
+export function spendingAndIncome(
+  db: DB, lines: readonly QueryRow[], from: IsoDate, to: IsoDate,
+): { income: Paise; spending: Paise; byCategory: Map<string, { name: string; amount: Paise }> } {
+  const borrowed = notIncomeTransactionIds(db, from, to);
+  const repaid = convertedPrincipalByTransaction(db, from, to);
+  const payment = new Set(queryAll<{ id: string }>(
+    db, `SELECT id FROM categories WHERE payment_account_id IS NOT NULL`,
+  ).map((r) => r.id));
+  const budgetAccounts = new Set(queryAll<{ id: string }>(
+    db, `SELECT id FROM accounts WHERE kind = 'budget'`,
+  ).map((r) => r.id));
+
+  let income = 0;
+  let unfiled = 0;
+  const byEnvelope = new Map<string, { name: string; amount: number }>();
+  for (const line of lines) {
+    // A transfer is the same money in a different place.
+    if (line.isTransfer) continue;
+    if (line.categoryId && payment.has(line.categoryId)) continue;
+    const spent = line.amount < 0
+      ? Math.max(0, -line.amount - (repaid.get(line.id) ?? 0))
+      : -line.amount;
+    if (line.categoryId) {
+      const entry = byEnvelope.get(line.categoryId) ??
+        { name: line.category ?? "Uncategorised", amount: 0 };
+      entry.amount += spent;
+      byEnvelope.set(line.categoryId, entry);
+    } else if (line.amount > 0 && budgetAccounts.has(line.accountId)) {
+      if (!borrowed.has(line.id)) income += line.amount;
+    } else {
+      unfiled += spent;
+    }
+  }
+
+  const byCategory = new Map<string, { name: string; amount: Paise }>();
+  for (const [id, e] of byEnvelope) {
+    if (e.amount > 0) byCategory.set(id, { name: e.name, amount: e.amount as Paise });
+  }
+  const spending = [...byCategory.values()].reduce((sum, e) => sum + e.amount, Math.max(0, unfiled));
+  return { income: income as Paise, spending: spending as Paise, byCategory };
 }
 
 /** F10.1 · One category's trend, for the category detail sheet. */
