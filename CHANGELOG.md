@@ -58,6 +58,23 @@ public surface: a change that breaks one of them is a major version.
   Review suggests adding one when there is none. A UPI payment made from a
   credit line is recorded on a `credit` account, as it always could be; the
   docs now say so.
+- **A CAS brings in your NPS, and is ready for bank deposits.** The NPS
+  section of a depository CAS is read: each PRAN becomes one retirement
+  balance holding all its schemes, in Tier I and Tier II, valued as on the
+  statement's date, and the next statement updates the same account. Bank
+  deposits, which the CAS is due to carry from January 2027, are matched by
+  bank and last four digits against every account already here, so nothing is
+  counted twice in net worth; a fixed or recurring deposit not tracked yet is
+  added. No sample of the new layout exists yet, so anything the import cannot
+  read with confidence is listed on the review as not read, with the reason,
+  rather than guessed. A statement with only NPS and deposits no longer needs
+  an investment account. Migration 0079.
+
+- **FIRE follows the NPS exit rules.** It used to count the whole NPS at
+  sixty. Tier II now counts as available now, and of Tier I only the lump-sum
+  share counts: up to 80% (60% for a government employee), all of it up to
+  ₹8 lakh. The share that buys a pension is listed as not counted, and the
+  page explains the change.
 
 - **The tax estimate treats AIS income as the Act does (#33).** With an AIS
   imported for the year, the saved gross income is split into salary (at least

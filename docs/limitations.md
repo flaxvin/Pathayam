@@ -50,6 +50,36 @@ of the spending the target is built on, even when paid from an envelope. An
 investment made any other way, such as a transfer to a tracking account filed
 to an envelope, still counts as spending.
 
+**The NPS pension is not counted.** The share of an NPS that must buy an
+annuity is left out of the corpus, and the pension it pays is not added as
+income either. The exit rule is judged on today's Tier I balance, not the
+balance at exit, and the projection does not assume continued contributions.
+
+**Loans against NPS are not modelled.** PFRDA's December 2025 rules let a
+regulated lender take a lien of up to 25% of the subscriber's own
+contribution. A loan like that can be tracked as an ordinary loan; nothing
+reduces the NPS balance or its exit split for it, and this app does not know
+how much of the balance was the subscriber's own contribution.
+
+## CAS: NPS and bank deposits
+
+**The deposits layout is a guess.** No depository had published how bank
+deposits will appear in the CAS when this was written. Anything the reader does
+not recognise is listed as not read rather than imported, so a different layout
+shows up as a list of unread lines, not as wrong figures.
+
+**NPS: holdings only, and no cost.** A CAS gives units and NAV, so NPS schemes
+are a dated snapshot, not lots: there is no gain, XIRR or tax figure for them.
+NPS transactions in the statement are not imported. The NSDL layout of the NPS
+section has not been seen.
+
+**A deposit's rate and maturity are not saved as terms.** The statement does
+not print a start date, which the deposit arithmetic needs. They are shown on
+the review; add the terms on the account to have its value worked out.
+
+**A savings or current account not already here is not added.** Add it under
+Accounts with its last four digits.
+
 ## Deposits
 
 **The government rate table is updated by release.** A PPF or EPF can follow
