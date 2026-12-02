@@ -7,6 +7,29 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **A PPF or EPF can follow the government's rate.** Leave the rate empty on a
+  PPF or EPF and each month earns the rate published for it: quarter by
+  quarter for the PPF, year by year for the EPF, from a dated table of the
+  small-savings and EPF rates (October 2023 to December 2026, each entry
+  naming the order it was read from). A new rate no longer re-prices the past.
+  Months the table does not cover use the last known rate, and the account
+  page says which months are assumed, and when the table needs its next
+  quarter. A rate typed in works exactly as before, and every existing deposit
+  keeps its own rate. The rate field lists this quarter's post-office rates.
+  Migration 0080 adds `deposit_terms.rate_source`. How to add a quarter is in
+  docs/operations.md.
+
+- **Money from EPFO is a transfer out of your EPF.** A bank credit that says
+  EPFO or EPF WITHDRAWAL waits in Review as a proposed transfer from your EPF
+  account, with the reason, instead of counting as income. It is proposed only
+  when there is exactly one EPF account, and never approved on its own.
+
+- **SafeGold says what digital gold is.** A short note on the SafeGold import
+  and holding: SEBI said on 08-11-2025 that digital gold is not regulated by
+  SEBI, and gold ETFs and Electronic Gold Receipts are. The add-holding form
+  says how to track a gold ETF (priced from the exchanges' files) and an EGR
+  (a commodity, priced by hand).
+
 - **The tax estimate treats AIS income as the Act does (#33).** With an AIS
   imported for the year, the saved gross income is split into salary (at least
   the AIS's salary, and anything typed above the AIS's figures) and the AIS's
