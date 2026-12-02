@@ -116,8 +116,10 @@ import {
   householdBudgetId, budgetsFor, lastBudget, rememberBudget, ensurePersonalBudget, listBudgets, getBudget,
   personalBudgetFor, budgetCurrencyLock, setBudgetCurrency,
 } from "./domain/budgets.ts";
-import { isCurrency } from "./core/currency.ts";
-import { baseCurrency } from "./domain/fx.ts";
+import { isCurrency, parseRate, parseMajor, exponentOf, formatIn, impliedRate } from "./core/currency.ts";
+import { baseCurrency, budgetCurrency, nativeBalances, isForeignAccount, ledgerCurrency, rateOn } from "./domain/fx.ts";
+import { withDisplayCurrency } from "./core/money.ts";
+import { fxPosition, revalueAccount } from "./domain/revalue.ts";
 import { renderBudgetCurrencies, currencyField } from "./web/pages/currency.ts";
 import {
   ensureCommitmentEnvelope, commitmentEnvelope, guardCommitmentEnvelope, anyCommitments,
@@ -499,6 +501,11 @@ export function buildApp(deps: AppDeps): {
   // -------------------------------------------------------------------------
   // Middleware
   // -------------------------------------------------------------------------
+  /** FX · The screens that show one budget's figures. */
+  const BUDGET_SCREENS = new Set([
+    "assign", "move", "hold", "auto-assign", "copy-last-month", "explain", "months",
+    "reports", "categories", "groups", "goals", "household",
+  ]);
   const middleware = [
     function staticAssets(ctx: RequestContext): Response | void {
       const path = ctx.url.pathname;
@@ -908,6 +915,37 @@ export function buildApp(deps: AppDeps): {
           403,
           `You're viewing as ${auth.viewingAs.name} in read-only mode. Enable writes first, or exit.`,
         );
+      }
+    },
+    /*
+     * FX · A budget's screens write its figures in its currency, and a foreign
+     * account's reconciliation in the account's. Decided when the handler runs
+     * (the posted budget is in the body, which is read after this), and only
+     * with the module on: off, nothing is wrapped and every figure is rupees.
+     */
+    (ctx: RequestContext) => {
+      if (!config.features.multiCurrency || !ctx.locals.auth) return;
+      const path = ctx.url.pathname;
+      const segments = path.split("/").filter(Boolean);
+      const first = segments[0] ?? "";
+      const memberId = (ctx.locals.auth as AuthContext).member.id;
+      let pick: (() => string) | null = null;
+      if (path === "/" || BUDGET_SCREENS.has(first)) {
+        pick = () => {
+          const posted = field(ctx.body, "budget");
+          const id = posted && budgetsFor(db, memberId).some((b) => b.id === posted)
+            ? posted : currentBudget(ctx, memberId);
+          return getBudget(db, first === "household" ? householdBudgetId(db) : id)?.currency ?? "INR";
+        };
+      } else if (first === "accounts" && segments[2] === "reconcile" && segments[1]) {
+        pick = () => {
+          const account = getAccount(db, segments[1]!);
+          return account && isForeignAccount(db, account) ? account.currency : "INR";
+        };
+      }
+      if (pick) {
+        const choose = pick;
+        ctx.locals.around = <T,>(run: () => T): T => withDisplayCurrency(choose(), run);
       }
     },
   ];
@@ -1609,6 +1647,43 @@ export function buildApp(deps: AppDeps): {
     const value = evaluateAmountExpression(raw) ?? parseAmount(raw);
     if (value === null) throw new HttpError(400, `"${raw}" isn't an amount I can read.`);
     return value;
+  }
+
+  /**
+   * FX · An amount typed in a given currency, as its whole minor units. A
+   * two-decimal currency reads exactly as every amount field does (sums,
+   * "1,250.50", Dr/Cr); yen and dinars read their own number of decimals.
+   */
+  function amountIn(raw: string | undefined, code: string, name = "Amount"): number {
+    if (exponentOf(code) === 2) return amountField(raw, name);
+    if (raw === undefined || raw.trim() === "") throw new HttpError(400, `${name} is required.`);
+    const value = parseMajor(raw.trim(), code);
+    if (value === null) {
+      throw new HttpError(400, `"${raw}" isn't an amount of ${code} I can read — ${code} has ${exponentOf(code)} decimal places.`);
+    }
+    return value;
+  }
+
+  /**
+   * FX · The rate, or the budget's own figure, typed beside an amount in a
+   * foreign account. Refused with the module off (a crafted post does not set
+   * a rate on anything), ignored on an account in its budget's currency.
+   * The budget amount is a magnitude; the caller gives it the entry's sign.
+   */
+  function postedFx(
+    ctx: RequestContext, account: Account, foreignIn: string | null,
+  ): { rate: number | null; ledgerAmount: number | null } | null {
+    const rateRaw = (field(ctx.body, "fx_rate") ?? "").trim();
+    const ledgerRaw = (field(ctx.body, "budget_amount") ?? "").trim();
+    if (!config.features.multiCurrency) {
+      if (rateRaw || ledgerRaw) throw new HttpError(400, "This household keeps everything in one currency.");
+      return null;
+    }
+    if (!foreignIn) return null;
+    const rate = rateRaw ? parseRate(rateRaw) : null;
+    if (rateRaw && rate === null) throw new Refusal("Type the rate as a number above zero, like 84.12.");
+    const ledger = ledgerRaw ? Math.abs(amountIn(ledgerRaw, ledgerCurrency(db, account), "The budget amount")) : null;
+    return rate === null && ledger === null ? null : { rate, ledgerAmount: ledger };
   }
 
   /**
@@ -3305,6 +3380,9 @@ export function buildApp(deps: AppDeps): {
       features: config.features,
       members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
       budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
+      currency: config.features.multiCurrency
+        ? { budget: getBudget(db, currentBudget(ctx, viewer(ctx) ?? ""))?.currency ?? baseCurrency(db) }
+        : null,
     })));
 
   /*
@@ -3426,7 +3504,18 @@ export function buildApp(deps: AppDeps): {
         );
       }
 
-      let opening = openingRaw?.trim() ? amountField(openingRaw, "Current balance") : 0;
+      // FX · The account's own currency, its budget's unless the module is on
+      // and another was picked; its opening balance is typed in it.
+      const budgetIdPosted = guardedField(ctx, "budget_id", requireVisibleBudget) ?? undefined;
+      const currency = postedCurrency(
+        ctx, kind === "tracking" ? baseCurrency(db) : budgetCurrency(db, budgetIdPosted ?? householdBudgetId(db)),
+      );
+      const openingRateRaw = field(ctx.body, "opening_rate");
+      const openingRate = config.features.multiCurrency && openingRateRaw?.trim() ? parseRate(openingRateRaw) : null;
+      if (openingRateRaw?.trim() && config.features.multiCurrency && openingRate === null) {
+        throw new Refusal("Type the rate as a number above zero, like 84.12.");
+      }
+      let opening = openingRaw?.trim() ? amountIn(openingRaw, currency, "Current balance") : 0;
       // DEPOSITS · Terms are optional, and read before anything is created so
       // terms that cannot be priced leave no account behind.
       const terms = DEPOSIT_SUBTYPES.has(subtype) && kind === "tracking" ? depositTermsField(ctx.body) : null;
@@ -3468,7 +3557,9 @@ export function buildApp(deps: AppDeps): {
         // rather than as a second edit nobody remembers to make. The budget
         // must be one this member can see (SECURITY-OPS-4): another member's
         // personal budget took the account and its opening balance.
-        budgetId: guardedField(ctx, "budget_id", requireVisibleBudget) ?? undefined,
+        budgetId: budgetIdPosted,
+        currency,
+        openingFxRate: openingRate,
         visibility: field(ctx.body, "visibility") === "private" ? "private" : undefined,
         // FRESH-WEB-2 · "Private to me": the form sends no holder, and the
         // domain rightly refuses a private account that is private to nobody —
@@ -3522,11 +3613,29 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  // FX · Settle a foreign account's exchange-rate difference. Gated in features.ts.
+  router.post("/accounts/:id/revalue", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      const typed = field(ctx.body, "rate");
+      const rate = typed && typed.trim() ? parseRate(typed) : null;
+      if (typed && typed.trim() && rate === null) throw new Refusal("Type the rate as a number above zero, like 84.12.");
+      const t = revalueAccount(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, { rate });
+      return {
+        redirect: `/accounts/${account.id}#exchange-rate`,
+        message: `Revalued ${account.nickname || account.name}: ${t.memo ?? ""}.`,
+      };
+    }),
+  );
+
   router.get("/accounts/:id", (ctx) => {
     auth(ctx);
     const account = requireVisibleAccount(ctx, ctx.params.id!);
 
-    const balances = accountBalances(db).get(account.id)!;
+    // FX · A foreign account's register reads in its own currency.
+    const fx = fxPosition(db, account);
+    const native = fx ? nativeBalances(db).get(account.id) ?? null : null;
+    const balances = native ?? accountBalances(db).get(account.id)!;
     const cardFilter = ctx.query.get("card");
 
     /*
@@ -3541,10 +3650,12 @@ export function buildApp(deps: AppDeps): {
       id: string; date: string; amount: number; cleared: number; memo: string | null;
       payee: string | null; category: string | null; transfer_pair_id: string | null;
       card_label: string | null; owner_name: string | null; hidden: number; is_split: number;
-      pair_kind: string | null;
+      pair_kind: string | null; ledger_amount: number; fx_rate: number | null;
     }>(
       db,
-      `SELECT t.id, t.date, t.amount, t.cleared, t.memo, t.transfer_pair_id, t.is_split,
+      `SELECT t.id, t.date, ${fx ? "COALESCE(t.native_amount, t.amount)" : "t.amount"} AS amount,
+              t.amount AS ledger_amount, ${fx ? "t.fx_rate" : "NULL"} AS fx_rate,
+              t.cleared, t.memo, t.transfer_pair_id, t.is_split,
               p.name AS payee, c.name AS category, cd.label AS card_label, m.name AS owner_name,
               (SELECT pa.kind FROM transactions pt JOIN accounts pa ON pa.id = pt.account_id
                 WHERE t.transfer_pair_id IS NOT NULL AND pt.transfer_pair_id = t.transfer_pair_id
@@ -3604,6 +3715,7 @@ export function buildApp(deps: AppDeps): {
             ? statementPeriodOf(r.date, account.statement_day).label
             : null,
         runningBalance: running,
+        ledger: fx ? { amount: r.ledger_amount, currency: fx.ledgerCurrency, rate: r.fx_rate } : null,
       };
       running -= r.amount;
       return r.hidden ? null : row;
@@ -3635,6 +3747,7 @@ export function buildApp(deps: AppDeps): {
         members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
         budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
         balances,
+        fx,
         rows,
         cards: listCards(db, account.id),
         funding:
@@ -3735,6 +3848,10 @@ export function buildApp(deps: AppDeps): {
         }),
         defaultAccountId: ctx.query.get("account") ?? lastUsed?.account_id ?? accounts[0]?.id ?? null,
         today: todayIST(),
+        foreign: config.features.multiCurrency
+          ? Object.fromEntries(accounts.filter((x) => isForeignAccount(db, x))
+            .map((x) => [x.id, { currency: x.currency, ledger: ledgerCurrency(db, x) }]))
+          : undefined,
         budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
         members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
         defaultSpenderId: viewer(ctx),
@@ -3760,7 +3877,17 @@ export function buildApp(deps: AppDeps): {
       if (guard) return guard;
     }
     return mutate(ctx, (a) => {
-      const magnitude = Math.abs(amountField(field(ctx.body, "amount")));
+      /*
+       * FX · In a foreign account the amount (and each envelope line) is typed
+       * as the bank shows it, in the account's currency, and converted once at
+       * the rate for the date, or at the rate or budget amount typed beside it.
+       */
+      const addAccount = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id"));
+      const foreignIn = isForeignAccount(db, addAccount) ? addAccount.currency : null;
+      const lineAmount = (raw: string | undefined, name?: string) =>
+        foreignIn ? amountIn(raw, foreignIn, name) : amountField(raw, name);
+      const fx = postedFx(ctx, addAccount, foreignIn);
+      const magnitude = Math.abs(lineAmount(field(ctx.body, "amount")));
       const direction = field(ctx.body, "direction") ?? "out";
       const dateRaw = field(ctx.body, "date");
       const tags = (field(ctx.body, "tags") ?? "")
@@ -3796,7 +3923,7 @@ export function buildApp(deps: AppDeps): {
          */
         if (i > 0 && !cat && !raw) continue;
         if (i === 0 && cat === undefined && !raw) continue;
-        const magnitude = raw ? Math.abs(amountField(raw, `Envelope ${i + 1}`)) : null;
+        const magnitude = raw ? Math.abs(lineAmount(raw, `Envelope ${i + 1}`)) : null;
         lineValues.push({
           categoryId: cat ? requireVisibleCategory(ctx, cat)! : null,
           // The first line never carries one, whatever was posted.
@@ -3852,9 +3979,10 @@ export function buildApp(deps: AppDeps): {
         // H2 · Who spent it. A card with its own holder still wins — an add-on
         // charge belongs to whoever holds the add-on (R6.e).
         ownerMemberId: guardedField(ctx, "owner_member_id", requireMember) ?? undefined,
+        ...(fx ? { fx: { ...fx, ledgerAmount: fx.ledgerAmount == null ? null : (direction === "in" ? fx.ledgerAmount : -fx.ledgerAmount) } } : {}),
       }));
 
-      return { redirect: "/", message: `Saved ${formatPaise(magnitude)}.` };
+      return { redirect: "/", message: `Saved ${foreignIn ? formatIn(magnitude, foreignIn) : formatPaise(magnitude)}.` };
     });
   });
 
@@ -3890,19 +4018,47 @@ export function buildApp(deps: AppDeps): {
         categories: [...buildBudgetView(db, undefined, undefined, viewer(ctx)).categories.values()]
           .filter((c) => !c.hidden && !c.isPaymentCategory && !c.commitsToBudgetId)
           .map((c) => ({ id: c.id, name: c.name })),
+        currencies: config.features.multiCurrency && new Set(accounts.map((x) => x.currency)).size > 1
+          ? Object.fromEntries(accounts.map((x) => [x.id, x.currency]))
+          : null,
       }),
     );
   });
 
   router.post("/transfer", (ctx) =>
     mutate(ctx, (a) => {
-      const fromAccountId = requireVisibleAccount(ctx, requiredField(ctx.body, "from_account_id")).id;
-      const toAccountId = requireVisibleAccount(ctx, requiredField(ctx.body, "to_account_id")).id;
+      const fromAccount = requireVisibleAccount(ctx, requiredField(ctx.body, "from_account_id"));
+      const toAccount = requireVisibleAccount(ctx, requiredField(ctx.body, "to_account_id"));
+      const fromAccountId = fromAccount.id;
+      const toAccountId = toAccount.id;
       if (fromAccountId === toAccountId) {
         throw new HttpError(400, "A transfer needs two different accounts.");
       }
+      /*
+       * FX · Between accounts in two currencies both amounts are typed, as the
+       * two banks show them; nothing is converted. Refused with the module
+       * off, and ignored between accounts in one currency.
+       */
+      const fromRaw = String(field(ctx.body, "from_amount") ?? "").trim();
+      if (fromRaw && !config.features.multiCurrency) {
+        throw new HttpError(400, "This household keeps everything in one currency.");
+      }
+      const twoCurrencies = config.features.multiCurrency && fromAccount.currency !== toAccount.currency;
+      if (twoCurrencies && !fromRaw) {
+        throw new Refusal(
+          `${fromAccount.nickname || fromAccount.name} is in ${fromAccount.currency} and ` +
+          `${toAccount.nickname || toAccount.name} in ${toAccount.currency}. Give both amounts: what ` +
+          "left the first, and what arrived in the second.",
+        );
+      }
+      const fromAmount = twoCurrencies ? Math.abs(amountIn(fromRaw, fromAccount.currency, "What left")) : undefined;
+      const toAmount = Math.abs(config.features.multiCurrency
+        ? amountIn(field(ctx.body, "amount"), toAccount.currency)
+        : amountField(field(ctx.body, "amount")));
       const feeRaw = String(field(ctx.body, "fee_amount") ?? "").trim();
-      const feeAmount = feeRaw ? Math.abs(amountField(feeRaw, "Charge")) : 0;
+      const feeAmount = feeRaw
+        ? Math.abs(config.features.multiCurrency ? amountIn(feeRaw, fromAccount.currency, "Charge") : amountField(feeRaw, "Charge"))
+        : 0;
       const feeCategory = field(ctx.body, "fee_category_id");
       if (feeAmount > 0 && !feeCategory) {
         throw new Refusal("A bank charge needs an envelope to come out of.");
@@ -3911,13 +4067,20 @@ export function buildApp(deps: AppDeps): {
       createTransfer(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         fromAccountId,
         toAccountId,
-        amount: Math.abs(amountField(field(ctx.body, "amount"))),
+        amount: toAmount,
+        ...(fromAmount !== undefined ? { fromAmount } : {}),
         date: dateField(field(ctx.body, "date")),
         fee: feeAmount > 0
           ? { amount: feeAmount as Paise, categoryId: requireVisibleCategory(ctx, feeCategory!)! }
           : null,
       });
-      return { redirect: "/accounts", message: "Transfer recorded." };
+      return {
+        redirect: "/accounts",
+        message: fromAmount !== undefined
+          ? `Transfer recorded: ${formatIn(fromAmount, fromAccount.currency)} for ${formatIn(toAmount, toAccount.currency)}, ` +
+            `${impliedRate(fromAmount, fromAccount.currency, toAmount, toAccount.currency)} ${toAccount.currency} to the ${fromAccount.currency}.`
+          : "Transfer recorded.",
+      };
     }),
   );
 
@@ -5509,7 +5672,10 @@ export function buildApp(deps: AppDeps): {
     const asOfRaw = field(ctx.body, "as_of");
     const asOf = dateField(asOfRaw, "As of");
     const bankRaw = field(ctx.body, "bank_balance");
-    let bankBalance = amountField(bankRaw, "The bank's balance");
+    // FX · A foreign account is reconciled in its own currency.
+    let bankBalance = isForeignAccount(db, account)
+      ? amountIn(bankRaw, account.currency, "The bank's balance")
+      : amountField(bankRaw, "The bank's balance");
     if (isOwedAccount(account)) {
       // Decision 3 (E4) · The field asks how much you owe, so the figure is
       // owed whichever way it is written. In credit is the tick, or the

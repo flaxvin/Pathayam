@@ -65,6 +65,8 @@ export interface Transaction {
 export interface FxInput {
   rate?: number | null;
   ledgerAmount?: Paise | null;
+  /** Where `rate` came from, when it was not typed: the stored rate for the day. */
+  source?: "market" | "manual" | "implied";
 }
 
 export interface FxResolved {
@@ -91,7 +93,7 @@ export function resolveFx(
       throw new Refusal("The two amounts go opposite ways. Both are money in, or both money out.");
     }
     const rate = fx.rate ?? (native === 0 || ledger === 0 ? 0 : impliedRate(native, account.currency, ledger, ledgerCode));
-    return { ledger, native, rate, source: fx.rate ? "manual" : "implied" };
+    return { ledger, native, rate, source: fx.source ?? (fx.rate ? "manual" : "implied") };
   }
   const rate = fx?.rate ?? rateOn(db, account.currency, ledgerCode, date)?.rate ?? null;
   if (rate === null) {
@@ -104,7 +106,7 @@ export function resolveFx(
   if (native !== 0 && ledger === 0) {
     throw new Refusal(`That is less than the smallest ${ledgerCode} amount the budget can hold.`);
   }
-  return { ledger, native, rate, source: fx?.rate ? "manual" : "market" };
+  return { ledger, native, rate, source: fx?.source ?? (fx?.rate ? "manual" : "market") };
 }
 
 /**
