@@ -61,6 +61,26 @@ describe("Decision 10 · which patterns a rule may hold", () => {
     }
   });
 
+  /*
+   * IMPORT-2 (td 01-12) · The check read "[^]" as an unfinished class and
+   * "\p{…}", "\u{…}", "\k<…>", "\c(" as one atom up to their closer, where
+   * the "i"-flag RegExp reads ordinary text: whatever stood between was never
+   * looked at. `[^](\w+)+!]` passed and took 0.7 s on a 28-character
+   * narration, doubling with each character more.
+   */
+  test("td 01-12 · a nested repeat hidden after [^] or inside \\p{…} is still refused", () => {
+    const evilPatterns = JSON.parse(
+      readFileSync(new URL("./evil-patterns.test-data.json", import.meta.url), "utf8"),
+    ) as string[];
+    const hidden = evilPatterns.filter((p) => /^\[\^?\]|^\\[pPuk][{<]|^\\c\(/.test(p));
+    assert.equal(hidden.length, 7);
+    for (const evil of hidden) assert.ok(patternProblem(evil), `should refuse ${evil}`);
+    // What those escapes really are still passes.
+    for (const fine of ["a[^]b", "\\p{L}", "\\x41BC", "\\u0041", "\\cJ", "\\xZZ", "(?<n>ab)\\k<n>"]) {
+      assert.equal(patternProblem(fine), null, fine);
+    }
+  });
+
   test("weekly 18-11 · what it accepts gives up quickly on a hostile 500-character narration", () => {
     // Bounded repeats and ? used to pass uncounted: \w{0,20} eight times ran for minutes.
     // The near-limit shapes that are still accepted must answer in well under a second or two.
