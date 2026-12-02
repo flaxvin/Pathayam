@@ -179,7 +179,7 @@ import {
   setLoanPropertyUse, gstOnInterest,
   listDisbursements, listRatePeriods, debtOverview, type LoanType,
 } from "./domain/loans.ts";
-import { comparePrepayment, rateResetOptions, NegativeAmortisation } from "./loans/amortisation.ts";
+import { comparePrepayment, rateResetOptions, NegativeAmortisation, shiftMonths } from "./loans/amortisation.ts";
 import {
   renderQuery, renderReports, renderSchedules, renderNewScheduleForm, renderGoals,
 } from "./web/pages/analysis.ts";
@@ -6569,6 +6569,29 @@ export function buildApp(deps: AppDeps): {
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, holder, visibility, "loan");
 
+      /*
+       * LOAN-1 · A loan whose instalments began before today needs what is
+       * owed today. The schedule can say what is probably left, but only the
+       * lender's figure is right, and a loan added with neither showed the
+       * whole sanction owed and the whole tenure to come (weekly 02-12 UI-3).
+       * Given, it is what is owed and the schedule runs on from it.
+       */
+      const sanctionDate = dateField(field(ctx.body, "sanction_date"), "Sanction date");
+      const moratoriumRaw = field(ctx.body, "moratorium_months")?.trim();
+      const firstInstalmentDate = firstDue ? parseDate(firstDue) : null;
+      const moratoriumFor = Number(moratoriumRaw || 0);
+      const startsOn = firstInstalmentDate ??
+        shiftMonths(sanctionDate, 1 + (Number.isInteger(moratoriumFor) && moratoriumFor > 0 ? moratoriumFor : 0));
+      if (!outstandingRaw?.trim() && startsOn < todayIST()) {
+        throw new Refusal(
+          (firstInstalmentDate
+            ? `The first instalment was due on ${formatDate(firstInstalmentDate)}, before today, `
+            : `This loan was sanctioned on ${formatDate(sanctionDate)}, more than a month ago, `) +
+          "so enter what you owe today, under Already part-way through? It is on your lender's app " +
+          "or latest statement. Without it the app cannot tell how much is already paid off.",
+        );
+      }
+
       const loan = createLoan(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         lender: requiredField(ctx.body, "lender"),
         nickname: field(ctx.body, "nickname") || null,
@@ -6582,7 +6605,7 @@ export function buildApp(deps: AppDeps): {
         disbursementAccountId: visibleAccountField(ctx, "disbursement_account_id"),
         loanType: requiredField(ctx.body, "loan_type") as LoanType,
         sanctioned: amountField(field(ctx.body, "sanctioned"), "Sanctioned amount"),
-        sanctionDate: dateField(field(ctx.body, "sanction_date"), "Sanction date"),
+        sanctionDate,
         interestModel: (field(ctx.body, "interest_model") ?? "reducing") as
           "reducing" | "flat" | "moratorium-serviced" | "moratorium-capitalised",
         annualRatePct: Number(requiredField(ctx.body, "annual_rate")),
@@ -6590,7 +6613,7 @@ export function buildApp(deps: AppDeps): {
         // "abc" is refused by createLoan (WEALTH-38), not quietly read as none.
         moratoriumMonths: field(ctx.body, "moratorium_months")?.trim()
           ? Number(field(ctx.body, "moratorium_months")) : 0,
-        firstInstalmentDate: firstDue ? parseDate(firstDue) : null,
+        firstInstalmentDate,
         repaymentAccountId: visibleAccountField(ctx, "repayment_account_id"),
         currentOutstanding: outstandingRaw?.trim() ? amountField(outstandingRaw) : null,
         historyFrom: historyFrom ? parseDate(historyFrom) : null,

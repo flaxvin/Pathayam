@@ -24,7 +24,9 @@ import type { Actor } from "../core/events.ts";
 import { nowIST } from "../core/dates.ts";
 import { rupees } from "../core/money.ts";
 import { createAccount } from "./accounts.ts";
-import { createLoan, projectLoan, recordInstalment, paymentCategoryForLoan, listPayments } from "./loans.ts";
+import {
+  createLoan, projectLoan, recordInstalment, paymentCategoryForLoan, listPayments, syncLoanPaymentTarget,
+} from "./loans.ts";
 import { getTarget } from "./budget.ts";
 
 const actor: Actor = { memberId: "m", source: "ui" };
@@ -43,6 +45,10 @@ function setup() {
     sanctionDate: "2025-01-01", interestModel: "flat", annualRatePct: 12,
     tenureMonths: 12, currentOutstanding: rupees(1_00_000), repaymentAccountId: bank,
   });
+  // LOAN-1 · Added on its sanction day, as these figures assume: added today, the
+  // instalments due since would be counted as gone.
+  execute(db, `UPDATE loans SET created_at = ? WHERE id = ?`, `${"2025-01-01"}T10:00:00+05:30`, loan.id);
+  syncLoanPaymentTarget(db, actor, loan.id);
   return { db, bank, loan };
 }
 
