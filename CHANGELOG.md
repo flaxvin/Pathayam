@@ -7,6 +7,13 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Annual plans save at least four months, as the pricing page says.** Four
+  annual prices sat a few rupees above eight months at the monthly price, so
+  "4+ months free" was not quite true. Solo on demand is now ₹1,989 a year,
+  Household ₹3,989 on demand and ₹5,429 always on, and Power ₹8,789 on
+  demand. The terms said annual was charged at ten months' price, which
+  matched no plan; they now say what the pricing page does.
+
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
   ledger than they needed: the payments made to each card, the claim raised by
