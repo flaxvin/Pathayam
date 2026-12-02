@@ -131,9 +131,21 @@ RUN node dist/demo.js \
       db.exec('PRAGMA wal_checkpoint(TRUNCATE)'); \
       db.close();" \
  && cp /app/demo.sqlite /app/demo.seed.sqlite \
+ && node --input-type=module -e "import { monthOf, todayIST } from '/app/dist/core/dates.js'; \
+      (await import('node:fs')).writeFileSync('/app/demo.seed.sqlite.month', monthOf(todayIST()) + '\n');" \
  && chown -R node:node /app
 USER node
 
-# Restore the pristine copy, then hand PID 1 to node with exec so it still
-# receives the signals Fly sends it.
-CMD ["sh", "-c", "rm -f /app/demo.sqlite /app/demo.sqlite-wal /app/demo.sqlite-shm && cp /app/demo.seed.sqlite /app/demo.sqlite && exec node dist/main.js"]
+# LIVE-1 · Restore the pristine copy, then hand PID 1 to node with exec so it
+# still receives the signals Fly sends it. The copy notes the IST month it was
+# seeded in (demo.seed.sqlite.month). Its dates end on the day it was seeded,
+# so a copy from an earlier month opened on an empty current month with a
+# negative Ready to Assign and last month asking to be closed. On the first
+# boot in a new month, src/demo-boot.ts seeds again (about twenty seconds,
+# once) and keeps the result as the new pristine copy for the boots after.
+# It refuses to run, and the server does not start, unless DEMO_MODE is on and
+# the database has a demo seed paired beside it.
+# The health check waits out that first-of-the-month seeding before it counts.
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+CMD ["sh", "-c", "node dist/demo-boot.js && exec node dist/main.js"]

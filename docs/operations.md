@@ -40,6 +40,15 @@ sign-in page.
 
 The seeder refuses to run against a database that already contains accounts.
 
+The demo image (`docker build --target demo`) bakes a seeded copy and restores
+it on every boot, so nothing a visitor types outlives the machine. The seed's
+dates end on the day it ran, so on the first boot in a new IST month the
+container seeds again before it starts (about twenty seconds, once) and keeps
+that copy for the rest of the month. This step, `src/demo-boot.ts`, refuses to
+run unless `DEMO_MODE` is on and the database has its pristine copy beside it
+(`demo.sqlite` and `demo.seed.sqlite`), so it can never reach a household's own
+database.
+
 The hosted demo at demo.pathayam.app bakes this seed into its image and copies
 it back over the database on every boot, so it resets whenever it wakes from
 idle. The deploy workflow also rebuilds it every Wednesday at 04:00 IST, so the
