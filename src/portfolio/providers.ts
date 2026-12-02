@@ -165,6 +165,41 @@ export const mfapi: Provider = {
   },
 };
 
+/**
+ * UI-7 · The class AMFI's scheme category settles for tax, when it settles it.
+ *
+ * MFAPI's scheme meta carries AMFI's category ("Equity Scheme - Flexi Cap
+ * Fund", "Debt Scheme - Liquid Fund"). SEBI's categorisation puts at least 65%
+ * in equity for every "Equity Scheme" category, so one is an equity fund;
+ * a "Debt Scheme" is a debt fund. A hybrid's tax treatment turns on its actual
+ * equity share, and "Other Scheme" covers index funds and FoFs of any kind, so
+ * those are left for the household to classify.
+ */
+export function assetClassFromSchemeCategory(category: string | null | undefined): "equity" | "debt" | null {
+  const head = (category ?? "").split("-")[0]!.trim().toLowerCase();
+  if (head === "equity scheme") return "equity";
+  if (head === "debt scheme") return "debt";
+  return null;
+}
+
+/**
+ * UI-7 · A scheme's AMFI category, from MFAPI, or null when it cannot be had.
+ * Asked once, when a fund is chosen from the search; a failure only means the
+ * fund starts unclassified, as every fund did before.
+ */
+export async function fetchSchemeCategory(
+  schemeCode: string, opts: FetchOptions = {},
+): Promise<string | null> {
+  if (!/^\d{1,10}$/.test(schemeCode.trim())) return null;
+  const result = await getJson(
+    `https://api.mfapi.in/mf/${encodeURIComponent(schemeCode.trim())}/latest`,
+    { timeoutMs: 3_000, ...opts },
+  );
+  if (!result.ok) return null;
+  const category = (result.body as { meta?: { scheme_category?: unknown } } | null)?.meta?.scheme_category;
+  return typeof category === "string" ? category : null;
+}
+
 export interface SchemeSearchResult {
   schemeCode: string;
   schemeName: string;

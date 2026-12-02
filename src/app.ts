@@ -360,7 +360,7 @@ import {
 import {
   units as toUnits, price as toUnitPrice, formatUnits, parseUnitPrice, type MicroRupees,
 } from "./portfolio/holdings.ts";
-import { searchSchemes } from "./portfolio/providers.ts";
+import { searchSchemes, fetchSchemeCategory, assetClassFromSchemeCategory } from "./portfolio/providers.ts";
 import { refreshPrices, MANUAL_REFRESH, manualRefreshTooSoon, DEMO_REFRESH_NOTICE, isinChangeFor } from "./portfolio/refresh.ts";
 import { handleMcp } from "./ai/mcp.ts";
 import { buildTools, MCP_INSTRUCTIONS, writeInstructions } from "./ai/tools.ts";
@@ -9855,8 +9855,22 @@ export function buildApp(deps: AppDeps): {
     );
   });
 
-  router.post("/portfolio/add", (ctx) =>
-    mutate(ctx, (a) => {
+  router.post("/portfolio/add", (ctx) => {
+    // Signed in before anything is asked of MFAPI on anyone's behalf.
+    auth(ctx);
+    requireAssets();
+    /*
+     * UI-7 · A fund chosen from the search started with no class, so Tax's
+     * harvest table left it out ("no asset class is set") until somebody
+     * classified it on Allocation, though a Flexi Cap fund is plainly equity.
+     * AMFI's category is asked for once, before the write, and settles equity
+     * and debt; anything else stays for the household to say.
+     */
+    const schemeCodeRaw = field(ctx.body, "scheme_code");
+    const lookup = schemeCodeRaw && !field(ctx.body, "instrument_id") && field(ctx.body, "step") === "details"
+      ? fetchSchemeCategory(schemeCodeRaw, { fetchImpl: deps.fetchImpl }).catch(() => null)
+      : Promise.resolve(null);
+    return lookup.then((category) => mutate(ctx, (a) => {
       requireAssets();
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
 
@@ -9905,10 +9919,16 @@ export function buildApp(deps: AppDeps): {
           return getInstrument(db, found.id)!;
         }
         // Review 3: an ISIN or symbol matches only instruments this member can see.
-        return findOrCreateInstrument(db, actor, {
+        const made = findOrCreateInstrument(db, actor, {
           ...typed, symbol: symbol ? symbol.trim().toUpperCase() || null : null, isin, listed,
           provider: schemeCode ? "mfapi" : "manual",
         }, hidden);
+        const assetClass = assetClassFromSchemeCategory(category);
+        if (assetClass && made.asset_class === null) {
+          classifyInstrument(db, actor, made.id, { assetClass });
+          return getInstrument(db, made.id)!;
+        }
+        return made;
       };
       const instrument = chosenId
         ? getInstrument(db, requireVisibleInstrument(ctx, chosenId))!
@@ -9953,8 +9973,8 @@ export function buildApp(deps: AppDeps): {
         redirect: "/portfolio",
         message: `Added ${formatUnits(lot.units)} units of ${instrument.name}.`,
       };
-    }),
-  );
+    }));
+  });
 
   router.get("/portfolio/allocation", (ctx) => {
     requireAssets();
