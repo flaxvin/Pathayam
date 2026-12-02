@@ -56,7 +56,7 @@ import {
 import { fetchGmail } from "./gmail/fetch.ts";
 import { GoogleUnreachable } from "./gmail/client.ts";
 import { withIdempotency, IdempotencyConflict } from "./core/idempotency.ts";
-import { parseAmount, evaluateAmountExpression, formatPaise, type Paise } from "./core/money.ts";
+import { parseAmount, evaluateAmountExpression, formatPaise, rupees, type Paise } from "./core/money.ts";
 import {
   parseDate, todayIST, nowIST, addDays, addMonths, monthOf, isMonthKey, formatMonth, formatDate,
   formatDateTime, fiscalYearOf, formatFiscalYear, statementPeriodOf, type MonthKey, type IsoDate,
@@ -1588,6 +1588,23 @@ export function buildApp(deps: AppDeps): {
     }
     const value = evaluateAmountExpression(raw) ?? parseAmount(raw);
     if (value === null) throw new HttpError(400, `"${raw}" isn't an amount I can read.`);
+    return value;
+  }
+
+  /**
+   * UI-11 · The amount of one transaction, typed on Add, the edit form or a
+   * transfer. ₹99,99,99,99,99,999 (ten lakh crore) was taken as a grocery
+   * spend and the envelope reported itself over by as much; one digit more
+   * and the box said it could not read it. Nothing a household records in one
+   * go comes near ₹100 crore, so above that the amount is refused as the slip
+   * it almost certainly is.
+   */
+  const TRANSACTION_AMOUNT_MAX = rupees(100_00_00_000);
+  function transactionAmountField(raw: string | undefined, name = "Amount"): Paise {
+    const value = amountField(raw, name) as Paise;
+    if (Math.abs(value) > TRANSACTION_AMOUNT_MAX) {
+      throw new Refusal("That is more than ₹100 crore — check the amount.");
+    }
     return value;
   }
 
@@ -3731,7 +3748,7 @@ export function buildApp(deps: AppDeps): {
       if (guard) return guard;
     }
     return mutate(ctx, (a) => {
-      const magnitude = Math.abs(amountField(field(ctx.body, "amount")));
+      const magnitude = Math.abs(transactionAmountField(field(ctx.body, "amount")));
       const direction = field(ctx.body, "direction") ?? "out";
       const dateRaw = field(ctx.body, "date");
       const tags = (field(ctx.body, "tags") ?? "")
@@ -3882,7 +3899,7 @@ export function buildApp(deps: AppDeps): {
       createTransfer(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         fromAccountId,
         toAccountId,
-        amount: Math.abs(amountField(field(ctx.body, "amount"))),
+        amount: Math.abs(transactionAmountField(field(ctx.body, "amount"))),
         date: dateField(field(ctx.body, "date")),
         fee: feeAmount > 0
           ? { amount: feeAmount as Paise, categoryId: requireVisibleCategory(ctx, feeCategory!)! }
@@ -5051,7 +5068,7 @@ export function buildApp(deps: AppDeps): {
       // D7 · No amount field at all keeps the amount; a blank box is still refused.
       const magnitude = amountRaw === undefined
         ? Math.abs(transaction.amount)
-        : Math.abs(amountField(amountRaw));
+        : Math.abs(transactionAmountField(amountRaw));
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
       /*
        * A post that does not say which way the money went keeps the way it
