@@ -61,3 +61,12 @@ describe("the terms say how to cancel in a way that works", () => {
     assert.match(terms, /Cancel at any time by writing to us at .*support@pathayam\.app/);
   });
 });
+
+describe("the home page's masking claim covers only what is masked", () => {
+  test("masking is the AI connection's answers; the key's API reads are not masked, and it says so", () => {
+    const index = flat(page("index.html"));
+    assert.doesNotMatch(index, /masked in what the AI connection sends/);
+    assert.match(index, /masked in what the AI connection answers/);
+    assert.match(index, /The same key can also read the app&rsquo;s API pages, such as the full export, unmasked/);
+  });
+});
