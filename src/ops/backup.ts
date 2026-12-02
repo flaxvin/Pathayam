@@ -694,6 +694,34 @@ export function writeExport(db: DB, path: string): { path: string; bytes: number
 }
 
 /**
+ * FX-8 · For each transaction, its currencies and the bank's figure, keyed by
+ * id. Empty when every budget and every budget account is in rupees.
+ */
+function foreignCurrencyColumns(db: DB): Map<string, Record<string, string | number | null>> {
+  let rows: { id: string; ledger: string; currency: string; native_amount: number | null; fx_rate: number | null }[];
+  try {
+    const any = queryAll<{ n: number }>(db,
+      `SELECT COUNT(*) AS n FROM budgets WHERE currency <> 'INR'
+        UNION ALL
+       SELECT COUNT(*) FROM transactions WHERE native_amount IS NOT NULL`);
+    if (any.every((r) => r.n === 0)) return new Map();
+    rows = queryAll(db,
+      `SELECT t.id, CASE WHEN a.kind = 'tracking' OR b.id IS NULL THEN a.currency ELSE b.currency END AS ledger,
+              a.currency, COALESCE(t.native_amount, t.amount) AS native_amount, t.fx_rate
+         FROM transactions t JOIN accounts a ON a.id = t.account_id
+         LEFT JOIN budgets b ON b.id = a.budget_id
+        WHERE t.deleted_at IS NULL`);
+  } catch (e) {
+    // A database from before migrations 0079/0080 is rupees throughout.
+    if (/no such column/.test(String(e))) return new Map();
+    throw e;
+  }
+  return new Map(rows.map((r) => [r.id, {
+    currency: r.ledger, account_currency: r.currency, account_amount: r.native_amount, fx_rate: r.fx_rate,
+  }]));
+}
+
+/**
  * F15.3 · CSV of transactions, including the raw imported values.
  *
  * Whole-household unless `keep` narrows it — a member's download goes through
@@ -718,6 +746,18 @@ export function exportTransactionsCsv(db: DB, keep: (transactionId: string) => b
     "date", "account", "payee", "category", "amount", "memo", "cleared", "owner",
     "source", "raw_payee", "raw_amount", "raw_date", "raw_narration",
   ];
+
+  /*
+   * FX-8 · A household with anything in another currency gets four more
+   * columns: the currency "amount" is in (the budget's), the account's own,
+   * the bank's figure in it and the rate fixed on the date. A rupee-only
+   * household's file is exactly as it was.
+   */
+  const currencies = foreignCurrencyColumns(db);
+  if (currencies.size > 0) {
+    headers.push("currency", "account_currency", "account_amount", "fx_rate");
+    for (const row of rows) Object.assign(row, currencies.get(String(row.id)));
+  }
 
   return [
     headers.join(","),

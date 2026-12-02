@@ -111,6 +111,7 @@
             <li><a href="#shared-spending">Paying for shared things</a></li>
             <li><a href="#squaring-up">Squaring up a month</a></li>
             <li><a href="#leaving">When somebody leaves</a></li>
+            <li><a href="#currencies">Money in another currency</a></li>
           <li class="rail-part">Money coming in</li>
             <li><a href="#import">Import statements and CSVs</a></li>
             <li><a href="#review">The review queue</a></li>
@@ -647,6 +648,40 @@ it ends. It offers the options and never picks one.</p>
 <div class="note"><b>Whichever you pick, both sets of books still close.</b> The
 balance doesn’t disappear when somebody leaves, and it is never left without
 an owner.</div>
+          </article>
+
+          <article class="guide" id="currencies">
+            <h3>Money in another currency</h3>
+<p>A dollar salary account, a euro card from a year abroad, a yen wallet for a
+trip: with the multi-currency module switched on, each of these can sit in your
+budget as it is. The module is off unless your server turns it on
+(<a href="#plans">Plans and modules</a>).</p>
+<h4>A budget has one currency</h4>
+<p>Every budget is in one currency, rupees unless you pick another when you open
+it. Its envelopes, Ready to Assign and reports are all in that currency. You can
+change it in Settings under <strong>Currencies</strong> until the first
+transaction or assignment goes in; after that it stays.</p>
+<h4>An account can be in another</h4>
+<p>When you add an account, pick its currency. A dollar account in a rupee
+budget is entered in dollars, exactly as the bank shows it. Each transaction
+keeps three things: the dollars, the rate on its date and the rupees the budget
+counts. The rupees never change afterwards, so last month stays as it was when
+the rate moves. If no rate is stored for that day, type one, or type the rupee
+figure from your bank’s advice and the rate is worked out for you.</p>
+<p>The account’s page shows the bank’s balance in dollars with the budget’s
+figure beside it, and you reconcile against the dollar statement. Imported
+statements are read in the account’s own currency too.</p>
+<h4>When the rate moves</h4>
+<p>Dollars that came in at ₹84 are worth more at ₹85. The account’s page shows
+that difference, and <strong>Revalue</strong> adds it to Ready to Assign (or takes
+it out, if the rate fell) on the day you choose. Until then it stays out of your
+budget. Net worth always counts today’s value, with the difference on a line of
+its own.</p>
+<h4>Moving money across</h4>
+<p>A transfer from the dollar account to a rupee account asks for both amounts:
+what left and what arrived. The rate they imply is shown with it, so the bank’s
+spread is plain to see. Commitments, filing a purchase into another budget and
+paying its card work only between budgets in the same currency.</p>
           </article>
 
           <h2 class="guide-part" id="part-money-coming-in">Money coming in</h2>
@@ -1523,6 +1558,11 @@ ticker you would search for on NSE, such as <code>RELIANCE</code> or
     when the day’s fund NAVs and both exchanges’ files are out. <em>Refresh prices</em>
     fetches at most once every five minutes; on the demo it fetches nothing and shows
     what the midnight run fetched.</li>
+  <li><strong>Exchange rates at four.</strong> Rates for every currency you hold
+    something in are fetched once a day at 04:00 IST, from the European Central
+    Bank’s daily reference rates. If your server was off at four, it fetches them
+    a minute after it starts. A rate that could not be fetched keeps its last value,
+    with its date.</li>
 </ul>
 <div class="note"><b>Foreign shares are different.</b> The exchanges’ files cover
 Indian listings only, so a share bought in dollars still needs an Alpha Vantage key

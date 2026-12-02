@@ -358,16 +358,49 @@ stays.
 ## Currency
 
 **Rupee by default.** `FEATURE_MULTI_CURRENCY` is off unless set. With it off,
-accounts are assumed to be in the base currency.
+every budget and every budget account is in the base currency, and the screens,
+files and AI answers are exactly as they were before the module existed.
 
-**Conversion applies to valuation, not to budgeting.** A foreign-currency asset
-account or holding is converted for net worth and allocation at the `fx_rates`
-entry for the date requested. Budget accounts, envelopes and Ready to Assign are
-single-currency.
+**One currency per budget.** With the module on, a budget has a currency, picked
+when it is opened (rupees unless you choose otherwise). Every envelope, Ready to
+Assign, target and report in that budget is in it. An envelope cannot hold a
+different currency from its budget. The currency can be changed in Settings only
+while the budget has no transactions, opening balances or assignments.
 
-**Missing rate.** Where no rate exists for a pair, the value is carried at 1 and
-marked stale rather than dropped. A purchase or sale of a foreign instrument is the
-exception: with no rate given and none stored for the trade date, it is refused.
+**An account may differ from its budget.** A dollar account can fund a rupee
+budget. Each transaction keeps the bank's figure, the rate on its date and the
+budget's figure, and the budget's figure never moves afterwards, so a rate that
+changes later does not quietly change last month. The register shows the bank's
+balance with the budget's beside it, and reconciliation is in the bank's
+currency. The gap between the two (what the dollars were worth when they came
+in against what they are worth now) stays out of the budget until you choose
+**Revalue**, which posts it to Ready to Assign as one dated line.
+
+**Moving money between currencies.** A transfer or card payment between two
+currencies takes both amounts, what left and what arrived, and shows the rate
+they imply. Approving one line of such a transfer from an imported statement is
+refused, because the statement has only one of the two figures.
+
+**Across budgets.** A commitment envelope, filing a purchase into another
+budget and paying its card only work between budgets in the same currency. Net worth adds
+everything up in the household's base currency at today's rate, with the
+difference against what the foreign balances were booked at shown on a line of
+its own, marked not yet realised.
+
+**Not converted yet.** The allocation view, the Overview's cross-budget totals
+and AI spending reports add figures across budgets as they are, so with budgets
+in two currencies those totals mix them. An account's currency is fixed once it
+is created. Schedules in a foreign account post at the rate on the day they
+post.
+
+**Minor units.** Amounts are whole minor units of their currency: yen and won
+have none, the Gulf dinars three. A conversion rounds half to even, once, when
+the amount is entered.
+
+**Missing rate.** Where no rate exists for a pair, a valuation is carried at 1
+and marked stale rather than dropped. Entering a foreign transaction with no
+rate stored on or before its date is refused until you type one. A purchase or sale of a
+foreign instrument is refused the same way.
 
 ## Import
 

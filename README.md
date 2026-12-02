@@ -12,7 +12,7 @@ A product of [Flaxvin Technologies](https://flaxvin.tech).
 harvest, then drawn from carefully through the year.
 
 ```
-v1.0.0 · 0 runtime dependencies · 78 migrations · 256 routes
+v1.0.0 · 0 runtime dependencies · 80 migrations · 256 routes
 ```
 
 **Status: production-ready.** 1.0.0 is the first stable release; see

@@ -190,6 +190,27 @@ budgets.
 `identityResidual(state)` must be exactly `0` for every month in every budget.
 Derivation: [dev/01-engine-derivation.md](dev/01-engine-derivation.md) §1.
 
+## A budget's currency
+
+With `FEATURE_MULTI_CURRENCY` on, each budget has one currency, rupees unless
+another was picked when it was opened. Everything on the budget screen is in it:
+envelopes, assignments, targets, Ready to Assign and the reports. An envelope
+never holds a second currency. Settings › Currencies changes a budget's
+currency while it has no transactions, opening balances or assignments; after
+that it is fixed.
+
+An account in another currency still funds the budget. Each of its transactions
+is converted once, at the rate on its date, and the budget only ever sees that
+converted figure. So the identity above holds exactly with foreign accounts in
+it, and a rate that moves later does not rewrite a month already lived. When the
+gap between what a foreign balance was booked at and what it is worth today is
+worth bringing in, **Revalue** on the account posts it to Ready to Assign
+(accounts.md, Accounts in another currency).
+
+Commitments, filing into another budget's envelope and paying another budget's
+card are refused between budgets in different currencies: the claim would have
+no single currency to be counted in.
+
 ## Viewing past months
 
 A past month's figures are computed with the data as it is now. Assignments made
