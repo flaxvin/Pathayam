@@ -21,6 +21,14 @@ public surface: a change that breaks one of them is a major version.
   close. ₹1,00,000 in, ₹30,000 of groceries and a ₹50,000 SIP now reads Out
   ₹30,000 and net saved ₹70,000, and the runway is measured on ₹30,000 a month.
 
+- **A very long import no longer takes Review down.** One import brings in at
+  most 20,000 rows (2,000 on the demo); a longer file is turned away before
+  anything is added, with the limit and a suggestion to split it by date
+  range. Review shows imported rows 200 at a time with previous and next
+  links, and approving or dismissing a row returns to the same page. A
+  98,000-row CSV had held the server for about 9 s and made a 257 MB Review
+  page for every member.
+
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
   ledger than they needed: the payments made to each card, the claim raised by
