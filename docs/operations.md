@@ -304,6 +304,10 @@ Everything the app reads, and nothing it does not:
 | `ALPHA_VANTAGE_KEY` | None | Only for foreign shares, or an Indian one the exchange files cannot price; mutual funds and Indian shares and ETFs use keyless sources. |
 | `BHAVCOPY_PRICES` | `true` | Price Indian shares and ETFs from NSE's and BSE's public end-of-day files. `false` makes no request to either exchange. |
 | `PLAN`, `FEATURE_*`, `MAX_MEMBERS`, `BACKUP_RETENTION_DAYS` | `selfhost` | Which modules this instance offers and its limits. See [Plans and modules](#plans-and-modules). |
+| `HOSTED` | on with a hosted `PLAN`, else off | Flaxvin runs this instance for a household and is its Data Fiduciary: the privacy notice, purpose consents, erasure requests and the security log switch on. `true`/`false`; anything else stops startup, and so does `true` with `DEMO_MODE`. See [Hosted instances and the DPDP Rules](#hosted-instances-and-the-dpdp-rules). |
+| `GRIEVANCE_NAME` | `Grievance Officer, Flaxvin Technologies` | Who answers privacy questions and grievances, named on the notice. Hosted only. |
+| `GRIEVANCE_EMAIL` | `privacy@pathayam.app` | Their address. Not an address stops startup. Hosted only. |
+| `SECURITY_LOG_DAYS` | `365` | How long the security log keeps a row. 365 to 3650; below a year stops startup. Hosted only. |
 | `AI_WRITE` | `off` | Whether an AI connection may change anything: `off`, `standard` or `full` (any case); anything else stops startup. See [Letting an AI make changes](#letting-an-ai-make-changes). |
 | `MCP_ALLOWED_ORIGINS` | None | Comma-separated browser origins, besides `BASE_URL`'s, allowed to call `/mcp`. Connectors call from their servers and need none (ai.md). |
 | `ADMIN_DEBUG` | `false` | Enables view-as-another-member, read-only by default, bannered. |
@@ -481,3 +485,101 @@ out it answers only `{status, serving, version}`: 200 while the database
 answers, 503 when it does not, never failed by anything recorded in the past.
 With a session or an API token it adds every check, the machine-readable
 version of `/health`.
+
+## Hosted instances and the DPDP Rules
+
+On an instance Flaxvin Technologies runs for a household (`HOSTED`, on by
+default with `PLAN=solo`, `household` or `power`), Flaxvin is the Data
+Fiduciary under the Digital Personal Data Protection Act, 2023. The Rules
+(G.S.R. 846(E), notified 13-11-2025) bring the notice, security, breach and
+erasure duties into force on 13-05-2027 (Rule 1(4)). A self-hosted household
+is its own fiduciary, and nothing here runs unless its operator sets
+`HOSTED=true`. What the app does is in [privacy.md](privacy.md#hosted-instances).
+
+### Processors
+
+| Who | For | Sees |
+|---|---|---|
+| Fly.io | Running the app, its volume (encrypted at rest) and the forwarding mail receiver (`pathayam-mx`) | Everything stored. Singapore by default for an instance; the receiver runs in `iad`. |
+| Cloudflare | DNS and the proxy in front of our domains; DNS-01 for the receiver's certificate | Requests to the domains. |
+| Razorpay | Payment | Name, email and the payment instrument. |
+| Google | Sign-in with Google, and Gmail when a household connects it with its own keys | Only when used. |
+| The AI app a member connects | Answering that member | What its questions return. A recipient the member chooses, not our processor. |
+
+Rule 6(1)(f) asks for a contract with each processor that requires reasonable
+security safeguards. Keep a copy of each one's current terms and data
+processing addendum with the date accepted.
+
+### The security log
+
+`security_log` records sign-ins (route and client address), sign-outs, the
+notice accepted, consents given and withdrawn, exports, erasure requests and
+their outcome, and AI connections made and ended. It does **not** record which
+pages a member reads; nothing does. Rows older than `SECURITY_LOG_DAYS` are
+pruned hourly. It is not in any export. Read it with:
+
+```bash
+fly ssh console -a <app> -C "sqlite3 /data/pathayam.sqlite \
+  \"SELECT at, kind, member_id, detail, ip_hint FROM security_log ORDER BY id DESC LIMIT 50\""
+```
+
+### Erasure requests
+
+A member asks from Settings → Your privacy, for themselves or for the whole
+household. A request waits 48 hours, during which any member sees a banner for
+a household request and can cancel it; then the hourly job runs it. Rule 8(2)'s
+48-hour notice applies by law only to the large platforms in its Third
+Schedule; we use the same period as a cancel window.
+
+A household erasure empties every table except `erasure_requests` and
+`security_log`, vacuums, and answers every page with 410 "This household has
+been erased". After that, delete the instance:
+
+1. Check: `fly ssh console -a <app> -C "sqlite3 /data/pathayam.sqlite 'SELECT id, completed_at FROM erasure_requests WHERE scope = \"household\"'"` shows a `completed_at`.
+2. Keep the evidence first (rollback point): copy the two kept tables out with
+   `sqlite3 /data/pathayam.sqlite ".dump erasure_requests security_log" > /tmp/evidence.sql`, `fly ssh sftp get` it, and store it with the customer record.
+   Check: the file opens and lists the request.
+3. Destroy: `fly apps destroy <app>`. This removes the volume and the backups on it. Check: `fly apps list` no longer shows it.
+4. Fly's daily volume snapshots are kept for the volume's retention (5 days by default, 1 to 60) and can outlive the volume ([docs.fly.io/volumes/snapshots](https://docs.fly.io/volumes/snapshots), read 02-12-2026). Set `fly volumes update <id> --snapshot-retention 5` on hosted volumes so this matches the published five days.
+
+A member erasure keeps the household's ledger and renames them "Former
+member" ([privacy.md](privacy.md#hosted-instances)). Backups are never
+edited: they age out on `BACKUP_RETENTION_DAYS`. `restore.js` carries every
+erasure request and the security log across from the database it replaces and
+runs completed erasures again, and prints `carried N erasure request(s)
+across`. Check that line after any restore.
+
+### Breach response
+
+Rule 7: tell each affected person without delay, through their account or a
+registered contact, and the Data Protection Board without delay, with a
+detailed report within 72 hours of becoming aware. Each step has its check.
+
+1. **Record the time you became aware.** The 72 hours run from here. Check: the
+   time is written in the incident note.
+2. **Contain without destroying evidence.** Rollback point first: `fly volumes
+   snapshots create <volume-id>` and note its id. Then rotate what leaked:
+   `fly secrets set SECRETS_KEY=...` (members then reconnect Gmail and re-enter
+   Google keys), revoke sessions (`UPDATE sessions SET revoked_at = ...`), or
+   scale to zero (`fly scale count 0 -a <app>`). Check: the snapshot is listed
+   and the leaked credential no longer works.
+3. **Work out the scope** from `security_log` (sign-ins and addresses, exports,
+   AI connections), the AI access log and Fly's logs. Check: a list of affected
+   members and of which data, kept with the incident note.
+4. **Tell the Board without delay**: the nature, extent, timing, location and
+   likely impact, as known. Check: the time sent is recorded.
+5. **Tell each affected member without delay**, by email from the grievance
+   address and in the app: what happened, when, the likely consequences for
+   them, what we have done, what they can do (change their password, disconnect
+   Gmail and AI apps from Settings → Your privacy), and the grievance contact.
+   Check: one sent message per affected member.
+6. **Within 72 hours, the detailed report to the Board**: updated facts, the
+   events and reasons that led to it, mitigation, any findings on who caused
+   it, the remedial steps, and a report of the notices sent in step 5. If more
+   time is needed, ask the Board in writing before the 72 hours end. Check:
+   the time sent is recorded and is within 72 hours of step 1.
+7. **Restore only if needed**, from the snapshot in step 2 or a backup, with
+   `restore.js` (it re-runs erasures). Check: the health page's control totals.
+
+Source for Rules 1, 3, 6, 7, 8, 9 and 14: the Rules as published,
+https://dpdpa.com/DPDP_Rules_2025_English_only.pdf, read 02-12-2026.
