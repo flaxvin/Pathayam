@@ -99,6 +99,11 @@ export interface FormatOptions {
 
 /** ₹12,34,567.89 — the canonical display form (L1). */
 export function formatPaise(amount: Paise, opts: FormatOptions = {}): string {
+  return formatRupees(amount, opts);
+}
+
+/** Always rupees, whatever screen asks. */
+export function formatRupees(amount: Paise, opts: FormatOptions = {}): string {
   const { symbol = true, alwaysPaise = false, signBeforeSymbol = true } = opts;
   /*
    * B77 · Round before splitting rupees from paise.

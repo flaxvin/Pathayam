@@ -13,6 +13,8 @@ import { nowIST, todayIST, formatDate, resolveDayOfMonth, monthOf, addMonths, ty
 import { formatPaise, type Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { householdBudgetId } from "./budgets.ts";
+import { budgetCurrency, rateOn } from "./fx.ts";
+import { convertMinor, formatIn, isCurrency } from "../core/currency.ts";
 import { hiddenAccountSql } from "./member-scope.ts";
 import { prepareClaim, prepareTransferClaim } from "./commitments.ts";
 
@@ -173,6 +175,13 @@ export interface Account {
   visibility: "household" | "private";
   /** 15 · Which budget's money this is. Null for a Tracking account (FW1). */
   budget_id: string | null;
+  /**
+   * FX · Set only on a foreign account (its currency is not its budget's):
+   * the opening balance as the bank shows it, and the rate that made
+   * `opening_balance` (the budget's figure) from it.
+   */
+  opening_balance_native?: Paise | null;
+  opening_fx_rate?: number | null;
 }
 
 export interface CreateAccountInput {
@@ -204,6 +213,13 @@ export interface CreateAccountInput {
    * Ignored for Tracking accounts, which belong to no budget (FW1).
    */
   budgetId?: string;
+  /**
+   * FX · The account's own currency. Defaults to its budget's. With a different
+   * one the opening balance is in this currency and is converted at
+   * `openingFxRate`, else at the stored rate for the opening date.
+   */
+  currency?: string;
+  openingFxRate?: number | null;
 }
 
 /**
@@ -280,6 +296,29 @@ export function createAccount(db: DB, actor: Actor, input: CreateAccountInput): 
   return transact(db, () => {
     const id = newId();
     const openingDate = input.openingDate ?? todayIST();
+    const budgetId = input.kind === "tracking" ? null : (input.budgetId ?? householdBudgetId(db));
+    const ledger = budgetId ? budgetCurrency(db, budgetId) : (input.currency ?? "INR");
+    const currency = input.currency ?? ledger;
+    if (!isCurrency(currency)) throw new Refusal("Pick a currency from the list.");
+    /*
+     * FX · A foreign account's opening balance arrives in Ready to Assign like
+     * any other (F2.5), so it is converted once, here, at the rate for its
+     * date, and both figures are kept.
+     */
+    let opening = input.openingBalance ?? 0;
+    let openingNative: number | null = null;
+    let openingRate: number | null = null;
+    if (currency !== ledger) {
+      openingNative = opening;
+      openingRate = input.openingFxRate ?? rateOn(db, currency, ledger, openingDate)?.rate ?? null;
+      if (opening !== 0 && openingRate === null) {
+        throw new Refusal(
+          `There is no ${currency} to ${ledger} rate stored for ${openingDate}. Type the rate ` +
+          "the opening balance was worth, and it will be kept with it.",
+        );
+      }
+      opening = openingRate === null ? 0 : convertMinor(opening, currency, ledger, openingRate);
+    }
     const sort =
       (queryOne<{ n: number }>(db, `SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM accounts`)?.n) ?? 1;
 
@@ -289,7 +328,7 @@ export function createAccount(db: DB, actor: Actor, input: CreateAccountInput): 
          (id,name,nickname,kind,subtype,institution,last4,currency,opening_balance,
           opening_date,statement_day,due_day,credit_limit,sort,created_at,created_by,
           holder_member_id,visibility,budget_id)
-       VALUES (?,?,?,?,?,?,?,'INR',?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       id,
       input.name,
       input.nickname ?? null,
@@ -297,7 +336,8 @@ export function createAccount(db: DB, actor: Actor, input: CreateAccountInput): 
       input.subtype,
       input.institution ?? null,
       input.last4 ?? null,
-      input.openingBalance ?? 0,
+      currency,
+      opening,
       openingDate,
       input.statementDay ?? null,
       input.dueDay ?? null,
@@ -307,8 +347,14 @@ export function createAccount(db: DB, actor: Actor, input: CreateAccountInput): 
       actor.memberId,
       input.holderMemberId ?? null,
       input.visibility ?? "household",
-      input.kind === "tracking" ? null : (input.budgetId ?? householdBudgetId(db)),
+      budgetId,
     );
+    if (openingNative !== null || openingRate !== null) {
+      execute(
+        db, `UPDATE accounts SET opening_balance_native = ?, opening_fx_rate = ? WHERE id = ?`,
+        openingNative, openingRate, id,
+      );
+    }
 
     if (input.kind === "credit") {
       // R6: the payment category is created with the account and cannot be
@@ -332,7 +378,7 @@ export function createAccount(db: DB, actor: Actor, input: CreateAccountInput): 
       entityId: id,
       action: "create",
       after: account,
-      summary: `Added ${input.name} with an opening balance of ${formatPaise(input.openingBalance ?? 0)}`,
+      summary: `Added ${input.name} with an opening balance of ${formatIn(input.openingBalance ?? 0, currency)}`,
     });
     return account;
   });
@@ -457,6 +503,21 @@ export function updateAccount(
       );
     }
     const nextBudget = patch.budget_id ?? before.budget_id ?? householdBudgetId(db);
+    /*
+     * FX · An account's figures are kept in its budget's currency, so it moves
+     * only to a budget that keeps the same one. Converting its history at
+     * today's rate would rewrite every month it ever funded.
+     */
+    if (
+      before.kind !== "tracking" && patch.budget_id && patch.budget_id !== before.budget_id &&
+      budgetCurrency(db, patch.budget_id) !== budgetCurrency(db, before.budget_id)
+    ) {
+      throw new Refusal(
+        `That budget is in ${budgetCurrency(db, patch.budget_id)} and this account's figures are ` +
+        `kept in ${budgetCurrency(db, before.budget_id)}. An account moves only between budgets ` +
+        "in the same currency. Open a new account there and transfer the money across.",
+      );
+    }
     if (nextVisibility === "private" && before.kind !== "tracking") {
       const budget = nextBudget;
       if (budget === householdBudgetId(db)) {

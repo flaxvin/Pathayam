@@ -270,6 +270,10 @@ describe("top-down · nothing in the domain went unexercised", () => {
     setCardNumberDigits: "Called when a locked statement opens with digits typed at " +
       "import or after a Gmail fetch — neither of which the simulated household " +
       "meets; card-number-digits.test.ts drives it.",
+    setBudgetCurrency: "Only with FEATURE_MULTI_CURRENCY on, which no plan preset " +
+      "turns on, and the simulated household keeps everything in rupees; changing it " +
+      "would change the demo household's figures. budget-currency.test.ts and " +
+      "foreign-account.test.ts drive it.",
   };
 
   test("every mutating domain function is called by the scenario", () => {
