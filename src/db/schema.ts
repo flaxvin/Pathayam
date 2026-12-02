@@ -3354,4 +3354,53 @@ CREATE TABLE ais_lines (
 CREATE INDEX idx_ais_lines_member_fy ON ais_lines (member_id, fy);
 `,
   },
+  {
+    name: "0079-an-nps-account-holds-several-schemes",
+    sql: `
+--------------------------------------------------------------------------------
+-- CAS-NPS · An NPS account read from a depository CAS (src/import/cas.ts), and
+-- the NPS Multiple Scheme Framework (PFRDA, from 01-10-2025): one PRAN can hold
+-- several schemes, in Tier I and in Tier II. The account itself is a
+-- 'retirement' tracking account like any other, valued by a dated valuation, so
+-- net worth and every other screen keep reading it the way they always did.
+-- These two tables say what is inside it.
+--
+-- nps_accounts: which retirement account is an NPS account. Only the PRAN's
+-- last four digits are kept, the way a card is known by its last four: enough
+-- to recognise the next statement, not enough to be an identifier. sector is
+-- what the exit rules turn on (src/domain/nps.ts): a government employee's
+-- NPS still exits 60/40, everybody else's 80/20.
+--
+-- nps_scheme_balances: what each scheme held on a statement's "as on" date.
+-- A snapshot, not a ledger: the CAS gives units and NAV, not what they cost,
+-- so nothing here is a lot and nothing pretends to know a gain. units are in
+-- ten-thousandths, because NPS prints four places.
+--------------------------------------------------------------------------------
+CREATE TABLE nps_accounts (
+  account_id  TEXT PRIMARY KEY REFERENCES accounts(id),
+  pran_last4  TEXT CHECK (pran_last4 IS NULL OR length(pran_last4) = 4),
+  cra         TEXT,
+  sector      TEXT NOT NULL DEFAULT 'non-government'
+              CHECK (sector IN ('non-government', 'government')),
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX idx_nps_accounts_pran ON nps_accounts (pran_last4);
+
+CREATE TABLE nps_scheme_balances (
+  id           TEXT PRIMARY KEY,
+  account_id   TEXT NOT NULL REFERENCES accounts(id),
+  as_of        TEXT NOT NULL,
+  tier         TEXT NOT NULL CHECK (tier IN ('I', 'II')),
+  scheme       TEXT NOT NULL,
+  pfm          TEXT,
+  scheme_class TEXT CHECK (scheme_class IS NULL OR scheme_class IN ('E', 'C', 'G', 'A')),
+  units        INTEGER NOT NULL CHECK (units >= 0),
+  nav          INTEGER NOT NULL CHECK (nav >= 0),
+  value        INTEGER NOT NULL CHECK (value >= 0),
+  created_at   TEXT NOT NULL,
+  created_by   TEXT
+);
+CREATE UNIQUE INDEX idx_nps_scheme_balances ON nps_scheme_balances (account_id, as_of, tier, scheme);
+`,
+  },
 ];
