@@ -291,12 +291,18 @@ export function authenticate(db: DB, token: string | null, today = todayIST()): 
   };
 }
 
-/** F1.7 / R38.14: listable and revocable per device. */
-export function listSessions(db: DB, memberId: string): Session[] {
+/**
+ * F1.7 / R38.14: listable and revocable per device. Only sessions that would
+ * still sign in: an expired one is not a device any more, even before the
+ * nightly prune removes it (same cut-off as authenticate).
+ */
+export function listSessions(db: DB, memberId: string, today = todayIST()): Session[] {
   return queryAll<Session>(
     db,
-    `SELECT * FROM sessions WHERE member_id = ? AND revoked_at IS NULL ORDER BY last_seen_at DESC`,
-    memberId,
+    `SELECT * FROM sessions
+      WHERE member_id = ? AND revoked_at IS NULL AND expires_at >= ?
+      ORDER BY last_seen_at DESC`,
+    memberId, today,
   );
 }
 
