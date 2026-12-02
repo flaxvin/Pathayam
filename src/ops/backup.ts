@@ -102,6 +102,8 @@ export const COUNTED_TABLES = [
   "insurance_policies",
   // DEPOSITS · A deposit's terms; its value is computed from them.
   "deposit_terms",
+  // CAS-NPS · Which retirement account is an NPS account, and its schemes.
+  "nps_accounts", "nps_scheme_balances",
 ];
 
 /**
