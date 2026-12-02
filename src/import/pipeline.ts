@@ -12,6 +12,7 @@
  * the human created.
  */
 
+import { isUpiLiteNarration, upiLiteWallet } from "./upi-lite.ts";
 import type { DB } from "../db/db.ts";
 import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
 import { appendEvent, historyFor, registerUndoHandler, type Actor } from "../core/events.ts";
@@ -284,10 +285,12 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
        */
       // RATES-4 · Money from EPFO is a transfer out of the household's EPF,
       // proposed for Review (never auto-approved), when there is exactly one.
+      // CARDS-REG-3 · A UPI Lite top-up is a move to the Lite wallet, not spending.
       const transferAccountId = proposed?.transferAccountId
         ?? (isEpfoCredit(record.narration, record.amount)
           ? (epfAccount ??= { id: epfAccountFor(db, actor.memberId ?? null, opts.accountId) }).id
-          : null);
+          : null)
+        ?? (isUpiLiteNarration(record.narration) ? upiLiteWallet(db, opts.accountId, actor.memberId) : null);
       const splits = proposed?.splits?.length ? proposed.splits : null;
       const canAutoApprove = transferAccountId === null && splits === null && mayAutoApprove(outcome, {
         payeeExists: payeeId !== null,

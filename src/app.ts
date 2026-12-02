@@ -131,7 +131,7 @@ import { renderDeparture } from "./web/pages/departure.ts";
 import { renderHousehold } from "./web/pages/household.ts";
 import {
   createAccount, updateAccount, closeAccount, reopenAccount, listAccounts, getAccount, listCards, createCard, closeCard, recordCardStatement, lastCardStatement, nextDueByDay, paymentCategoryFor, MANAGED_SUBTYPES, SUBTYPE_LABELS, type AccountKind, hiddenAccountIds, type HolderScope,
- creditedSinceStatement, type Account,  DERIVED_VALUE_SUBTYPES,
+ creditedSinceStatement, cycleChangesFor, cardCycleChanges, changeBillingCycle, type Account,  DERIVED_VALUE_SUBTYPES,
   REVALUABLE_SUBTYPES,
 } from "./domain/accounts.ts";
 import {
@@ -3536,6 +3536,9 @@ export function buildApp(deps: AppDeps): {
     // Running balance is computed from the oldest row forward, then reversed
     // back into newest-first display order.
     let running = balances.working;
+    // CARDS-REG-1 · A cycle moved on a date labels the charges before it by
+    // the day that applied then.
+    const cycleChanges = account.kind === "credit" ? cycleChangesFor(db, account.id) : [];
     const rows: RegisterRow[] = raws.map((r) => {
       const row: RegisterRow = {
         id: r.id,
@@ -3571,7 +3574,7 @@ export function buildApp(deps: AppDeps): {
         // day. Cycles are not calendar months, so the register says which.
         statementPeriod:
           account.kind === "credit" && account.statement_day
-            ? statementPeriodOf(r.date, account.statement_day).label
+            ? statementPeriodOf(r.date, account.statement_day, cycleChanges).label
             : null,
         runningBalance: running,
       };
@@ -3621,6 +3624,7 @@ export function buildApp(deps: AppDeps): {
             : null,
         paymentCategoryName: paymentCategory?.name ?? null,
         paymentCategoryId: paymentCategory?.id ?? null,
+        cycleChanges: account.kind === "credit" ? cardCycleChanges(db, account.id) : [],
         lastStatement: (() => {
           if (account.kind !== "credit") return null;
           const st = lastCardStatement(db, account.id);
@@ -5612,6 +5616,26 @@ export function buildApp(deps: AppDeps): {
         minimumDue: minRaw?.trim() ? Math.abs(amountField(minRaw)) : null,
       });
       return { redirect: `/accounts/${account.id}`, message: "Statement recorded." };
+    }),
+  );
+
+  /*
+   * CARDS-REG-1 · The bank moved the card's billing cycle from a date. The
+   * cycles before it keep their old day; the edit form's statement day is the
+   * correction for a day that was simply entered wrong.
+   */
+  router.post("/accounts/:id/billing-cycle", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      const statementDay = numberOrNull(field(ctx.body, "statement_day"));
+      if (statementDay === null) throw new Refusal("Choose the new statement day.");
+      changeBillingCycle(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
+        accountId: account.id,
+        statementDay,
+        from: dateField(requiredField(ctx.body, "from"), "From"),
+        dueDay: numberOrNull(field(ctx.body, "due_day")),
+      });
+      return { redirect: `/accounts/${account.id}`, message: "Billing cycle changed. Earlier cycles keep their old dates." };
     }),
   );
 

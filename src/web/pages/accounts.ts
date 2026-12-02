@@ -8,7 +8,7 @@ import { html, raw, when, type SafeHtml } from "../../http/html.ts";
 import { formatPaise, speakPaise, type Paise } from "../../core/money.ts";
 import { formatDate, daysBetween, todayIST, ordinal, type IsoDate } from "../../core/dates.ts";
 import { cameWithTheCard } from "../../domain/card-shortfall.ts";
-import type { Account, Card, CardStatement } from "../../domain/accounts.ts";
+import type { Account, Card, CardStatement, CardCycleChange } from "../../domain/accounts.ts";
 import { ACCOUNT_SUBTYPES, SUBTYPE_LABELS, MANAGED_SUBTYPES } from "../../domain/accounts.ts";
 import type { AssetEvent } from "../../domain/assets.ts";
 import {
@@ -273,6 +273,8 @@ export function renderAccountDetail(opts: {
   lastStatement: { amount: Paise; date: IsoDate; due: IsoDate } | null;
   /** UI-9 · With no statement, the next due date by the card's due day. */
   dueByDay?: IsoDate | null;
+  /** CARDS-REG-1 · The card's billing-cycle changes, oldest first. */
+  cycleChanges?: CardCycleChange[];
   lastReconciled: IsoDate | null;
   checkpointBroken: boolean;
   /** See AccountRow.derived — the figure this account is actually worth. */
@@ -423,7 +425,7 @@ export function renderAccountDetail(opts: {
           -->
           <div class="grid-2">
             ${dayOfMonthField("acc-statement-day", "statement_day", "Statement day", account.statement_day, {
-              hint: "Tags each charge with the cycle it bills in, on the register below. A cycle runs from the day after one statement to the next.",
+              hint: "Tags each charge with the cycle it bills in, on the register below. A cycle runs from the day after one statement to the next. Changing it here re-reads every past cycle; if the bank moved the cycle, use Billing cycle on the card instead.",
               shortMonth: true,
             })}
             ${dayOfMonthField("acc-due-day", "due_day", "Payment due day", account.due_day, {
@@ -839,6 +841,7 @@ function renderCardPanel(opts: {
   paymentCategoryId?: string | null;
   lastStatement: { amount: Paise; date: IsoDate; due: IsoDate } | null;
   dueByDay?: IsoDate | null;
+  cycleChanges?: CardCycleChange[];
 }): SafeHtml {
   const { funding, account } = opts;
   if (!funding) return raw("");
@@ -900,7 +903,49 @@ function renderCardPanel(opts: {
         `)}
         <a class="button" href="/accounts/${account.id}/cards">Manage cards</a>
       </div>
+      ${when(account.statement_day !== null && !account.closed_at, () => renderBillingCycle(account, opts.cycleChanges ?? []))}
     </section>
+  `;
+}
+
+/**
+ * CARDS-REG-1 · Changing the billing cycle from a date, with the changes so
+ * far. RBI's card Directions (para 29) let a cardholder ask the bank for this
+ * at least once; once the bank has done it, this is where it is recorded.
+ */
+function renderBillingCycle(account: Account, changes: CardCycleChange[]): SafeHtml {
+  return html`
+    <details style="margin-top:.75rem" ${raw(changes.length > 0 ? "open" : "")}>
+      <summary>Billing cycle: statement on the ${ordinal(account.statement_day!)}${
+        account.due_day ? `, due on the ${ordinal(account.due_day)}` : ""}</summary>
+      ${when(changes.length > 0, () => html`
+        <ul class="faint" data-cycle-changes>
+          ${changes.map((c) => html`
+            <li>From ${formatDate(c.effective_from)}: the ${ordinal(c.new_day)}, was the ${ordinal(c.old_day)}</li>
+          `)}
+        </ul>
+      `)}
+      <p class="faint">
+        If your bank has moved this card's billing cycle, record it here. Charges
+        before the date keep the cycle they billed in; only statements from the
+        date on fall on the new day. To fix a day that was entered wrong, edit
+        the account instead.
+      </p>
+      <form method="post" action="/accounts/${account.id}/billing-cycle">
+        <div class="grid-2">
+          ${dayOfMonthField("cycle-statement-day", "statement_day", "New statement day", null, { shortMonth: true })}
+          ${dayOfMonthField("cycle-due-day", "due_day", "New due day", null, {
+            shortMonth: true, hint: "Leave as Not set to keep the current due day.",
+          })}
+        </div>
+        <div class="field">
+          <label for="cycle-from">From</label>
+          <input id="cycle-from" name="from" type="date" required value="${todayIST()}">
+          <p class="field-hint">The first statement on the new day is the first one dated on or after this.</p>
+        </div>
+        <button class="button" type="submit">Change billing cycle</button>
+      </form>
+    </details>
   `;
 }
 
