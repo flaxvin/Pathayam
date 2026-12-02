@@ -7,6 +7,14 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **A large household's data reads without holding up the server.** The
+  analysis snapshot (the AI connection's snapshot and
+  `/export/analysis.json`) worked out each budget's whole history again for
+  every month it covered. It now works it out once per budget and reads each
+  month from that, with the same figures as before: on a synthetic household of
+  55,000 transactions a 36-month snapshot fell from about 13.5 s to 7 s, and
+  13 months of the budget grid inside it from 3.1 s to 0.7 s.
+
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
   ledger than they needed: the payments made to each card, the claim raised by

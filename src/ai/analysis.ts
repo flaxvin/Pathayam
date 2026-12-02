@@ -56,7 +56,9 @@ import { goalProgress } from "../domain/goals.ts";
 import { fireProjection } from "../domain/fire.ts";
 import { monthInReach } from "../engine/repository.ts";
 import { UNIT_SCALE, PRICE_SCALE, type MicroRupees } from "../portfolio/holdings.ts";
-import { buildBudgetView, type BudgetView, type CategoryView } from "../web/viewmodel.ts";
+import {
+  buildBudgetView, computeBudgetThrough, type BudgetView, type CategoryView, type ComputedBudget,
+} from "../web/viewmodel.ts";
 import {
   accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope,
 } from "../web/screen-data.ts";
@@ -539,8 +541,11 @@ function envelope(c: CategoryView) {
   };
 }
 
-function budgetMonth(db: DB, viewerMemberId: string, b: Budget & { label: string }, month: MonthKey, hidden: Set<string>, full: boolean) {
-  const view = buildBudgetView(db, month, b.id, viewerMemberId);
+function budgetMonth(
+  db: DB, viewerMemberId: string, b: Budget & { label: string }, month: MonthKey, hidden: Set<string>, full: boolean,
+  computed?: ComputedBudget,
+) {
+  const view = buildBudgetView(db, month, b.id, viewerMemberId, computed);
   const shown = new Set(visibleCategories(view, hidden).map((c) => c.id));
   const groups = view.groups.map((g) => {
     const cats = g.categories.filter((c) => shown.has(c.id));
@@ -1336,13 +1341,23 @@ export function aiSnapshot(
     overview: sectionOf(() => aiOverview(db, viewerMemberId, {}, opts)),
     accounts: sectionOf(() => aiAccounts(db, viewerMemberId, {}, opts).accounts),
     budget_current_month: sectionOf(() => aiBudgetMonth(db, viewerMemberId, { month: current }, opts).budgets),
-    budget_by_month: sectionOf(() => budgets.map((b) => ({
-      ...budgetRef(b),
-      months: inReach.map((m) => {
-        const { budget_id: _i, budget_name: _n, budget_kind: _k, ...rest } = budgetMonth(db, viewerMemberId, b, m, hidden, false);
-        return rest;
-      }),
-    }))),
+    budget_by_month: sectionOf(() => budgets.map((b) => {
+      /*
+       * td-12-01 P-C · Each budget folded once, through the latest month asked
+       * for, and every month read from that one result. Folding the whole
+       * history again for each of 13 (or 37) months held the server for
+       * seconds on a large household, every other request waiting behind it.
+       */
+      const computed = inReach.length > 0 ? computeBudgetThrough(db, inReach[inReach.length - 1]!, b.id) : undefined;
+      return {
+        ...budgetRef(b),
+        months: inReach.map((m) => {
+          const { budget_id: _i, budget_name: _n, budget_kind: _k, ...rest } =
+            budgetMonth(db, viewerMemberId, b, m, hidden, false, computed);
+          return rest;
+        }),
+      };
+    })),
     spending_by_month: spendingByMonth,
     loans: sectionOf(() => aiLoans(db, viewerMemberId, {}, opts)),
     portfolio: sectionOf(() => aiPortfolio(db, viewerMemberId, {}, opts)),
