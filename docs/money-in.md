@@ -185,6 +185,11 @@ tried first.
 | The customer ID alone | HDFC account |
 | First three of the name in capitals + last four of the mobile | ESAF |
 
+Each candidate is tried both as the password a reader opens the file with and
+as the file's owner password, since several banks tell their customers the
+owner password and keep the other one to themselves. That holds for every kind
+of protection a statement arrives in, AES-256 included.
+
 The interface reports which candidate opened the file, described rather than
 quoted. The password itself is never stored or logged. Customer IDs and the
 HSBC six are shown masked, and like the rest of the identity are never
