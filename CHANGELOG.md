@@ -17,6 +17,9 @@ public surface: a change that breaks one of them is a major version.
   whom?".
   A transfer's bank charge starts on "Choose…" for its envelope instead of
   the first one in the list, so an ATM fee no longer lands in Rent.
+  A fund chosen from the scheme search is classed equity or debt from AMFI's
+  scheme category, so the Tax page's harvest card counts it straight away;
+  hybrid and index funds still wait to be classified.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the

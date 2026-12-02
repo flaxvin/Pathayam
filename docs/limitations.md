@@ -270,6 +270,10 @@ holder of; unlisted shares, hybrid funds, international holdings, anything
 without a price, and a lot bought before 01-02-2018 with no 31-01-2018 price
 are listed as left out. Whether a fund is "equity-oriented" under s112A is
 taken from the asset class the household set, not from the fund's portfolio.
+A fund chosen from the scheme search starts with the class AMFI's category
+settles: an "Equity Scheme" as equity, a "Debt Scheme" as debt. Hybrid, index
+and fund-of-fund schemes start unclassified, because their treatment turns on
+what they actually hold.
 Buying back after selling is the person's choice; the card says nothing about
 it.
 
