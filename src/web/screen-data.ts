@@ -597,6 +597,7 @@ export function taxPageModel(
 
   let estimate = null;
   let advance: AdvanceInstalment[] = [];
+  let advanceSeniorExempt: string | null = null;
   let settlement = null;
   // WEALTH-9 · Slab-rated gains are income too: a member whose only income
   // is a debt-fund gain was told to "enter a gross income" and shown nothing.
@@ -609,6 +610,15 @@ export function taxPageModel(
       0, (estimate.better === "old" ? estimate.old.total : estimate.new.total) - paid.tds,
     ) as Paise;
     advance = advanceTaxSchedule(fy, liability, payments.filter((p) => p.kind === "advance"));
+    /*
+     * ENGINE-P3 · A resident senior citizen with no business income pays no
+     * advance tax. The app knows the age (Settings) and models no business
+     * income, so the instalments and their "short by" give way to one sentence.
+     */
+    if (advance.length > 0 && (ageBand === "senior" || ageBand === "very-senior")) {
+      advance = [];
+      advanceSeniorExempt = (ADVANCE_TAX_RULES[fy] ?? ADVANCE_TAX_RULES[2025]!).seniorExemptSection;
+    }
   }
 
   // TAX-AIS · Offered into the form only when asked, and saved only when the form is.
@@ -616,7 +626,7 @@ export function taxPageModel(
   const offered = aisApplied ? applyAisSuggestion({ gross, tds: paid.tds }, fromAis) : null;
 
   return {
-    fy, gross, ledgerIncome, ledgerIncomeAccounts, estimate, advance, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
+    fy, gross, ledgerIncome, ledgerIncomeAccounts, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
     applyPolicies: apply,
     fromAis, applyAis: aisApplied,
     aisSplit: aisSplit ? { salary: aisSplit.salary, other: aisSplit.other, senior } : null,

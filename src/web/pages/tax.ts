@@ -40,6 +40,12 @@ export interface TaxPageProps {
   deductions: Deductions;
   estimate: TaxEstimate | null;
   advance: AdvanceInstalment[];
+  /**
+   * ENGINE-P3 · The section that frees a resident senior citizen with no
+   * business income from advance tax, when the date of birth in Settings
+   * makes the member one and the instalments would otherwise show; else null.
+   */
+  advanceSeniorExempt?: string | null;
   /** Null when the year's gains rates are not in the app; `gainsRefusal` says so. */
   gains: GainsTax | null;
   /** TAX-FY25-1 · Why gains could not be computed for this year. */
@@ -521,6 +527,17 @@ export function renderTax(p: TaxPageProps): SafeHtml {
 
     ${paidSection(p)}
 
+    ${p.advanceSeniorExempt
+      ? html`
+          <section class="card" id="advance">
+            <h2>Advance tax</h2>
+            <p data-testid="advance-senior">
+              A resident senior citizen with no business income pays no advance
+              tax (section ${p.advanceSeniorExempt}).
+            </p>
+          </section>
+        `
+      : html``}
     ${p.advance.length > 0
       ? html`
           <section class="card" id="advance">
@@ -558,10 +575,9 @@ export function renderTax(p: TaxPageProps): SafeHtml {
             <p class="field-hint">
               Paying late or short costs interest — under section 234C on each
               instalment, and under 234B if less than 90% is paid by the year's end.
-              This app names them and does not work them out. A resident senior
-              citizen with no business income owes no advance tax at all, and
-              income under 44AD or 44ADA is paid in one instalment by 15 March;
-              neither is modelled here.
+              This app names them and does not work them out. Income under 44AD
+              or 44ADA is paid in one instalment by 15 March, which is not
+              modelled here.
             </p>
             <p class="field-hint">
               The table spreads the year's whole tax, capital gains included. Tax on a
@@ -585,7 +601,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
         <li><strong>Losses set off between heads.</strong> A long-term loss can only go against a long-term gain, and this nets nothing — each bucket is floored at zero, so a year with losses is overstated.</li>
         <li><strong>Losses</strong> set off or carried forward, and clubbing. A let-out house's loss, and its rent, are not here at all.</li>
         <li><strong>Home loan interest beyond the plain case.</strong> Interest before a house is finished (claimed in five parts afterwards), the ₹30,000 limit on a loan taken before April 1999 or for repairs, and a joint loan's split between borrowers — each needs the figure entered by hand.</li>
-        <li><strong>Interest for paying late or short</strong> — 234A, 234B and 234C — and the senior citizen's exemption from advance tax.</li>
+        <li><strong>Interest for paying late or short</strong> — 234A, 234B and 234C.</li>
         <li><strong>TDS line by line.</strong> It is one figure, as entered or offered from your AIS; nothing is read from Form 16 or 26AS, and the AIS's TCS, its tax payments and its demands and refunds are not read.</li>
         <li><strong>Anything foreign</strong> beyond the gain on a sale — foreign income, dividends, Schedule FA, or relief under a treaty. A foreign share's gain is taxed as the Act taxes an unlisted one: slab rates up to 24 months, s112 after.</li>
         <li><strong>Presumptive schemes</strong> under 44AD or 44ADA.</li>

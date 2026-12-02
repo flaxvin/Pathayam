@@ -83,9 +83,8 @@ not a substitute for an accountant.
 on surcharge, so a figure just over ₹50 lakh, ₹1 crore, ₹2 crore or ₹5 crore
 is overstated; losses set off between heads or carried forward, and a let-out
 house's loss and rent; clubbing; foreign income and treaty relief; presumptive
-schemes under 44AD and 44ADA; interest under 234A, 234B and 234C, which the
-screen names and does not compute; and the resident senior citizen's exemption
-from advance tax (s207).
+schemes under 44AD and 44ADA; and interest under 234A, 234B and 234C, which
+the screen names and does not compute.
 
 **Marginal relief on the new regime's 87A limit is worked out (TAX-4).** Just
 over ₹12,00,000 of total income the full rebate is gone, and the tax on slab
@@ -219,7 +218,13 @@ tax under the lower regime, less TDS, is ₹10,000 or more, the four instalments
 (15%, 45%, 75% and 100% by 15 June, 15 September, 15 December and 15 March)
 are shown with what was paid by each date and any shortfall. The threshold and
 dates are keyed by year; they are unchanged under the Income-tax Act, 2025.
-Nothing is scheduled or reminded.
+Nothing is scheduled or reminded. Where the date of birth in Settings makes the
+member 60 or over at any time in the year, the instalments give way to one
+sentence: a resident senior citizen with no business income pays no advance
+tax (section 207; section 403 of the Income-tax Act, 2025 from FY 2026-27).
+The app models no business income, so it does not ask; somebody 60 or over
+who does have business income still owes advance tax, and the page does not
+show it.
 
 **Section 80D is modelled as the Act has it** (old regime only): premiums for
 yourself, spouse and children up to ₹25,000 (₹50,000 where one of them is a
