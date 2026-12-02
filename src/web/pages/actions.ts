@@ -384,7 +384,14 @@ export function renderTransfer(opts: {
                 </div>
                 <div class="field" style="margin:0">
                   <label for="fee_category_id">From envelope</label>
+                  <!--
+                    UI-4 · The first envelope (Rent, in the starting template)
+                    was the default, so an ATM fee typed without touching this
+                    went into Rent and overspent it. It starts on no envelope
+                    and is asked for only when a charge is typed.
+                  -->
                   <select id="fee_category_id" name="fee_category_id">
+                    <option value="" selected>Choose…</option>
                     ${categories.map((c) => html`<option value="${c.id}">${c.name}</option>`)}
                   </select>
                 </div>
