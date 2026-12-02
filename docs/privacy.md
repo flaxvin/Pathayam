@@ -128,6 +128,13 @@ While impersonating, the attribute is absent, so nothing is queued, sent or
 claimed. An unsent entry is readable by whoever holds the unlocked device; that
 is the trade `10` §3.7 accepts.
 
+### NPS and the CAS
+
+A CAS prints the full PRAN. Only its last four digits are kept (`nps_accounts`),
+shown and written to the event log; lines shown as not read on the review
+screen have any run of six or more digits cut to its last four. The plan
+between review and confirmation stays in memory, as for every CAS.
+
 ### Event visibility
 
 `eventVisibility(db, viewerMemberId)` returns a predicate over logged events.
