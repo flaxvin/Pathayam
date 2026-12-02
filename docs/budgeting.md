@@ -71,9 +71,13 @@ the statement arrives.
 Spending is counted the same way wherever it is reported. The Overview's
 "Spent this month" and the Out line of Reports' "Income and spending" are both
 envelope spending (`envelopeSpendByMonth`): a card purchase counts on the day
-it was made, and paying the card off is a transfer, not counted again. In on
-that report is money arriving in budget accounts, with loans paid in and sale
-proceeds left out, and Net is In less Out.
+it was made, and paying the card off is a transfer, not counted again. A
+refund, to a card or to the bank, is filed to the envelope it came back to and
+nets against that envelope's spending in its month, floored at 0, so ₹50,000
+bought and refunded is nothing spent. In on that report is money arriving in
+budget accounts for no envelope (Ready to Assign), with refunds, loans paid in
+and sale proceeds left out, and Net is In less Out. FIRE and the buffer
+(`envelopeSpendBetween`) net refunds the same way.
 
 ### Funded and unfunded
 

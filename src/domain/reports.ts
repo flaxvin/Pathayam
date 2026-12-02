@@ -338,11 +338,27 @@ export interface TrendPoint {
 }
 
 /**
+ * ENGINE-2 · The part of transaction `t` filed to no envelope: the whole row
+ * when it is unsplit and has no category, otherwise its split lines with none.
+ * A split line is found through idx_splits_tx, and only for a split row.
+ */
+const UNFILED_AMOUNT_SQL = `(CASE WHEN t.is_split = 0
+    THEN CASE WHEN t.category_id IS NULL THEN t.amount ELSE 0 END
+    ELSE MAX(0, COALESCE((SELECT SUM(s.amount) FROM transaction_splits s
+                           WHERE s.transaction_id = t.id AND s.category_id IS NULL), 0)) END)`;
+
+/**
  * F10.1 · Income against expense over time, and the net cash position.
  *
  * ENG-22/23 · Income leaves out money a loan paid in, and a sale's proceeds
  * (src/domain/borrowed.ts).
  * It still reaches Ready to Assign; it is just not earnings.
+ *
+ * ENGINE-2 · Income is money that reached Ready to Assign. An inflow filed to
+ * an envelope is a refund (or a reimbursement): `envelopeSpendByMonth` nets it
+ * against that envelope's spending, so counting it here as well made a ₹5,000
+ * refund into the bank read as ₹5,000 earned. `spending` stays cash leaving
+ * budget accounts, the cashflow measure.
  */
 export function incomeVsExpense(
   db: DB, from: IsoDate, to: IsoDate, budgetId?: string,
@@ -354,8 +370,10 @@ export function incomeVsExpense(
     db,
     `SELECT substr(t.date,1,7) AS month,
             -- ENG-22/23 · Borrowed or returned money is not earned.
+            -- ENGINE-2 · Only the part filed to no envelope is income: money
+            -- filed to one is a refund, netted against that envelope's spending.
             COALESCE(SUM(CASE WHEN t.amount > 0 AND NOT ${notIncomeRowSql("t")}
-                              THEN t.amount ELSE 0 END),0) AS income,
+                              THEN ${UNFILED_AMOUNT_SQL} ELSE 0 END),0) AS income,
             COALESCE(SUM(CASE WHEN t.amount < 0 THEN -t.amount ELSE 0 END),0) AS spending
        FROM transactions t
        JOIN accounts a ON a.id = t.account_id
@@ -417,6 +435,13 @@ export function incomeAndSpending(
  * This is the same definition `averageDailySpend` already uses for R12's
  * buffer; it simply had no monthly form, so the Overview reached for the
  * cashflow number instead.
+ *
+ * ENGINE-2 · Refunds net, per envelope per month, floored at 0 (ENG-6, the
+ * rule envelopeSpendBetween applies for FIRE and the buffer). Counting only
+ * money leaving, ₹50,000 bought on a card and refunded to it read as ₹50,000
+ * spent on Reports and the Overview. The floor keeps a refund of something
+ * bought in an earlier month from eating other envelopes' spending; that
+ * month's figure stays as it was.
  */
 export function envelopeSpendByMonth(
   db: DB, from: IsoDate, to: IsoDate, budgetId?: string, viewerMemberId?: string | null,
@@ -438,12 +463,17 @@ export function envelopeSpendByMonth(
          JOIN accounts a ON a.id = t.account_id
         WHERE t.deleted_at IS NULL AND s.category_id IS NOT NULL
           AND t.date >= ? AND t.date <= ?${seen.sql}
+     ),
+     by_envelope AS (
+       SELECT substr(c.date,1,7) AS month, SUM(-c.amount) AS net
+         FROM categorised c
+         JOIN categories cat ON cat.id = c.category_id
+        WHERE cat.payment_account_id IS NULL
+          ${budgetId ? "AND cat.budget_id = ?" : ""}
+        GROUP BY month, c.category_id
      )
-     SELECT substr(c.date,1,7) AS month, COALESCE(SUM(-c.amount),0) AS spent
-       FROM categorised c
-       JOIN categories cat ON cat.id = c.category_id
-      WHERE c.amount < 0 AND cat.payment_account_id IS NULL
-        ${budgetId ? "AND cat.budget_id = ?" : ""}
+     SELECT month, SUM(net) AS spent
+       FROM by_envelope WHERE net > 0
       GROUP BY month ORDER BY month`,
     from, to, ...seen.params, from, to, ...seen.params, ...(budgetId ? [budgetId] : []),
   ).map((r) => ({ month: r.month, spent: r.spent as Paise }));

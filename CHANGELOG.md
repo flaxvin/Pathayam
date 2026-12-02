@@ -7,6 +7,13 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Refunds are not spending, and not income.** A refund filed to an envelope
+  takes back that envelope's spending in its month (never below nothing), on
+  Reports' "Income and spending" and the Overview's "Spent this month" and
+  runway, as FIRE and the buffer already did. ₹50,000 bought on a card and
+  refunded to it showed ₹50,000 spent; a refund into the bank was counted as
+  income.
+
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
   ledger than they needed: the payments made to each card, the claim raised by
