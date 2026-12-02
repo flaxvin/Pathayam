@@ -7,6 +7,11 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **A quote mark inside a CSV narration no longer swallows rows.** A
+  narration such as `12" PIZZA` opened a quoted field mid-cell, and a later
+  quoted cell such as `"CAFE, KOCHI"` closed it, so every row in between was
+  imported as one long narration without a word. Each row now stays its own.
+
 - **pathayam.app shows a preview when shared.** Every page has a title that
   names it ("Pricing · Pathayam"), a canonical address, and Open Graph and
   Twitter card tags with one preview image, so a link pasted into a chat or
