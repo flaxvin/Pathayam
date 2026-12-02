@@ -17,6 +17,9 @@ public surface: a change that breaks one of them is a major version.
   works out the month's budget once per visit, where the sidebar's review count
   used to work it out a second time: the budget page fell from about 1.0 s to
   0.5 s on the same household, and Add, Reports and Cards by a third.
+  Migration 0078 adds two indexes, so a card EMI instalment and an investment
+  purchase are found from their transaction without reading every one: five
+  years of the spending average fell from 266 ms to 174 ms.
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
