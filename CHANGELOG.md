@@ -7,6 +7,14 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Spending from another member's private account adds up.** When a member
+  pays for the household from their own private account and files it to a
+  household envelope, the budget counted it but Explain, Reports, Query and the
+  Overview's "Spent this month" did not, so Personal read ₹6,010 spent on the
+  budget and ₹2,400 everywhere else. Each now shows one unnamed line per source,
+  such as "₹3,610 spent from another member's private account", with no payee,
+  account or day, so the figures reconcile and the account stays private.
+
 - **No XIRR on a portfolio under a year old.** A portfolio four days old
   showed "XIRR -85.13%" for a dip of 1.5%, because XIRR stretches a few days'
   movement into a year's. Until the money has been in for a year, Portfolio and
