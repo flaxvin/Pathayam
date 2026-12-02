@@ -677,6 +677,12 @@ land in Review like any import: transfers between two accounts you brought acros
 arrive as transfers, splits stay split, and envelopes are matched by name where one
 exists. Only transactions come across. The other app’s budget assignments were
 worked out against its own balances and months, and are never imported.</p>
+<h4>Very long files</h4>
+<p>One import brings in at most 20,000 rows (2,000 on the public demo). A longer
+file is turned away before anything is added, with a message saying so: split it
+by date range, a few months at a time, and import each part. Review then shows the
+imported rows 200 at a time, with links to the previous and next page. Each button
+acts on its own row only.</p>
 <h4>Undoing an import</h4>
 <p>Any import can be reversed in one step from the import log, taking every row it
 created with it, except rows you have edited since, which are left alone and counted.
