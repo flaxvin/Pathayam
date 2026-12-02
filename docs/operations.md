@@ -356,7 +356,7 @@ any case.
 | `FEATURE_API_TOKENS` | on | off | on | on | `/tokens`. A token minted earlier gets 403 everywhere except `/mcp`, and works again when the flag comes back on. |
 | `FEATURE_AI` | on | off | on | on | AI connections: `/mcp`, signing in from an AI app (`/oauth/*`, the `.well-known` metadata), Connect an AI (`/tokens/ai`) and `/export/analysis.json`. Existing connections stop answering. `/export.json` stays. |
 | `FEATURE_FORWARDING` | on | off | off | off | The forwarding address (Settings → Forwarding address) and the receiver's hand-off, `/inbound/email`. A paid add-on on every hosted tier: set it to `true` for a household that bought it. Needs `INBOUND_*` and a receiver ([forwarding.md](forwarding.md)). |
-| `FEATURE_MULTI_CURRENCY` | off | off | off | off | Q18 settled on ₹-only accounts. |
+| `FEATURE_MULTI_CURRENCY` | off | off | off | off | A currency per budget, and accounts in another currency than their budget's ([accounts.md](accounts.md), Accounts in another currency). Off on every preset. Off, the currency pickers, Settings › Currencies, `/budgets/:id/currency` and `/accounts/:id/revalue` go, a non-base currency is refused on every form, and pages and files are as they were. Turning it off after use leaves foreign accounts' frozen figures in the budget untouched. |
 
 A module that is off **disappears**, as F28.2 requires. Its pages answer 404,
 and nothing on any page links to them: the nav, the More page, the command
