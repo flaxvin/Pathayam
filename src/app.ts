@@ -3318,7 +3318,7 @@ export function buildApp(deps: AppDeps): {
       const keepsLonger = cardNumber !== undefined && cardNumber !== null
         && cardNumber.length === 4 && cardNumber === before.last4;
       updateAccount(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), id, {
-        name: requiredField(ctx.body, "name"),
+        name: accountNameField(ctx.body),
         nickname: text("nickname"),
         institution: text("institution"),
         last4: cardNumber === undefined ? undefined : cardNumber?.slice(-4) ?? null,
@@ -3358,8 +3358,19 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /**
+   * UI-10 · An account saved without a name answered '"name" is required.',
+   * the form's field key in quotes. Now it is a sentence.
+   */
+  function accountNameField(body: Record<string, string | string[]>): string {
+    const name = field(body, "name");
+    if (name === undefined || name.trim() === "") throw new Refusal("Give the account a name.");
+    return name;
+  }
+
   router.post("/accounts/new", (ctx) =>
     mutate(ctx, (a) => {
+      accountNameField(ctx.body);
       const openingRaw = field(ctx.body, "opening_balance");
       const openingDateRaw = field(ctx.body, "opening_date");
       /*
@@ -3415,7 +3426,7 @@ export function buildApp(deps: AppDeps): {
       // IMP-18 · A card account takes up to eight trailing digits; any other, four.
       const cardNumber = parseCardNumber(field(ctx.body, "last4"), { card: kind === "credit" }) ?? null;
       const account = createAccount(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
-        name: requiredField(ctx.body, "name"),
+        name: accountNameField(ctx.body),
         kind,
         subtype,
         institution: field(ctx.body, "institution") || null,
