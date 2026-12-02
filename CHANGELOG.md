@@ -7,6 +7,9 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Smaller fixes from the 01-12 review.** An account saved without a name
+  now says "Give the account a name." rather than naming the form field.
+
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
   ledger than they needed: the payments made to each card, the claim raised by
