@@ -29,6 +29,9 @@ for (let seed = 1; seed <= SEEDS; seed++) {
       interestModel: flat ? "flat" : "reducing", annualRatePct: 6 + Math.round(r() * 1000) / 100, tenureMonths: 12 + Math.floor(r() * 200),
       firstInstalmentDate: "2024-02-05", repaymentAccountId: bank, currentOutstanding: principal, disbursementDestination: "third-party",
     } as never);
+    // LOAN-1 · Added on its sanction day, as these figures assume: added today, the
+    // instalments due since would be counted as gone.
+    execute(db, `UPDATE loans SET created_at = ? WHERE id = ?`, `${"2024-01-05"}T10:00:00+05:30`, loan.id);
     let date = "2024-02-05";
     const log: string[] = [];
     for (let i = 0; i < 30; i++) {

@@ -36,7 +36,7 @@ describe("UI-8 · the sole member is the holder of what they create", () => {
         name: "Fictional Gold", subtype: "commodity", value: "50000",
       })).status, 303);
       assert.equal((await app.post("/loans/new", {
-        lender: "Fictional Lender", loan_type: "personal", sanctioned: "100000", sanction_date: "2026-01-01",
+        lender: "Fictional Lender", loan_type: "personal", sanctioned: "100000", sanction_date: "2026-01-01", current_outstanding: "100000",
         interest_model: "reducing", annual_rate: "12", tenure_months: "12", repayment_account_id: bank,
       })).status, 303);
       assert.deepEqual(app.failures, []);
@@ -74,7 +74,7 @@ describe("UI-8 · the sole member is the holder of what they create", () => {
         name: "Fictional Gold", subtype: "commodity", value: "50000",
       })).status, 303);
       assert.equal((await app.post("/loans/new", {
-        lender: "Fictional Lender", loan_type: "personal", sanctioned: "100000", sanction_date: "2026-01-01",
+        lender: "Fictional Lender", loan_type: "personal", sanctioned: "100000", sanction_date: "2026-01-01", current_outstanding: "100000",
         interest_model: "reducing", annual_rate: "12", tenure_months: "12", repayment_account_id: bank,
       })).status, 303);
       const policyId = holder(`SELECT id AS h FROM insurance_policies WHERE insurer = 'Fictional Health'`)!;
