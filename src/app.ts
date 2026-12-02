@@ -8,6 +8,7 @@
  * - an idempotency key on every mutation (R36.1, N20)
  */
 
+import { prettyJsonChunks, batched } from "./core/json-stream.ts";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { DB } from "./db/db.ts";
 import { queryAll, queryOne, execute, newId , transact } from "./db/db.ts";
@@ -10913,7 +10914,12 @@ export function buildApp(deps: AppDeps): {
   router.get("/export.json", (ctx) => {
     const a = auth(ctx);
     return {
-      body: JSON.stringify(exportForMember(db, a.member.id), null, 2),
+      /*
+       * td-12-01 P-D · Written a row at a time, the same bytes as before. As one
+       * pretty-printed string, a 55,000-transaction household's 65 MB export
+       * took the server from about 340 MB to nearly 900 MB.
+       */
+      stream: batched(prettyJsonChunks(exportForMember(db, a.member.id))),
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": `attachment; filename="pathayam-${todayIST()}.json"`,
