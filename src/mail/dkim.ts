@@ -169,15 +169,37 @@ function b64(v: string): Buffer {
   return Buffer.from(v.replace(/[ \t\r\n]/g, ""), "base64");
 }
 
+/**
+ * IMPORT-4 (td 01-12) · The signatures one message may have checked; the rest
+ * are permerror unread (RFC 6376 §6.1 lets a verifier limit them). A bank's
+ * alert carries one or two, a forwarding hop may add one. There was no limit,
+ * and each signature whose key resolves canonicalised and hashed the whole
+ * body again: a 24 MB message with thousands of signatures under the
+ * sender's own domain held the app for over an hour, from anyone with a
+ * forwarding address.
+ */
+export const DKIM_MAX_SIGNATURES = 8;
+
 export async function verifyDkim(raw: Uint8Array, resolve?: TxtResolver, now?: Date): Promise<DkimResult[]> {
   try {
     const { fields, body } = splitMessage(raw);
     const lookup = resolve ?? ((name: string) => dns.resolveTxt(name));
     const at = now ?? new Date();
     const results: DkimResult[] = [];
+    // The body as each canonicalization reads it, worked out once per message.
+    const canon = new Map<Canon, string>();
+    const bodyAs = (mode: Canon): string => {
+      let c = canon.get(mode);
+      if (c === undefined) { c = canonBody(body, mode); canon.set(mode, c); }
+      return c;
+    };
     for (const f of fields) {
       if (f.name.toLowerCase() !== "dkim-signature") continue;
-      results.push(await verifyOne(f, fields, body, lookup, at));
+      if (results.length >= DKIM_MAX_SIGNATURES) {
+        results.push({ domain: "", selector: "", result: "permerror", reason: "too many signatures" });
+        continue;
+      }
+      results.push(await verifyOne(f, fields, bodyAs, lookup, at));
     }
     return results;
   } catch {
@@ -186,7 +208,7 @@ export async function verifyDkim(raw: Uint8Array, resolve?: TxtResolver, now?: D
 }
 
 async function verifyOne(
-  sig: HeaderField, fields: HeaderField[], body: string, resolve: TxtResolver, now: Date,
+  sig: HeaderField, fields: HeaderField[], bodyAs: (mode: Canon) => string, resolve: TxtResolver, now: Date,
 ): Promise<DkimResult> {
   let domain = "";
   let selector = "";
@@ -233,7 +255,7 @@ async function verifyOne(
     const key = await fetchKey(resolve, `${selector}._domainkey.${domain}`, alg);
     if ("error" in key) return res(key.error, key.reason);
 
-    let cbody = canonBody(body, bc);
+    let cbody = bodyAs(bc as Canon);
     let partialBody = false;
     const l = tags.get("l");
     if (l !== undefined) {

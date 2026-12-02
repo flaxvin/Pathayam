@@ -12,7 +12,7 @@
 
 import type { DB } from "../db/db.ts";
 import { householdBudgetId } from "./budgets.ts";
-import { transact, execute, newId } from "../db/db.ts";
+import { transact, execute, newId, queryAll, queryOne } from "../db/db.ts";
 import { appendEvent, type Actor } from "../core/events.ts";
 import { nowIST, todayIST, monthOf, addMonths } from "../core/dates.ts";
 import { rupees, type Paise } from "../core/money.ts";
@@ -126,14 +126,39 @@ export function applyStartingTemplate(
     let categoryCount = 0;
     const thisMonth = monthOf(todayIST());
 
-    for (const template of STARTING_TEMPLATE) {
-      const group = createGroup(db, actor, template.name);
-      groupCount++;
+    /*
+     * td-UI-1 · The template can be sent twice: Back from "Add an account"
+     * shows the form again, and "Start blank" leaves it on offer. Building
+     * it again made a second Fixed, Flexible, Non-monthly and Savings goals
+     * group with every envelope and target in it — two Rent, two Diwali.
+     * A second run now fills in only what is missing: a group of the same
+     * name is reused, and an envelope the household budget already has by
+     * that name (in any group, hidden or not) is left alone.
+     */
+    const budgetId = householdBudgetId(db);
+    const have = new Set(
+      queryAll<{ name: string }>(
+        db, `SELECT name FROM categories WHERE budget_id = ? AND deleted_at IS NULL`, budgetId,
+      ).map((c) => c.name.trim().toLowerCase()),
+    );
 
-      for (const item of template.categories) {
-        if (skip.has(item.name)) continue;
+    for (const template of STARTING_TEMPLATE) {
+      const wanted = template.categories.filter(
+        (item) => !skip.has(item.name) && !have.has(item.name.toLowerCase()),
+      );
+      const existing = queryOne<{ id: string }>(
+        db,
+        `SELECT id FROM category_groups WHERE name = ? AND kind = 'normal' AND budget_id = ?
+          ORDER BY sort LIMIT 1`,
+        template.name, budgetId,
+      );
+      if (wanted.length === 0) continue;
+      const groupId = existing?.id ?? createGroup(db, actor, template.name).id;
+      if (!existing) groupCount++;
+
+      for (const item of wanted) {
         const category = createCategory(db, actor, {
-          groupId: group.id,
+          groupId,
           name: item.name,
           note: item.note,
         });

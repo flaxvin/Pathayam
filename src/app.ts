@@ -3958,6 +3958,14 @@ export function buildApp(deps: AppDeps): {
        * Another member's session answers exactly like one that does not exist.
        */
       const sessionId = requiredField(ctx.body, "session_id");
+      /*
+       * SEC-1 · On the demo every visitor is signed in as the same member, so
+       * "your devices" are everybody else's browsers: listing them published
+       * each visitor's user agent, and Sign out let one visitor end the rest.
+       */
+      if (config.demoMode && sessionId !== a.session.id) {
+        refuseInDemo(config, "Signing other devices out");
+      }
       if (!listSessions(db, a.member.id).some((s) => s.id === sessionId)) {
         throw new NotFound("That session does not exist.");
       }
@@ -3974,7 +3982,9 @@ export function buildApp(deps: AppDeps): {
       .filter((m) => m.removed_at !== null);
     // PLAN-1 · At MAX_MEMBERS, a form to add one more would only be refused.
     const canAddMember = config.limits.maxMembers === null || members.length < config.limits.maxMembers;
-    const sessions = listSessions(db, a.member.id);
+    // SEC-1 · On the demo the member is shared by every visitor: this device only.
+    const sessions = listSessions(db, a.member.id)
+      .filter((s) => !config.demoMode || s.id === a.session.id);
     const overspendModel = householdSettings(db)?.overspend_model ?? "reduce-rta";
     const learning = learningEnabled(db);
 
@@ -8463,17 +8473,25 @@ export function buildApp(deps: AppDeps): {
 
   router.post("/setup", (ctx) =>
     mutate(ctx, (a) => {
+      const monthlyIncome = amountField(field(ctx.body, "monthly_income"), "Monthly income");
+      // td-UI-2 · "-5000" was taken, and every monthly target silently left out.
+      if (monthlyIncome < 0) {
+        throw new HttpError(422, "Monthly income can't be below zero. Enter roughly what lands each month, after tax.");
+      }
       const result = applyStartingTemplate(db, actorFor(a), {
-        monthlyIncome: amountField(field(ctx.body, "monthly_income"), "Monthly income"),
+        monthlyIncome,
         hasEmis: field(ctx.body, "has_emis") === "1",
         hasSchoolFees: field(ctx.body, "has_school_fees") === "1",
         hasDomesticHelp: field(ctx.body, "has_domestic_help") === "1",
       });
       return {
         redirect: "/accounts/new",
-        message:
-          `${result.categories} categories ready. Now add the account your salary ` +
-          `lands in — that's when Ready to Assign becomes a real number.`,
+        // td-UI-1 · A second run adds only what is missing, often nothing.
+        message: result.categories === 0
+          ? "Your starting budget is already in place, so nothing was added. " +
+            "Add the account your salary lands in next."
+          : `${result.categories} categories ready. Now add the account your salary ` +
+            `lands in — that's when Ready to Assign becomes a real number.`,
       };
     }),
   );
@@ -9767,7 +9785,16 @@ export function buildApp(deps: AppDeps): {
       render(
         ctx, "Add a holding",
         renderAddHolding({
-          assetAccounts: listAssetAccounts(db, { viewerMemberId: viewer(ctx) }).map((a) => ({ id: a.id, name: a.name })),
+          /*
+           * td-UI-3 · "Held in" listed every asset by name, so the browser's
+           * default was whichever came first: "EPF" or "Gold coins" before
+           * "Zerodha". A fund saved there turned that asset into one worth its
+           * holdings, and its hand-entered value (₹4,80,000 of gold) left net
+           * worth without a word. Investment accounts come first now.
+           */
+          assetAccounts: listAssetAccounts(db, { viewerMemberId: viewer(ctx) })
+            .sort((x, y) => Number(y.subtype === "investment") - Number(x.subtype === "investment"))
+            .map((a) => ({ id: a.id, name: a.name })),
           budgetAccounts: listAccounts(db, { viewerMemberId: viewer(ctx) })
             .filter((a) => a.kind === "budget")
             .map((a) => ({ id: a.id, name: a.nickname || a.name })),

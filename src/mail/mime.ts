@@ -211,9 +211,27 @@ function decodeTransfer(body: string, cte: string): Uint8Array {
   return Buffer.from(body, "latin1"); // 7bit, 8bit, binary, or unknown
 }
 
+/**
+ * Trailing whitespace on each line is transport padding (RFC 2045 §6.7 rule
+ * 3). IMPORT-3 (td 01-12) · Cut by hand: /[ \t]+(?=\r?\n)/g tries again from
+ * every position of a run of spaces that no line break ends, so a forwarded
+ * quoted-printable body of 200 KB of spaces took 64 s to read, on the thread
+ * that answers every request, before any signature or sender was checked.
+ */
+function withoutLinePadding(s: string): string {
+  const lines = s.split("\n");
+  for (let n = 0; n < lines.length - 1; n++) {
+    const line = lines[n]!;
+    const cr = line.endsWith("\r") ? 1 : 0;
+    let end = line.length - cr;
+    while (end > 0 && (line[end - 1] === " " || line[end - 1] === "\t")) end--;
+    if (end < line.length - cr) lines[n] = line.slice(0, end) + (cr ? "\r" : "");
+  }
+  return lines.join("\n");
+}
+
 function decodeQp(s: string): string {
-  return s
-    .replace(/[ \t]+(?=\r?\n)/g, "") // trailing whitespace is transport padding (RFC 2045 §6.7 rule 3)
+  return withoutLinePadding(s)
     .replace(/=\r?\n/g, "") // soft line breaks
     .replace(/=([0-9A-Fa-f]{2})/g, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
 }
