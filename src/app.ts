@@ -33,6 +33,14 @@ import {
   removeMember, revokeAllSessions,
   type AuthContext,
 } from "./auth/sessions.ts";
+import { securityLog, noSecurityLog } from "./privacy/security-log.ts";
+import {
+  acceptNotice, hasAcceptedNotice, noticeAcceptance, giveConsent, withdrawConsent, liveConsents,
+} from "./privacy/consent.ts";
+import { requestErasure, cancelErasure, pendingErasures, householdErased } from "./privacy/erasure.ts";
+import {
+  renderNoticePage, renderPrivacySettings, renderGmailConsent, renderErased, aiConsentLine,
+} from "./web/pages/privacy-notice.ts";
 import {
   authenticateToken, tokenMayReach, checkTokenRateLimit, tokenRedacts, type ApiToken,
   isAiToken, aiConnectionId,
@@ -492,11 +500,42 @@ export function buildApp(deps: AppDeps): {
   const aiWriteOn = aiEnabled && config.aiWrite !== "off";
   /** MAIL-7 · Hand-offs to /inbound/email being read or processed right now. */
   let inboundInFlight = 0;
+  /*
+   * DPDP · Null on a self-hosted install and the demo, where none of the
+   * notice, consent, erasure or security-log machinery runs (privacy/settings.ts).
+   */
+  const hosted = config.hosted;
+  const seclog = hosted ? securityLog(db, deps.clock) : noSecurityLog;
+  /** Pages a member who has not accepted the notice may still reach: the notice, and the way out. */
+  const NOTICE_EXEMPT = new Set(["/privacy/notice", "/privacy/notice/accept", "/signout", "/privacy", "/terms"]);
+  /** A security-log entry for this request, with the address it came from. */
+  function logSecurity(
+    ctx: RequestContext, kind: Parameters<typeof seclog.record>[0], memberId: string | null, detail: string | null = null,
+  ): void {
+    seclog.record(kind, { memberId, detail, ip: clientIp(ctx, config.trustProxy) });
+  }
 
   // -------------------------------------------------------------------------
   // Middleware
   // -------------------------------------------------------------------------
   const middleware = [
+    /*
+     * DPDP · A household erased at its own request answers every page with a
+     * note saying so, and nothing else: with no members left, the first person
+     * to sign in would otherwise become the household's first member (F1.3).
+     * The stylesheet still loads, and /healthz still answers for the operator.
+     */
+    function erasedHousehold(ctx: RequestContext): Response | void {
+      if (!hosted) return;
+      const path = ctx.url.pathname;
+      if (path === "/healthz" || path.startsWith("/assets/")) return;
+      if (!householdErased(db)) return;
+      return {
+        status: 410,
+        body: page({ title: "Erased", theme: "system", bare: true, path }, renderErased(hosted)),
+        headers: { "Set-Cookie": clearedSessionCookie(config.baseUrl.startsWith("https")) },
+      };
+    },
     function staticAssets(ctx: RequestContext): Response | void {
       const path = ctx.url.pathname;
       /*
@@ -906,6 +945,19 @@ export function buildApp(deps: AppDeps): {
           `You're viewing as ${auth.viewingAs.name} in read-only mode. Enable writes first, or exit.`,
         );
       }
+
+      /*
+       * DPDP · Rule 3: on a hosted instance a member reads and accepts the
+       * privacy notice before anything else, and again when its version
+       * changes. A token is a script or an AI app acting for a member who has
+       * already been through a browser, so it is not asked.
+       */
+      if (hosted && !ctx.locals.token && !NOTICE_EXEMPT.has(path) && !hasAcceptedNotice(db, auth.member.id)) {
+        if (ctx.method === "GET" && !wantsJson(ctx)) {
+          return { redirect: `/privacy/notice?next=${encodeURIComponent(path + ctx.url.search)}` };
+        }
+        throw new HttpError(403, "Please read and accept the privacy notice first, at /privacy/notice.");
+      }
     },
   ];
 
@@ -947,6 +999,13 @@ export function buildApp(deps: AppDeps): {
           reviewCount: a ? reviewCount(db, viewer(ctx), { ai: aiEnabled }) : 0,
           notice: opts.notice ?? noticeFrom(ctx),
           bare: opts.bare,
+          // DPDP · Every member can cancel a household erasure, so every page says it is coming.
+          householdErasureDue: hosted && a
+            ? (() => {
+                const due = pendingErasures(db).find((r) => r.scope === "household")?.due_at;
+                return due ? formatDateTime(due) : null;
+              })()
+            : null,
           features: {
             ...config.features,
             /*
@@ -2031,6 +2090,7 @@ export function buildApp(deps: AppDeps): {
       ipHint: source,
       days: config.sessionDays,
     });
+    logSecurity(ctx, "sign-in", member!.id, "/auth/oidc/callback");
     recordAuthAttempt(db, source, "success", profile.email);
 
     return {
@@ -2104,6 +2164,7 @@ export function buildApp(deps: AppDeps): {
       ipHint: source,
       days: config.sessionDays,
     });
+    logSecurity(ctx, "sign-in", member!.id, "/auth/google/callback");
     recordAuthAttempt(db, source, "success", profile.email);
 
     return {
@@ -2145,6 +2206,7 @@ export function buildApp(deps: AppDeps): {
       ipHint: clientIp(ctx, config.trustProxy),
       days: 1,
     });
+    logSecurity(ctx, "sign-in", member!.id, "/demo/enter");
     return {
       redirect: "/",
       headers: {
@@ -2213,6 +2275,7 @@ export function buildApp(deps: AppDeps): {
       ipHint: source,
       days: config.sessionDays,
     });
+    logSecurity(ctx, "sign-in", member!.id, "/auth/password");
     recordAuthAttempt(db, source, "success", email);
 
     return {
@@ -2303,6 +2366,7 @@ export function buildApp(deps: AppDeps): {
       ipHint: source,
       days: config.sessionDays,
     });
+    logSecurity(ctx, "sign-in", member!.id, "/auth/first-run");
     recordAuthAttempt(db, source, "success", email);
 
     return {
@@ -2429,6 +2493,7 @@ export function buildApp(deps: AppDeps): {
       ipHint: source,
       days: config.sessionDays,
     });
+    logSecurity(ctx, "sign-in", member!.id, "/auth/setup/:token");
     recordAuthAttempt(db, source, "success", member.email);
 
     return {
@@ -2652,6 +2717,7 @@ export function buildApp(deps: AppDeps): {
   router.post("/signout", (ctx) => {
     const a = auth(ctx);
     revokeSession(db, actorFor(a), a.session.id);
+    logSecurity(ctx, "sign-out", a.member.id);
     return {
       redirect: "/signin",
       headers: {
@@ -3966,6 +4032,98 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  // -------------------------------------------------------------------------
+  // DPDP · The privacy notice, consents and erasure, on a hosted instance only
+  // (src/privacy/). A self-hosted install answers these with 404.
+  // -------------------------------------------------------------------------
+
+  function requireHosted(): NonNullable<typeof hosted> {
+    if (!hosted) throw new NotFound();
+    return hosted;
+  }
+  function noticeContext() {
+    return {
+      hosted: requireHosted(),
+      features: config.features,
+      backupRetentionDays: config.limits.backupRetentionDays,
+    };
+  }
+
+  router.get("/privacy/notice", (ctx) => {
+    const a = auth(ctx);
+    return render(ctx, "Your data, in plain words", renderNoticePage({
+      ...noticeContext(),
+      accepted: noticeAcceptance(db, a.member.id),
+      next: safePath(ctx.query.get("next") ?? undefined, "/"),
+    }));
+  });
+
+  router.post("/privacy/notice/accept", (ctx) => {
+    requireHosted();
+    const a = auth(ctx);
+    // Consent is the person's own: a view as somebody else cannot give theirs.
+    if (a.impersonating) throw new HttpError(403, "Only the member themselves can accept the notice.");
+    if (acceptNotice(db, a.member.id)) logSecurity(ctx, "notice-accepted", a.member.id);
+    return { redirect: safePath(field(ctx.body, "next"), "/") };
+  });
+
+  router.get("/settings/privacy", (ctx) => {
+    const a = auth(ctx);
+    const pending = pendingErasures(db);
+    const gmail = getConnection(db, a.member.id);
+    const others = listMembers(db).filter((m) => m.id !== a.member.id);
+    return render(ctx, "Your privacy", renderPrivacySettings({
+      ...noticeContext(),
+      memberName: a.member.name,
+      notice: noticeAcceptance(db, a.member.id),
+      consents: liveConsents(db, a.member.id).reverse(),
+      gmailConnected: gmail ? { email: gmail.email } : null,
+      aiConnections: oauth.listConnections(db, a.member.id)
+        .map((c) => ({ id: c.id, clientName: c.clientName, createdAt: c.createdAt })),
+      aiTokens: listTokens(db, a.member.id)
+        .filter((t) => isAiToken(t) && !t.oauth_grant_id && !t.revoked_at)
+        .map((t) => ({ id: t.id, name: t.name, createdAt: t.created_at })),
+      forwarding: config.features.forwarding && addressRow(db, a.member.id) !== null,
+      mine: pending.find((r) => r.scope === "member" && r.member_id === a.member.id) ?? null,
+      household: pending.find((r) => r.scope === "household") ?? null,
+      departure: others.length > 0 ? describeDeparture(db, a.member.id) : null,
+      onlyMember: others.length === 0,
+      requestedByName: (id) => getMember(db, id)?.name ?? "A member",
+    }));
+  });
+
+  router.post("/settings/privacy/erasure", (ctx) => {
+    requireHosted();
+    refuseInDemo(config, "Erasing data");
+    return mutate(ctx, (a) => {
+      if (a.impersonating) throw new HttpError(403, "Only the member themselves can ask for an erasure.");
+      if (field(ctx.body, "confirm") !== "1") {
+        throw new HttpError(400, "Tick the box to say you understand, then ask again.");
+      }
+      const scope = field(ctx.body, "scope") === "household" ? "household" : "member";
+      const request = requestErasure(db, {
+        scope, requestedBy: a.member.id,
+        resolution: (field(ctx.body, "resolution") as DepartureResolution | undefined) || null,
+      }, { record: (kind, entry) => logSecurity(ctx, kind, entry?.memberId ?? null, entry?.detail ?? null) });
+      return {
+        redirect: "/settings/privacy",
+        message:
+          (scope === "household" ? "The household" : "Your data") +
+          ` will be erased on ${formatDateTime(request.due_at)}. You can cancel it here until then.`,
+      };
+    });
+  });
+
+  router.post("/settings/privacy/erasure/:id/cancel", (ctx) => {
+    requireHosted();
+    return mutate(ctx, (a) => {
+      if (a.impersonating) throw new HttpError(403, "Only a member themselves can cancel an erasure.");
+      cancelErasure(db, ctx.params.id!, a.member.id,
+        { record: (kind, entry) => logSecurity(ctx, kind, entry?.memberId ?? null, entry?.detail ?? null) });
+      return { redirect: "/settings/privacy", message: "Cancelled. Nothing will be erased." };
+    });
+  });
+
   router.get("/settings", (ctx) => {
     const a = auth(ctx);
     const members = listMembers(db);
@@ -3983,6 +4141,15 @@ export function buildApp(deps: AppDeps): {
       "Settings",
       html`
         <h1>Settings</h1>
+
+        ${when(hosted !== null, () => html`
+          <section class="card">
+            <h2>Your privacy</h2>
+            <p>
+              What you have agreed to, how to take it back, and how to have your
+              data erased: <a href="/settings/privacy">Your privacy</a>.
+            </p>
+          </section>`)}
 
         <section class="card">
           <h2>Appearance</h2>
@@ -8819,11 +8986,15 @@ export function buildApp(deps: AppDeps): {
   // AI-5 · Disconnecting from Connect an AI returns there; nothing else is a
   // destination this takes, so it cannot be bent into an open redirect.
   function backToTokens(ctx: RequestContext): string {
-    return field(ctx.body, "back") === "/tokens/ai" ? "/tokens/ai" : "/tokens";
+    const back = field(ctx.body, "back");
+    // DPDP · Withdrawing from Your privacy returns there.
+    if (back === "/settings/privacy" && hosted) return back;
+    return back === "/tokens/ai" ? "/tokens/ai" : "/tokens";
   }
   router.post("/tokens/:id/revoke", (ctx) =>
     mutate(ctx, (a) => {
       revokeToken(db, actorFor(a), ctx.params.id!);
+      aiWithdrawn(ctx, a.member.id, ctx.params.id!);
       return { redirect: backToTokens(ctx), message: "Revoked. Anything using it stops now." };
     }),
   );
@@ -8831,9 +9002,25 @@ export function buildApp(deps: AppDeps): {
   router.post("/tokens/connections/:id/revoke", (ctx) =>
     mutate(ctx, (a) => {
       oauth.revokeConnection(db, actorFor(a), ctx.params.id!);
+      aiWithdrawn(ctx, a.member.id, ctx.params.id!);
       return { redirect: backToTokens(ctx), message: "Disconnected. The app cannot read anything from now on." };
     }),
   );
+
+  /** DPDP · An AI connection's consent, given when it is made and withdrawn when it ends. */
+  function aiGiven(ctx: RequestContext, memberId: string, ref: string, name: string): void {
+    if (!hosted) return;
+    giveConsent(db, memberId, "ai", ref);
+    logSecurity(ctx, "ai-connected", memberId, `${ref} ${name}`);
+  }
+  function aiWithdrawn(ctx: RequestContext, memberId: string, ref: string): void {
+    if (!hosted) return;
+    if (withdrawConsent(db, memberId, "ai", ref) > 0) logSecurity(ctx, "ai-disconnected", memberId, ref);
+  }
+  /** DPDP · What connecting sends where, said on the screen where the member agrees to it. */
+  function withAiConsent(clientName: string | null, content: SafeHtml): SafeHtml {
+    return hosted ? html`${aiConsentLine(clientName)}${content}` : content;
+  }
 
   // -------------------------------------------------------------------------
   // OAUTH · The authorization server AI apps connect through (src/auth/oauth.ts)
@@ -8933,7 +9120,7 @@ export function buildApp(deps: AppDeps): {
     }
     hidden.redirect_uri = redirectUri;
     const registered = oauth.redirectUrisOf(client);
-    const page = render(ctx, `Connect ${client.client_name}`, renderConsent({
+    const page = render(ctx, `Connect ${client.client_name}`, withAiConsent(client.client_name, renderConsent({
       clientName: client.client_name,
       redirectHost: oauth.redirectHost(redirectUri),
       loopbackOnly: registered.every((u) => {
@@ -8943,7 +9130,7 @@ export function buildApp(deps: AppDeps): {
       hidden,
       // AIW · Offered only where AI_WRITE allows it, and never ticked for them.
       writes: aiWriteOn ? { mode: config.aiWrite as "standard" | "full", asked: parsed.ok.asksToWrite } : null,
-    }));
+    })));
     /*
      * The answer is a redirect to the app, and a browser holds a form's
      * redirects to the page's form-action — which is 'self' everywhere else,
@@ -8985,6 +9172,12 @@ export function buildApp(deps: AppDeps): {
         write: aiWriteOn && field(ctx.body, "allow_changes") === "1",
       },
     );
+    if (hosted) {
+      const grant = queryOne<{ id: string }>(
+        db, `SELECT id FROM oauth_grants WHERE member_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, a.member.id,
+      );
+      if (grant) aiGiven(ctx, a.member.id, grant.id, request.client.client_name);
+    }
     return {
       redirect: oauth.clientRedirect(config.baseUrl, request.redirectUri, { code, state: request.state }),
     };
@@ -9095,6 +9288,23 @@ export function buildApp(deps: AppDeps): {
     refuseInDemo(config, "Connecting a mailbox");
     const a = auth(ctx);
     refuseGmailWhileViewingAs(a);
+    // DPDP · On a hosted instance, a purpose-specific consent first.
+    if (hosted) return render(ctx, "Connect Gmail", renderGmailConsent(hosted));
+    return beginGmail(a);
+  });
+
+  router.post("/gmail/connect", (ctx) => {
+    refuseInDemo(config, "Connecting a mailbox");
+    requireHosted();
+    const a = auth(ctx);
+    refuseGmailWhileViewingAs(a);
+    if (field(ctx.body, "agree") !== "1") {
+      throw new HttpError(400, "Tick the box to agree, or choose Not now.");
+    }
+    return beginGmail(a);
+  });
+
+  function beginGmail(a: AuthContext): Response {
     // GMAIL-BYO · The member's own keys, else the household's, else the
     // deployment's (only with FEATURE_GMAIL). None of them is a deployment
     // state, not a fault — the same 503 as /auth/google.
@@ -9112,7 +9322,7 @@ export function buildApp(deps: AppDeps): {
       verifier: start.codeVerifier, memberId: a.member.id, clientId: client.clientId, at: Date.now(),
     });
     return { redirect: start.url };
-  });
+  }
 
   router.get("/gmail/callback", async (ctx) => {
     const a = auth(ctx);
@@ -9143,6 +9353,11 @@ export function buildApp(deps: AppDeps): {
       // Null marks the deployment's own client, as connections before GMAIL-BYO.
       clientId: client.source === "deployment" ? null : client.clientId,
     }, config.secretsKey);
+    // DPDP · The consent given on the way to Google, recorded once the connection exists.
+    if (hosted) {
+      giveConsent(db, a.member.id, "gmail");
+      logSecurity(ctx, "consent-given", a.member.id, "gmail");
+    }
     return { redirect: withNotice("/settings#gmail", "Gmail connected. Fetch when you're ready.") };
   });
 
@@ -9158,7 +9373,13 @@ export function buildApp(deps: AppDeps): {
         if (token) void revokeGmailToken(token, deps.fetchImpl);
       }
       deleteConnection(db, actorFor(a));
-      return { redirect: "/settings#gmail", message: "Disconnected. The stored access was deleted." };
+      if (hosted && withdrawConsent(db, a.member.id, "gmail") > 0) {
+        logSecurity(ctx, "consent-withdrawn", a.member.id, "gmail");
+      }
+      return {
+        redirect: field(ctx.body, "back") === "/settings/privacy" ? "/settings/privacy" : "/settings#gmail",
+        message: "Disconnected. The stored access was deleted.",
+      };
     }),
   );
 
@@ -10885,6 +11106,7 @@ export function buildApp(deps: AppDeps): {
    */
   router.get("/export.json", (ctx) => {
     const a = auth(ctx);
+    logSecurity(ctx, "export", a.member.id, ctx.locals.token ? "/export.json by token" : "/export.json");
     return {
       body: JSON.stringify(exportForMember(db, a.member.id), null, 2),
       headers: {
@@ -10914,6 +11136,7 @@ export function buildApp(deps: AppDeps): {
       }
     }
     const snapshot = aiSnapshot(db, a.member.id, { months }, { features: config.features });
+    logSecurity(ctx, "export", a.member.id, ctx.locals.token ? "/export/analysis.json by token" : "/export/analysis.json");
     // AI-3 · The snapshot tool's answer, downloaded: a connection that asked
     // for masking gets it masked here as over /mcp, or the same token handed
     // the account numbers whole to whoever fetched this instead.
@@ -10930,6 +11153,7 @@ export function buildApp(deps: AppDeps): {
 
   router.get("/export.csv", (ctx) => {
     const a = auth(ctx);
+    logSecurity(ctx, "export", a.member.id, ctx.locals.token ? "/export.csv by token" : "/export.csv");
     return {
       body: exportTransactionsCsvForMember(db, a.member.id),
       headers: {
@@ -11041,7 +11265,7 @@ export function buildApp(deps: AppDeps): {
   }
   router.get("/tokens/ai", (ctx) => {
     const a = auth(ctx);
-    return render(ctx, "Connect an AI", renderConnectAi({ ...connectAiProps(a.member.id), minted: null }));
+    return render(ctx, "Connect an AI", withAiConsent(null, renderConnectAi({ ...connectAiProps(a.member.id), minted: null })));
   });
   router.post("/tokens/ai", (ctx) => {
     refuseInDemo(config, "Connecting an AI");
@@ -11063,6 +11287,7 @@ export function buildApp(deps: AppDeps): {
       expiresInDays: [30, 90, 365].includes(days) ? days : 90,
     });
     execute(db, `UPDATE api_tokens SET for_ai = 1, redact = ? WHERE id = ?`, redact ? 1 : 0, minted.token.id);
+    aiGiven(ctx, a.member.id, minted.token.id, minted.token.name);
     // F30.4 · Rendered, not redirected: a redirect would carry the secret in a URL.
     return render(ctx, "Connect an AI", renderConnectAi({
       ...connectAiProps(a.member.id),
