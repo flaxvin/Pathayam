@@ -3372,4 +3372,21 @@ ALTER TABLE holdings ADD COLUMN sgb_origin TEXT
   CHECK (sgb_origin IS NULL OR sgb_origin IN ('issue', 'exchange'));
 `,
   },
+  {
+    name: "0080-a-provident-fund-can-follow-the-government-rate",
+    sql: `
+--------------------------------------------------------------------------------
+-- RATES-1 · A PPF's rate is reset every quarter and an EPF's every year, but a
+-- deposit's terms carried one rate for its whole life, so changing it re-priced
+-- every past day too. rate_source says where the rate comes from: 'own' is the
+-- one rate_bp for the deposit's whole life, exactly as before (every existing
+-- row); 'government' is a PPF or EPF that earns, month by month, the rate in
+-- src/deposits/government-rates.ts. For those, rate_bp keeps the rate in force
+-- when the terms were saved, for the description only. The CHECK on kind is in
+-- the domain (checkTerms), where the refusal is a sentence.
+--------------------------------------------------------------------------------
+ALTER TABLE deposit_terms ADD COLUMN rate_source TEXT NOT NULL DEFAULT 'own'
+  CHECK (rate_source IN ('own', 'government'));
+`,
+  },
 ];

@@ -199,3 +199,34 @@ describe("DEPOSITS · maturities, and privacy", () => {
     );
   });
 });
+
+describe("RATES-1 · a PPF following the government's rate", () => {
+  test("saved and undone with its rate source; existing own-rate terms read as 'own'", () => {
+    const db = freshHousehold();
+    const ppf = createAccount(db, ravi, {
+      name: "Fictional PPF", kind: "tracking", subtype: "asset",
+      openingDate: "2024-04-01", openingBalance: rupees(1_50_000),
+    }).id;
+    setDepositTerms(db, ravi, ppf, {
+      kind: "ppf", principal: rupees(1_50_000), rateBp: 710, startDate: "2024-04-01",
+    }, "2024-04-01");
+    assert.equal(getDepositTerms(db, ppf)!.rateSource, "own");
+    assert.equal(computedDepositValue(db, ppf, "2025-03-31")!.rateNotes.length, 0);
+
+    setDepositTerms(db, ravi, ppf, {
+      kind: "ppf", principal: rupees(1_50_000), rateBp: 710, startDate: "2024-04-01", rateSource: "government",
+    }, "2024-04-02");
+    const c = computedDepositValue(db, ppf, "2025-03-31")!;
+    assert.equal(c.terms.rateSource, "government");
+    assert.equal(c.value, 1_60_650_00);
+    assert.deepEqual(c.rateNotes, []);
+    // Two years on, beyond the table: the months are named as assumed.
+    const later = computedDepositValue(db, ppf, "2027-03-31")!;
+    assert.ok(later.rateNotes.some((n) => /January 2027 to March 2027: no published rate/.test(n)), later.rateNotes.join("|"));
+
+    const changed = queryEvents(db, { entity: "deposit-terms", entityId: ppf })
+      .find((e) => (e.after as { rate_source?: string } | null)?.rate_source === "government")!;
+    undoEvent(db, changed.id, ravi, { today: "2024-04-02" });
+    assert.equal(getDepositTerms(db, ppf)!.rateSource, "own", "undo puts the own-rate terms back");
+  });
+});

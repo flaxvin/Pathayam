@@ -19,6 +19,7 @@ import type { HoldingView, AssetEvent } from "../../domain/assets.ts";
 import { ASSET_LABELS, ASSET_SUBTYPES, sgbKind, type AssetSubtype } from "../../domain/assets.ts";
 import { SUBTYPE_LABELS, REVALUABLE_SUBTYPES } from "../../domain/accounts.ts";
 import { donutChart, lineChart, seriesColor, waterfall } from "../charts.ts";
+import { digitalGoldNote, isDigitalGold } from "./safegold.ts";
 import type {
   NetWorthStatement, NetWorthChange, NetWorthGroup, Snapshot,
 } from "../../domain/networth.ts";
@@ -782,6 +783,8 @@ export function renderHoldingDetail(opts: {
                  <a href="/portfolio/${v.holding.id}/price">Enter one</a>`}
       </p>
 
+      ${when(isDigitalGold(v.instrument), () => digitalGoldNote())}
+
       ${when(opts.isinChange, () => html`
         <!-- PRICES-3 · Priced by symbol after an ISIN change, a split would show as a crash. -->
         <p class="notice notice-warning">
@@ -1488,6 +1491,20 @@ export function renderAddHolding(opts: {
                 With either, a share or ETF bought in rupees is priced each evening
                 from NSE's and BSE's published closing prices. No key or account is
                 needed, and nothing about your holding is sent.
+              </p>
+              <!--
+                RATES-3 · A gold ETF is an ETF here and is priced like one; set its
+                class to gold on the holding. An Electronic Gold Receipt trades in
+                NSE's separate EGR segment (from 04-05-2026, circular NSE/EGR/73891),
+                whose closing prices are in a file of their own, not the
+                capital-market file read above; that file's address and layout are
+                not verified, so an EGR is priced by hand for now.
+              -->
+              <p class="field-hint" data-egr-hint>
+                A gold ETF: choose ETF and give its ISIN, then set its class to gold.
+                An Electronic Gold Receipt (EGR): choose Commodity, which counts as
+                gold, and enter its price by hand. EGR prices are published in a
+                separate exchange file that is not read yet.
               </p>
               <div class="field">
                 <label class="row">
