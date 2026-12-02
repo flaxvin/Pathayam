@@ -38,6 +38,8 @@ import { appendEvent, registerUndoHandler, type Actor } from "../core/events.ts"
 import { nowIST, todayIST, formatDate, daysBetween, type IsoDate } from "../core/dates.ts";
 import { formatPaise, type Paise } from "../core/money.ts";
 import { getAccount } from "./accounts.ts";
+import { isForeignAccount } from "./fx.ts";
+import { formatIn } from "../core/currency.ts";
 import { createTransaction, getTransaction, UndoRefused } from "./transactions.ts";
 
 export interface Checkpoint {
@@ -104,11 +106,16 @@ export function clearedBalanceAsOf(db: DB, accountId: string, asOf: IsoDate): Pa
   const account = getAccount(db, accountId);
   if (!account) throw new Refusal("That account does not exist.");
 
-  const opening = account.opening_date <= asOf ? account.opening_balance : 0;
+  /*
+   * FX · Reconciled against the bank, so in the bank's currency: a foreign
+   * account's own figures (native_amount, which is NULL on every other row).
+   */
+  const opening = account.opening_date <= asOf
+    ? (account.opening_balance_native ?? account.opening_balance) : 0;
   const sum =
     queryOne<{ total: number }>(
       db,
-      `SELECT COALESCE(SUM(amount), 0) AS total FROM transactions
+      `SELECT COALESCE(SUM(COALESCE(native_amount, amount)), 0) AS total FROM transactions
         WHERE account_id = ? AND deleted_at IS NULL AND cleared = 1 AND date <= ?`,
       accountId, asOf,
     )?.total ?? 0;
@@ -131,7 +138,7 @@ export function previewReconciliation(
       id: string; date: string; amount: number; payee: string | null; memo: string | null;
     }>(
       db,
-      `SELECT t.id, t.date, t.amount, p.name AS payee, t.memo
+      `SELECT t.id, t.date, COALESCE(t.native_amount, t.amount) AS amount, p.name AS payee, t.memo
          FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id
         WHERE t.account_id = ? AND t.deleted_at IS NULL AND t.cleared = 0 AND t.date <= ?
         ORDER BY t.date DESC`,
@@ -175,11 +182,13 @@ export function reconcile(db: DB, actor: Actor, input: ReconcileInput): Reconcil
       appendEvent(db, actor, {
         entity: "transaction", entityId: id, action: "clear",
         before: { cleared: 0 }, after: { cleared: 1 },
-        summary: `Marked ${formatPaise(Math.abs(t.amount))} as cleared while reconciling`,
+        summary: `Marked ${(t.native_amount != null ? formatIn(Math.abs(t.native_amount), account.currency) : formatPaise(Math.abs(t.amount)))} as cleared while reconciling`,
       });
     }
 
     const preview = previewReconciliation(db, input.accountId, input.bankBalance, input.asOf);
+    // FX · A foreign account is reconciled in its own currency, and says so.
+    const money = (v: Paise) => isForeignAccount(db, account) ? formatIn(v, account.currency) : formatPaise(v);
 
     if (!preview.balances && !input.allowAdjustment) {
       return { status: "needs-decision", preview };
@@ -224,8 +233,8 @@ export function reconcile(db: DB, actor: Actor, input: ReconcileInput): Reconcil
     appendEvent(db, actor, {
       entity: "reconciliation", entityId: id, action: "create", after: checkpoint,
       summary:
-        `Reconciled ${account.name} to ${formatPaise(input.bankBalance)} as of ${formatDate(input.asOf)}` +
-        (adjustment !== 0 ? ` with a ${formatPaise(adjustment)} adjustment` : ""),
+        `Reconciled ${account.name} to ${money(input.bankBalance)} as of ${formatDate(input.asOf)}` +
+        (adjustment !== 0 ? ` with a ${money(adjustment)} adjustment` : ""),
     });
 
     return { status: "reconciled", checkpoint, adjustment };

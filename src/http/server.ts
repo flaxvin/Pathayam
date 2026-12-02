@@ -179,7 +179,14 @@ export function createRequestListener(options: ServerOptions): (req: IncomingMes
           throw new NotFound();
         }
         ctx.params = match.params;
-        response = (await match.handler(ctx)) ?? { status: 204 };
+        /*
+         * FX · Middleware may ask for the handler to run inside a context — the
+         * currency a budget screen's figures are written in — and everything the
+         * handler awaits then sees it.
+         */
+        const around = ctx.locals.around as (<T>(run: () => T) => T) | undefined;
+        const run = () => match.handler(ctx);
+        response = (await (around ? around(run) : run())) ?? { status: 204 };
       }
 
       await send(ctx, response);

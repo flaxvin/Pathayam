@@ -120,6 +120,25 @@ public surface: a change that breaks one of them is a major version.
   for merging; **Merge…** opens a page with the one list instead. With 158
   envelopes the page was 2 MB, and is now about 630 KB.
 
+- **Accounts and budgets in other currencies (off unless switched on).** With
+  `FEATURE_MULTI_CURRENCY` on, each budget has a currency, picked when it is
+  opened, and an account can be in a different one from its budget: a dollar
+  salary account in a rupee budget, say. Each of its transactions keeps the
+  bank's figure, the rate on its date and the budget's figure, and the budget's
+  figure never moves afterwards. The account shows the bank's balance with the
+  budget's beside it and is reconciled in its own currency. **Revalue** brings
+  an exchange-rate gain or loss into Ready to Assign when you choose; until then
+  net worth shows it on a line of its own. Transfers between currencies take
+  both amounts. Statements are imported in the account's currency, and the AI
+  tools, analysis.json and the CSV download say which currency each figure is
+  in. Yen are whole and the Gulf dinars have three decimals. With the module
+  off, nothing you see changes. Migrations 0079 and 0080.
+
+- **Exchange rates every morning.** Rates for every currency in use are fetched
+  at 04:00 IST, one request at a time with retries, and caught up a minute after
+  start if the server was off at four. Foreign holdings get them whether or not
+  multi-currency is on; a household with nothing foreign makes no request.
+
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
   ledger than they needed: the payments made to each card, the claim raised by

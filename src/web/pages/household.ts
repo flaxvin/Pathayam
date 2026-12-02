@@ -21,6 +21,8 @@ export function renderHousehold(
   canOpenOwn: boolean,
   /** The viewer's own commitment envelope, when they keep a separate budget. */
   mine?: { categoryId: string; target: number | null; available: number },
+  /** FX · The currency picker for the new budget, with multi-currency on. */
+  currencyPicker?: SafeHtml,
 ): SafeHtml {
   if (!view.separateBudgets) {
     return html`
@@ -39,6 +41,7 @@ export function renderHousehold(
         </p>
         ${when(canOpenOwn, () => html`
           <form method="post" action="/budgets/personal">
+            ${currencyPicker ?? ""}
             <button class="button-primary" type="submit">Open my own budget</button>
           </form>
         `)}
