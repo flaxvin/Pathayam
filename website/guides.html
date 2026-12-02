@@ -1499,6 +1499,11 @@ ticker you would search for on NSE, such as <code>RELIANCE</code> or
     when the day’s fund NAVs and both exchanges’ files are out. <em>Refresh prices</em>
     fetches at most once every five minutes; on the demo it fetches nothing and shows
     what the midnight run fetched.</li>
+  <li><strong>Exchange rates at four.</strong> Rates for every currency you hold
+    something in are fetched once a day at 04:00 IST, from the European Central
+    Bank’s daily reference rates. If your server was off at four, it fetches them
+    a minute after it starts. A rate that could not be fetched keeps its last value,
+    with its date.</li>
 </ul>
 <div class="note"><b>Foreign shares are different.</b> The exchanges’ files cover
 Indian listings only, so a share bought in dollars still needs an Alpha Vantage key
