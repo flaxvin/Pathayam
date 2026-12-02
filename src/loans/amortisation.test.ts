@@ -374,3 +374,21 @@ describe("R17 · a schedule you can check with a pencil", () => {
     assert.equal(broken, 0, "every row reconciles");
   });
 });
+
+/*
+ * td-2026-12-01 UI-5 · On a 0% loan (a no-cost EMI) both choices save ₹0, and
+ * the verdict said "Reducing the EMI saves ₹0 more here, which is unusual —
+ * check the figures before committing."
+ */
+describe("td-UI-5 · a prepayment on a 0% loan", () => {
+  test("says both save the same, not that reducing the EMI wins", () => {
+    const c = comparePrepayment({
+      principal: rupees(40_00_000), annualRatePct: 0, months: 240,
+      prepayment: rupees(1_00_000), atMonth: 12,
+    });
+    assert.equal(c.tenureAdvantage, 0);
+    assert.doesNotMatch(c.recommendation, /unusual/);
+    assert.match(c.recommendation, /Both save the same/);
+    assert.match(c.recommendation, /6 instalments early/);
+  });
+});

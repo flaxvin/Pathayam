@@ -76,6 +76,30 @@ test("weekly 25-11 · a body of blank lines, a spaced header name or a spaced ta
   assert.ok(Date.now() - started < 2_000, `verify: ${Date.now() - started} ms`);
 });
 
+/*
+ * IMPORT-4 (td 01-12) · No limit on signatures, and each whose key resolved
+ * canonicalised and hashed the whole body again (~23 ms per MB each): 20
+ * signatures over 20 MB took 9 s, thousands over 24 MB over an hour.
+ */
+test("td 01-12 · thousands of signatures over a large body are not each checked", async () => {
+  const junkKey = rsaOther; // any resolvable key that is not the bank's
+  const dnsBoth = resolver({
+    "s1._domainkey.bank.example": keyRecord(rsa.publicKey),
+    "j._domainkey.junk.example": keyRecord(junkKey.publicKey),
+  });
+  const junk = "DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=junk.example; s=j; h=from; bh=AAAA; b=AAAA\r\n";
+  const big = ("x ".repeat(38) + "\r\n").repeat(30_000); // ~2.3 MB
+  const started = Date.now();
+  const r = await verifyDkim(bytes(junk.repeat(2_000) + "From: a@junk.example\r\n\r\n" + big), dnsBoth);
+  assert.ok(Date.now() - started < 3_000, `${Date.now() - started} ms`);
+  assert.equal(r.length, 2_000);
+  assert.equal(r.filter((x) => x.reason === "too many signatures").length, 2_000 - 8);
+  // A bank's signature below a few others is still checked, and passes.
+  const fine = await verifyDkim(bytes(junk.repeat(7) + signed()), dnsBoth);
+  assert.equal(fine.length, 8);
+  assert.ok(alignedPass(fine, "alerts@bank.example"));
+});
+
 test("canonicalisation matches RFC 6376 §3.4.6 example", () => {
   const { fields, body } = splitMessage("A: X\r\nB : Y\t\r\n\tZ  \r\n\r\n C \r\nD \t E\r\n\r\n\r\n");
   assert.equal(fields.map((f) => canonHeader(f, "relaxed")).join(""), "a:X\r\nb:Y Z\r\n");
