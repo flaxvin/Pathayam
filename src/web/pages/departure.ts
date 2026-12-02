@@ -97,13 +97,13 @@ export function renderDeparture(departure: Departure, month: MonthKey): SafeHtml
   `;
 }
 
-const LABELS: Record<string, string> = {
+export const LABELS: Record<string, string> = {
   release: "Give it back to them",
   "family-loan": "Record it as money owed",
   "call-it-even": "Call it even",
 };
 
-const EXPLAINS: Record<string, (who: string, amount: string) => string> = {
+export const EXPLAINS: Record<string, (who: string, amount: string) => string> = {
   release: (who, amount) =>
     `${amount} returns to ${who}'s own Ready to Assign, and the household's claim ` +
     `falls by the same amount. Nothing was spent, so nothing is owed either way.`,

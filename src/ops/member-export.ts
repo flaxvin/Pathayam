@@ -56,6 +56,8 @@ const PER_MEMBER: Record<string, string> = {
   ais_lines: "member_id",
   digest_mutes: "member_id",
   review_dismissals: "member_id",
+  // DPDP · Their own consents, not another member's.
+  privacy_consents: "member_id",
 };
 
 export function exportForMember(db: DB, memberId: string): Record<string, unknown> {

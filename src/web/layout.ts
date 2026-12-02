@@ -41,6 +41,11 @@ export interface NavItem {
 
 export interface LayoutOptions {
   title: string;
+  /**
+   * DPDP · When the whole household is due to be erased, as DD-MM-YYYY HH:MM.
+   * Every member sees it on every page, because any of them can cancel it.
+   */
+  householdErasureDue?: string | null;
   /** The member's stored preference (R39.2). */
   theme: Theme;
   memberName?: string | null;
@@ -110,6 +115,7 @@ export function page(options: LayoutOptions, content: SafeHtml): string {
     title, theme, path = "/", impersonating, devMode, demoMode, notice, bare,
     reviewCount = 0, memberName, memberId, features = { ...PLAN_PRESETS.selfhost.features },
     budgets = [], currentBudgetId = null, print = null, householdName = null,
+    householdErasureDue = null,
   } = options;
 
   // "system" leaves the attribute off entirely so the CSS `prefers-color-scheme`
@@ -142,6 +148,7 @@ export function page(options: LayoutOptions, content: SafeHtml): string {
 <body data-features="${bare ? "" : enabledFeatureNames(features).join(" ")}"${memberId && !bare ? ` data-member="${escape(memberId)}"` : ""}>
 <a class="skip-link" href="#main">Skip to content</a>
 ${String(renderBanners(impersonating, devMode, demoMode, path))}
+${householdErasureDue ? String(html`<div class="banner banner-maintenance" role="alert"><span>This household is due to be erased on ${householdErasureDue}. <a href="/settings/privacy#household-erasure">See or cancel it</a></span></div>`) : ""}
 ${bare ? "" : String(renderHeader(theme, memberName, budgets, currentBudgetId, path))}
 ${bare
     ? `<main id="main">${String(renderNotice(notice))}${content}</main>`

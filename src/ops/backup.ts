@@ -102,6 +102,9 @@ export const COUNTED_TABLES = [
   "insurance_policies",
   // DEPOSITS · A deposit's terms; its value is computed from them.
   "deposit_terms",
+  // DPDP · What each member agreed to on a hosted instance, and when. The
+  // record that the processing was consented to, so it travels and restores.
+  "privacy_consents",
 ];
 
 /**
@@ -141,6 +144,11 @@ export const EPHEMERAL = [
   // between a backup and its verification — counting it would raise a false
   // failure, and exporting it would ship a cache.
   "month_rollups", "month_rollup_state",
+  // DPDP · The operator's security log and the erasure requests. Operational,
+  // not household data, and both change between a backup and its check. An
+  // export must not carry client addresses; restore.ts carries both across
+  // from the database it replaces, so a restore never forgets an erasure.
+  "security_log", "erasure_requests",
 ];
 
 export function controlTotals(db: DB | DatabaseSync): ControlTotals {

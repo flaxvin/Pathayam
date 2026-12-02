@@ -29,6 +29,7 @@ import { DatabaseSync } from "node:sqlite";
 import { loadConfig } from "./config.ts";
 import { openDatabase } from "./db/db.ts";
 import { listBackups, controlTotals } from "./ops/backup.ts";
+import { reapplyErasures } from "./privacy/erasure.ts";
 import { formatPaise } from "./core/money.ts";
 
 const SIDECARS = ["-wal", "-shm"];
@@ -102,6 +103,7 @@ function main(): void {
    * .replaced file stands on its own. If that open fails, nothing is lost — the
    * journal is still beside it — and the message says so.
    */
+  let replaced: string | null = null;
   if (existsSync(live)) {
     const kept = `${live}.replaced-${new Date().toISOString().replace(/[:.]/g, "-")}`;
     renameSync(live, kept);
@@ -120,6 +122,7 @@ function main(): void {
       );
     }
     console.log(`  kept the current database as ${kept.split("/").pop()}`);
+    replaced = kept;
   }
   // The whole point: a stale journal against a fresh database reads as corruption.
   // Any sidecar still here has no main file to belong to (the database was
@@ -132,6 +135,15 @@ function main(): void {
   // Read it back rather than trusting the copy. R40.2's whole argument is that
   // a backup nobody has opened is a hope, not a backup.
   const db = openDatabase({ path: live, verbose: false });
+  /*
+   * DPDP · A backup from before somebody was erased must not bring them back.
+   * Every erasure request, and the security log, come across from the
+   * database just replaced, and each completed erasure runs again.
+   */
+  if (replaced) {
+    const { carried, reapplied } = reapplyErasures(db, replaced);
+    if (carried > 0) console.log(`  carried ${carried} erasure request(s) across; ran ${reapplied} again`);
+  }
   const totals = controlTotals(db);
   db.close();
 
