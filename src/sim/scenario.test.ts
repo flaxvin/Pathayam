@@ -274,6 +274,8 @@ describe("top-down · nothing in the domain went unexercised", () => {
       "turns on, and the simulated household keeps everything in rupees; changing it " +
       "would change the demo household's figures. budget-currency.test.ts and " +
       "foreign-account.test.ts drive it.",
+    setAccountCurrency: "The simulated household keeps every account in rupees from the start. " +
+      "web/account-currency.test.ts changes an empty account's currency and is refused once it holds anything.",
     revalueAccount: "Only an account in another currency than its budget has an " +
       "exchange-rate difference, and the simulated household keeps every budget " +
       "account in rupees. foreign-account.test.ts and foreign-account-routes.test.ts drive it.",
