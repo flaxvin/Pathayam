@@ -295,7 +295,10 @@ a mistyped statement is undone from Activity.
 ## Accounts in another currency
 
 With `FEATURE_MULTI_CURRENCY` on, an account has its own currency, picked when
-it is created and fixed after that. It defaults to its budget's. When the two
+it is created. It defaults to its budget's. The account's page lets you change
+it while the account is empty: no opening balance, and no transactions (deleted
+ones included), schedules, statements, reconciliations, valuations or imported
+rows. Once anything is in it the currency is fixed, and the page says why. When the two
 differ the account is **foreign** to its budget, and three figures travel with
 each of its transactions:
 
