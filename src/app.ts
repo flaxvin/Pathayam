@@ -3680,7 +3680,20 @@ export function buildApp(deps: AppDeps): {
       let opening = openingRaw?.trim() ? amountIn(openingRaw, currency, "Current balance") : 0;
       // DEPOSITS · Terms are optional, and read before anything is created so
       // terms that cannot be priced leave no account behind.
-      const terms = DEPOSIT_SUBTYPES.has(subtype) && kind === "tracking" ? depositTermsField(ctx.body) : null;
+      const takesTerms = DEPOSIT_SUBTYPES.has(subtype) && kind === "tracking";
+      /*
+       * UI-1 (td 03-12) · The form offers terms under every kind of account,
+       * and terms sent with one that cannot hold them were dropped without a
+       * word: a PPF added as a tracking "Savings account" with its kind and
+       * rate filled in came out as a plain balance that never earns.
+       */
+      if (!takesTerms && config.features.deposits && field(ctx.body, "deposit_kind")?.trim()) {
+        throw new Refusal(
+          "Deposit terms go on a Fixed deposit, Recurring deposit or Other asset account. " +
+          "For a PPF or EPF choose Other asset (under tracking), or leave the terms empty.",
+        );
+      }
+      const terms = takesTerms ? depositTermsField(ctx.body) : null;
       const openingDate = dateField(openingDateRaw, "Opening date");
       /*
        * UI-6 · A PPF, EPF or other deposit already running is usually entered

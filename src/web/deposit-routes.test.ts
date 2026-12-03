@@ -132,6 +132,32 @@ describe("DEPOSITS · routes", () => {
     }
   });
 
+  test("UI-1 (td 03-12) · terms sent with an account that cannot hold them are refused, not dropped", async () => {
+    // A PPF added as a tracking "Savings account", kind and rate filled in,
+    // was saved as a plain balance with no terms and no word about it.
+    const db = freshHousehold();
+    const app = await startTestApp(db, { memberId: RAVI });
+    try {
+      for (const subtype of ["tracking:savings", "budget:savings"]) {
+        const r = await app.post("/accounts/new", {
+          name: `Fictional Lost PPF ${subtype}`, subtype, opening_balance: "3,20,000", opening_date: "",
+          deposit_kind: "ppf", deposit_principal: "", deposit_rate: "7.1",
+          deposit_start_date: "2018-04-01", deposit_maturity_date: "",
+        });
+        assert.equal(r.status, 422, subtype);
+        assert.match(await r.text(), /Other asset/);
+        assert.equal(queryOne(db, `SELECT 1 FROM accounts WHERE name = ?`, `Fictional Lost PPF ${subtype}`), null);
+      }
+      // No kind chosen: the terms block left alone is no reason to refuse.
+      const plain = await app.post("/accounts/new", {
+        name: "Fictional Plain Savings", subtype: "tracking:savings", opening_balance: "1000", deposit_kind: "",
+      });
+      assert.equal(plain.status, 303);
+    } finally {
+      await app.close();
+    }
+  });
+
   test("UI-6 · a PPF given a current balance and no principal is worth that balance from the as-of date", async () => {
     // The weekly UI pass (P1): PPF, 7.1%, started 01-04-2020, current balance
     // ₹2,00,000, principal left blank. It was valued at ₹0, and dropped out of
