@@ -71,13 +71,15 @@ the statement arrives.
 Spending is counted the same way wherever it is reported. The Overview's
 "Spent this month" and the Out line of Reports' "Income and spending" are both
 envelope spending (`envelopeSpendByMonth`): a card purchase counts on the day
-it was made, and paying the card off is a transfer, not counted again. Units
-bought through the portfolio are saving, not spending: a SIP filed to an
-"Investments" envelope still leaves the envelope, but it is left out of Out,
-of "Spent this month" and the runway, and of the month close, as it always has
-been for FIRE and the buffer. In on that report is money arriving in budget
-accounts, with loans paid in and sale proceeds left out, and Net is In less
-Out.
+it was made, and paying the card off is a transfer, not counted again. A
+refund, to a card or to the bank, is filed to the envelope it came back to and
+nets against that envelope's spending in its month, floored at 0, so ₹50,000
+bought and refunded is nothing spent. In on that report is money arriving in
+budget accounts for no envelope (Ready to Assign), with refunds, loans paid in
+and sale proceeds left out, and Net is In less Out. FIRE and the buffer
+(`envelopeSpendBetween`) net refunds the same way. A purchase recorded through
+the portfolio (a transaction named on a lot) is saving, not spending, on every
+one of these, even when it is filed to an envelope.
 
 ### Funded and unfunded
 
@@ -150,6 +152,13 @@ transaction belongs to it through the account it moved on or the envelope it was
 filed to, as in the reports. The page is read as the member looking at it, so
 another member's private envelope never appears under "Where it went", and "Is
 next month funded?" is this budget's Ready to Assign alone.
+
+"Came in" and "spent" are counted as on Reports and the Overview
+(`spendingAndIncome`): came in is money arriving in a budget account for no
+envelope, less loans paid in and sale proceeds; a refund, to a card or the
+bank, nets against its envelope's spending, floored at 0, and is never income.
+Money that left filed to no envelope is still counted as spent; a purchase
+recorded through the portfolio is not spent.
 
 ## Commitments between budgets
 

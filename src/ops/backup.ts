@@ -215,14 +215,24 @@ export function createBackup(db: DB, backupDir: string, now = new Date()): Backu
   };
 }
 
+/**
+ * OPS-1 · The names createBackup writes (`budget-<IST stamp>.sqlite`). Only
+ * these are backups. Every other *.sqlite was counted once, so a BACKUP_DIR
+ * set to the data folder made the live database the newest "backup": "Back up
+ * now" was refused for good, pruning could delete it, and `restore --latest`
+ * renamed it away and then had nothing to copy. config.ts refuses that layout
+ * at startup; this keeps any other stray file out as well.
+ */
+export const BACKUP_FILE = /^budget-.+\.sqlite$/;
+
 export function listBackups(backupDir: string): { path: string; bytes: number; mtime: Date }[] {
   try {
     return readdirSync(backupDir)
-      .filter((f) => f.endsWith(".sqlite"))
-      .map((f) => {
+      .filter((f) => BACKUP_FILE.test(f))
+      .flatMap((f) => {
         const path = join(backupDir, f);
         const stat = statSync(path);
-        return { path, bytes: stat.size, mtime: stat.mtime };
+        return stat.isFile() ? [{ path, bytes: stat.size, mtime: stat.mtime }] : [];
       })
       .sort((a, b) => b.mtime.getTime() - a.mtime.getTime());
   } catch {

@@ -6,6 +6,11 @@
  * the projection runs the whole tenure from today on today's balance. Nothing
  * on the form or the loan page said so. Found in the fresh-eyes browser pass
  * (row 7). The figures stay as they are; the pages say what they assume.
+ *
+ * LOAN-1 (weekly 02-12 UI-3) · Now the schedule runs from the first
+ * instalment: those due before the loan was added are counted as gone, and
+ * the note says that instead. A moratorium loan, whose schedule is its own,
+ * still runs the full tenure from today, and says so.
  */
 
 import { test } from "node:test";
@@ -35,16 +40,26 @@ function loanPage(sanctionDate: IsoDate, extra: Partial<CreateLoanInput> = {}): 
   }));
 }
 
-const NOTE = /assume its full 240-month tenure starts now/;
+const NOTE = /instalments due before you added it are counted as gone/;
+const FULL_TENURE = /assume its full 240-month tenure starts now/;
 
-test("a loan sanctioned well before it was added says its figures assume the full tenure from now", () => {
+test("a loan sanctioned well before it was added says the instalments already due are gone", () => {
   const page = loanPage("2024-04-15");
   assert.match(page, NOTE);
+  // No first instalment date: taken as a month after the sanction.
+  assert.match(page, /first instalment was due on 15-05-2024/);
+  assert.doesNotMatch(page, FULL_TENURE);
+});
+
+test("a moratorium loan sanctioned well before it was added still says it runs the full tenure from now", () => {
+  const page = loanPage("2024-04-15", { interestModel: "moratorium-serviced", moratoriumMonths: 6 });
+  assert.match(page, FULL_TENURE);
   assert.match(page, /sanctioned on 15-04-2024/);
 });
 
 test("a loan added within a month of its sanction says nothing of the kind", () => {
   assert.doesNotMatch(loanPage(todayIST()), NOTE);
+  assert.doesNotMatch(loanPage(todayIST()), FULL_TENURE);
   /*
    * ENG-20 · A month back from the 29th-31st can clamp to a shorter month's
    * last day: from 31 March that is 28 February, and 28 February plus a month
@@ -55,19 +70,15 @@ test("a loan added within a month of its sanction says nothing of the kind", () 
   const monthAgo = shiftMonths(today, -1);
   const back = monthAgo.slice(8) === today.slice(8) ? monthAgo : addDays(today, -28);
   assert.doesNotMatch(loanPage(back as IsoDate), NOTE, "a month is not more than a month");
+  assert.doesNotMatch(loanPage(back as IsoDate), FULL_TENURE, "a month is not more than a month");
 });
 
-test("the form says, beside the part-way fields, what a loan that started earlier is worked out on", () => {
+test("the form says, beside the part-way fields, when what is owed today is needed", () => {
   const form = flat(renderNewLoanForm({ members: [], accounts: [] }));
   assert.match(form, /Started before today\?/);
-  assert.match(form, /over the whole tenure, as if the loan began now/);
+  assert.match(form, /Needed if the first instalment is already past/);
 });
 
-/*
- * The first instalment date dates the schedule's rows and History known from
- * labels the lifetime figures; neither shortens the tenure or moves the EMI, so
- * filling them in does not make the note untrue, and it stays.
- */
 test("the note stays when the first instalment date or the history date is given", () => {
   assert.match(loanPage("2024-04-15", { firstInstalmentDate: "2024-05-05" }), NOTE);
   assert.match(loanPage("2024-04-15", { historyFrom: "2024-04-15" }), NOTE);

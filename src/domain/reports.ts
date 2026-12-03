@@ -10,7 +10,7 @@
  * is a dead end.
  */
 
-import { notIncomeRowSql } from "./borrowed.ts";
+import { notIncomeRowSql, notIncomeTransactionIds } from "./borrowed.ts";
 import type { DB } from "../db/db.ts";
 import { queryAll } from "../db/db.ts";
 import { formatPaise, type Paise } from "../core/money.ts";
@@ -20,7 +20,9 @@ import {
   heldMoreThanMonths, lastDayOfMonth, type IsoDate, type MonthKey,
 } from "../core/dates.ts";
 import { csvCell } from "../core/csv.ts";
-import { SPENT_AMOUNT_SQL, PORTFOLIO_PURCHASE_IDS_SQL } from "../engine/repository.ts";
+import {
+  SPENT_AMOUNT_SQL, PORTFOLIO_PURCHASE_IDS_SQL, convertedPrincipalByTransaction,
+} from "../engine/repository.ts";
 
 export interface TransactionFilter {
   from?: IsoDate;
@@ -485,11 +487,27 @@ export interface TrendPoint {
 }
 
 /**
+ * ENGINE-2 · The part of transaction `t` filed to no envelope: the whole row
+ * when it is unsplit and has no category, otherwise its split lines with none.
+ * A split line is found through idx_splits_tx, and only for a split row.
+ */
+const UNFILED_AMOUNT_SQL = `(CASE WHEN t.is_split = 0
+    THEN CASE WHEN t.category_id IS NULL THEN t.amount ELSE 0 END
+    ELSE MAX(0, COALESCE((SELECT SUM(s.amount) FROM transaction_splits s
+                           WHERE s.transaction_id = t.id AND s.category_id IS NULL), 0)) END)`;
+
+/**
  * F10.1 · Income against expense over time, and the net cash position.
  *
  * ENG-22/23 · Income leaves out money a loan paid in, and a sale's proceeds
  * (src/domain/borrowed.ts).
  * It still reaches Ready to Assign; it is just not earnings.
+ *
+ * ENGINE-2 · Income is money that reached Ready to Assign. An inflow filed to
+ * an envelope is a refund (or a reimbursement): `envelopeSpendByMonth` nets it
+ * against that envelope's spending, so counting it here as well made a ₹5,000
+ * refund into the bank read as ₹5,000 earned. `spending` stays cash leaving
+ * budget accounts, the cashflow measure.
  */
 export function incomeVsExpense(
   db: DB, from: IsoDate, to: IsoDate, budgetId?: string,
@@ -501,8 +519,10 @@ export function incomeVsExpense(
     db,
     `SELECT substr(t.date,1,7) AS month,
             -- ENG-22/23 · Borrowed or returned money is not earned.
+            -- ENGINE-2 · Only the part filed to no envelope is income: money
+            -- filed to one is a refund, netted against that envelope's spending.
             COALESCE(SUM(CASE WHEN t.amount > 0 AND NOT ${notIncomeRowSql("t")}
-                              THEN t.amount ELSE 0 END),0) AS income,
+                              THEN ${UNFILED_AMOUNT_SQL} ELSE 0 END),0) AS income,
             COALESCE(SUM(CASE WHEN t.amount < 0 THEN -t.amount ELSE 0 END),0) AS spending
        FROM transactions t
        JOIN accounts a ON a.id = t.account_id
@@ -564,6 +584,19 @@ export function incomeAndSpending(
  * This is the same definition `averageDailySpend` already uses for R12's
  * buffer; it simply had no monthly form, so the Overview reached for the
  * cashflow number instead.
+ *
+ * ENGINE-2 · Refunds net, per envelope per month, floored at 0 (ENG-6, the
+ * rule envelopeSpendBetween applies for FIRE and the buffer). Counting only
+ * money leaving, ₹50,000 bought on a card and refunded to it read as ₹50,000
+ * spent on Reports and the Overview. The floor keeps a refund of something
+ * bought in an earlier month from eating other envelopes' spending; that
+ * month's figure stays as it was.
+ *
+ * ENGINE-4 · A purchase recorded through the portfolio (a transaction named on
+ * a lot) is saving, not spending, as envelopeSpendBetween has it for FIRE and
+ * the buffer. ₹1,00,000 in, ₹30,000 of groceries and a ₹50,000 SIP filed to an
+ * "Investments" envelope read as Out ₹80,000 and net saved ₹20,000, and the
+ * Overview's runway was measured on ₹80,000 a month.
  */
 export function envelopeSpendByMonth(
   db: DB, from: IsoDate, to: IsoDate, budgetId?: string, viewerMemberId?: string | null,
@@ -599,19 +632,93 @@ export function envelopeSpendByMonth(
          JOIN accounts a ON a.id = t.account_id
         WHERE t.deleted_at IS NULL AND s.category_id IS NOT NULL
           AND t.date >= ? AND t.date <= ?${splitLine.sql}
+     ),
+     by_envelope AS (
+       SELECT substr(c.date,1,7) AS month, SUM(-c.amount) AS net
+         FROM categorised c
+         JOIN categories cat ON cat.id = c.category_id
+        WHERE cat.payment_account_id IS NULL
+          AND c.transaction_id NOT IN (${PORTFOLIO_PURCHASE_IDS_SQL})
+          ${budgetId ? "AND cat.budget_id = ?" : ""}
+        GROUP BY month, c.category_id
      )
-     SELECT substr(c.date,1,7) AS month, COALESCE(SUM(-c.amount),0) AS spent
-       FROM categorised c
-       JOIN categories cat ON cat.id = c.category_id
-      WHERE c.amount < 0 AND cat.payment_account_id IS NULL
-        -- ENGINE-P1 · A portfolio purchase (a SIP filed to an "Investments"
-        -- envelope) is saving, as envelopeSpendBetween already reads it for
-        -- FIRE and the buffer.
-        AND c.transaction_id NOT IN (${PORTFOLIO_PURCHASE_IDS_SQL})
-        ${budgetId ? "AND cat.budget_id = ?" : ""}
+     SELECT month, SUM(net) AS spent
+       FROM by_envelope WHERE net > 0
       GROUP BY month ORDER BY month`,
     from, to, ...filed.params, from, to, ...splitLine.params, ...(budgetId ? [budgetId] : []),
   ).map((r) => ({ month: r.month, spent: r.spent as Paise }));
+}
+
+/**
+ * ENGINE-3 · The same basis as Reports and the Overview, over lines a caller
+ * already holds (the month close reads its budget's rows through either end,
+ * as `queryTransactions` does). Keep it in step with `incomeVsExpense`'s In
+ * and `envelopeSpendByMonth`:
+ *
+ * - **Came in** is money filed to no envelope arriving in a budget account,
+ *   less a loan paid in and a sale's proceeds (ENG-22/23).
+ * - **Spent** nets each envelope over the lines given, floored at 0, so a
+ *   refund (to a card or the bank) takes back its own envelope's spending and
+ *   is never income. The close counted a ₹50,000 card refund as ₹50,000 came
+ *   in, beside the ₹50,000 spent: net right, income and savings rate wrong.
+ * - Payment envelopes settle a card and are not spending (R6); a card EMI
+ *   instalment's converted principal repays a purchase already spent (ENG-17).
+ * - A purchase recorded through the portfolio (a transaction named on a lot)
+ *   is saving, not spending (ENGINE-4).
+ * - Money filed to nothing that left is spending, as it always was at the
+ *   close; an unfiled inflow outside the budget accounts (a card refund nobody
+ *   filed) nets against it rather than counting as income.
+ *
+ * The lines are expected to be one month's: the floor is per envelope over
+ * what is passed.
+ */
+export function spendingAndIncome(
+  db: DB, lines: readonly QueryRow[], from: IsoDate, to: IsoDate,
+): { income: Paise; spending: Paise; byCategory: Map<string, { name: string; amount: Paise }> } {
+  const borrowed = notIncomeTransactionIds(db, from, to);
+  const repaid = convertedPrincipalByTransaction(db, from, to);
+  const payment = new Set(queryAll<{ id: string }>(
+    db, `SELECT id FROM categories WHERE payment_account_id IS NOT NULL`,
+  ).map((r) => r.id));
+  const invested = new Set(queryAll<{ id: string }>(
+    db,
+    `SELECT t.id FROM transactions t
+      WHERE t.date >= ? AND t.date <= ? AND t.id IN (${PORTFOLIO_PURCHASE_IDS_SQL})`,
+    from, to,
+  ).map((r) => r.id));
+  const budgetAccounts = new Set(queryAll<{ id: string }>(
+    db, `SELECT id FROM accounts WHERE kind = 'budget'`,
+  ).map((r) => r.id));
+
+  let income = 0;
+  let unfiled = 0;
+  const byEnvelope = new Map<string, { name: string; amount: number }>();
+  for (const line of lines) {
+    // A transfer is the same money in a different place.
+    if (line.isTransfer) continue;
+    if (line.categoryId && payment.has(line.categoryId)) continue;
+    if (invested.has(line.id)) continue;
+    const spent = line.amount < 0
+      ? Math.max(0, -line.amount - (repaid.get(line.id) ?? 0))
+      : -line.amount;
+    if (line.categoryId) {
+      const entry = byEnvelope.get(line.categoryId) ??
+        { name: line.category ?? "Uncategorised", amount: 0 };
+      entry.amount += spent;
+      byEnvelope.set(line.categoryId, entry);
+    } else if (line.amount > 0 && budgetAccounts.has(line.accountId)) {
+      if (!borrowed.has(line.id)) income += line.amount;
+    } else {
+      unfiled += spent;
+    }
+  }
+
+  const byCategory = new Map<string, { name: string; amount: Paise }>();
+  for (const [id, e] of byEnvelope) {
+    if (e.amount > 0) byCategory.set(id, { name: e.name, amount: e.amount as Paise });
+  }
+  const spending = [...byCategory.values()].reduce((sum, e) => sum + e.amount, Math.max(0, unfiled));
+  return { income: income as Paise, spending: spending as Paise, byCategory };
 }
 
 /** F10.1 · One category's trend, for the category detail sheet. */
