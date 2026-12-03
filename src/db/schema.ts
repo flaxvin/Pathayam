@@ -3404,4 +3404,187 @@ ALTER TABLE accounts ADD COLUMN opening_balance_native INTEGER;
 ALTER TABLE accounts ADD COLUMN opening_fx_rate REAL;
 `,
   },
+  {
+    name: "0081-a-gold-bond-knows-how-it-was-bought",
+    sql: `
+--------------------------------------------------------------------------------
+-- BUDGET26-1 · Whether a holding is a Sovereign Gold Bond, and how it was
+-- bought. From 1 April 2026 a bond's redemption is exempt only for an
+-- individual who held it "from the date of original issue till maturity"
+-- (s70(1)(x), Income-tax Act 2025, as the Union Budget 2026 amended it). A
+-- bond bought on the exchange, or redeemed early, is taxed as a listed
+-- security. 'issue' = subscribed at issue from the RBI; 'exchange' = bought on
+-- the exchange; NULL = not an SGB, or not recorded, which is taxed as before
+-- and so can never understate the tax. On the holding, not the instrument:
+-- one series can be bought at issue in one account and on NSE in another.
+--------------------------------------------------------------------------------
+ALTER TABLE holdings ADD COLUMN sgb_origin TEXT
+  CHECK (sgb_origin IS NULL OR sgb_origin IN ('issue', 'exchange'));
+`,
+  },
+  {
+    name: "0082-an-nps-account-holds-several-schemes",
+    sql: `
+--------------------------------------------------------------------------------
+-- CAS-NPS · An NPS account read from a depository CAS (src/import/cas.ts), and
+-- the NPS Multiple Scheme Framework (PFRDA, from 01-10-2025): one PRAN can hold
+-- several schemes, in Tier I and in Tier II. The account itself is a
+-- 'retirement' tracking account like any other, valued by a dated valuation, so
+-- net worth and every other screen keep reading it the way they always did.
+-- These two tables say what is inside it.
+--
+-- nps_accounts: which retirement account is an NPS account. Only the PRAN's
+-- last four digits are kept, the way a card is known by its last four: enough
+-- to recognise the next statement, not enough to be an identifier. sector is
+-- what the exit rules turn on (src/domain/nps.ts): a government employee's
+-- NPS still exits 60/40, everybody else's 80/20.
+--
+-- nps_scheme_balances: what each scheme held on a statement's "as on" date.
+-- A snapshot, not a ledger: the CAS gives units and NAV, not what they cost,
+-- so nothing here is a lot and nothing pretends to know a gain. units are in
+-- ten-thousandths, because NPS prints four places.
+--------------------------------------------------------------------------------
+CREATE TABLE nps_accounts (
+  account_id  TEXT PRIMARY KEY REFERENCES accounts(id),
+  pran_last4  TEXT CHECK (pran_last4 IS NULL OR length(pran_last4) = 4),
+  cra         TEXT,
+  sector      TEXT NOT NULL DEFAULT 'non-government'
+              CHECK (sector IN ('non-government', 'government')),
+  created_at  TEXT NOT NULL
+);
+CREATE INDEX idx_nps_accounts_pran ON nps_accounts (pran_last4);
+
+CREATE TABLE nps_scheme_balances (
+  id           TEXT PRIMARY KEY,
+  account_id   TEXT NOT NULL REFERENCES accounts(id),
+  as_of        TEXT NOT NULL,
+  tier         TEXT NOT NULL CHECK (tier IN ('I', 'II')),
+  scheme       TEXT NOT NULL,
+  pfm          TEXT,
+  scheme_class TEXT CHECK (scheme_class IS NULL OR scheme_class IN ('E', 'C', 'G', 'A')),
+  units        INTEGER NOT NULL CHECK (units >= 0),
+  nav          INTEGER NOT NULL CHECK (nav >= 0),
+  value        INTEGER NOT NULL CHECK (value >= 0),
+  created_at   TEXT NOT NULL,
+  created_by   TEXT
+);
+CREATE UNIQUE INDEX idx_nps_scheme_balances ON nps_scheme_balances (account_id, as_of, tier, scheme);
+`,
+  },
+  {
+    name: "0083-a-provident-fund-can-follow-the-government-rate",
+    sql: `
+--------------------------------------------------------------------------------
+-- RATES-1 · A PPF's rate is reset every quarter and an EPF's every year, but a
+-- deposit's terms carried one rate for its whole life, so changing it re-priced
+-- every past day too. rate_source says where the rate comes from: 'own' is the
+-- one rate_bp for the deposit's whole life, exactly as before (every existing
+-- row); 'government' is a PPF or EPF that earns, month by month, the rate in
+-- src/deposits/government-rates.ts. For those, rate_bp keeps the rate in force
+-- when the terms were saved, for the description only. The CHECK on kind is in
+-- the domain (checkTerms), where the refusal is a sentence.
+--------------------------------------------------------------------------------
+ALTER TABLE deposit_terms ADD COLUMN rate_source TEXT NOT NULL DEFAULT 'own'
+  CHECK (rate_source IN ('own', 'government'));
+`,
+  },
+  {
+    name: "0084-a-card-billing-cycle-can-change-and-keep-its-history",
+    sql: `
+--------------------------------------------------------------------------------
+-- CARDS-REG-1 · A card's billing cycle can move, and the cycles before the move
+-- stay as they were.
+--
+-- RBI's card Directions (2025, para 29) give every cardholder the option to
+-- change a credit card's billing cycle at least once. accounts.statement_day
+-- holds one day, and the register labels every charge with the cycle it bills
+-- in from that one day, so changing it relabelled years of history: a charge
+-- on 25-03 that was on the 18-04 statement read as billing on 05-04.
+--
+-- Each change is a row: from which date statements fall on the new day, and
+-- the day they fell on before it. accounts.statement_day stays the current
+-- day, so nothing that only looks forward changes; whatever labels the past
+-- reads the day that applied then. A statement already recorded keeps its own
+-- dates in card_statements and is untouched either way.
+--------------------------------------------------------------------------------
+CREATE TABLE card_cycle_changes (
+  id             TEXT PRIMARY KEY,
+  account_id     TEXT NOT NULL REFERENCES accounts(id),
+  -- Statements dated on or after this day fall on new_day.
+  effective_from TEXT NOT NULL,
+  old_day        INTEGER NOT NULL CHECK (old_day BETWEEN 1 AND 31),
+  new_day        INTEGER NOT NULL CHECK (new_day BETWEEN 1 AND 31),
+  created_at     TEXT NOT NULL,
+  created_by     TEXT REFERENCES members(id)
+);
+CREATE INDEX idx_card_cycle_changes ON card_cycle_changes(account_id, effective_from);
+`,
+  },
+  {
+    name: "0085-a-hosted-household-records-consent-erasure-and-sign-ins",
+    sql: `
+--------------------------------------------------------------------------------
+-- DPDP · What a hosted instance owes the people whose data it holds, under the
+-- Digital Personal Data Protection Rules, 2025 (G.S.R. 846(E), 13-11-2025;
+-- Rules 3, 6 and 8 in force from 13-05-2027). Used only where HOSTED is on
+-- (src/privacy/settings.ts); a self-hosted install creates the tables and
+-- never writes to them.
+--
+-- privacy_consents · Each consent a member gave, and when they took it back.
+-- 'notice' is the privacy notice, by version, so a new version asks again;
+-- 'gmail' and 'ai' are the two purposes that send data somewhere else. ref
+-- names the connection (an oauth grant or an api token) for 'ai'. Rows are
+-- never updated except to set withdrawn_at, so the history is the evidence.
+--
+-- erasure_requests · A member's or the whole household's request to be
+-- erased, which waits 48 hours so it can be cancelled, then runs. member_id
+-- and requested_by are not foreign keys on purpose: the request is the record
+-- that the erasure happened and has to outlive the member it erased.
+--
+-- security_log · Sign-ins, consent changes, exports, erasures and AI
+-- connections, for the operator. Kept a year at least (Rule 6(1)(e) and
+-- 8(3)), then pruned. No amounts, no names, no form bodies: an event kind, a
+-- member id, a short detail and the client address the request came from.
+--------------------------------------------------------------------------------
+CREATE TABLE privacy_consents (
+  id           TEXT PRIMARY KEY,
+  member_id    TEXT NOT NULL REFERENCES members(id),
+  purpose      TEXT NOT NULL CHECK (purpose IN ('notice', 'gmail', 'ai')),
+  version      TEXT NOT NULL,
+  ref          TEXT,
+  given_at     TEXT NOT NULL,
+  withdrawn_at TEXT
+);
+CREATE INDEX idx_privacy_consents_member ON privacy_consents (member_id, purpose);
+
+CREATE TABLE erasure_requests (
+  id            TEXT PRIMARY KEY,
+  scope         TEXT NOT NULL CHECK (scope IN ('member', 'household')),
+  member_id     TEXT,
+  requested_by  TEXT NOT NULL,
+  requested_at  TEXT NOT NULL,
+  due_at        TEXT NOT NULL,
+  -- 15 §6A · What happens to a balance between them and the household, chosen
+  -- by them when they asked; null when nothing was outstanding.
+  resolution    TEXT CHECK (resolution IN ('release', 'family-loan', 'call-it-even')),
+  cancelled_at  TEXT,
+  cancelled_by  TEXT,
+  completed_at  TEXT,
+  -- Why a due request did not run (a balance needing a new decision), shown
+  -- to the member until they choose again or cancel.
+  held_reason   TEXT,
+  CHECK ((scope = 'member') = (member_id IS NOT NULL))
+);
+
+CREATE TABLE security_log (
+  id         INTEGER PRIMARY KEY AUTOINCREMENT,
+  at         TEXT NOT NULL,
+  kind       TEXT NOT NULL,
+  member_id  TEXT,
+  detail     TEXT,
+  ip_hint    TEXT
+);
+CREATE INDEX idx_security_log_at ON security_log (at);
+`,
+  },
 ];

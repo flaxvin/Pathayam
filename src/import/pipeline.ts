@@ -12,11 +12,13 @@
  * the human created.
  */
 
+import { isUpiLiteNarration, upiLiteWallet } from "./upi-lite.ts";
 import type { DB } from "../db/db.ts";
 import { newId, transact, queryAll, queryOne, execute, type SqlParam } from "../db/db.ts";
 import { appendEvent, historyFor, registerUndoHandler, type Actor } from "../core/events.ts";
 import { nowIST, addDays, type IsoDate } from "../core/dates.ts";
 import type { Paise } from "../core/money.ts";
+import { epfAccountFor, isEpfoCredit } from "./epfo.ts";
 import { createTransaction, createTransfer, resolvePayee, livePayeeId, type TransactionSource } from "../domain/transactions.ts";
 import { findCardByLast4 } from "../domain/accounts.ts";
 import { breakCheckpoints, checkpointsAffectedBy } from "../domain/reconciliation.ts";
@@ -248,6 +250,9 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
       ).map((r) => r.source_id),
     );
 
+    /** RATES-4 · Looked up once, the first time a row is from EPFO. */
+    let epfAccount: { id: string | null } | undefined;
+
     // Decision 12 · One time budget for every pattern in this file.
     const patternBudget = opts.patternBudget ?? new PatternBudget();
     const cutBefore = patternBudget.cutShort;
@@ -356,7 +361,14 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
        * its own: an auto-approve rule names one envelope, and approving such a
        * row would post the transfer as spending, or the split as one line.
        */
-      const transferAccountId = proposed?.transferAccountId ?? null;
+      // RATES-4 · Money from EPFO is a transfer out of the household's EPF,
+      // proposed for Review (never auto-approved), when there is exactly one.
+      // CARDS-REG-3 · A UPI Lite top-up is a move to the Lite wallet, not spending.
+      const transferAccountId = proposed?.transferAccountId
+        ?? (isEpfoCredit(record.narration, record.amount)
+          ? (epfAccount ??= { id: epfAccountFor(db, actor.memberId ?? null, opts.accountId) }).id
+          : null)
+        ?? (isUpiLiteNarration(record.narration) ? upiLiteWallet(db, opts.accountId, actor.memberId) : null);
       const splits = proposed?.splits?.length ? proposed.splits : null;
       const canAutoApprove = transferAccountId === null && splits === null && mayAutoApprove(outcome, {
         payeeExists: payeeId !== null,

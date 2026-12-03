@@ -156,6 +156,7 @@ enforced as a deny-list in [`tokenMayReach`](../src/auth/tokens.ts)):
 | `/sessions` | Signing the member's devices out is a decision for a person to make, so scripts cannot do it. |
 | `/gmail/connect`, `/gmail/callback`, `/gmail/disconnect`, `/gmail/keys` | Linking or unlinking a mailbox, or changing which Google client it consents to, changes what can reach the household. It does not change the budget itself. `/gmail/fetch` stays reachable. |
 | `/forwarding/create`, `/forwarding/remove` | Making, replacing or turning off a forwarding address changes what mail can reach Review. `/forwarding/retry` stays reachable. |
+| `/privacy/notice`, `/settings/privacy` | Hosted instances only. Accepting the privacy notice, withdrawing a consent and asking for erasure are the member's own decisions. |
 | `/oauth` | Approving an AI app hands out a fresh token with its own refresh token; a token that could do that would outlive its own revocation. |
 
 ```json
@@ -587,9 +588,10 @@ only (out of a token's reach).
 | GET/POST | `/accounts/new` | R/W | Create an account. With `FEATURE_MULTI_CURRENCY` on it also takes `currency` (the account's own; default its budget's) and `opening_rate` (blank uses the stored rate for the opening date); the opening balance is then in that currency. Off, any `currency` but the base is a 400. |
 | GET | `/accounts/:id` | R | One account's register. |
 | POST | `/accounts/:id/edit` · `/accounts/:id/close` · `/accounts/:id/reopen` | W | Rename, close (never delete) and reopen an account. |
-| POST | `/accounts/:id/deposit` | W | Set or change a deposit's terms (`deposit_kind` `fd`/`rd`/`ppf`/`epf`/`other`, `deposit_principal`, `deposit_instalment`, `deposit_rate` as a percentage, `deposit_compounding`, `deposit_start_date`, `deposit_maturity_date`, `deposit_payout` `cumulative`/`periodic`). A fixed deposit, recurring deposit or other-asset tracking account only. `/accounts/new` takes the same fields. |
+| POST | `/accounts/:id/deposit` | W | Set or change a deposit's terms (`deposit_kind` `fd`/`rd`/`ppf`/`epf`/`other`, `deposit_principal`, `deposit_instalment`, `deposit_rate` as a percentage (empty on a `ppf` or `epf` to follow the government's rate), `deposit_compounding`, `deposit_start_date`, `deposit_maturity_date`, `deposit_payout` `cumulative`/`periodic`). A fixed deposit, recurring deposit or other-asset tracking account only. `/accounts/new` takes the same fields. |
 | POST | `/accounts/:id/deposit/remove` | W | Take a deposit's terms off; it is worth its balance again. |
 | GET/POST | `/accounts/:id/statement` | R/W | Record a card statement: amount, date, due date, minimum. |
+| POST | `/accounts/:id/billing-cycle` | W | Change a card's billing cycle from a date: new statement day, optional new due day, `from` (YYYY-MM-DD). Cycles before the date keep the old day. Undoable. |
 | GET | `/accounts/:id/cards` | R | Cards on one account, including add-ons. |
 | POST | `/accounts/:id/cards` | W | Add a card to the account (`label`, optional `last4` and `holder_member_id`). |
 | POST | `/accounts/:id/cards/:cardId/close` | W | Close an add-on card. |
@@ -694,8 +696,8 @@ only (out of a token's reach).
 | GET | `/portfolio/:id` | R | One instrument. |
 | GET/POST | `/portfolio/add` | R/W | Add a holding. `?instrument=<id>` (where "Choose" on a searched scheme lands) buys that instrument; the POST takes `instrument_id` for it. |
 | GET/POST | `/portfolio/:id/sell` | R/W | Record a sale. |
-| GET/POST | `/portfolio/cas` | R/W | Import a CDSL CAS. |
-| POST | `/portfolio/cas/confirm` | W | Confirm a parsed CAS. |
+| GET/POST | `/portfolio/cas` | R/W | Import a CDSL or NSDL CAS: funds, shares, NPS and bank deposits. `account_id` is optional when only NPS and deposits are to be imported. |
+| POST | `/portfolio/cas/confirm` | W | Confirm a parsed CAS. `scheme`, `nps` and `deposit` name the ticked lines; `nps_target_<i>` (an account id or `new`) and `nps_sector_<i>` (`non-government` or `government`) go with each NPS line. |
 | GET/POST | `/portfolio/safegold` | R/W | Import a SafeGold statement (digital gold). A SafeGold PDF posted to `/import/pdf` lands on the same review. |
 | GET | `/portfolio/safegold/review` | R | The review of a SafeGold plan a Gmail fetch read, by its `token`. |
 | POST | `/portfolio/safegold/confirm` | W | Confirm a parsed SafeGold statement; `accept_mismatch=1` imports one whose rows miss its closing balance. |
@@ -713,6 +715,7 @@ only (out of a token's reach).
 | GET/POST | `/portfolio/asset/:id/revalue` | R/W | Say what one asset is worth today. |
 | GET/POST | `/portfolio/valuations` | R/W | Update every hand-valued asset in one sitting. |
 | GET/POST | `/portfolio/:id/price` | R/W | Record a price for one instrument. |
+| POST | `/portfolio/:id/sgb` | R/W | Mark a holding as a Sovereign Gold Bond bought at issue or on the exchange, or clear the mark. Only a bond bought at issue and held to maturity is exempt on redemption. |
 | GET/POST | `/portfolio/:id/split` | R/W | Record a stock split or bonus issue. It applies to every open holding of the instrument; the same action on the same date is refused a second time. |
 | GET/POST | `/portfolio/:id/merge` | R/W | Record a merger or scheme amalgamation (R28). Cost and purchase dates carry forward, so nothing is realised. |
 | GET | `/portfolio/holdings.csv` · `/portfolio/lots.csv` · `/portfolio/prices.csv` · `/net-worth.csv` | R | CSV exports. |
@@ -768,6 +771,9 @@ These return `403` to any token. Use a browser session instead.
 | GET/POST | `/auth/setup/:token` | A one-time password link, opened signed out: set a first password and be signed in. Works once, for 72 hours; every unusable link answers the same 410. Rate limited. |
 | POST | `/auth/password` | Password sign-in (F1.6). 404 unless `LOCAL_LOGIN` is set or a password already exists. |
 | GET/POST | `/settings/password` | Set or change your own password. Changing one requires the current password. |
+| GET | `/privacy/notice` · POST `/privacy/notice/accept` | Hosted only (404 otherwise): the privacy notice, and accepting it. Every page sends a member here until they have accepted the current version. |
+| GET | `/settings/privacy` | Hosted only: each consent with its own way to withdraw it, and erasure requests. |
+| POST | `/settings/privacy/erasure` · `/settings/privacy/erasure/:id/cancel` | Hosted only: ask for your own or the household's erasure (`scope`, `confirm=1`, `resolution` when a balance is outstanding), runs after 48 hours; or cancel one. |
 
 ### Public and first-run pages
 

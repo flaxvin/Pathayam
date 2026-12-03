@@ -151,6 +151,9 @@ function getRoutes(ids: Record<string, string>): string[] {
     // AI-2 · Bearer-only by design: a signed-in browser gets the 401 that
     // starts an AI app's sign-in. Driven in mcp-route.test.ts.
     "/mcp",
+    // DPDP · Only served on a hosted instance (HOSTED on); this fixture is a
+    // self-hosted one. Both pages are driven with it on in dpdp-hosted.test.ts.
+    "/privacy/notice", "/settings/privacy",
   ]);
 
   const fill = (pattern: string): string | null => {

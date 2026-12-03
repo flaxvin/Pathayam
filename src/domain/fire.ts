@@ -54,6 +54,7 @@ import {
   type AssetSubtype,
 } from "./assets.ts";
 import { incomeVsExpense } from "./reports.ts";
+import { getNpsAccount, latestNpsSnapshot, looksLikeNps, npsExitSplit, type NpsSector } from "./nps.ts";
 
 /**
  * Assets a person can actually spend in the year they stop working.
@@ -86,6 +87,25 @@ export interface CorpusLine {
   accountId: string;
   value: Paise;
   subtype: string;
+}
+
+/**
+ * CAS-NPS · How an NPS account was counted, for the page to say so.
+ *
+ * FIRE used to put an NPS balance in "locked until 60" whole, as if every rupee
+ * could be spent from sixty. It cannot: part of Tier I must buy an annuity.
+ */
+export interface NpsTreatment {
+  accountId: string;
+  label: string;
+  sector: NpsSector;
+  /** True when nothing says which sector, and non-government was assumed. */
+  sectorAssumed: boolean;
+  tierI: Paise;
+  tierII: Paise;
+  lumpSum: Paise;
+  annuity: Paise;
+  rule: string;
 }
 
 export interface FireAssumptions {
@@ -164,6 +184,8 @@ export interface FireProjection {
   drawableLines: CorpusLine[];
   lockedLines: CorpusLine[];
   excludedLines: CorpusLine[];
+  /** CAS-NPS · Each NPS account, split by tier and by what can come out as a lump sum. */
+  nps: NpsTreatment[];
 
   /** Expenses ÷ withdrawal rate. */
   fireNumber: Paise;
@@ -340,6 +362,7 @@ export function fireProjection(
   const drawableLines: CorpusLine[] = [];
   const lockedLines: CorpusLine[] = [];
   const excludedLines: CorpusLine[] = [];
+  const nps: NpsTreatment[] = [];
 
   // Cash in the budget accounts is drawable by definition — it is already being
   // drawn from. Credit balances are not netted off here: the card is settled
@@ -389,6 +412,35 @@ export function fireProjection(
     const line: CorpusLine = {
       label: account.nickname || account.name, accountId: account.id, value, subtype: account.subtype,
     };
+
+    /*
+     * CAS-NPS · An NPS account is not one locked lump. Tier II can be withdrawn
+     * at any time, so it is available now. Of Tier I, only the lump-sum share
+     * of the exit rules (src/domain/nps.ts: up to 80%, or 60% for a government
+     * employee; all of it up to ₹8 lakh) is counted at sixty; the rest buys a
+     * pension and is named under "Not counted". The rule is applied to today's
+     * Tier I, which is what is known: it is the corpus at exit that counts.
+     */
+    const npsAccount = account.subtype === "retirement" ? getNpsAccount(db, account.id) : null;
+    if (npsAccount || (account.subtype === "retirement" && looksLikeNps(account))) {
+      const snapshot = latestNpsSnapshot(db, account.id, asOf);
+      const snapshotTotal = snapshot ? snapshot.tierI + snapshot.tierII : 0;
+      // The tiers' shares from the latest statement, applied to today's value.
+      const tierII = snapshot && snapshotTotal > 0 ? Math.round((value * snapshot.tierII) / snapshotTotal) : 0;
+      const tierI = value - tierII;
+      const sector = npsAccount?.sector ?? "non-government";
+      const split = npsExitSplit(tierI as Paise, sector);
+      if (tierII > 0) drawableLines.push({ ...line, label: `${line.label} · Tier II`, value: tierII as Paise });
+      if (split.lumpSum > 0) lockedLines.push({ ...line, label: `${line.label} · Tier I lump sum`, value: split.lumpSum });
+      if (split.annuity > 0) {
+        excludedLines.push({ ...line, label: `${line.label} · Tier I share that buys a pension`, value: split.annuity });
+      }
+      nps.push({
+        accountId: account.id, label: line.label, sector, sectorAssumed: npsAccount === null,
+        tierI: tierI as Paise, tierII: tierII as Paise, lumpSum: split.lumpSum, annuity: split.annuity, rule: split.rule,
+      });
+      continue;
+    }
     // DEPOSITS · Terms say what a deposit is, whatever account holds it: a PPF
     // or EPF is locked like any provident fund, an FD or RD can be broken.
     const kind = getDepositTerms(db, account.id)?.kind;
@@ -456,7 +508,7 @@ export function fireProjection(
     historyDays, estimateReady, estimateReadyOn, basedOn,
     annualExpenses, annualIncome, annualSavings, savingsRatePct,
     drawableNow, lockedUntilRetirement, corpus, excluded,
-    drawableLines, lockedLines, excludedLines,
+    drawableLines, lockedLines, excludedLines, nps,
     fireNumber, fireNumberAtFourPercent, progressPct, shortfall,
     yearsToFire, fireMonth, bridgeYears, bridgeCovered,
     assumptions,
