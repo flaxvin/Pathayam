@@ -17,7 +17,8 @@ import type { DB } from "../db/db.ts";
 import { budgetsFor } from "./budgets.ts";
 import { queryAll } from "../db/db.ts";
 import type { Paise } from "../core/money.ts";
-import { formatPaise } from "../core/money.ts";
+import { formatIn } from "../core/currency.ts";
+import { BaseConverter } from "./fx.ts";
 import { todayIST, monthOf, addMonths, type IsoDate, type MonthKey } from "../core/dates.ts";
 
 export type InsightKind = "up" | "down" | "new" | "quiet";
@@ -104,8 +105,19 @@ export function spendingInsights(
     e.months.set(r.month, r.spent);
   }
 
+  /*
+   * FX2 · Each envelope is in its own budget's currency, so its insight is
+   * written in that currency, whatever screen shows it; the bars below are
+   * measured in the base currency so a yen envelope is not "large" by count.
+   * With every budget in rupees both are exactly what they were.
+   */
+  const currencyOf = categoryCurrencies(db);
+  const toBase = new BaseConverter(db);
   const insights: Insight[] = [];
   for (const [categoryId, { name, months }] of byCat) {
+    const currency = currencyOf.get(categoryId) ?? "INR";
+    const money = (v: number) => formatIn(v, currency);
+    const inBase = (v: number) => currency === "INR" ? v : toBase.convert(v, currency);
     const current = (months.get(thisMonth) ?? 0) as Paise;
     const priors = priorMonths.map((m) => months.get(m) ?? 0);
     const seen = priors.filter((v) => v > 0).length;
@@ -116,11 +128,11 @@ export function spendingInsights(
 
     // Brand-new spending: nothing in the prior three months, something now.
     if (current > 0 && seen === 0) {
-      if (current >= MIN_ABSOLUTE) {
+      if (inBase(current) >= MIN_ABSOLUTE) {
         insights.push({
           kind: "new", categoryId, categoryName: name, current, baseline: 0 as Paise,
           delta: 1,
-          text: `${name} is new this month — ${formatPaise(current)}, with nothing in the previous three.`,
+          text: `${name} is new this month — ${money(current)}, with nothing in the previous three.`,
         });
       }
       continue;
@@ -128,24 +140,44 @@ export function spendingInsights(
     if (baseline <= 0) continue;
 
     const delta = (current - baseline) / baseline;
-    const absDelta = Math.abs(current - baseline);
+    const absDelta = Math.abs(inBase(current - baseline));
     if (absDelta < MIN_ABSOLUTE || Math.abs(delta) < MIN_FRACTION) continue;
 
     if (delta > 0) {
       insights.push({
         kind: "up", categoryId, categoryName: name, current, baseline, delta,
         text: `${name} is ${Math.round(delta * 100)}% above its three-month average — ` +
-          `${formatPaise(current)} this month against ${formatPaise(baseline)}.`,
+          `${money(current)} this month against ${money(baseline)}.`,
       });
     } else {
       insights.push({
         kind: "down", categoryId, categoryName: name, current, baseline, delta,
         text: `${name} is ${Math.round(-delta * 100)}% below its three-month average — ` +
-          `${formatPaise(current)} this month against ${formatPaise(baseline)}.`,
+          `${money(current)} this month against ${money(baseline)}.`,
       });
     }
   }
 
-  insights.sort((a, b) => Math.abs(b.current - b.baseline) - Math.abs(a.current - a.baseline));
+  const weight = (i: Insight) => {
+    const currency = currencyOf.get(i.categoryId) ?? "INR";
+    const gap = Math.abs(i.current - i.baseline);
+    return currency === "INR" ? gap : Math.abs(toBase.convert(gap, currency));
+  };
+  insights.sort((a, b) => weight(b) - weight(a));
   return limit > 0 ? insights.slice(0, limit) : insights;
+}
+
+/** FX2 · Each envelope's budget currency, where it is not rupees. */
+function categoryCurrencies(db: DB): Map<string, string> {
+  try {
+    return new Map(queryAll<{ id: string; currency: string }>(
+      db,
+      `SELECT c.id, b.currency FROM categories c JOIN budgets b ON b.id = c.budget_id
+        WHERE b.currency <> 'INR'`,
+    ).map((r) => [r.id, r.currency]));
+  } catch (e) {
+    // A database from before migration 0079 is rupees throughout.
+    if (/no such column/.test(String(e))) return new Map();
+    throw e;
+  }
 }

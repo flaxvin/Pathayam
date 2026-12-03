@@ -7,6 +7,9 @@
  * home for *doing*; this is the home for *seeing*.
  */
 
+import { withDisplayCurrency } from "../../core/money.ts";
+import { renderRateNotes } from "./currency.ts";
+import type { RateNote } from "../../domain/fx.ts";
 import { html, raw, when, type SafeHtml } from "../../http/html.ts";
 import { formatPaise, formatCompact, type Paise } from "../../core/money.ts";
 import { formatDate, formatMonth, type MonthKey, type IsoDate } from "../../core/dates.ts";
@@ -22,6 +25,13 @@ export function renderOverview(opts: {
   rta: Paise;
   rtaState: string;
   netWorth: Paise;
+  /**
+   * FX2 · Net worth is across every budget, so it is in the base currency
+   * even when the budget on screen keeps another; the rates it rests on are
+   * shown with it. Omitted: rupees, and nothing converted.
+   */
+  netWorthCurrency?: string;
+  netWorthRates?: RateNote[];
   netWorthHistory: Snapshot[];
   cashflow: Cashflow;
   cashflowReading: string;
@@ -33,11 +43,14 @@ export function renderOverview(opts: {
   /** Schedules, and (INSURANCE-1) policy premiums — `policy` set — which post nothing when paid. */
   dueSoon: { id: string; name: string; amount: Paise; nextDue: IsoDate; policy?: boolean }[];
   /** DEPOSITS · Deposits maturing inside the same two weeks. Nothing to mark paid. */
-  maturing?: { accountId: string; name: string; amount: Paise; date: IsoDate }[];
+  maturing?: { accountId: string; name: string; amount: Paise; date: IsoDate; currency?: string }[];
   /** PLAN-1 · Omitted is everything on. */
   features?: Features;
 }): SafeHtml {
   const f = opts.features;
+  // FX2 · Figures across budgets read in the base currency; the rest of the
+  // page is the budget on screen, in its own.
+  const inBase = <T,>(fn: () => T): T => opts.netWorthCurrency ? withDisplayCurrency(opts.netWorthCurrency, fn) : fn();
   const chrono = [...opts.netWorthHistory].sort((a, b) => a.as_of.localeCompare(b.as_of));
   const distinctMonths = new Set(chrono.map((h) => h.as_of.slice(0, 7))).size;
 
@@ -56,15 +69,16 @@ export function renderOverview(opts: {
       </section>
 
       <!-- Net worth: PLAN-1 · not a tile at all without the module, rather than ₹0 -->
-      ${when(offers(f, "/net-worth"), () => html`
+      ${when(offers(f, "/net-worth"), () => inBase(() => html`
         <section class="card overview-tile">
           <div class="overview-label">Net worth</div>
           <div class="overview-figure ${opts.netWorth < 0 ? "amount-negative" : ""}">
             ${formatPaise(opts.netWorth)}
           </div>
+          ${renderRateNotes(opts.netWorthRates ?? [], { lead: `Every budget, in ${opts.netWorthCurrency ?? "INR"} at today's rates:` })}
           <a class="faint" href="/net-worth">Net-worth statement →</a>
         </section>
-      `)}
+      `))}
 
       <!-- This month's spend -->
       <section class="card overview-tile">
@@ -119,7 +133,9 @@ export function renderOverview(opts: {
               <li>
                 <span class="overview-date">${formatDate(m.date).slice(0, 5)}</span>
                 <span class="overview-items"><a href="/accounts/${m.accountId}">${m.name}</a> matures</span>
-                <span class="amount amount-positive">${formatCompact(m.amount)}</span>
+                <span class="amount amount-positive">${m.currency
+                  ? withDisplayCurrency(m.currency, () => formatCompact(m.amount))
+                  : formatCompact(m.amount)}</span>
               </li>
             `)}
           </ul>
@@ -192,7 +208,7 @@ export function renderOverview(opts: {
       </section>
     `)}
 
-    ${when(chrono.length > 1 && distinctMonths >= 2, () => html`
+    ${when(chrono.length > 1 && distinctMonths >= 2, () => inBase(() => html`
       <section class="card">
         <h2>Net worth over time</h2>
         ${lineChart({
@@ -202,6 +218,6 @@ export function renderOverview(opts: {
           series: [{ label: "Net worth", color: "var(--accent)", points: chrono.map((h) => h.net_worth / 100), fill: true }],
         })}
       </section>
-    `)}
+    `))}
   `;
 }

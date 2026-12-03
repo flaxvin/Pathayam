@@ -7619,7 +7619,10 @@ export function buildApp(deps: AppDeps): {
      * offering the switch at all.
      */
     const scope = budgetParam(ctx);
-    return render(
+    // FX2 · The budget's own figures in its currency; net worth, across every
+    // budget, is written in the base currency inside the page.
+    const display = config.features.multiCurrency ? getBudget(db, scope)?.currency ?? "INR" : "INR";
+    return withDisplayCurrency(display, () => render(
       ctx, "Overview",
       renderOverview({
         ...overviewData(db, {
@@ -7629,7 +7632,7 @@ export function buildApp(deps: AppDeps): {
         }),
         features: config.features,
       }),
-    );
+    ));
   });
 
   router.get("/query", (ctx) => queryPage(ctx));
@@ -10284,7 +10287,9 @@ export function buildApp(deps: AppDeps): {
   router.get("/portfolio/allocation", (ctx) => {
     requireAssets();
     auth(ctx);
-    const a = assetAllocation(db, todayIST(), "INR", { viewerMemberId: viewer(ctx) });
+    const a = assetAllocation(db, todayIST(), "INR", {
+      viewerMemberId: viewer(ctx), multiCurrency: config.features.multiCurrency,
+    });
     const foreign = a.byCurrency.some((c) => c.key !== "INR") || a.byRegion.length > 1;
     return render(ctx, "Allocation", renderAllocation({
       byClass: a.byClass,
@@ -10294,6 +10299,7 @@ export function buildApp(deps: AppDeps): {
       unclassified: a.unclassified,
       classes: ASSET_CLASSES.map((k) => ({ key: k, label: ASSET_CLASS_LABELS[k] })),
       hasForeign: foreign,
+      ...(a.fxRates ? { fxRates: a.fxRates } : {}),
     }));
   });
 

@@ -16,6 +16,7 @@ import type { DB } from "../db/db.ts";
 import { queryOne, queryAll } from "../db/db.ts";
 import { daysBetween, todayIST, type IsoDate } from "../core/dates.ts";
 import { FX_STALE_DAYS, type FxQuote } from "./assets.ts";
+import { convertMinor } from "../core/currency.ts";
 
 export function baseCurrency(db: DB): string {
   return queryOne<{ base_currency: string }>(db, `SELECT base_currency FROM household WHERE id = 1`)
@@ -169,4 +170,72 @@ export function nativeBalances(db: DB, asOf?: IsoDate): Map<string, NativeBalanc
     entry.working += r.amount;
   }
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// FX2 · Totals across budgets, in the base currency
+// ---------------------------------------------------------------------------
+
+/** One rate a total rests on: which, from when, and whether it can be trusted. */
+export interface RateNote {
+  currency: string;
+  base: string;
+  /** Base units for one unit of `currency`; null when none is stored. */
+  rate: number | null;
+  rateDate: IsoDate | null;
+  /** Older than R32.4's window, or missing (then counted at 1). */
+  stale: boolean;
+  missing: boolean;
+}
+
+/**
+ * FX2 · Converts figures in any currency to the base at the rate for one date
+ * (today's by default), and remembers every rate it used, so a total across
+ * budgets can say what it rests on. A missing rate counts the figure at 1 and
+ * marks it stale, as net worth does, rather than dropping it.
+ *
+ * A figure already in the base is returned as it is and leaves no note, so a
+ * household that keeps only the base currency gets the same totals as before
+ * and nothing to show.
+ */
+export class BaseConverter {
+  readonly base: string;
+  readonly asOf: IsoDate;
+  private readonly db: DB;
+  private readonly used = new Map<string, RateNote>();
+
+  constructor(db: DB, opts: { base?: string; asOf?: IsoDate } = {}) {
+    this.db = db;
+    this.base = opts.base ?? baseCurrency(db);
+    this.asOf = opts.asOf ?? todayIST();
+  }
+
+  convert(amount: number, currency: string): number {
+    if (currency === this.base) return amount;
+    const note = this.note(currency);
+    if (amount === 0) return 0;
+    return convertMinor(amount, currency, this.base, note.rate ?? 1);
+  }
+
+  /** The rate for a currency, looked up once. */
+  note(currency: string): RateNote {
+    let note = this.used.get(currency);
+    if (!note) {
+      const quote = rateOn(this.db, currency, this.base, this.asOf);
+      note = quote
+        ? { currency, base: this.base, rate: quote.rate, rateDate: quote.asOf, stale: quote.stale, missing: false }
+        : { currency, base: this.base, rate: null, rateDate: null, stale: true, missing: true };
+      this.used.set(currency, note);
+    }
+    return note;
+  }
+
+  /** Every rate used so far, by currency code. Empty when nothing was foreign. */
+  notes(): RateNote[] {
+    return [...this.used.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+  }
+
+  get stale(): boolean {
+    return this.notes().some((n) => n.stale);
+  }
 }
