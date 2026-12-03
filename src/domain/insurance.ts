@@ -38,6 +38,7 @@ import {
 } from "../core/dates.ts";
 import { formatPaise, type Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
+import { handbookText, undoHandbookDetails } from "./handbook-fields.ts";
 import { householdBudgetId, personalBudgetFor } from "./budgets.ts";
 
 export const POLICY_KINDS = ["term-life", "life", "health", "vehicle", "home", "other"] as const;
@@ -110,6 +111,9 @@ export interface Policy {
   created_by: string | null;
   updated_at: string;
   deleted_at: string | null;
+  /** FAMILY-1 · Where the policy document is, and the claims line or agent to call. */
+  papers_kept?: string | null;
+  contact?: string | null;
 }
 
 export interface PolicyInput {
@@ -131,6 +135,9 @@ export interface PolicyInput {
   holderMemberId?: string | null;
   visibility?: "household" | "private";
   note?: string | null;
+  /** FAMILY-1 · Absent on an edit leaves what was there. */
+  papersKept?: string | null;
+  contact?: string | null;
 }
 
 /**
@@ -224,9 +231,11 @@ function validated(db: DB, input: PolicyInput) {
     nextDue: input.nextDue || null,
     startDate: input.startDate || null,
     endDate: input.endDate || null,
-    nominee: text(input.nominee),
+    nominee: handbookText(input.nominee, "nominee"),
     covered: text(input.covered),
     note: text(input.note),
+    papersKept: input.papersKept === undefined ? undefined : handbookText(input.papersKept, "papers"),
+    contact: input.contact === undefined ? undefined : handbookText(input.contact, "contact"),
   };
 }
 
@@ -292,11 +301,12 @@ export function createPolicy(db: DB, actor: Actor, input: PolicyInput): Policy {
       `INSERT INTO insurance_policies
          (id, insurer, kind, policy_last4, sum_assured, premium, frequency, next_due,
           start_date, end_date, nominee, covered, tax_group, senior, category_id,
-          holder_member_id, visibility, status, closed_on, note, created_at, created_by, updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active',NULL,?,?,?,?)`,
+          holder_member_id, visibility, status, closed_on, note, created_at, created_by, updated_at,
+          papers_kept, contact)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'active',NULL,?,?,?,?,?,?)`,
       id, v.insurer, v.kind, v.policyLast4, v.sumAssured, v.premium, v.frequency, v.nextDue,
       v.startDate, v.endDate, v.nominee, v.covered, v.taxGroup, v.senior ? 1 : 0, v.categoryId,
-      v.holder, v.visibility, v.note, now, actor.memberId, now,
+      v.holder, v.visibility, v.note, now, actor.memberId, now, v.papersKept ?? null, v.contact ?? null,
     );
     const after = snapshot(db, id);
     appendEvent(db, actor, {
@@ -318,11 +328,14 @@ export function updatePolicy(db: DB, actor: Actor, id: string, input: PolicyInpu
           SET insurer = ?, kind = ?, policy_last4 = COALESCE(?, policy_last4), sum_assured = ?,
               premium = ?, frequency = ?, next_due = ?, start_date = ?, end_date = ?,
               nominee = ?, covered = ?, tax_group = ?, senior = ?, category_id = ?,
-              holder_member_id = ?, visibility = ?, note = ?, updated_at = ?
+              holder_member_id = ?, visibility = ?, note = ?, updated_at = ?,
+              papers_kept = ?, contact = ?
         WHERE id = ?`,
       v.insurer, v.kind, v.policyLast4, v.sumAssured, v.premium, v.frequency, v.nextDue,
       v.startDate, v.endDate, v.nominee, v.covered, v.taxGroup, v.senior ? 1 : 0, v.categoryId,
-      v.holder, v.visibility, v.note, nowIST(), id,
+      v.holder, v.visibility, v.note, nowIST(),
+      v.papersKept === undefined ? before.papers_kept ?? null : v.papersKept,
+      v.contact === undefined ? before.contact ?? null : v.contact, id,
     );
     const after = snapshot(db, id);
     appendEvent(db, actor, {
@@ -476,6 +489,7 @@ export function deletePolicy(db: DB, actor: Actor, id: string): void {
  * Undoing the create removes it the way a delete does.
  */
 registerUndoHandler("insurance-policy", (db, event) => {
+  if (event.action === "handbook") return undoHandbookDetails(db, event);
   const before = event.before as Policy | undefined;
   if (!before) {
     execute(db, `UPDATE insurance_policies SET deleted_at = ?, updated_at = ? WHERE id = ?`,
@@ -496,6 +510,11 @@ registerUndoHandler("insurance-policy", (db, event) => {
     before.visibility, before.status, before.closed_on, before.note, before.deleted_at, nowIST(),
     event.entityId!,
   );
+  // FAMILY-1 · Only an event recorded since these columns existed carries them.
+  if ("papers_kept" in before) {
+    execute(db, `UPDATE insurance_policies SET papers_kept = ?, contact = ? WHERE id = ?`,
+      before.papers_kept ?? null, before.contact ?? null, event.entityId!);
+  }
   return `Put back the ${describe(before)} as it was`;
 });
 
