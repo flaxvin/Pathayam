@@ -126,9 +126,9 @@ import {
   householdBudgetId, budgetsFor, lastBudget, rememberBudget, ensurePersonalBudget, listBudgets, getBudget,
   personalBudgetFor, budgetCurrencyLock, setBudgetCurrency,
 } from "./domain/budgets.ts";
-import { isCurrency, parseRate, parseMajor, exponentOf, formatIn, impliedRate } from "./core/currency.ts";
+import { isCurrency, parseRate, parseMajor, exponentOf, formatIn, impliedRate, convertMinor } from "./core/currency.ts";
 import { baseCurrency, budgetCurrency, nativeBalances, isForeignAccount, ledgerCurrency, rateOn } from "./domain/fx.ts";
-import { withDisplayCurrency } from "./core/money.ts";
+import { withDisplayCurrency, displayCurrency } from "./core/money.ts";
 import { fxPosition, revalueAccount } from "./domain/revalue.ts";
 import { renderBudgetCurrencies, currencyField } from "./web/pages/currency.ts";
 import {
@@ -1721,10 +1721,17 @@ export function buildApp(deps: AppDeps): {
     return digits;
   }
 
-  function amountField(raw: string | undefined, name = "Amount"): number {
+  function amountField(raw: string | undefined, name = "Amount", code: string = displayCurrency()): number {
     if (raw === undefined || raw.trim() === "") {
       throw new HttpError(400, `${name} is required.`);
     }
+    /*
+     * ENGINE-FX-1 · A figure in yen or dinars is whole yen or fils. The
+     * two-decimal reader took ¥1,200 as 1,20,000 yen and KWD 1.250 as 125
+     * fils in a budget kept in those currencies. A budget screen's currency
+     * is the default; account forms pass the account's.
+     */
+    if (exponentOf(code) !== 2) return amountIn(raw, code, name);
     const value = evaluateAmountExpression(raw) ?? parseAmount(raw);
     if (value === null) throw new HttpError(400, `"${raw}" isn't an amount I can read.`);
     return value;
@@ -1739,8 +1746,8 @@ export function buildApp(deps: AppDeps): {
    * it almost certainly is.
    */
   const TRANSACTION_AMOUNT_MAX = rupees(100_00_00_000);
-  function transactionAmountField(raw: string | undefined, name = "Amount"): Paise {
-    const value = amountField(raw, name) as Paise;
+  function transactionAmountField(raw: string | undefined, name = "Amount", code?: string): Paise {
+    const value = amountField(raw, name, code) as Paise;
     if (Math.abs(value) > TRANSACTION_AMOUNT_MAX) {
       throw new Refusal("That is more than ₹100 crore — check the amount.");
     }
@@ -1753,13 +1760,22 @@ export function buildApp(deps: AppDeps): {
    * "1,250.50", Dr/Cr); yen and dinars read their own number of decimals.
    */
   function amountIn(raw: string | undefined, code: string, name = "Amount"): number {
-    if (exponentOf(code) === 2) return amountField(raw, name);
+    if (exponentOf(code) === 2) return amountField(raw, name, code);
     if (raw === undefined || raw.trim() === "") throw new HttpError(400, `${name} is required.`);
     const value = parseMajor(raw.trim(), code);
     if (value === null) {
       throw new HttpError(400, `"${raw}" isn't an amount of ${code} I can read — ${code} has ${exponentOf(code)} decimal places.`);
     }
     return value;
+  }
+
+  /**
+   * ENGINE-FX-1 · The currency an amount typed for an account is in: the
+   * bank's, which for an account in its budget's currency is the budget's.
+   * The rupee with the module off, exactly as before.
+   */
+  function typedCurrency(account: { currency: string } | null | undefined): string {
+    return config.features.multiCurrency && account ? account.currency : "INR";
   }
 
   /**
@@ -3061,9 +3077,13 @@ export function buildApp(deps: AppDeps): {
       const month = monthParam(ctx);
       const categoryId = requireVisibleCategory(ctx, requiredField(ctx.body, "category_id"))!;
       const rawAmount = field(ctx.body, "amount") ?? "";
-      const amount = rawAmount.trim() === "" ? 0 : amountField(rawAmount);
-
       const category = getCategory(db, categoryId);
+      // ENGINE-FX-1 · In the envelope's own budget's currency.
+      const amount = rawAmount.trim() === "" ? 0 : amountField(
+        rawAmount, "Amount",
+        config.features.multiCurrency ? budgetCurrency(db, category?.budget_id ?? householdBudgetId(db)) : "INR",
+      );
+
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
 
       // R7.g: an assignment in a past month changes every derived figure from
@@ -4062,9 +4082,9 @@ export function buildApp(deps: AppDeps): {
       const addAccount = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id"));
       const foreignIn = isForeignAccount(db, addAccount) ? addAccount.currency : null;
       const lineAmount = (raw: string | undefined, name?: string) =>
-        foreignIn ? amountIn(raw, foreignIn, name) : amountField(raw, name);
+        foreignIn ? amountIn(raw, foreignIn, name) : amountField(raw, name, typedCurrency(addAccount));
       const fx = postedFx(ctx, addAccount, foreignIn);
-      const magnitude = Math.abs(foreignIn ? lineAmount(field(ctx.body, "amount")) : transactionAmountField(field(ctx.body, "amount")));
+      const magnitude = Math.abs(foreignIn ? lineAmount(field(ctx.body, "amount")) : transactionAmountField(field(ctx.body, "amount"), "Amount", typedCurrency(addAccount)));
       const direction = field(ctx.body, "direction") ?? "out";
       const dateRaw = field(ctx.body, "date");
       const tags = (field(ctx.body, "tags") ?? "")
@@ -5083,6 +5103,20 @@ export function buildApp(deps: AppDeps): {
     const transaction = requireVisibleTransaction(ctx, ctx.params.id!);
 
     const account = getAccount(db, transaction.account_id)!;
+    /*
+     * ENGINE-FX-1 · The edit form is read back in the account's own currency
+     * (the bank's figure on a foreign account), so it is written in it too.
+     * It held the budget's figure to two decimals, and saving a $12.50 row
+     * of a rupee budget unchanged made it $1,050.00 (₹88,200).
+     */
+    const editCode = typedCurrency(account);
+    const editExponent = exponentOf(editCode);
+    const asInput = (minor: number) => (minor / 10 ** editExponent).toFixed(editExponent);
+    const foreignRate = transaction.native_amount != null && transaction.fx_rate ? transaction.fx_rate : null;
+    // A foreign row's lines are kept in the budget's figure: back to the bank's at the row's rate.
+    const lineInput = (ledger: number) => asInput(foreignRate
+      ? convertMinor(ledger, ledgerCurrency(db, account), account.currency, 1 / foreignRate)
+      : ledger);
     const view = buildBudgetView(db, monthOf(transaction.date), undefined, viewer(ctx));
     // The payee is the obvious name for a plan converted from this purchase.
     const payeeName = transaction.payee_id
@@ -5220,7 +5254,7 @@ export function buildApp(deps: AppDeps): {
             <div class="field">
               <label for="t-amount">Amount</label>
               <input id="t-amount" name="amount" class="amount-input" type="text" inputmode="decimal"
-                     value="${(Math.abs(transaction.amount) / 100).toFixed(2)}">
+                     value="${asInput(Math.abs(transaction.native_amount ?? transaction.amount))}">
             </div>
             ${when(!transaction.transfer_pair_id, () => html`
               <div class="field">
@@ -5259,6 +5293,7 @@ export function buildApp(deps: AppDeps): {
              * saving the form would then delete it.
              */
             extraLines: Math.max(3, splits.length - 1),
+            inputValue: lineInput,
             hint: html`
               The first envelope takes whatever the extra lines do not claim,
               so it never has to be worked out.
@@ -5476,6 +5511,8 @@ export function buildApp(deps: AppDeps): {
     const a = auth(ctx);
     const id = ctx.params.id!;
     const transaction = requireLiveTransaction(ctx, id);
+    // ENGINE-FX-1 · Amounts on this form are in the account's own currency.
+    const editCode = typedCurrency(getAccount(db, transaction.account_id));
 
     const dateRaw = field(ctx.body, "date");
     /*
@@ -5509,7 +5546,7 @@ export function buildApp(deps: AppDeps): {
     const partnerMoves = partner !== null && (
       newDate !== transaction.date ||
       (amountRaw !== undefined && amountRaw.trim() !== "" &&
-        Math.abs(amountField(amountRaw)) !== Math.abs(transaction.amount))
+        Math.abs(amountField(amountRaw, "Amount", editCode)) !== Math.abs(transaction.native_amount ?? transaction.amount))
     );
     const sides = [
       { accountId: transaction.account_id, from: transaction.date },
@@ -5528,7 +5565,7 @@ export function buildApp(deps: AppDeps): {
       // D7 · No amount field at all keeps the amount; a blank box is still refused.
       const magnitude = amountRaw === undefined
         ? Math.abs(transaction.amount)
-        : Math.abs(transactionAmountField(amountRaw));
+        : Math.abs(transactionAmountField(amountRaw, "Amount", editCode));
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
       /*
        * A post that does not say which way the money went keeps the way it
@@ -5581,7 +5618,7 @@ export function buildApp(deps: AppDeps): {
          * with no way back to ready-to-assign.
          */
         if (i > 0 && !cat && !amt?.trim()) continue;
-        const magnitudeOfLine = amt?.trim() ? Math.abs(amountField(amt)) : null;
+        const magnitudeOfLine = amt?.trim() ? Math.abs(amountField(amt, "Amount", editCode)) : null;
         lineValues.push({
           categoryId: cat ? requireVisibleCategory(ctx, cat) : null,
           amount: i === 0 || magnitudeOfLine === null
@@ -5953,7 +5990,7 @@ export function buildApp(deps: AppDeps): {
     // FX · A foreign account is reconciled in its own currency.
     let bankBalance = isForeignAccount(db, account)
       ? amountIn(bankRaw, account.currency, "The bank's balance")
-      : amountField(bankRaw, "The bank's balance");
+      : amountField(bankRaw, "The bank's balance", typedCurrency(account));
     if (isOwedAccount(account)) {
       // Decision 3 (E4) · The field asks how much you owe, so the figure is
       // owed whichever way it is written. In credit is the tick, or the
@@ -6098,8 +6135,8 @@ export function buildApp(deps: AppDeps): {
         accountId: account.id,
         statementDate: dateField(field(ctx.body, "statement_date"), "Statement date"),
         dueDate: dateField(requiredField(ctx.body, "due_date"), "Due date"),
-        amount: Math.abs(amountField(requiredField(ctx.body, "amount"))),
-        minimumDue: minRaw?.trim() ? Math.abs(amountField(minRaw)) : null,
+        amount: Math.abs(amountField(requiredField(ctx.body, "amount"), "Amount", typedCurrency(account))),
+        minimumDue: minRaw?.trim() ? Math.abs(amountField(minRaw, "Minimum due", typedCurrency(account))) : null,
       });
       return { redirect: `/accounts/${account.id}`, message: "Statement recorded." };
     }),
@@ -8116,7 +8153,10 @@ export function buildApp(deps: AppDeps): {
        * it answers ("will I make it to the 30th") depends on knowing when money
        * arrives, not only when it leaves.
        */
-      const magnitude = Math.abs(amountField(field(ctx.body, "amount")));
+      // ENGINE-FX-1 · In the account's own currency.
+      const postedAccount = field(ctx.body, "account_id");
+      const scheduleCode = typedCurrency(postedAccount ? getAccount(db, postedAccount) : null);
+      const magnitude = Math.abs(amountField(field(ctx.body, "amount"), "Amount", scheduleCode));
       const direction = field(ctx.body, "direction") ?? "out";
 
       /*
@@ -8139,7 +8179,7 @@ export function buildApp(deps: AppDeps): {
         // Same rule as /add: a present-but-empty first line means "no envelope".
         if (i > 0 && !cat && !raw) continue;
         if (i === 0 && cat === undefined && !raw) continue;
-        const lineMagnitude = raw ? Math.abs(amountField(raw, `Envelope ${i + 1}`)) : null;
+        const lineMagnitude = raw ? Math.abs(amountField(raw, `Envelope ${i + 1}`, scheduleCode)) : null;
         lineValues.push({
           categoryId: cat ? requireVisibleCategory(ctx, cat)! : null,
           amount: i === 0 || lineMagnitude === null
@@ -8215,8 +8255,11 @@ export function buildApp(deps: AppDeps): {
   router.post("/schedules/:id/edit", (ctx) =>
     mutate(ctx, (a) => {
       requireVisibleSchedule(ctx, ctx.params.id!);
+      // ENGINE-FX-1 · In the account's own currency (the one posted, else the schedule's).
+      const editAccountId = field(ctx.body, "account_id") || getSchedule(db, ctx.params.id!)?.account_id;
+      const scheduleCode = typedCurrency(editAccountId ? getAccount(db, editAccountId) : null);
       const amountRaw = field(ctx.body, "amount");
-      const magnitude = amountRaw?.trim() ? Math.abs(amountField(amountRaw, "Amount")) : null;
+      const magnitude = amountRaw?.trim() ? Math.abs(amountField(amountRaw, "Amount", scheduleCode)) : null;
       const direction = field(ctx.body, "direction") ?? "out";
       const dueRaw = field(ctx.body, "next_due");
       /*
@@ -8246,7 +8289,7 @@ export function buildApp(deps: AppDeps): {
         // As on the transaction form: a present-but-empty first select clears
         // the envelope, rather than being skipped as an unused line.
         if (i > 0 && !cat && !raw) continue;
-        const lineMagnitude = raw ? Math.abs(amountField(raw, `Envelope ${i + 1}`)) : null;
+        const lineMagnitude = raw ? Math.abs(amountField(raw, `Envelope ${i + 1}`, scheduleCode)) : null;
         lineValues.push({
           categoryId: cat ? requireVisibleCategory(ctx, cat)! : null,
           amount: i === 0 || lineMagnitude === null
