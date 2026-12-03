@@ -15,7 +15,7 @@ import {
   DEPOSIT_KINDS, DEPOSIT_KIND_LABELS, COMPOUNDINGS, COMPOUNDING_LABELS, DEFAULT_COMPOUNDING,
   READS_REGISTER, type DepositTerms,
 } from "../../deposits/accrual.ts";
-import { quarterOn } from "../../deposits/rate-lookup.ts";
+import { quarterOn, ratesKnownNote } from "../../deposits/rate-lookup.ts";
 import { SCHEME_LABELS } from "../../deposits/government-rates.ts";
 import type { AccountKind } from "../../domain/accounts.ts";
 
@@ -764,6 +764,7 @@ function governmentRateHint(today = todayIST()): SafeHtml {
     For a PPF or EPF, leave it empty to follow the government's rate: each quarter (EPF:
     each year) earns its own published rate.
     ${listed ? html`Published rates from ${formatDate(quarter!.from)}: ${listed}.` : html``}
+    ${ratesKnownNote()}
   `;
 }
 

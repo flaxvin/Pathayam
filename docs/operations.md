@@ -498,16 +498,20 @@ To add a quarter:
    Ministry of Finance office memorandum for the quarter. Most quarters say the
    rates "shall remain unchanged"; a quarter that changes one gives the full
    table.
-2. Add one entry at the end of `SMALL_SAVINGS_QUARTERS`: the quarter, its first
-   and last day, the rates in basis points (7.1% is 710; an unchanged quarter
-   reuses the previous rates object), and the order you read in `source`.
+2. Add one line at the end of `SMALL_SAVINGS_QUARTERS`. An unchanged quarter is
+   `quarter("2026-27 Q4", SINCE_Q4_2023_24, unchanged("DoP SB Order NN/2026 (DD-12-2026), <where read>", "<date read>")),`
+   and the quarter's first and last day follow from its name. A quarter that
+   changes a rate gets a new rates object above the list (basis points: 7.1% is
+   710), as `SINCE_Q4_2023_24` does. Never add a quarter before its order is out.
 3. For the EPF, add one entry to `EPF_YEARS` once EPFO's rate for a year is
    recommended by its Central Board of Trustees (around February) or ratified.
 4. Run `node --test --experimental-strip-types src/deposits/government-rates.test.ts`.
    It checks the quarters run on without a gap. Add a line to CHANGELOG.md.
 
 Until a quarter is added, months after the table use the last known rate and
-the account page says so; a PPF's page also says the table has run out.
+the account page says so; a PPF's page also says the table has run out. The
+deposit form always says how far the known rates reach ("known up to October
+to December 2026"), read from the table's last line.
 
 ## Exchange rates
 

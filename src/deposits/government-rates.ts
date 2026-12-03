@@ -13,8 +13,13 @@
  *
  * The Ministry of Finance announces the next quarter's rates on or just
  * before the last working day of the quarter, and the Department of Posts
- * circulates them as an SB Order. Add one entry to SMALL_SAVINGS_QUARTERS,
- * with the order you read in `source`. EPFO's rate for a financial year is
+ * circulates them as an SB Order. Add one line to SMALL_SAVINGS_QUARTERS,
+ * with the order you read in `source`. An unchanged quarter is exactly:
+ *
+ *   quarter("2026-27 Q4", SINCE_Q4_2023_24, unchanged("DoP SB Order NN/2026 (DD-12-2026), <where read>", "<DD-MM-YYYY read>")),
+ *
+ * and a quarter that changes a rate names a new rates object above the list,
+ * as SINCE_Q4_2023_24 does. Never add a quarter before its order is out. EPFO's rate for a financial year is
  * recommended by its Central Board of Trustees around February and ratified
  * by the government a few months later: add one entry to EPF_YEARS then.
  * Nothing else changes; `government-rates.test.ts` checks the table is
@@ -77,36 +82,60 @@ const Q3_2023_24: Record<Scheme, number> = {
 };
 const SINCE_Q4_2023_24: Record<Scheme, number> = { ...Q3_2023_24, td3: 710, ssy: 820 };
 
+/**
+ * One quarter of the table, from its name: "2026-27 Q4" is 01-01-2027 to
+ * 31-03-2027. Q1 of a financial year starts on 1 April.
+ */
+export function quarter(name: string, rates: Record<Scheme, number>, source: string): SmallSavingsQuarter {
+  const m = /^(\d{4})-(\d{2}) Q([1-4])$/.exec(name);
+  if (!m) throw new Error(`Not a quarter: ${name}`);
+  const q = Number(m[3]);
+  const year = q === 4 ? Number(m[1]) + 1 : Number(m[1]);
+  const first = q === 4 ? 1 : 4 + (q - 1) * 3;
+  const last = first + 2;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  // The quarters end in March, June, September and December: 31, 30, 30, 31.
+  const lastDay = last === 6 || last === 9 ? 30 : 31;
+  return {
+    quarter: name,
+    from: `${year}-${pad(first)}-01` as IsoDate,
+    to: `${year}-${pad(last)}-${lastDay}` as IsoDate,
+    rates,
+    source,
+  };
+}
+
 /** Each quarter's order says its rates "shall remain unchanged from" the quarter before. */
-const unchanged = (order: string) => `${order}: unchanged from the quarter before. Retrieved 02-12-2026.`;
+const unchanged = (order: string, retrieved = "02-12-2026") =>
+  `${order}: unchanged from the quarter before. Retrieved ${retrieved}.`;
 
 export const SMALL_SAVINGS_QUARTERS: readonly SmallSavingsQuarter[] = [
-  { quarter: "2023-24 Q3", from: "2023-10-01", to: "2023-12-31", rates: Q3_2023_24,
-    source: "DoP SB Order 23/2023 (29-12-2023), table, earlier column. Retrieved 02-12-2026." },
-  { quarter: "2023-24 Q4", from: "2024-01-01", to: "2024-03-31", rates: SINCE_Q4_2023_24,
-    source: "DoP SB Order 23/2023 (29-12-2023), table. Retrieved 02-12-2026." },
-  { quarter: "2024-25 Q1", from: "2024-04-01", to: "2024-06-30", rates: SINCE_Q4_2023_24,
-    source: unchanged("DoP SB Order 01/2024 (21-03-2024), indiapost.gov.in SB_Order_2024.pdf") },
-  { quarter: "2024-25 Q2", from: "2024-07-01", to: "2024-09-30", rates: SINCE_Q4_2023_24,
-    source: unchanged("DoP SB Order 04/2024 (28-06-2024), indiapost.gov.in SB_Order_2024.pdf") },
-  { quarter: "2024-25 Q3", from: "2024-10-01", to: "2024-12-31", rates: SINCE_Q4_2023_24,
-    source: unchanged("DoP SB Order 08/2024 (30-09-2024), indiapost.gov.in SB_Order_2024.pdf") },
-  { quarter: "2024-25 Q4", from: "2025-01-01", to: "2025-03-31", rates: SINCE_Q4_2023_24,
-    source: unchanged("DoP SB Order 10/2024, citing the MoF OM of 31-12-2024, cept.gov.in pdfbind id=11432") },
-  { quarter: "2025-26 Q1", from: "2025-04-01", to: "2025-06-30", rates: SINCE_Q4_2023_24,
-    source: unchanged("DoP SB Order 04/2025 (28-03-2025), read as reproduced on staffnews.in") },
-  { quarter: "2025-26 Q2", from: "2025-07-01", to: "2025-09-30", rates: SINCE_Q4_2023_24,
-    source: unchanged("DoP SB Order 09/2025 (30-06-2025), read as reproduced on staffnews.in") },
-  { quarter: "2025-26 Q3", from: "2025-10-01", to: "2025-12-31", rates: SINCE_Q4_2023_24,
-    source: unchanged("DoP SB Order 14/2025 (30-09-2025), cept.gov.in pdfbind id=12265") },
-  { quarter: "2025-26 Q4", from: "2026-01-01", to: "2026-03-31", rates: SINCE_Q4_2023_24,
-    source: unchanged("DoP SB Order 17/2025 and MoF OM F.No.1/4/2019-NS (31-12-2025), cept.gov.in pdfbind id=14490") },
-  { quarter: "2026-27 Q1", from: "2026-04-01", to: "2026-06-30", rates: SINCE_Q4_2023_24,
-    source: unchanged("DoP SB Order 01/2026 (30-03-2026), cept.gov.in pdfbind id=14728") },
-  { quarter: "2026-27 Q2", from: "2026-07-01", to: "2026-09-30", rates: SINCE_Q4_2023_24,
-    source: unchanged("DoP SB Order 07/2026 (30-06-2026), cept.gov.in pdfbind id=15124") },
-  { quarter: "2026-27 Q3", from: "2026-10-01", to: "2026-12-31", rates: SINCE_Q4_2023_24,
-    source: unchanged("DoP SB Order 12/2026 (30-09-2026), read as reproduced on staffnews.in (ECE_15533.pdf)") },
+  quarter("2023-24 Q3", Q3_2023_24,
+    "DoP SB Order 23/2023 (29-12-2023), table, earlier column. Retrieved 02-12-2026."),
+  quarter("2023-24 Q4", SINCE_Q4_2023_24,
+    "DoP SB Order 23/2023 (29-12-2023), table. Retrieved 02-12-2026."),
+  quarter("2024-25 Q1", SINCE_Q4_2023_24,
+    unchanged("DoP SB Order 01/2024 (21-03-2024), indiapost.gov.in SB_Order_2024.pdf")),
+  quarter("2024-25 Q2", SINCE_Q4_2023_24,
+    unchanged("DoP SB Order 04/2024 (28-06-2024), indiapost.gov.in SB_Order_2024.pdf")),
+  quarter("2024-25 Q3", SINCE_Q4_2023_24,
+    unchanged("DoP SB Order 08/2024 (30-09-2024), indiapost.gov.in SB_Order_2024.pdf")),
+  quarter("2024-25 Q4", SINCE_Q4_2023_24,
+    unchanged("DoP SB Order 10/2024, citing the MoF OM of 31-12-2024, cept.gov.in pdfbind id=11432")),
+  quarter("2025-26 Q1", SINCE_Q4_2023_24,
+    unchanged("DoP SB Order 04/2025 (28-03-2025), read as reproduced on staffnews.in")),
+  quarter("2025-26 Q2", SINCE_Q4_2023_24,
+    unchanged("DoP SB Order 09/2025 (30-06-2025), read as reproduced on staffnews.in")),
+  quarter("2025-26 Q3", SINCE_Q4_2023_24,
+    unchanged("DoP SB Order 14/2025 (30-09-2025), cept.gov.in pdfbind id=12265")),
+  quarter("2025-26 Q4", SINCE_Q4_2023_24,
+    unchanged("DoP SB Order 17/2025 and MoF OM F.No.1/4/2019-NS (31-12-2025), cept.gov.in pdfbind id=14490")),
+  quarter("2026-27 Q1", SINCE_Q4_2023_24,
+    unchanged("DoP SB Order 01/2026 (30-03-2026), cept.gov.in pdfbind id=14728")),
+  quarter("2026-27 Q2", SINCE_Q4_2023_24,
+    unchanged("DoP SB Order 07/2026 (30-06-2026), cept.gov.in pdfbind id=15124")),
+  quarter("2026-27 Q3", SINCE_Q4_2023_24,
+    unchanged("DoP SB Order 12/2026 (30-09-2026), read as reproduced on staffnews.in (ECE_15533.pdf)")),
 ];
 
 /*
