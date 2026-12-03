@@ -8,13 +8,15 @@ import { html, raw, when, type SafeHtml } from "../../http/html.ts";
 import { formatPaise, speakPaise, type Paise } from "../../core/money.ts";
 import { formatDate, daysBetween, todayIST, ordinal, type IsoDate } from "../../core/dates.ts";
 import { cameWithTheCard } from "../../domain/card-shortfall.ts";
-import type { Account, Card, CardStatement } from "../../domain/accounts.ts";
+import type { Account, Card, CardStatement, CardCycleChange } from "../../domain/accounts.ts";
 import { ACCOUNT_SUBTYPES, SUBTYPE_LABELS, MANAGED_SUBTYPES } from "../../domain/accounts.ts";
 import type { AssetEvent } from "../../domain/assets.ts";
 import {
   DEPOSIT_KINDS, DEPOSIT_KIND_LABELS, COMPOUNDINGS, COMPOUNDING_LABELS, DEFAULT_COMPOUNDING,
   READS_REGISTER, type DepositTerms,
 } from "../../deposits/accrual.ts";
+import { quarterOn } from "../../deposits/rate-lookup.ts";
+import { SCHEME_LABELS } from "../../deposits/government-rates.ts";
 import type { AccountKind } from "../../domain/accounts.ts";
 
 /** What each kind means, said once, where the choice is made. */
@@ -293,6 +295,8 @@ export function renderAccountDetail(opts: {
   lastStatement: { amount: Paise; date: IsoDate; due: IsoDate } | null;
   /** UI-9 · With no statement, the next due date by the card's due day. */
   dueByDay?: IsoDate | null;
+  /** CARDS-REG-1 · The card's billing-cycle changes, oldest first. */
+  cycleChanges?: CardCycleChange[];
   lastReconciled: IsoDate | null;
   checkpointBroken: boolean;
   /** See AccountRow.derived — the figure this account is actually worth. */
@@ -321,6 +325,8 @@ export function renderAccountDetail(opts: {
     maturity: { date: IsoDate; amount: Paise } | null;
     standing: { value: Paise; asOf: IsoDate; source: "hand" | "terms" } | null;
     today: IsoDate;
+    /** RATES-1 · Assumed government rates and a stale rate table, as sentences. */
+    rateNotes: string[];
   } | null;
   /**
    * FX · On a foreign account: the balances in its own currency (`balances`
@@ -454,7 +460,7 @@ export function renderAccountDetail(opts: {
           -->
           <div class="grid-2">
             ${dayOfMonthField("acc-statement-day", "statement_day", "Statement day", account.statement_day, {
-              hint: "Tags each charge with the cycle it bills in, on the register below. A cycle runs from the day after one statement to the next.",
+              hint: "Tags each charge with the cycle it bills in, on the register below. A cycle runs from the day after one statement to the next. Changing it here re-reads every past cycle; if the bank moved the cycle, use Billing cycle on the card instead.",
               shortMonth: true,
             })}
             ${dayOfMonthField("acc-due-day", "due_day", "Payment due day", account.due_day, {
@@ -671,7 +677,8 @@ export function renderAccountDetail(opts: {
  * everywhere, because one route reads them.
  */
 export function depositTermsFields(prefix: string, terms: DepositTerms | null, opts: { optional?: boolean } = {}): SafeHtml {
-  const rate = terms ? (terms.rateBp / 100).toString() : "";
+  // RATES-1 · A PPF or EPF following the government shows an empty rate: that is how it is chosen.
+  const rate = terms && terms.rateSource !== "government" ? (terms.rateBp / 100).toString() : "";
   const amount = (p: number | null | undefined) => (p ? (p / 100).toFixed(2) : "");
   return html`
     <div class="grid-2">
@@ -687,7 +694,8 @@ export function depositTermsFields(prefix: string, terms: DepositTerms | null, o
       <div class="field">
         <label for="${prefix}-rate">Interest rate, % a year</label>
         <input id="${prefix}-rate" name="deposit_rate" inputmode="decimal" autocomplete="off"
-               placeholder="7.1" value="${rate}">
+               placeholder="7.1" value="${rate}" aria-describedby="${prefix}-rate-hint">
+        <p class="field-hint" id="${prefix}-rate-hint">${governmentRateHint()}</p>
       </div>
     </div>
     <div class="grid-2">
@@ -742,6 +750,24 @@ export function depositTermsFields(prefix: string, terms: DepositTerms | null, o
 }
 
 /**
+ * RATES-1 · Under the rate field: how to follow the government's rate, and
+ * this quarter's published small-savings rates, because a post-office
+ * deposit keeps the rate it was opened at and that is the one to type in.
+ */
+function governmentRateHint(today = todayIST()): SafeHtml {
+  const quarter = quarterOn(today);
+  const listed = quarter
+    ? (["ppf", "ssy", "scss", "nsc", "kvp", "mis", "td1", "td5", "rd"] as const)
+      .map((k) => `${SCHEME_LABELS[k]} ${(quarter.rates[k] / 100).toFixed(1)}%`).join(", ")
+    : null;
+  return html`
+    For a PPF or EPF, leave it empty to follow the government's rate: each quarter (EPF:
+    each year) earns its own published rate.
+    ${listed ? html`Published rates from ${formatDate(quarter!.from)}: ${listed}.` : html``}
+  `;
+}
+
+/**
  * UI-6 · A PPF, EPF or other deposit added with its current balance and no
  * principal takes that balance as its principal and the as-of date as its
  * start (see POST /accounts/new). Said on the page, because the start date
@@ -778,6 +804,11 @@ function renderDepositPanel(
                   `}
             </p>
             <p class="faint">${deposit.description}.</p>
+            ${when(deposit.rateNotes.length > 0, () => html`
+              <ul class="faint" data-rate-notes>
+                ${deposit.rateNotes.map((n) => html`<li>${n}</li>`)}
+              </ul>
+            `)}
             ${when(grewFromOpening(account, terms), () => html`
               <p class="faint">
                 It was
@@ -885,6 +916,7 @@ function renderCardPanel(opts: {
   paymentCategoryId?: string | null;
   lastStatement: { amount: Paise; date: IsoDate; due: IsoDate } | null;
   dueByDay?: IsoDate | null;
+  cycleChanges?: CardCycleChange[];
 }): SafeHtml {
   const { funding, account } = opts;
   if (!funding) return raw("");
@@ -946,7 +978,49 @@ function renderCardPanel(opts: {
         `)}
         <a class="button" href="/accounts/${account.id}/cards">Manage cards</a>
       </div>
+      ${when(account.statement_day !== null && !account.closed_at, () => renderBillingCycle(account, opts.cycleChanges ?? []))}
     </section>
+  `;
+}
+
+/**
+ * CARDS-REG-1 · Changing the billing cycle from a date, with the changes so
+ * far. RBI's card Directions (para 29) let a cardholder ask the bank for this
+ * at least once; once the bank has done it, this is where it is recorded.
+ */
+function renderBillingCycle(account: Account, changes: CardCycleChange[]): SafeHtml {
+  return html`
+    <details style="margin-top:.75rem" ${raw(changes.length > 0 ? "open" : "")}>
+      <summary>Billing cycle: statement on the ${ordinal(account.statement_day!)}${
+        account.due_day ? `, due on the ${ordinal(account.due_day)}` : ""}</summary>
+      ${when(changes.length > 0, () => html`
+        <ul class="faint" data-cycle-changes>
+          ${changes.map((c) => html`
+            <li>From ${formatDate(c.effective_from)}: the ${ordinal(c.new_day)}, was the ${ordinal(c.old_day)}</li>
+          `)}
+        </ul>
+      `)}
+      <p class="faint">
+        If your bank has moved this card's billing cycle, record it here. Charges
+        before the date keep the cycle they billed in; only statements from the
+        date on fall on the new day. To fix a day that was entered wrong, edit
+        the account instead.
+      </p>
+      <form method="post" action="/accounts/${account.id}/billing-cycle">
+        <div class="grid-2">
+          ${dayOfMonthField("cycle-statement-day", "statement_day", "New statement day", null, { shortMonth: true })}
+          ${dayOfMonthField("cycle-due-day", "due_day", "New due day", null, {
+            shortMonth: true, hint: "Leave as Not set to keep the current due day.",
+          })}
+        </div>
+        <div class="field">
+          <label for="cycle-from">From</label>
+          <input id="cycle-from" name="from" type="date" required value="${todayIST()}">
+          <p class="field-hint">The first statement on the new day is the first one dated on or after this.</p>
+        </div>
+        <button class="button" type="submit">Change billing cycle</button>
+      </form>
+    </details>
   `;
 }
 

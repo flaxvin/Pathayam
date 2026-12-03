@@ -107,6 +107,8 @@ export interface HoldingRecord {
   instrument_id: string;
   note: string | null;
   closed_at: string | null;
+  /** BUDGET26-1 · Migration 0081: a Sovereign Gold Bond bought at issue or on the exchange; null otherwise. */
+  sgb_origin?: "issue" | "exchange" | null;
 }
 
 export const ASSET_SUBTYPES = [
@@ -656,6 +658,45 @@ export function setInstrumentListed(
           : `Cleared whether ${before.name} is listed`,
     });
   });
+}
+
+/**
+ * BUDGET26-1 · Record whether a holding is a Sovereign Gold Bond and how it
+ * was bought: at issue from the RBI, or on the exchange. Null clears it. From
+ * 1 April 2026 only a bond bought at issue and redeemed at maturity is exempt
+ * (capital-gains-tax.ts, `SGB_RULE_FROM`), so this decides the tax on its
+ * redemption. Only a bond or a gold holding can be one; a gold ETF or fund is
+ * not a bond.
+ */
+export function setHoldingSgbOrigin(
+  db: DB, actor: Actor, holdingId: string, origin: "issue" | "exchange" | null,
+): void {
+  transact(db, () => {
+    const before = queryOne<HoldingRecord>(db, `SELECT * FROM holdings WHERE id = ?`, holdingId);
+    if (!before) throw new Missing("That holding does not exist.");
+    const instrument = getInstrument(db, before.instrument_id)!;
+    if (origin !== null && !sgbKind(instrument)) {
+      throw new Refusal("Only a bond or a gold holding can be a Sovereign Gold Bond. A gold ETF or fund is not one.");
+    }
+    const was = before.sgb_origin ?? null;
+    if (was === origin) return;
+    execute(db, `UPDATE holdings SET sgb_origin = ? WHERE id = ?`, origin, holdingId);
+    appendEvent(db, actor, {
+      entity: "holding", entityId: holdingId, action: "sgb-origin",
+      before: { sgb_origin: was }, after: { sgb_origin: origin },
+      summary: origin === "issue"
+        ? `Recorded ${instrument.name} as a Sovereign Gold Bond bought at issue`
+        : origin === "exchange"
+          ? `Recorded ${instrument.name} as a Sovereign Gold Bond bought on the exchange`
+          : `Recorded ${instrument.name} as not a Sovereign Gold Bond`,
+    });
+  });
+}
+
+/** BUDGET26-1 · Whether an instrument could be a Sovereign Gold Bond: a bond, or gold that is not a fund or ETF. */
+export function sgbKind(i: { kind: string; asset_class?: string | null }): boolean {
+  return i.kind === "bond" || i.kind === "commodity"
+    || (i.asset_class === "gold" && i.kind !== "etf" && i.kind !== "mutual-fund");
 }
 
 /** The one refusal for an ISIN already in use, whoever holds it. */
@@ -1357,9 +1398,17 @@ export function recordSale(
     sourceRef?: string | null;
     /** R33 · For a foreign instrument; the stored sale-date rate otherwise. */
     fxRate?: number | null;
+    /**
+     * BUDGET26-2 · The company bought these shares back. Taxed by the date's
+     * regime (capital-gains-tax.ts, `buybackTreatment`); a share only.
+     */
+    buyback?: boolean;
   },
 ): SalePreview {
   return transact(db, () => {
+    if (input.buyback && getInstrument(db, instrumentOfHolding(db, input.holdingId))?.kind !== "equity") {
+      throw new Refusal("Only shares are bought back by their company. Record this as an ordinary sale.");
+    }
     const holding = holdingOf(db, input.holdingId);
     const fx = tradeFxRate(db, instrumentOfHolding(db, input.holdingId), input.date, input.fxRate);
     assertSaleInput(holding, input.units, input.price, {
@@ -1439,6 +1488,7 @@ export function recordSale(
           proceeds: parcelProceeds[i]!,
           holdingPeriodDays: c.holdingPeriodDays,
         })),
+        ...(input.buyback ? { buyback: true } : {}),
       }),
       transactionId,
       input.sourceRef ?? null, nowIST(), actor.memberId,
@@ -1778,6 +1828,12 @@ export function recordReturnOfCapital(
 
 registerUndoHandler("holding", (db, event) => {
   if (event.action === "safegold-import") return undoStatementImport(db, event);
+  // BUDGET26-1 · Puts back how the bond was recorded as bought.
+  if (event.action === "sgb-origin") {
+    const before = (event.before ?? {}) as { sgb_origin?: "issue" | "exchange" | null };
+    execute(db, `UPDATE holdings SET sgb_origin = ? WHERE id = ?`, before.sgb_origin ?? null, event.entityId!);
+    return `Put back whether the holding is a Sovereign Gold Bond`;
+  }
   if (event.action === "purchase") {
     const lot = event.after as Lot;
     /*
@@ -1894,6 +1950,9 @@ const HOLDING_UNDO_REFUSALS: Record<string, string> = {
 
 registerUndoHandler("asset-account", (db, event) => {
   if (event.action === "create") {
+    // CAS-NPS · An NPS account made by a CAS import goes with what it recorded.
+    execute(db, `DELETE FROM nps_scheme_balances WHERE account_id = ?`, event.entityId!);
+    execute(db, `DELETE FROM nps_accounts WHERE account_id = ?`, event.entityId!);
     execute(db, `DELETE FROM asset_valuations WHERE account_id = ?`, event.entityId!);
     execute(db, `DELETE FROM accounts WHERE id = ?`, event.entityId!);
     return `Removed the asset account that was added`;

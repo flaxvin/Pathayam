@@ -39,7 +39,7 @@ import { aisSummary, applyAisSuggestion, aisIncomeSplit, seniorInYear, ageBandIn
 import { getIdentity } from "../import/identity.ts";
 import { envelopeSpendByMonth } from "../domain/reports.ts";
 import { spendingInsights } from "../domain/insights.ts";
-import { cameWithTheCard, cardPaymentsSinceOpening } from "../domain/card-shortfall.ts";
+import { cameWithTheCard, cardPaymentsSinceOpening, interestFreeNote } from "../domain/card-shortfall.ts";
 import {
   staleRatesWarning, assertKnownYear, RATES_VERIFIED_ON, RATES_SOURCE, RULES, ADVANCE_TAX_RULES,
   estimateTax, advanceTaxSchedule, getDeclaration, hasDeclaration,
@@ -222,6 +222,9 @@ export function cardsDue(
       // UI-9 · With no statement, the due day stored on the card, as the
       // cashflow projection already pays it.
       const dueByDay = !statement && owed > 0 && account.due_day ? nextDueByDay(account.due_day, today) : null;
+      const paidSinceStatement = statement
+        ? creditedSinceStatement(db, account.id, statement.statement_date)
+        : (0 as Paise);
 
       return {
         accountId: account.id,
@@ -242,10 +245,17 @@ export function cardsDue(
         dueByDay,
         daysToDue: statement ? daysBetween(today, statement.due_date)
           : dueByDay ? daysBetween(today, dueByDay) : null,
-        paidSinceStatement: statement
-          ? creditedSinceStatement(db, account.id, statement.statement_date)
-          : (0 as Paise),
+        paidSinceStatement,
         paymentCategoryId: payment?.id ?? null,
+        // CARDS-REG-2 · Only for the month being lived in: the note is about
+        // purchases made from today, not a month already behind us.
+        interestFree: month === monthOf(today)
+          ? interestFreeNote({
+              statement: statement ? { amount: statement.amount, due: statement.due_date } : null,
+              paidSinceStatement,
+              setAside: funding.setAside,
+            }, today)
+          : null,
       };
     })
     /*

@@ -10,7 +10,7 @@ import { deflateRawSync, crc32 } from "node:zlib";
 import { openDatabase, ensureHousehold, execute, queryAll } from "../db/db.ts";
 import type { Actor } from "../core/events.ts";
 import { nowIST } from "../core/dates.ts";
-import { createAssetAccount, findOrCreateInstrument, recordPurchase, latestPrice, listHoldings, getInstrument } from "../domain/assets.ts";
+import { createAssetAccount, findOrCreateInstrument, recordPurchase, latestPrice, listHoldings, getInstrument, classifyInstrument } from "../domain/assets.ts";
 import {
   readCsvFromZip, ZipRefused, parseBhavcopy, parseIdentifier, findRow, priceFromBhavcopy,
   clearBhavcopyCache, bhavcopyUrl, bhavcopyDownloadsToday, LIMITS, BHAVCOPY_HEADERS,
@@ -457,6 +457,25 @@ describe("PRICES-1 · the refresh uses it for Indian shares and ETFs", () => {
 
     const logged = queryAll<{ provider: string; class: string }>(db, `SELECT provider, class FROM price_fetches`);
     assert.ok(logged.every((l) => l.provider === "bhavcopy" && l.class === "equity"));
+    db.close();
+  });
+
+  test("RATES-3 · a gold ETF is priced from the same file, by its ISIN, and stays gold", async () => {
+    const { db, hold } = setup();
+    // A synthetic row in the shape of a listed gold ETF (an INF ISIN, series EQ).
+    const extra = [row("2026-11-16", "NSE", "14428", "INF000G01011", "GOLDTEST", "EQ", "FICTIONAL GOLD ETF", "112.34")];
+    const gold = hold({ name: "Fictional Gold ETF", kind: "etf", isin: "INF000G01011" });
+    classifyInstrument(db, actor, gold.id, { assetClass: "gold" });
+    const { impl } = exchanges({
+      [nse("2026-11-16")]: { body: nseZip("2026-11-16", nseCsv("2026-11-16", extra)), type: "application/zip" },
+      [bse("2026-11-16")]: { body: bseCsv("2026-11-16") },
+    });
+    const outcome = await refreshPrices(db, actor, {
+      fetchImpl: impl, force: true, sleep: async () => {}, random: () => 0, now: MONDAY_EVENING,
+    });
+    assert.equal(outcome.updated, 1, outcome.notes.join("; "));
+    assert.equal(latestPrice(db, gold.id, "2026-11-16")!.price, 112_340_000);
+    assert.equal(getInstrument(db, gold.id)!.asset_class, "gold", "pricing leaves the class alone");
     db.close();
   });
 

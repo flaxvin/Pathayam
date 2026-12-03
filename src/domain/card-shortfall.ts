@@ -15,7 +15,7 @@
  */
 
 import { formatPaise, type Paise } from "../core/money.ts";
-import type { IsoDate } from "../core/dates.ts";
+import { formatDate, type IsoDate } from "../core/dates.ts";
 import type { DB } from "../db/db.ts";
 import { queryAll } from "../db/db.ts";
 import type { CardFunding } from "../engine/engine.ts";
@@ -62,4 +62,69 @@ export function cameWithTheCard(funding: CardFunding): string | null {
       + "it clears when you put money in the envelope."
     : `${formatPaise(part)} of it came with the card when you added it, so there is `
       + "no spending to file for that part — it clears when you put money in the envelope.";
+}
+
+/**
+ * CARDS-REG-2 · The interest-free period, said plainly when it is gone or about
+ * to go.
+ *
+ * Source, read 02-12-2026: Reserve Bank of India (Commercial Banks – Credit
+ * Cards and Debit Cards: Issuance and Conduct) Directions, 2025 (issued
+ * 28-11-2025, updated as on 01-10-2026), para 23(3): "the 'interest-free credit
+ * period' is suspended if any balance of the previous month's bill is
+ * outstanding". https://www.rbi.org.in/Scripts/BS_ViewMasDirections.aspx?id=13155
+ *
+ * The cost of missing this is not the interest on the unpaid part, which most
+ * people expect, but interest on every new purchase from the day it is made,
+ * which most people do not. So the note says that, and only that: a fact about
+ * the card, not advice about what to do. Paying the bill is already one tap
+ * away on the same card.
+ *
+ *   · "lost": the due date has passed and the statement is still not paid in
+ *     full (what has come off the card since its date is less than it asked).
+ *   · "at-risk": the due date is still ahead, the statement is not yet paid,
+ *     and the payment envelope does not hold the rest of it.
+ *
+ * A statement paid in full, late or on time, says nothing: no balance of it
+ * is outstanding any more. How a bank treats purchases made before a late
+ * payment varies by bank, and the Directions do not say, so neither does this.
+ */
+export interface InterestFreeInput {
+  statement: { amount: Paise; due: IsoDate } | null;
+  /** Everything credited to the card since the statement date. */
+  paidSinceStatement: Paise;
+  /** What the payment envelope really holds for the card. */
+  setAside: Paise;
+}
+
+export interface InterestFreeNote {
+  kind: "lost" | "at-risk";
+  text: string;
+}
+
+export function interestFreeNote(card: InterestFreeInput, today: IsoDate): InterestFreeNote | null {
+  const statement = card.statement;
+  if (!statement || statement.amount <= 0) return null;
+  const left = statement.amount - card.paidSinceStatement;
+  if (left <= 0) return null;
+  const due = formatDate(statement.due);
+  if (today > statement.due) {
+    return {
+      kind: "lost",
+      text:
+        `${formatPaise(left as Paise)} of the statement due ${due} is still unpaid. ` +
+        "While any of a previous bill is outstanding there is no interest-free period " +
+        "(RBI card rules), so new purchases on this card may attract interest from " +
+        "the date of purchase.",
+    };
+  }
+  if (Math.max(0, card.setAside) >= left) return null;
+  return {
+    kind: "at-risk",
+    text:
+      `The payment envelope holds less than the ${formatPaise(left as Paise)} left on the ` +
+      `statement due ${due}. If any of it is still unpaid after that date, new purchases ` +
+      "on this card may attract interest from the date of purchase, because RBI card " +
+      "rules suspend the interest-free period while a previous bill is outstanding.",
+  };
 }

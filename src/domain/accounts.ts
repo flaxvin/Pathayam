@@ -9,7 +9,10 @@
 import type { DB } from "../db/db.ts";
 import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
 import { appendEvent, registerUndoHandler, type Actor } from "../core/events.ts";
-import { nowIST, todayIST, formatDate, resolveDayOfMonth, monthOf, addMonths, type IsoDate } from "../core/dates.ts";
+import {
+  nowIST, todayIST, formatDate, resolveDayOfMonth, monthOf, addMonths, ordinal, isIsoDate,
+  type IsoDate, type CycleChange,
+} from "../core/dates.ts";
 import { formatPaise, type Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { householdBudgetId } from "./budgets.ts";
@@ -936,7 +939,8 @@ function accountDependants(db: DB, id: string): string[] {
     import_profiles: "saved import settings", holdings: "holdings", loans: "a loan",
     loan_disbursements: "a loan disbursement", asset_valuations: "valuations",
     family_loans: "a family loan", card_statements: "card statements", payees: "payees",
-    deposit_terms: "deposit terms",
+    deposit_terms: "deposit terms", card_cycle_changes: "billing-cycle changes",
+    nps_accounts: "its NPS details", nps_scheme_balances: "NPS scheme balances",
   };
   const found: string[] = [];
   const tables = queryAll<{ name: string }>(db, `SELECT name FROM sqlite_master WHERE type = 'table'`);
@@ -1029,6 +1033,7 @@ const RESTORABLE_ACCOUNT_COLUMNS = [
 registerUndoHandler("account", (db, event) => {
   const before = event.before as Partial<Account> | undefined;
   const id = event.entityId!;
+  if (event.action === "billing-cycle") return undoBillingCycle(db, id, event.after as BillingCycleAfter);
   // FX2 · Undoing a currency change is a currency change, under the same rule.
   if (event.action === "currency" && before?.currency) {
     const current = getAccount(db, id);
@@ -1210,4 +1215,132 @@ export function creditedSinceStatement(
       WHERE account_id = ? AND deleted_at IS NULL AND amount > 0 AND date >= ?`,
     accountId, statementDate,
   )?.total ?? 0) as Paise;
+}
+
+// ---------------------------------------------------------------------------
+// CARDS-REG-1 · Changing a card's billing cycle, from a date onward.
+//
+// RBI (Commercial Banks – Credit Cards and Debit Cards: Issuance and Conduct)
+// Directions, 2025, para 29: "cardholders shall be provided option to modify
+// the billing cycle of the credit card at least once". Read on rbi.org.in
+// (BS_ViewMasDirections.aspx?id=13155, updated as on 01-10-2026) 02-12-2026.
+//
+// The account edit form's statement day is a correction: it says the day was
+// always that, and every cycle on the register is re-read by it. A change is
+// different: the bank moved the cycle on a date, and the cycles before it were
+// real. So it is kept as a dated row (card_cycle_changes), and the register
+// and the cashflow projection read the day that applied on each date.
+// ---------------------------------------------------------------------------
+
+export interface CardCycleChange {
+  id: string;
+  account_id: string;
+  effective_from: IsoDate;
+  old_day: number;
+  new_day: number;
+  created_at: string;
+  created_by: string | null;
+}
+
+interface BillingCycleAfter {
+  changeId: string;
+  /** The due day before the change, when the change moved it too. */
+  dueDayBefore?: number | null;
+}
+
+/** Every billing-cycle change on a card, oldest first. */
+export function cardCycleChanges(db: DB, accountId: string): CardCycleChange[] {
+  return queryAll<CardCycleChange>(
+    db,
+    `SELECT * FROM card_cycle_changes WHERE account_id = ? ORDER BY effective_from, created_at`,
+    accountId,
+  );
+}
+
+/** The same, in the shape `statementPeriodOf` takes. */
+export function cycleChangesFor(db: DB, accountId: string): CycleChange[] {
+  return cardCycleChanges(db, accountId).map((c) => ({ from: c.effective_from, oldDay: c.old_day }));
+}
+
+export function changeBillingCycle(
+  db: DB, actor: Actor,
+  input: {
+    accountId: string;
+    /** The new statement day. */
+    statementDay: number;
+    /** Statements dated on or after this date fall on the new day. */
+    from: IsoDate;
+    /** A new due day, when the bank moved that too. Omitted keeps it. */
+    dueDay?: number | null;
+  },
+): CardCycleChange {
+  return transact(db, () => {
+    const account = getAccount(db, input.accountId);
+    if (!account) throw new Missing("That account does not exist.");
+    if (account.kind !== "credit") throw new Refusal("Only a credit card has a billing cycle to change.");
+    if (account.closed_at) throw new Refusal("This card is closed. Reopen it first to change its billing cycle.");
+    refuseImpossibleDay("statement day", input.statementDay);
+    refuseImpossibleDay("due day", input.dueDay);
+    if (!isIsoDate(input.from)) throw new Refusal("Say from which date the new cycle applies.");
+    if (account.statement_day === null) {
+      throw new Refusal(
+        "This card has no statement day yet, so there is no cycle to change. " +
+        "Set its statement day on the account's edit form instead.",
+      );
+    }
+    if (input.statementDay === account.statement_day) {
+      throw new Refusal(`The statement day is already the ${ordinal(input.statementDay)}.`);
+    }
+    // History stays a straight line: a change slotted in before a later one
+    // would leave that later one's "old day" wrong.
+    const latest = cardCycleChanges(db, account.id).at(-1);
+    if (latest && input.from <= latest.effective_from) {
+      throw new Refusal(
+        `The last change took effect from ${formatDate(latest.effective_from)}. ` +
+        "A new one has to start after that; undo the last one first to put it earlier.",
+      );
+    }
+
+    const id = newId();
+    execute(
+      db,
+      `INSERT INTO card_cycle_changes (id,account_id,effective_from,old_day,new_day,created_at,created_by)
+       VALUES (?,?,?,?,?,?,?)`,
+      id, account.id, input.from, account.statement_day, input.statementDay, nowIST(), actor.memberId,
+    );
+    const movesDue = input.dueDay !== undefined && input.dueDay !== null && input.dueDay !== account.due_day;
+    execute(
+      db, `UPDATE accounts SET statement_day = ?, due_day = ? WHERE id = ?`,
+      input.statementDay, movesDue ? input.dueDay! : account.due_day, account.id,
+    );
+    const after: BillingCycleAfter = movesDue ? { changeId: id, dueDayBefore: account.due_day } : { changeId: id };
+    appendEvent(db, actor, {
+      entity: "account", entityId: account.id, action: "billing-cycle",
+      before: { statement_day: account.statement_day, due_day: account.due_day },
+      after,
+      summary:
+        `Changed ${account.name}'s statement day from the ${ordinal(account.statement_day)} ` +
+        `to the ${ordinal(input.statementDay)}, from ${formatDate(input.from)}` +
+        (movesDue ? `, and its due day to the ${ordinal(input.dueDay!)}` : ""),
+    });
+    return queryOne<CardCycleChange>(db, `SELECT * FROM card_cycle_changes WHERE id = ?`, id)!;
+  });
+}
+
+/** Undo puts the day back, and only the latest change can go: see above. */
+function undoBillingCycle(db: DB, accountId: string, after: BillingCycleAfter | undefined): string {
+  const change = after?.changeId
+    ? queryOne<CardCycleChange>(db, `SELECT * FROM card_cycle_changes WHERE id = ?`, after.changeId)
+    : null;
+  if (!change) return "Nothing to undo.";
+  const latest = cardCycleChanges(db, accountId).at(-1);
+  if (latest && latest.id !== change.id) {
+    throw new Refusal("A later billing-cycle change was made since. Undo that one first.");
+  }
+  execute(db, `DELETE FROM card_cycle_changes WHERE id = ?`, change.id);
+  execute(db, `UPDATE accounts SET statement_day = ? WHERE id = ?`, change.old_day, accountId);
+  if (after && "dueDayBefore" in after) {
+    execute(db, `UPDATE accounts SET due_day = ? WHERE id = ?`, after.dueDayBefore ?? null, accountId);
+  }
+  return `Put the statement day back to the ${ordinal(change.old_day)}`;
 }

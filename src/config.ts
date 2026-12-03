@@ -15,6 +15,7 @@ import {
 } from "./features.ts";
 import { deriveSecretsKey, SECRETS_KEY_MIN_LENGTH } from "./gmail/secrets.ts";
 import { loadAcmeSettings, type AcmeSettings } from "./tls/settings.ts";
+import { hostedPrivacy, InvalidPrivacySetting, type HostedPrivacy } from "./privacy/settings.ts";
 
 /** AIW-1 · See Config.aiWrite. */
 export const AI_WRITE_MODES = ["off", "standard", "full"] as const;
@@ -82,6 +83,12 @@ export interface Config {
    * preset turns modules on, and this must stay off unless an operator sets it.
    */
   aiWrite: AiWriteMode;
+  /**
+   * DPDP · Set on an instance Flaxvin Technologies runs for a household
+   * (src/privacy/settings.ts): the privacy notice, purpose consents, erasure
+   * requests and the security log. Null on a self-hosted install and the demo.
+   */
+  hosted: HostedPrivacy | null;
   /** R40.4: where a failed backup or restore verification reports to. */
   backupWebhookUrl: string | null;
   /**
@@ -231,6 +238,19 @@ export function aiWriteMode(value: string | undefined): AiWriteMode {
   throw new InvalidConfiguration(`AI_WRITE is '${value}'; use one of ${AI_WRITE_MODES.join(", ")}.`);
 }
 
+/** DPDP · HOSTED and its settings, with the same refusal of anything unclear. */
+function hostedSettings(env: NodeJS.ProcessEnv): HostedPrivacy | null {
+  try {
+    return hostedPrivacy(env, {
+      plan: (env.PLAN ?? "").trim().toLowerCase() || "selfhost",
+      demoMode: bool(env.DEMO_MODE, false),
+    });
+  } catch (err) {
+    if (err instanceof InvalidPrivacySetting) throw new InvalidConfiguration(err.message);
+    throw err;
+  }
+}
+
 /** GMAIL-BYO · A key too short to be one is refused, not quietly used. */
 function secretsKey(value: string | undefined): Buffer | null {
   const raw = (value ?? "").trim();
@@ -308,6 +328,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     bhavcopyPrices: bool(env.BHAVCOPY_PRICES, true),
     ...planSettings(env),
     aiWrite: aiWriteMode(env.AI_WRITE),
+    hosted: hostedSettings(env),
     backupWebhookUrl: env.BACKUP_WEBHOOK_URL || null,
     heartbeatUrl: env.HEARTBEAT_URL || null,
     trustProxy: bool(env.TRUST_PROXY, false),

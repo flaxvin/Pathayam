@@ -23,6 +23,9 @@ import { HttpError } from "./http/router.ts";
 import { Refusal } from "./core/refusal.ts";
 import { pruneIdempotencyKeys } from "./core/idempotency.ts";
 import { pruneExpiredSessions, pruneAuthAttempts } from "./auth/sessions.ts";
+import { runDueErasures } from "./privacy/erasure.ts";
+import { closeEndedAiConsents } from "./privacy/consent.ts";
+import { securityLog, pruneSecurityLog } from "./privacy/security-log.ts";
 import { purgeDeleted } from "./domain/transactions.ts";
 import { purgeForwarded } from "./forwarding/held.ts";
 import { runBackupJob, recordJobRun } from "./ops/backup.ts";
@@ -243,6 +246,36 @@ function main(): void {
       }
   };
   const housekeeping = setInterval(housekeepingTick, 6 * 60 * 60 * 1000);
+
+  /*
+   * DPDP · On a hosted instance: run erasure requests whose 48 hours are up,
+   * close the consent of any AI connection that ended without a Disconnect
+   * press (expired, revoked by the app), and drop security-log rows past
+   * their retention. Hourly, so an erasure runs within an hour of falling
+   * due rather than up to six. Outside any request, because erasing a
+   * household switches foreign keys off and vacuums.
+   */
+  const privacyTick = () => {
+    if (!config.hosted) return;
+    try {
+      const seclog = securityLog(db);
+      const erasures = runDueErasures(db, seclog);
+      for (const ended of closeEndedAiConsents(db)) {
+        seclog.record("ai-disconnected", { memberId: ended.member_id, detail: `${ended.ref} ended` });
+      }
+      const pruned = pruneSecurityLog(db, config.hosted.securityLogDays);
+      if (erasures.completed > 0 || erasures.held > 0) {
+        log({ level: "info", msg: "erasure requests", completed: erasures.completed, held: erasures.held });
+      }
+      log({ level: "debug", msg: "privacy housekeeping", pruned });
+    } catch (err) {
+      log({ level: "error", msg: "privacy housekeeping failed", error: String(err) });
+    }
+  };
+  const privacyTimer = setInterval(privacyTick, 60 * 60 * 1000);
+  privacyTimer.unref();
+  const privacyLead = setTimeout(privacyTick, 90 * 1000);
+  privacyLead.unref();
   housekeeping.unref();
   // The leading run, a minute after listen — long enough not to compete with
   // startup, soon enough that a frequently-restarting box still verifies.

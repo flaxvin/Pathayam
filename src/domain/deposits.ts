@@ -27,14 +27,16 @@
 import type { DB } from "../db/db.ts";
 import { transact, queryAll, queryOne, execute } from "../db/db.ts";
 import { appendEvent, registerUndoHandler, type Actor } from "../core/events.ts";
-import { nowIST, todayIST, formatDate, type IsoDate } from "../core/dates.ts";
+import { nowIST, todayIST, formatDate, formatMonth, monthOf, type IsoDate } from "../core/dates.ts";
 import { formatPaise, type Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { getAccount, hiddenAccountIds } from "./accounts.ts";
 import {
   checkTerms, depositValueOn, maturity, READS_REGISTER, DEPOSIT_KIND_LABELS, COMPOUNDING_LABELS,
   type DepositTerms, type Contribution, type DepositKind, type Compounding, type Payout,
+  assumedRateMonths,
 } from "../deposits/accrual.ts";
+import { canFollowGovernment, governmentRateFor, staleTableNote, tableCoverage } from "../deposits/rate-lookup.ts";
 
 /** The account subtypes a deposit's terms can be attached to. */
 export const DEPOSIT_SUBTYPES: ReadonlySet<string> = new Set(["fixed-deposit", "recurring-deposit", "asset"]);
@@ -49,6 +51,8 @@ interface TermsRow {
   account_id: string; kind: string; principal: number; instalment: number | null; rate_bp: number;
   compounding: string; start_date: string; maturity_date: string | null; payout: string;
   basis_date: string; created_at: string; created_by: string | null; updated_at: string;
+  /** RATES-1 · Absent in an event recorded before migration 0083. */
+  rate_source?: string;
 }
 
 function hydrate(row: TermsRow): StoredTerms {
@@ -62,6 +66,7 @@ function hydrate(row: TermsRow): StoredTerms {
     startDate: row.start_date,
     maturityDate: row.maturity_date,
     payout: row.payout as Payout,
+    rateSource: row.rate_source === "government" ? "government" : "own",
     basisDate: row.basis_date,
   };
 }
@@ -75,12 +80,19 @@ export function getDepositTerms(db: DB, accountId: string): StoredTerms | null {
   return row ? hydrate(row) : null;
 }
 
-/** "₹1,00,000 at 7.00% compounded quarterly from 01-01-2026, maturing 01-01-2027". */
+/**
+ * "₹1,00,000 at 7.00% compounded quarterly from 01-01-2026, maturing 01-01-2027".
+ * A PPF or EPF following the government: "₹2,00,000 at the government's rate
+ * (7.10% now) compounded yearly from …".
+ */
 export function describeTerms(terms: DepositTerms): string {
   const what = terms.kind === "rd"
     ? `${formatPaise(terms.instalment ?? 0)} a month`
     : formatPaise(terms.principal);
-  return `${what} at ${(terms.rateBp / 100).toFixed(2)}% ${COMPOUNDING_LABELS[terms.compounding]}` +
+  const rate = terms.rateSource === "government" && canFollowGovernment(terms.kind)
+    ? `the government's rate (${(governmentRateFor(terms.kind, monthOf(todayIST())).rateBp / 100).toFixed(2)}% now)`
+    : `${(terms.rateBp / 100).toFixed(2)}%`;
+  return `${what} at ${rate} ${COMPOUNDING_LABELS[terms.compounding]}` +
     ` from ${formatDate(terms.startDate)}` +
     (terms.maturityDate ? `, maturing ${formatDate(terms.maturityDate)}` : "") +
     (terms.payout === "periodic" ? ", interest paid out" : "");
@@ -95,6 +107,8 @@ export interface DepositTermsInput {
   startDate: string;
   maturityDate?: string | null;
   payout?: string | null;
+  /** RATES-1 · 'own' (the default) or 'government', for a PPF or EPF. */
+  rateSource?: string | null;
 }
 
 /** Refuses an account that cannot carry terms. */
@@ -123,15 +137,17 @@ export function setDepositTerms(
       db,
       `INSERT INTO deposit_terms
          (account_id,kind,principal,instalment,rate_bp,compounding,start_date,maturity_date,payout,
-          basis_date,created_at,created_by,updated_at)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)
+          basis_date,created_at,created_by,updated_at,rate_source)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(account_id) DO UPDATE SET
          kind = excluded.kind, principal = excluded.principal, instalment = excluded.instalment,
          rate_bp = excluded.rate_bp, compounding = excluded.compounding,
          start_date = excluded.start_date, maturity_date = excluded.maturity_date,
-         payout = excluded.payout, basis_date = excluded.basis_date, updated_at = excluded.updated_at`,
+         payout = excluded.payout, basis_date = excluded.basis_date, updated_at = excluded.updated_at,
+         rate_source = excluded.rate_source`,
       accountId, terms.kind, terms.principal, terms.instalment, terms.rateBp, terms.compounding,
       terms.startDate, terms.maturityDate, terms.payout, today, now, actor.memberId, now,
+      terms.rateSource ?? "own",
     );
     const after = rowFor(db, accountId)!;
     appendEvent(db, actor, {
@@ -166,11 +182,11 @@ function restoreRow(db: DB, row: TermsRow): void {
     db,
     `INSERT INTO deposit_terms
        (account_id,kind,principal,instalment,rate_bp,compounding,start_date,maturity_date,payout,
-        basis_date,created_at,created_by,updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        basis_date,created_at,created_by,updated_at,rate_source)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     row.account_id, row.kind, row.principal, row.instalment, row.rate_bp, row.compounding,
     row.start_date, row.maturity_date, row.payout, row.basis_date, row.created_at, row.created_by,
-    row.updated_at,
+    row.updated_at, row.rate_source ?? "own",
   );
 }
 
@@ -217,6 +233,34 @@ export interface ComputedDeposit {
   /** A hand valuation dated on or after this wins over `value`. */
   basisDate: IsoDate;
   maturity: { date: IsoDate; amount: Paise } | null;
+  /**
+   * RATES-1 · For a PPF or EPF following the government's rate, sentences on
+   * the months whose rate was assumed (the table does not cover them) and on
+   * a table whose last quarter has passed. Empty otherwise.
+   */
+  rateNotes: string[];
+}
+
+/** RATES-1 · What a page says about assumed government rates for these terms. */
+export function governmentRateNotes(terms: DepositTerms, asOf: IsoDate, today = todayIST()): string[] {
+  if (terms.rateSource !== "government" || !canFollowGovernment(terms.kind)) return [];
+  const notes: string[] = [];
+  // Through maturity when it is still ahead, so the maturity figure's assumption shows too.
+  const through = terms.maturityDate && terms.maturityDate > asOf ? terms.maturityDate : asOf;
+  for (const run of assumedRateMonths(terms, through)) {
+    const bp = governmentRateFor(terms.kind, run.from).rateBp;
+    const span = run.from === run.to ? formatMonth(run.from) : `${formatMonth(run.from)} to ${formatMonth(run.to)}`;
+    const rate = `${(bp / 100).toFixed(2)}%`;
+    notes.push(run.to < monthOf(tableCoverage(terms.kind).from)
+      ? `${span}: earlier than the rate table reaches, so its earliest rate, ${rate}, is assumed.`
+      : `${span}: no published rate in the table yet, so ${rate} is assumed` +
+        (terms.kind === "epf" ? " (EPFO declares each year's rate after the year ends)." : "."));
+  }
+  if (terms.kind === "ppf") {
+    const stale = staleTableNote(today);
+    if (stale) notes.push(stale);
+  }
+  return notes;
 }
 
 /** The account's value on `asOf` from its terms, or null if it has none. */
@@ -239,6 +283,7 @@ export function computedDepositValue(db: DB, accountId: string, asOf = todayIST(
     value: depositValueOn(terms, asOf, known),
     basisDate,
     maturity: maturity(terms, known),
+    rateNotes: governmentRateNotes(terms, asOf),
   };
 }
 
