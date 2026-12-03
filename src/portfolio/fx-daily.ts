@@ -82,7 +82,7 @@ async function run(
   const base = baseCurrency(db);
   const currencies = currenciesInUse(db, {
     multiCurrency: config.features.multiCurrency, assets: config.features.assets,
-  }).filter((c) => isCurrency(c) && currencyInfo(c).published);
+  }).filter((c) => isCurrency(c));
   if (currencies.length === 0 || !isCurrency(base) || !currencyInfo(base).published) return null;
 
   const outcome: FxRunOutcome = { currencies, updated: [], failed: [], requests: 0 };
@@ -92,9 +92,11 @@ async function run(
   if (config.demoMode) {
     // One request for all of them: rates quoted per one unit of the base, then
     // turned round to be stored the way every other rate is (foreign → base).
-    outcome.requests++;
-    const rates = await fetchAllFromBase(base, currencies, opts.fetchImpl, timeoutMs);
-    for (const currency of currencies) {
+    const published = currencies.filter((c) => currencyInfo(c).published);
+    const rates = published.length > 0
+      ? (outcome.requests++, await fetchAllFromBase(base, published, opts.fetchImpl, timeoutMs))
+      : null;
+    for (const currency of published) {
       const perBase = rates?.rates[currency];
       if (rates && perBase && Number.isFinite(perBase) && perBase > 0) {
         recordFxRate(db, {
@@ -104,6 +106,17 @@ async function run(
         outcome.updated.push(currency);
       } else {
         outcome.failed.push({ currency, message: "Not in the demo's one daily request." });
+      }
+    }
+    // FX-PEG · What the ECB does not publish is fetched on its own, once.
+    for (const currency of currencies.filter((c) => !currencyInfo(c).published)) {
+      outcome.requests++;
+      const rate = await fetchFxRate(currency, base, { fetchImpl: opts.fetchImpl, timeoutMs });
+      if (rate.ok) {
+        recordFxRate(db, { base: currency, quote: base, rate: rate.price / 1_000_000, asOf: rate.asOf, source: rate.source });
+        outcome.updated.push(currency);
+      } else {
+        outcome.failed.push({ currency, message: rate.message });
       }
     }
   } else {
@@ -118,7 +131,7 @@ async function run(
         if (rate.ok) {
           recordFxRate(db, {
             base: currency, quote: base, rate: rate.price / 1_000_000,
-            asOf: rate.asOf, source: "frankfurter",
+            asOf: rate.asOf, source: rate.source,
           });
           outcome.updated.push(currency);
           done = true;
