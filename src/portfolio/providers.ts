@@ -38,8 +38,9 @@ import type { IsoDate } from "../core/dates.ts";
 import { todayIST } from "../core/dates.ts";
 import { price as toMicroRupees, type MicroRupees } from "./holdings.ts";
 import { bhavcopy } from "./bhavcopy.ts";
+import { USD_PEGS, currencyInfo, isCurrency } from "../core/currency.ts";
 
-export type ProviderName = "mfapi" | "amfi" | "frankfurter" | "alphavantage" | "bhavcopy" | "manual";
+export type ProviderName = "mfapi" | "amfi" | "frankfurter" | "alphavantage" | "bhavcopy" | "manual" | "peg" | "currency-api";
 
 export interface PriceResult {
   ok: true;
@@ -237,6 +238,23 @@ export async function fetchFxRate(
     return { ok: true, price: toMicroRupees(1), currency: quote, asOf: opts.on ?? todayIST(), source: "frankfurter" };
   }
 
+  // FX-PEG · A currency the ECB does not publish: through the dollar where it
+  // has a fixed peg, otherwise from the community daily rates.
+  if (isCurrency(base) && !currencyInfo(base).published) {
+    const peg = USD_PEGS[base];
+    if (peg !== undefined) {
+      const usd = quote === "USD"
+        ? { ok: true as const, price: toMicroRupees(1), asOf: opts.on ?? todayIST() }
+        : await fetchFxRate("USD", quote, opts);
+      if (!usd.ok) return { ...usd, message: `${base} is priced through its US dollar peg. ${usd.message}` };
+      return {
+        ok: true, price: toMicroRupees(Number(((usd.price / 1_000_000) * peg).toPrecision(10))),
+        currency: quote, asOf: usd.asOf, source: "peg",
+      };
+    }
+    return fetchCommunityFxRate(base, quote, opts);
+  }
+
   // v2 is pinned; v1 is the documented fallback (§6.3).
   const url = opts.on
     ? `https://api.frankfurter.dev/v1/${opts.on}?base=${base}&symbols=${quote}`
@@ -266,6 +284,40 @@ export async function fetchFxRate(
     asOf,
     source: "frankfurter",
   };
+}
+
+/**
+ * FX-PEG · A daily rate for a currency the ECB does not publish (the Kuwaiti
+ * dinar, which is pegged to a basket), from the community exchange-api
+ * (github.com/fawazahmed0/exchange-api): keyless, CC0, updated daily, and
+ * served from jsDelivr with Cloudflare Pages as its documented fallback.
+ */
+export async function fetchCommunityFxRate(
+  base: string, quote: string, opts: FetchOptions & { on?: IsoDate } = {},
+): Promise<PriceOutcome> {
+  const b = base.toLowerCase();
+  const q = quote.toLowerCase();
+  const version = opts.on ?? "latest";
+  const urls = [
+    `https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@${version}/v1/currencies/${b}.json`,
+    `https://${version}.currency-api.pages.dev/v1/currencies/${b}.json`,
+  ];
+  let status = 0;
+  for (const url of urls) {
+    const result = await getJson(url, opts);
+    if (!result.ok) {
+      status = result.status;
+      continue;
+    }
+    const body = result.body as { date?: string } & Record<string, unknown>;
+    const table = body[b] as Record<string, number> | undefined;
+    const rate = table?.[q];
+    if (!body.date || !Number.isFinite(rate) || !(rate! > 0)) {
+      return fail("currency-api", "unparseable", `No ${base}/${quote} rate in the response.`);
+    }
+    return { ok: true, price: toMicroRupees(rate!), currency: quote, asOf: body.date, source: "currency-api" };
+  }
+  return fail("currency-api", "unavailable", `The community exchange rates did not answer (HTTP ${status}).`);
 }
 
 /**

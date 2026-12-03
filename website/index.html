@@ -136,6 +136,7 @@
             <li>What is owed, what is set aside, and what has nothing behind it</li>
             <li>Statement amount, date, due date and minimum once you record one</li>
             <li>A shortfall is never reported larger than the card actually owes</li>
+            <li>A warning when an unpaid bill means new purchases may attract interest</li>
           </ul>
         </div>
         <figure class="screen__shot">
@@ -152,7 +153,7 @@
       <div class="screen" role="tabpanel" id="p-import" aria-labelledby="t-import">
         <div class="screen__text">
           <h2>Bring your transactions in without retyping</h2>
-          <p class="lede">Statement PDFs from twelve Indian banks, opened in-process even when they are password-protected. Also CSVs, bank alerts, a consolidated statement for your holdings, SafeGold statements for digital gold, and exports from YNAB and Actual Budget if you are switching over.</p>
+          <p class="lede">Statement PDFs from twelve Indian banks, opened in-process even when they are password-protected. Also CSVs, bank alerts, a consolidated statement for your holdings and your NPS, SafeGold statements for digital gold, and exports from YNAB and Actual Budget if you are switching over.</p>
           <ul class="checks">
             <li>Five dedupe tiers, so one purchase never lands twice</li>
             <li>Every parse checked against the statement&rsquo;s own closing balance</li>
@@ -176,7 +177,8 @@
           <p class="lede">Holdings are tracked as units with FIFO lots, so cost basis and XIRR are exact rather than estimated. Net worth is split into what you saved, what the market and the exchange rate did, and what you paid off (including what you owe family), and the parts add up to the total change.</p>
           <ul class="checks">
             <li>Mutual funds, Indian shares and ETFs, and currency rates refresh themselves with no API key; every price carries its date</li>
-            <li>Fixed and recurring deposits, PPF and EPF value themselves from their terms; gold and anything else hand-valued is updated in one sitting</li>
+            <li>Fixed and recurring deposits, PPF and EPF value themselves from their terms, and a PPF or EPF can follow the government&rsquo;s rate; gold and anything else hand-valued is updated in one sitting</li>
+            <li>Accounts in dollars, euros or thirty-four other currencies, with the budget still adding up in one, where your server switches it on</li>
             <li>None of it appears on the budget screen, because growth is not income</li>
           </ul>
         </div>
@@ -199,8 +201,9 @@
             <li>Opens with the PAN and date of birth you saved; only the figures are kept, never the file</li>
             <li>Securities sold, set beside what you recorded, so a missed sale stands out</li>
             <li>How many units could be sold, oldest lots first, without going over the exemption</li>
+            <li>Ready for tax year 2026-27, with each new section number beside the one you know</li>
           </ul>
-          <p class="guide-link">Guides: <a href="guides.html#ais">Read your AIS</a>, <a href="guides.html#tax-free-gains">Use your tax-free gains</a></p>
+          <p class="guide-link">Guides: <a href="guides.html#ais">Read your AIS</a>, <a href="guides.html#tax-free-gains">Use your tax-free gains</a>, <a href="guides.html#tax-year">Tax year 2026-27</a></p>
         </div>
         <figure class="screen__shot">
           <div class="frame">
@@ -282,6 +285,7 @@
         <li><a class="fix__row" href="demo.html"><h3>I am always spending this month&rsquo;s income</h3><p>Hold this month&rsquo;s income for next month, and keep doing so until you are living on money that arrived weeks earlier.</p></a></li>
         <li><a class="fix__row" href="features.html#debt"><h3>I do not know what my loans really cost</h3><p>See the real cost, the reducing rate behind a flat quote, and what prepaying saves in tenure and in rupees.</p></a></li>
         <li><a class="fix__row" href="features.html#assets"><h3>I do not know if I can ever stop working</h3><p>A target based on what you actually spent, measured against the assets that could pay for it, including the years a locked provident fund leaves uncovered.</p></a></li>
+        <li><a class="fix__row" href="features.html#currencies"><h3>Some of our money is in another currency</h3><p>A dollar salary, savings abroad, a card from a year overseas. Each account keeps its own currency, and the budget still adds up in one.</p></a></li>
         <li><a class="fix__row" href="features.html#ai"><h3>I want to ask a question about my money</h3><p>Connect Claude, ChatGPT or Gemini and ask it in plain words. It reads your figures, and changes nothing unless you allow it.</p></a></li>
         <li><a class="fix__row" href="features.html#platform"><h3>I do not want my finances on someone else&rsquo;s server</h3><p>It runs on your machine, in one container, with no telemetry and no third party unless you connect an AI yourself. The database is a file you own.</p></a></li>
       </ul>

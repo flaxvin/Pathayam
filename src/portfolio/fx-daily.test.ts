@@ -179,3 +179,33 @@ describe("FX-daily · what it fetches", () => {
     assert.ok(Math.abs(usd.rate - 84.03361345) < 1e-6);
   });
 });
+
+describe("FX-PEG · currencies the ECB does not publish", () => {
+  test("a pegged Gulf currency is priced through the dollar: AED at 3.6725 to the dollar", async () => {
+    execute(db, `UPDATE budgets SET currency = 'AED'`);
+    const { impl, calls } = stub((url) => ({ ok: true, body: url.includes("USD/INR") ? rateBody(88.14) : undefined }));
+    const out = await dailyFxRefresh(db, on, { fetchImpl: impl, sleep: noSleep });
+    assert.deepEqual(out?.updated, ["AED"]);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0]!, /frankfurter\.dev\/v2\/rate\/USD\/INR/, "only the dollar is asked for");
+    const [row] = queryAll<{ base: string; rate: number; source: string }>(db, `SELECT base, rate, source FROM fx_rates`);
+    assert.equal(row!.base, "AED");
+    assert.equal(row!.source, "peg");
+    assert.equal(Number(row!.rate.toFixed(4)), Number((88.14 / 3.6725).toFixed(4)));
+  });
+
+  test("the Kuwaiti dinar, pegged to a basket, comes from the community rates, with Cloudflare as the fallback", async () => {
+    execute(db, `UPDATE budgets SET currency = 'KWD'`);
+    const { impl, calls } = stub((url) => url.includes("jsdelivr")
+      ? { ok: false }
+      : { ok: true, body: { date: "2026-12-02", kwd: { inr: 298.07, usd: 3.205 } } });
+    const out = await dailyFxRefresh(db, on, { fetchImpl: impl, attempts: 1, sleep: noSleep });
+    assert.deepEqual(out?.updated, ["KWD"]);
+    assert.match(calls[0]!, /cdn\.jsdelivr\.net\/npm\/@fawazahmed0\/currency-api@latest\/v1\/currencies\/kwd\.json/);
+    assert.match(calls[1]!, /latest\.currency-api\.pages\.dev\/v1\/currencies\/kwd\.json/);
+    assert.deepEqual(
+      queryAll(db, `SELECT base, quote, rate, as_of, source FROM fx_rates`).map((r) => ({ ...r })),
+      [{ base: "KWD", quote: "INR", rate: 298.07, as_of: "2026-12-02", source: "currency-api" }],
+    );
+  });
+});
