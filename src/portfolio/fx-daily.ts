@@ -34,7 +34,7 @@ import type { Config } from "../config.ts";
 import { recordFxRate } from "../domain/assets.ts";
 import { baseCurrency, currenciesInUse } from "../domain/fx.ts";
 import { currencyInfo, isCurrency } from "../core/currency.ts";
-import { backoffMs, fetchFxRate } from "./providers.ts";
+import { backoffMs, fetchFxRate, isPublishedDate } from "./providers.ts";
 import { lastIstAt } from "./nightly.ts";
 import { lastJobRun, recordJobRun } from "../ops/backup.ts";
 
@@ -162,7 +162,7 @@ async function fetchAllFromBase(
     const response = await doFetch(url, { signal: controller.signal });
     if (!response.ok) return null;
     const body = await response.json() as { date?: string; rates?: Record<string, number> };
-    return body.date && body.rates ? { date: body.date, rates: body.rates } : null;
+    return isPublishedDate(body.date) && body.rates ? { date: body.date, rates: body.rates } : null;
   } catch {
     return null;
   } finally {
