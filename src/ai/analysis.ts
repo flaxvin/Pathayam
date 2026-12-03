@@ -65,7 +65,7 @@ import {
 import { explainLineFor } from "../web/pages/actions.ts";
 import { withDisplayCurrency, displayCurrency } from "../core/money.ts";
 import { exponentOf, isCurrency } from "../core/currency.ts";
-import { ledgerCurrency, nativeBalances } from "../domain/fx.ts";
+import { ledgerCurrency, nativeBalances, BaseConverter, type RateNote } from "../domain/fx.ts";
 
 // ---------------------------------------------------------------------------
 // Shape
@@ -719,7 +719,7 @@ export type SpendingGroupBy = "category" | "payee" | "month" | "account";
 export function aiSpending(
   db: DB, viewerMemberId: string,
   args: { from: string; to: string; group_by?: SpendingGroupBy },
-  _opts: AnalysisOptions = {},
+  opts: AnalysisOptions = {},
 ) {
   const from = requireDate(args.from, "from");
   const to = requireDate(args.to, "to");
@@ -730,7 +730,14 @@ export function aiSpending(
     throw new Refusal(`group_by is one of category, payee, month or account.`);
   }
 
-  const rows = queryTransactions(db, { from, to, direction: "out", viewerMemberId });
+  const listed = queryTransactions(db, { from, to, direction: "out", viewerMemberId });
+  // FX2 · Spending across budgets, each line in its budget's currency, is
+  // added up in the base currency at today's rate. All in rupees, nothing moves.
+  const toBase = new BaseConverter(db, { base: CURRENCY });
+  const ledgerFor = accountLedgers(db);
+  const rows = on(opts, "multiCurrency") && listed.some((r) => ledgerFor(r.accountId) !== CURRENCY)
+    ? listed.map((r) => ({ ...r, amount: toBase.convert(r.amount, ledgerFor(r.accountId)) }))
+    : listed;
   const groups = groupTotals(rows, by)
     .map((g) => ({ key: g.key, label: g.label, total: Math.abs(g.total), count: g.count }))
     .filter((g) => g.total > 0)
@@ -751,6 +758,46 @@ export function aiSpending(
       line_count: g.count,
       share_pct: total > 0 ? round((g.total / total) * 100, 1) : 0,
     })),
+    ...convertedNote(toBase),
+  };
+}
+
+/** FX2 · Each account's ledger currency (its budget's), looked up once. */
+function accountLedgers(db: DB): (accountId: string) => string {
+  const seen = new Map<string, string>();
+  return (accountId) => {
+    let code = seen.get(accountId);
+    if (code === undefined) {
+      const a = queryAll<{ kind: string; budget_id: string | null; currency: string }>(
+        db, `SELECT kind, budget_id, currency FROM accounts WHERE id = ?`, accountId)[0];
+      code = a ? ledgerCurrency(db, a) : CURRENCY;
+      if (!isCurrency(code)) code = CURRENCY;
+      seen.set(accountId, code);
+    }
+    return code;
+  };
+}
+
+/**
+ * FX2 · What a total across budgets was converted at. Nothing at all when no
+ * figure was in another currency, so a rupee household's answer is unchanged.
+ */
+function convertedNote(toBase: BaseConverter): { converted?: {
+  to: string; as_of: IsoDate; meaning: string;
+  rates: { currency: string; rate: number | null; rate_date: IsoDate | null; stale: boolean; missing: boolean }[];
+} } {
+  const notes: RateNote[] = toBase.notes();
+  if (notes.length === 0) return {};
+  return {
+    converted: {
+      to: toBase.base,
+      as_of: toBase.asOf,
+      meaning: `Figures in other currencies are converted to ${toBase.base} at the rate stored on or before ` +
+        `${toBase.asOf}. A stale rate is older than five days; a missing one is counted at 1.`,
+      rates: notes.map((n) => ({
+        currency: n.currency, rate: n.rate, rate_date: n.rateDate, stale: n.stale, missing: n.missing,
+      })),
+    },
   };
 }
 
@@ -877,7 +924,7 @@ function perUnit(micro: MicroRupees | null | undefined): number | null {
 export function aiPortfolio(db: DB, viewerMemberId: string, _args: Record<string, never> = {}, opts: AnalysisOptions = {}) {
   if (!assetsOn(opts)) return DISABLED_ASSETS;
   const data = portfolioData(db, { viewerMemberId, scope: "household" });
-  const allocation = assetAllocation(db, todayIST(), "INR", { viewerMemberId });
+  const allocation = assetAllocation(db, todayIST(), "INR", { viewerMemberId, multiCurrency: on(opts, "multiCurrency") });
   const invested = data.rows.reduce((s, r) => s + r.view.costBasis, 0);
   const value = data.rows.reduce((s, r) => s + r.view.marketValue, 0);
   const slices = (list: { key: string; label: string; value: number; share: number }[]) =>
@@ -1124,14 +1171,45 @@ export function aiCashflow(
   const end = addDays(today, days);
   const budgets = visibleBudgets(db, viewerMemberId);
   const schedules = listSchedules(db, { viewerMemberId });
+  const projected = budgets.map((b) => ({ b, cashflow: projectCashflow(db, { days, budgetId: b.id, viewerMemberId }) }));
+  const multi = on(opts, "multiCurrency");
+
+  /*
+   * FX2 · Each budget's projection stays in its own currency. When they are
+   * not all in rupees, one more block adds them up in the base currency at
+   * today's rate, naming the rates. A lowest point is not additive across
+   * budgets, so it is not given there.
+   */
+  const acrossBudgets = () => {
+    if (!multi || projected.every(({ b }) => (b.currency ?? CURRENCY) === CURRENCY)) return {};
+    const toBase = new BaseConverter(db, { base: CURRENCY });
+    let opening = 0, closing = 0, inflow = 0, outflow = 0;
+    for (const { b, cashflow } of projected) {
+      const code = b.currency ?? CURRENCY;
+      const last = cashflow.days.at(-1)?.projectedBalance ?? cashflow.openingBalance;
+      opening += toBase.convert(cashflow.openingBalance, code);
+      closing += toBase.convert(last, code);
+      inflow += toBase.convert(cashflow.days.flatMap((d) => d.inflows).reduce((t, x) => t + x.amount, 0), code);
+      outflow += toBase.convert(cashflow.days.flatMap((d) => d.outflows).reduce((t, x) => t + x.amount, 0), code);
+    }
+    return {
+      all_budgets: {
+        currency: CURRENCY,
+        opening_balance: inr(opening),
+        projected_closing_balance: inr(closing),
+        inflow_total: inr(inflow),
+        outflow_total: inr(outflow),
+        ...convertedNote(toBase),
+      },
+    };
+  };
 
   return {
     currency: CURRENCY,
     from: today, to: end, days,
     // Per budget, as the Schedules page projects it: "will I make it to the
     // 30th" is a question about one budget's accounts (15).
-    budgets: budgets.map((b) => {
-      const cashflow = projectCashflow(db, { days, budgetId: b.id, viewerMemberId });
+    budgets: projected.map(({ b, cashflow }) => inBudgetCurrency(b, () => {
       const inScope = scheduleInScope(db, { budgetId: b.id, viewerMemberId });
       return {
         ...budgetRef(b),
@@ -1167,10 +1245,16 @@ export function aiCashflow(
         insurance_premiums: policiesDueBy(db, { viewerMemberId, until: end, budgetId: b.id })
           .map((p) => ({ policy_id: p.id, name: p.name, amount: inr(p.amount), due_date: p.nextDue })),
       };
-    }),
-    deposit_maturities: listMaturities(db, { from: today, to: end, viewerMemberId }).map((m) => ({
-      account_id: m.accountId, name: m.name, kind: m.kind, date: m.date, amount: inr(m.amount),
     })),
+    ...acrossBudgets(),
+    deposit_maturities: listMaturities(db, { from: today, to: end, viewerMemberId }).map((m) => {
+      const own = multi ? accountLedgers(db)(m.accountId) : CURRENCY;
+      return own === CURRENCY
+        ? { account_id: m.accountId, name: m.name, kind: m.kind, date: m.date, amount: inr(m.amount) }
+        : withDisplayCurrency(own, () => ({
+            account_id: m.accountId, name: m.name, kind: m.kind, date: m.date, currency: own, amount: inr(m.amount),
+          }));
+    }),
   };
 }
 
