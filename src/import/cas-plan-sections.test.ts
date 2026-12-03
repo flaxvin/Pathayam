@@ -168,3 +168,20 @@ describe("CAS-NPS · one PRAN, several schemes, one account", () => {
     assert.ok(!JSON.stringify(queryAll(db, `SELECT * FROM events`)).includes("110099887766"));
   });
 });
+
+describe("td 03-12 · confirming two reviews of one CAS adds its NPS and deposits once", () => {
+  test("two plans made before either is confirmed do not double the FD, RD or NPS", () => {
+    const { db } = household();
+    const text = `${NPS("31-01-2027", "100.0000", "10.0000")}\n${DEPOSITS}`;
+    const before = netWorthStatement(db, ASOF).netWorth;
+    // Two tabs, or a re-upload while the first seemed to hang.
+    const first = planCasImport(db, parseCasText(text), null, RAVI);
+    const second = planCasImport(db, parseCasText(text), null, RAVI);
+    applyCasPlan(db, ravi, first, [], { nps: [0], deposits: [0, 1, 2] });
+    const once = netWorthStatement(db, ASOF).netWorth;
+    assert.equal(once, before + rupees(2_24_000) + rupees(2_500));
+    applyCasPlan(db, ravi, second, [], { nps: [0], deposits: [0, 1, 2] });
+    assert.equal(netWorthStatement(db, ASOF).netWorth, once, "the second confirmation adds nothing");
+    assert.equal(queryAll(db, `SELECT 1 FROM nps_accounts`).length, 1);
+  });
+});
