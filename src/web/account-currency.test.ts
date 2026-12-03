@@ -12,7 +12,7 @@ import { recordFxRate } from "../domain/assets.ts";
 import { accountCurrencyLock, createAccount, getAccount, setAccountCurrency } from "../domain/accounts.ts";
 import { createTransaction, deleteTransaction } from "../domain/transactions.ts";
 import { createGroup, createCategory } from "../domain/budget.ts";
-import { HOUSEHOLD_BUDGET_ID } from "../domain/budgets.ts";
+import { ensurePersonalBudget, setBudgetCurrency, HOUSEHOLD_BUDGET_ID } from "../domain/budgets.ts";
 import { undoEvent } from "../core/events.ts";
 import { Refusal } from "../core/refusal.ts";
 import { queryOne } from "../db/db.ts";
@@ -81,6 +81,24 @@ describe("FX2 · an account's currency", () => {
       const refused = await app.post(`/accounts/${funded.id}/currency`, { currency: "USD" });
       assert.equal(refused.status, 422);
       assert.equal(getAccount(db, funded.id)!.currency, "INR");
+    } finally {
+      await app.close();
+    }
+  });
+
+  test("an account in a dollar budget reads in dollars on its own page", async () => {
+    const { db } = seed();
+    const own = ensurePersonalBudget(db, "m-ravi", "Ravi");
+    setBudgetCurrency(db, actor, own.id, "USD");
+    const wallet = createAccount(db, actor, {
+      name: "Fictional US wallet", kind: "budget", subtype: "savings", budgetId: own.id,
+      openingBalance: 250_00, openingDate: "2026-11-01",
+    });
+    const app = await startTestApp(db, { memberId: "m-ravi", config: { features: { multiCurrency: true } } });
+    try {
+      const page = (await (await app.get(`/accounts/${wallet.id}`)).text()).replace(/\s+/g, " ");
+      assert.match(page, /\$250/);
+      assert.doesNotMatch(page, /₹250/);
     } finally {
       await app.close();
     }
