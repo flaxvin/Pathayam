@@ -153,15 +153,25 @@ export function netWorthStatement(
   let fxDifference = 0;
   let fxStale = false;
   const rates = new BaseConverter(db, { base, asOf });
+  const atBook = new Set<string>();
   const inBase = (accountId: string, ledgerBalance: number): { value: number; stale: boolean } => {
     const account = getAccount(db, accountId);
     if (!account) return { value: ledgerBalance, stale: false };
-    if (account.currency !== base && isCurrency(account.currency)) rates.note(account.currency);
     const ledger = ledgerCurrency(db, account);
     const native = natives.get(accountId)?.working ?? ledgerBalance;
     if (ledger === base) {
       if (account.currency !== base) {
         const rate = rateOn(db, account.currency, base, asOf);
+        /*
+         * UI-3 (td 03-12) · Without a rate this account is carried at its book
+         * value, not at 1, and the note must not say "counted at 1": a fresh
+         * box before its first rate run read "no USD rate stored, counted at
+         * 1" beside $2,000 shown, correctly, as ₹1,69,000.
+         */
+        if (isCurrency(account.currency)) {
+          if (rate) rates.note(account.currency);
+          else atBook.add(account.currency);
+        }
         if (rate) {
           fxDifference += convertMinor(native, account.currency, base, rate.rate) - ledgerBalance;
           if (rate.stale) fxStale = true;
@@ -169,6 +179,7 @@ export function netWorthStatement(
       }
       return { value: ledgerBalance, stale: false };
     }
+    if (account.currency !== base && isCurrency(account.currency)) rates.note(account.currency);
     const rate = rateOn(db, account.currency, base, asOf);
     if (!rate) return { value: convertMinor(native, account.currency, base, 1), stale: true };
     return { value: convertMinor(native, account.currency, base, rate.rate), stale: rate.stale };
@@ -449,6 +460,13 @@ export function netWorthStatement(
 
   const totalAssets = assetGroups.reduce((sum, g) => sum + g.total, 0);
   const totalLiabilities = liabilityGroups.reduce((sum, g) => sum + g.total, 0);
+  const noted = new Set(rates.notes().map((n) => n.currency));
+  const fxRates: RateNote[] = [
+    ...rates.notes(),
+    ...[...atBook].filter((c) => !noted.has(c)).map((currency): RateNote => ({
+      currency, base, rate: null, rateDate: null, stale: true, missing: true, atBook: true,
+    })),
+  ].sort((a, b) => a.currency.localeCompare(b.currency));
 
   return {
     asOf,
@@ -461,7 +479,7 @@ export function netWorthStatement(
     hasStaleInputs: anyStale,
     untrackedAssetWarnings,
     drifts: accountDrifts(db, { viewerMemberId: opts.viewerMemberId, asOf }),
-    ...(rates.notes().length > 0 ? { fxRates: rates.notes() } : {}),
+    ...(fxRates.length > 0 ? { fxRates } : {}),
   };
 }
 
