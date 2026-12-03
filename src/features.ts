@@ -183,6 +183,11 @@ const RULES: Rule[] = [
   { test: under(".well-known", "oauth-protected-resource"), available: (f) => f.ai },
   { test: under(".well-known", "oauth-authorization-server"), available: (f) => f.ai },
   { test: under("export", "analysis.json"), available: (f) => f.ai },
+  // FX · Setting a budget's currency. Everything else multi-currency rides on
+  // core routes and is refused field by field with the module off.
+  { test: under("budgets", ":id", "currency"), available: (f) => f.multiCurrency },
+  { test: under("accounts", ":id", "revalue"), available: (f) => f.multiCurrency },
+  { test: under("accounts", ":id", "currency"), available: (f) => f.multiCurrency },
 ];
 
 /** Is this path served under these features? Core paths always are. */

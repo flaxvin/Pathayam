@@ -8,6 +8,7 @@
  * - an idempotency key on every mutation (R36.1, N20)
  */
 
+import { prettyJsonChunks, batched } from "./core/json-stream.ts";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { DB } from "./db/db.ts";
 import { queryAll, queryOne, execute, newId , transact } from "./db/db.ts";
@@ -54,13 +55,13 @@ import {
   saveClient, clearClient, clientView, clientForConnect, clientForConnection, canSaveClients, HOUSEHOLD,
 } from "./gmail/clients.ts";
 import { fetchGmail } from "./gmail/fetch.ts";
-import { GoogleUnreachable } from "./gmail/client.ts";
+import { GoogleUnreachable, mailboxAddress } from "./gmail/client.ts";
 import { withIdempotency, IdempotencyConflict } from "./core/idempotency.ts";
-import { parseAmount, evaluateAmountExpression, formatPaise, type Paise } from "./core/money.ts";
+import { parseAmount, evaluateAmountExpression, formatPaise, rupees, type Paise } from "./core/money.ts";
 import {
   parseDate, todayIST, nowIST, addDays, addMonths, monthOf, isMonthKey, formatMonth, formatDate,
   formatDateTime, fiscalYearOf, formatFiscalYear, statementPeriodOf, type MonthKey, type IsoDate,
-  type WeekdayOrdinal,
+  type WeekdayOrdinal, lastDayOfMonth,
 } from "./core/dates.ts";
 import { buildBudgetView, reviewCount } from "./web/viewmodel.ts";
 import { cardPaymentsSinceOpening } from "./domain/card-shortfall.ts";
@@ -115,8 +116,13 @@ import {
 } from "./import/pipeline.ts";
 import {
   householdBudgetId, budgetsFor, lastBudget, rememberBudget, ensurePersonalBudget, listBudgets, getBudget,
-  personalBudgetFor,
+  personalBudgetFor, budgetCurrencyLock, setBudgetCurrency,
 } from "./domain/budgets.ts";
+import { isCurrency, parseRate, parseMajor, exponentOf, formatIn, impliedRate } from "./core/currency.ts";
+import { baseCurrency, budgetCurrency, nativeBalances, isForeignAccount, ledgerCurrency, rateOn } from "./domain/fx.ts";
+import { withDisplayCurrency } from "./core/money.ts";
+import { fxPosition, revalueAccount } from "./domain/revalue.ts";
+import { renderBudgetCurrencies, currencyField } from "./web/pages/currency.ts";
 import {
   ensureCommitmentEnvelope, commitmentEnvelope, guardCommitmentEnvelope, anyCommitments,
 } from "./domain/commitments.ts";
@@ -131,7 +137,7 @@ import { convertToEmi, convertedFrom, GST_PCT } from "./domain/card-emi.ts";
 import { renderDeparture } from "./web/pages/departure.ts";
 import { renderHousehold } from "./web/pages/household.ts";
 import {
-  createAccount, updateAccount, closeAccount, reopenAccount, listAccounts, getAccount, listCards, createCard, closeCard, recordCardStatement, lastCardStatement, nextDueByDay, paymentCategoryFor, MANAGED_SUBTYPES, SUBTYPE_LABELS, type AccountKind, hiddenAccountIds, type HolderScope,
+  createAccount, updateAccount, setAccountCurrency, accountCurrencyLock, closeAccount, reopenAccount, listAccounts, getAccount, listCards, createCard, closeCard, recordCardStatement, lastCardStatement, nextDueByDay, paymentCategoryFor, MANAGED_SUBTYPES, SUBTYPE_LABELS, type AccountKind, hiddenAccountIds, type HolderScope,
  creditedSinceStatement, type Account,  DERIVED_VALUE_SUBTYPES,
   REVALUABLE_SUBTYPES,
 } from "./domain/accounts.ts";
@@ -188,9 +194,9 @@ import {
   derivedWorth, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope,
 } from "./web/screen-data.ts";
 import {
-  queryTransactions, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
+  queryTransactions, hiddenSourceRows, hiddenSourceSpending, hiddenSourceSentence, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
   outstandingReimbursements, capitalGainsByYear, loanInterestByFinancialYear, categoryTrend,
-  spendingCalendar, spendByTag, rowsToCsv, type GroupBy, type TransactionFilter,
+  spendingCalendar, spendByTag, rowsToCsv, type GroupBy, type TransactionFilter, type QueryRow,
 } from "./domain/reports.ts";
 import { spendingInsights } from "./domain/insights.ts";
 import {
@@ -204,7 +210,7 @@ import {
   LEGACY_GOAL_GROUP, getGoal,
 } from "./domain/goals.ts";
 import {
-  renderMore, renderPayees, renderRules, conditionValueText, renderCategories, renderFirstRun,
+  renderMore, renderPayees, renderRules, conditionValueText, renderCategories, renderCategoryMerge, renderFirstRun,
   renderTokens,
   type PayeeRow, type RuleRow,
 } from "./web/pages/manage.ts";
@@ -245,6 +251,12 @@ import { countRequestFailures, recentRequestFailures } from "./ops/errors.ts";
  * app is mostly used on, that is a slow page for a queue nobody clears in one
  * go anyway. Fifteen is a sitting; the rest are still counted in the heading.
  */
+/**
+ * Decision 12 · Said after a count of rows on which a rule's pattern took too
+ * long and was left out (rules.ts PatternBudget).
+ */
+const SLOW_RULE_NOTE = "where a slow rule pattern was left out (check it on Rules)";
+
 const UNCATEGORISED_PAGE = 15;
 
 /** The furthest the Schedules page projects cash: ten years of days. */
@@ -361,10 +373,10 @@ import {
 import {
   units as toUnits, price as toUnitPrice, formatUnits, parseUnitPrice, type MicroRupees,
 } from "./portfolio/holdings.ts";
-import { searchSchemes } from "./portfolio/providers.ts";
+import { searchSchemes, fetchSchemeCategory, assetClassFromSchemeCategory } from "./portfolio/providers.ts";
 import { refreshPrices, MANUAL_REFRESH, manualRefreshTooSoon, DEMO_REFRESH_NOTICE, isinChangeFor } from "./portfolio/refresh.ts";
 import { handleMcp } from "./ai/mcp.ts";
-import { buildTools, MCP_INSTRUCTIONS, writeInstructions } from "./ai/tools.ts";
+import { buildTools, MCP_INSTRUCTIONS, MCP_CURRENCY_NOTE, writeInstructions } from "./ai/tools.ts";
 import {
   isWriteTool, aiIdempotencyKey, pendingSuggestions, approveSuggestion, rejectSuggestion,
   pruneSuggestions, type AiWriteContext,
@@ -497,6 +509,11 @@ export function buildApp(deps: AppDeps): {
   // -------------------------------------------------------------------------
   // Middleware
   // -------------------------------------------------------------------------
+  /** FX · The screens that show one budget's figures. */
+  const BUDGET_SCREENS = new Set([
+    "assign", "move", "hold", "auto-assign", "copy-last-month", "explain", "months",
+    "reports", "categories", "groups", "goals", "household",
+  ]);
   const middleware = [
     function staticAssets(ctx: RequestContext): Response | void {
       const path = ctx.url.pathname;
@@ -908,6 +925,37 @@ export function buildApp(deps: AppDeps): {
         );
       }
     },
+    /*
+     * FX · A budget's screens write its figures in its currency, and a foreign
+     * account's reconciliation in the account's. Decided when the handler runs
+     * (the posted budget is in the body, which is read after this), and only
+     * with the module on: off, nothing is wrapped and every figure is rupees.
+     */
+    (ctx: RequestContext) => {
+      if (!config.features.multiCurrency || !ctx.locals.auth) return;
+      const path = ctx.url.pathname;
+      const segments = path.split("/").filter(Boolean);
+      const first = segments[0] ?? "";
+      const memberId = (ctx.locals.auth as AuthContext).member.id;
+      let pick: (() => string) | null = null;
+      if (path === "/" || BUDGET_SCREENS.has(first)) {
+        pick = () => {
+          const posted = field(ctx.body, "budget");
+          const id = posted && budgetsFor(db, memberId).some((b) => b.id === posted)
+            ? posted : currentBudget(ctx, memberId);
+          return getBudget(db, first === "household" ? householdBudgetId(db) : id)?.currency ?? "INR";
+        };
+      } else if (first === "accounts" && segments[2] === "reconcile" && segments[1]) {
+        pick = () => {
+          const account = getAccount(db, segments[1]!);
+          return account && isForeignAccount(db, account) ? account.currency : "INR";
+        };
+      }
+      if (pick) {
+        const choose = pick;
+        ctx.locals.around = <T,>(run: () => T): T => withDisplayCurrency(choose(), run);
+      }
+    },
   ];
 
   // -------------------------------------------------------------------------
@@ -1052,6 +1100,23 @@ export function buildApp(deps: AppDeps): {
     const posted = field(ctx.body, "budget");
     if (posted && budgetsFor(db, viewer(ctx)).some((b) => b.id === posted)) return posted;
     return budgetParam(ctx);
+  }
+
+  /**
+   * FX · The currency a form posted, gated server-side: with
+   * FEATURE_MULTI_CURRENCY off only the base currency is accepted (a crafted
+   * post does not open a foreign budget or account), and a blank field means
+   * the base currency, which is what every form posted before the module.
+   */
+  function postedCurrency(ctx: RequestContext, fallback = baseCurrency(db)): string {
+    const posted = (field(ctx.body, "currency") ?? "").trim().toUpperCase();
+    if (!posted) return fallback;
+    if (!config.features.multiCurrency) {
+      if (posted === fallback) return posted;
+      throw new HttpError(400, "This household keeps everything in one currency.");
+    }
+    if (!isCurrency(posted)) throw new HttpError(400, "Pick a currency from the list.");
+    return posted;
   }
 
   /** Which budget this request is about: the one asked for, else the last used. */
@@ -1314,6 +1379,18 @@ export function buildApp(deps: AppDeps): {
     if (holder) return holder;
     const members = queryAll<{ id: string }>(db, `SELECT id FROM members WHERE removed_at IS NULL`);
     return members.length === 1 ? members[0]!.id : null;
+  }
+
+  /**
+   * UI-13 · "Private to me" picked with "Whose is it" left at "The
+   * household's, jointly" was refused ("Private to whom?"), though the choice
+   * already says whose: the person picking it. The account form has always
+   * read it that way; the loan, asset, family-lending and policy forms now do
+   * too. A holder named explicitly is left for refuseForeignPrivate to judge.
+   */
+  function privateHolder(a: AuthContext, holder: string | null | undefined, visibility: string | null | undefined): string | null {
+    if (visibility === "private" && !holder) return a.member.id;
+    return holder ?? null;
   }
 
   /**
@@ -1590,6 +1667,60 @@ export function buildApp(deps: AppDeps): {
     const value = evaluateAmountExpression(raw) ?? parseAmount(raw);
     if (value === null) throw new HttpError(400, `"${raw}" isn't an amount I can read.`);
     return value;
+  }
+
+  /**
+   * UI-11 · The amount of one transaction, typed on Add, the edit form or a
+   * transfer. ₹99,99,99,99,99,999 (ten lakh crore) was taken as a grocery
+   * spend and the envelope reported itself over by as much; one digit more
+   * and the box said it could not read it. Nothing a household records in one
+   * go comes near ₹100 crore, so above that the amount is refused as the slip
+   * it almost certainly is.
+   */
+  const TRANSACTION_AMOUNT_MAX = rupees(100_00_00_000);
+  function transactionAmountField(raw: string | undefined, name = "Amount"): Paise {
+    const value = amountField(raw, name) as Paise;
+    if (Math.abs(value) > TRANSACTION_AMOUNT_MAX) {
+      throw new Refusal("That is more than ₹100 crore — check the amount.");
+    }
+    return value;
+  }
+
+  /**
+   * FX · An amount typed in a given currency, as its whole minor units. A
+   * two-decimal currency reads exactly as every amount field does (sums,
+   * "1,250.50", Dr/Cr); yen and dinars read their own number of decimals.
+   */
+  function amountIn(raw: string | undefined, code: string, name = "Amount"): number {
+    if (exponentOf(code) === 2) return amountField(raw, name);
+    if (raw === undefined || raw.trim() === "") throw new HttpError(400, `${name} is required.`);
+    const value = parseMajor(raw.trim(), code);
+    if (value === null) {
+      throw new HttpError(400, `"${raw}" isn't an amount of ${code} I can read — ${code} has ${exponentOf(code)} decimal places.`);
+    }
+    return value;
+  }
+
+  /**
+   * FX · The rate, or the budget's own figure, typed beside an amount in a
+   * foreign account. Refused with the module off (a crafted post does not set
+   * a rate on anything), ignored on an account in its budget's currency.
+   * The budget amount is a magnitude; the caller gives it the entry's sign.
+   */
+  function postedFx(
+    ctx: RequestContext, account: Account, foreignIn: string | null,
+  ): { rate: number | null; ledgerAmount: number | null } | null {
+    const rateRaw = (field(ctx.body, "fx_rate") ?? "").trim();
+    const ledgerRaw = (field(ctx.body, "budget_amount") ?? "").trim();
+    if (!config.features.multiCurrency) {
+      if (rateRaw || ledgerRaw) throw new HttpError(400, "This household keeps everything in one currency.");
+      return null;
+    }
+    if (!foreignIn) return null;
+    const rate = rateRaw ? parseRate(rateRaw) : null;
+    if (rateRaw && rate === null) throw new Refusal("Type the rate as a number above zero, like 84.12.");
+    const ledger = ledgerRaw ? Math.abs(amountIn(ledgerRaw, ledgerCurrency(db, account), "The budget amount")) : null;
+    return rate === null && ledger === null ? null : { rate, ledgerAmount: ledger };
   }
 
   /**
@@ -2705,7 +2836,8 @@ export function buildApp(deps: AppDeps): {
    */
   router.post("/budgets/personal", (ctx) => {
     return mutate(ctx, (a) => {
-      const budget = ensurePersonalBudget(db, a.member.id, a.member.name);
+      const currency = postedCurrency(ctx, getBudget(db, householdBudgetId(db))?.currency ?? "INR");
+      const budget = ensurePersonalBudget(db, a.member.id, a.member.name, currency);
       rememberBudget(db, a.member.id, budget.id);
       /*
        * 15 §3 · The envelope for the household comes with the budget.
@@ -2715,7 +2847,11 @@ export function buildApp(deps: AppDeps): {
        * only ever one right answer to that question.
        */
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
-      ensureCommitmentEnvelope(db, actor, budget.id);
+      // FX · A commitment is one figure both budgets hold, so a budget in
+      // another currency than the household's has no envelope for it.
+      if (budget.currency === getBudget(db, householdBudgetId(db))?.currency) {
+        ensureCommitmentEnvelope(db, actor, budget.id);
+      }
       // `03` J1 · Never an empty grid. A few envelopes to start from, which can
       // all be renamed or deleted.
       startPersonalBudget(db, actor, budget.id);
@@ -2725,6 +2861,17 @@ export function buildApp(deps: AppDeps): {
       };
     });
   });
+
+  // FX · A budget's currency, while it is empty. Gated in features.ts.
+  router.post("/budgets/:id/currency", (ctx) =>
+    mutate(ctx, (a) => {
+      const budget = budgetsFor(db, viewer(ctx)).find((b) => b.id === ctx.params.id);
+      if (!budget) throw new NotFound("That budget does not exist.");
+      const currency = postedCurrency(ctx, budget.currency);
+      const after = setBudgetCurrency(db, actorFor(a), budget.id, currency);
+      return { redirect: "/settings#currencies", message: `${after.name}'s budget is in ${after.currency}.` };
+    }),
+  );
 
   /*
    * P3 · What each of us has put toward the shared money.
@@ -2825,7 +2972,11 @@ export function buildApp(deps: AppDeps): {
         }
       : undefined;
 
-    return render(ctx, "The household's money", renderHousehold(view, canOpenOwn, mine));
+    return render(ctx, "The household's money", renderHousehold(view, canOpenOwn, mine,
+      config.features.multiCurrency
+        ? currencyField("own-currency", "Its currency", getBudget(db, householdBudgetId(db))?.currency ?? "INR",
+          "Pick another currency only if your own money is kept in it. A budget in another currency than the household's can't commit to it through an envelope; move money across as a transfer.")
+        : undefined));
   });
 
   router.post("/assign", (ctx) =>
@@ -3229,6 +3380,23 @@ export function buildApp(deps: AppDeps): {
         : { ...line, what: `${line.what} — ${formatPaise(Math.abs(share))} of it in ${category.name}` };
     });
 
+    /*
+     * UI-12 · Spending from a source this viewer may not see, filed here: one
+     * line per source, with the amount and nothing else, so the lines add up
+     * to the "spent" above without naming an account, payee or day.
+     */
+    const hiddenSources = new Map<number, { amount: number; reason: "account" | "envelope" }>();
+    for (const l of hiddenSourceSpending(db, viewer(ctx), {
+      from: `${month}-01`, to: lastDayOfMonth(month), categoryIds: [category.id],
+    })) {
+      const entry = hiddenSources.get(l.source) ?? { amount: 0, reason: l.reason };
+      entry.amount += l.amount;
+      hiddenSources.set(l.source, entry);
+    }
+    for (const { amount, reason } of hiddenSources.values()) {
+      lines.push({ when: "", who: "", what: hiddenSourceSentence(reason, amount) });
+    }
+
     return explainResponse(ctx, {
       title: category.name,
       figure: category.state.balance,
@@ -3266,6 +3434,9 @@ export function buildApp(deps: AppDeps): {
       features: config.features,
       members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
       budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
+      currency: config.features.multiCurrency
+        ? { budget: getBudget(db, currentBudget(ctx, viewer(ctx) ?? ""))?.currency ?? baseCurrency(db) }
+        : null,
     })));
 
   /*
@@ -3319,7 +3490,7 @@ export function buildApp(deps: AppDeps): {
       const keepsLonger = cardNumber !== undefined && cardNumber !== null
         && cardNumber.length === 4 && cardNumber === before.last4;
       updateAccount(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), id, {
-        name: requiredField(ctx.body, "name"),
+        name: accountNameField(ctx.body),
         nickname: text("nickname"),
         institution: text("institution"),
         last4: cardNumber === undefined ? undefined : cardNumber?.slice(-4) ?? null,
@@ -3359,8 +3530,19 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /**
+   * UI-10 · An account saved without a name answered '"name" is required.',
+   * the form's field key in quotes. Now it is a sentence.
+   */
+  function accountNameField(body: Record<string, string | string[]>): string {
+    const name = field(body, "name");
+    if (name === undefined || name.trim() === "") throw new Refusal("Give the account a name.");
+    return name;
+  }
+
   router.post("/accounts/new", (ctx) =>
     mutate(ctx, (a) => {
+      accountNameField(ctx.body);
       const openingRaw = field(ctx.body, "opening_balance");
       const openingDateRaw = field(ctx.body, "opening_date");
       /*
@@ -3387,7 +3569,18 @@ export function buildApp(deps: AppDeps): {
         );
       }
 
-      let opening = openingRaw?.trim() ? amountField(openingRaw, "Current balance") : 0;
+      // FX · The account's own currency, its budget's unless the module is on
+      // and another was picked; its opening balance is typed in it.
+      const budgetIdPosted = guardedField(ctx, "budget_id", requireVisibleBudget) ?? undefined;
+      const currency = postedCurrency(
+        ctx, kind === "tracking" ? baseCurrency(db) : budgetCurrency(db, budgetIdPosted ?? householdBudgetId(db)),
+      );
+      const openingRateRaw = field(ctx.body, "opening_rate");
+      const openingRate = config.features.multiCurrency && openingRateRaw?.trim() ? parseRate(openingRateRaw) : null;
+      if (openingRateRaw?.trim() && config.features.multiCurrency && openingRate === null) {
+        throw new Refusal("Type the rate as a number above zero, like 84.12.");
+      }
+      let opening = openingRaw?.trim() ? amountIn(openingRaw, currency, "Current balance") : 0;
       // DEPOSITS · Terms are optional, and read before anything is created so
       // terms that cannot be priced leave no account behind.
       const terms = DEPOSIT_SUBTYPES.has(subtype) && kind === "tracking" ? depositTermsField(ctx.body) : null;
@@ -3416,7 +3609,7 @@ export function buildApp(deps: AppDeps): {
       // IMP-18 · A card account takes up to eight trailing digits; any other, four.
       const cardNumber = parseCardNumber(field(ctx.body, "last4"), { card: kind === "credit" }) ?? null;
       const account = createAccount(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
-        name: requiredField(ctx.body, "name"),
+        name: accountNameField(ctx.body),
         kind,
         subtype,
         institution: field(ctx.body, "institution") || null,
@@ -3429,7 +3622,9 @@ export function buildApp(deps: AppDeps): {
         // rather than as a second edit nobody remembers to make. The budget
         // must be one this member can see (SECURITY-OPS-4): another member's
         // personal budget took the account and its opening balance.
-        budgetId: guardedField(ctx, "budget_id", requireVisibleBudget) ?? undefined,
+        budgetId: budgetIdPosted,
+        currency,
+        openingFxRate: openingRate,
         visibility: field(ctx.body, "visibility") === "private" ? "private" : undefined,
         // FRESH-WEB-2 · "Private to me": the form sends no holder, and the
         // domain rightly refuses a private account that is private to nobody —
@@ -3483,166 +3678,218 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
-  router.get("/accounts/:id", (ctx) => {
-    auth(ctx);
-    const account = requireVisibleAccount(ctx, ctx.params.id!);
-
-    const balances = accountBalances(db).get(account.id)!;
-    const cardFilter = ctx.query.get("card");
-
-    /*
-     * 15 · Rows filed to an envelope the reader cannot see are left out, the
-     * same transactions memberScope hides from the transaction page, the
-     * activity log and the export. They are still read, so every running
-     * balance shown is the account's real balance after that row: the account
-     * is visible and so is its balance; the envelope, payee and memo are not.
-     */
-    const registerHidden = hiddenTransactionSql("t", viewer(ctx));
-    const raws = queryAll<{
-      id: string; date: string; amount: number; cleared: number; memo: string | null;
-      payee: string | null; category: string | null; transfer_pair_id: string | null;
-      card_label: string | null; owner_name: string | null; hidden: number; is_split: number;
-      pair_kind: string | null;
-    }>(
-      db,
-      `SELECT t.id, t.date, t.amount, t.cleared, t.memo, t.transfer_pair_id, t.is_split,
-              p.name AS payee, c.name AS category, cd.label AS card_label, m.name AS owner_name,
-              (SELECT pa.kind FROM transactions pt JOIN accounts pa ON pa.id = pt.account_id
-                WHERE t.transfer_pair_id IS NOT NULL AND pt.transfer_pair_id = t.transfer_pair_id
-                  AND pt.id <> t.id LIMIT 1) AS pair_kind,
-              ${registerHidden.sql} AS hidden
-         FROM transactions t
-         LEFT JOIN payees p   ON p.id = t.payee_id
-         LEFT JOIN categories c ON c.id = t.category_id
-         LEFT JOIN cards cd   ON cd.id = t.card_id
-         LEFT JOIN members m  ON m.id = t.owner_member_id
-        WHERE t.account_id = ? AND t.deleted_at IS NULL
-          ${cardFilter ? "AND t.card_id = ?" : ""}
-        ORDER BY t.date DESC, t.created_at DESC
-        LIMIT 300`,
-      ...registerHidden.params,
-      ...(cardFilter ? [account.id, cardFilter] : [account.id]),
-    );
-
-    // Running balance is computed from the oldest row forward, then reversed
-    // back into newest-first display order.
-    let running = balances.working;
-    const rows: RegisterRow[] = raws.map((r) => {
-      const row: RegisterRow = {
-        id: r.id,
-        date: r.date,
-        payee: r.payee,
-        category: r.category,
-        memo: r.memo,
-        tags: tagsFor(db, r.id),
-        amount: r.amount,
-        cleared: r.cleared === 1,
-        isTransfer: r.transfer_pair_id !== null,
-        /*
-         * UI-10 · Money going into a card from another account, seen from
-         * either side, is a card payment; any other transfer is a transfer.
-         */
-        transferLabel: r.transfer_pair_id === null ? null
-          : (account.kind === "credit" && r.amount > 0) || (r.pair_kind === "credit" && r.amount < 0)
-            ? "Card payment"
-            : "Transfer",
-        isSplit: r.is_split === 1,
-        /*
-         * UI-2 · Review's own rule for "needs a category" (see /review): money
-         * out of a budget or credit account, not a transfer, not split, with no
-         * envelope. Income lands in Ready to Assign, a split's lines carry the
-         * envelopes, and a tracking account has none to give.
-         */
-        needsCategory:
-          r.category === null && r.is_split === 0 && r.transfer_pair_id === null
-          && account.kind !== "tracking" && r.amount < 0,
-        cardLabel: r.card_label,
-        ownerName: r.owner_name,
-        // R6 · The cycle this charge bills in, derived from the card's statement
-        // day. Cycles are not calendar months, so the register says which.
-        statementPeriod:
-          account.kind === "credit" && account.statement_day
-            ? statementPeriodOf(r.date, account.statement_day).label
-            : null,
-        runningBalance: running,
+  // FX · Settle a foreign account's exchange-rate difference. Gated in features.ts.
+  router.post("/accounts/:id/revalue", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      const typed = field(ctx.body, "rate");
+      const rate = typed && typed.trim() ? parseRate(typed) : null;
+      if (typed && typed.trim() && rate === null) throw new Refusal("Type the rate as a number above zero, like 84.12.");
+      const t = revalueAccount(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, { rate });
+      return {
+        redirect: `/accounts/${account.id}#exchange-rate`,
+        message: `Revalued ${account.nickname || account.name}: ${t.memo ?? ""}.`,
       };
-      running -= r.amount;
-      return r.hidden ? null : row;
-    }).filter((row): row is RegisterRow => row !== null);
+    }),
+  );
 
-    const paymentCategory = account.kind === "credit" ? paymentCategoryFor(db, account.id) : null;
-    const view = paymentCategory ? buildBudgetView(db, undefined, undefined, viewer(ctx)) : null;
-    const funded = paymentCategory ? view?.categories.get(paymentCategory.id)?.state.balance ?? 0 : 0;
+  /*
+   * FX2 · An empty account's currency, changed as a budget's is. With the
+   * module off this route is not there (features.ts), so a hand-made POST
+   * is a 404 rather than a change.
+   */
+  router.post("/accounts/:id/currency", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      const currency = requiredField(ctx.body, "currency").trim().toUpperCase();
+      const after = setAccountCurrency(db, actorFor(a), account.id, currency);
+      return {
+        redirect: `/accounts/${account.id}#edit`,
+        message: `${after.nickname || after.name} is kept in ${after.currency}.`,
+      };
+    }),
+  );
 
-    const recon = queryOne<{ as_of: string; broken_at: string | null }>(
-      db,
-      `SELECT as_of, broken_at FROM reconciliations WHERE account_id = ? ORDER BY as_of DESC LIMIT 1`,
-      account.id,
-    );
+  /*
+   * FX2 · An account in a budget kept in another currency reads in that
+   * currency on its own page, as the budget does. A foreign account's own
+   * figures are written in its currency inside the page.
+   */
+  router.get("/accounts/:id", (ctx) => {
+    const shown = config.features.multiCurrency ? getAccount(db, ctx.params.id!) : null;
+    const display = shown && shown.kind !== "tracking" ? ledgerCurrency(db, shown) : "INR";
+    return withDisplayCurrency(display, () => {
+      auth(ctx);
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
 
-    return render(
-      ctx,
-      account.nickname || account.name,
-      renderAccountDetail({
-        features: config.features,
-        account,
-        cardNumberOnFile: account.kind === "credit" ? maskedCardNumber(db, account.id) : null,
-        derived: derivedWorth(db, account, viewer(ctx)),
-        // A hand-valued asset has no transactions and never will, so its
-        // register shows the valuations instead of staying empty forever.
-        assetEvents: REVALUABLE_SUBTYPES.has(account.subtype)
-          ? assetHistory(db, account.id)
-          : null,
-        members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
-        budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
-        balances,
-        rows,
-        cards: listCards(db, account.id),
-        funding:
-          account.kind === "credit"
-            ? cardFunding(
-                account.id,
-                balances.working,
-                funded,
-                view?.monthState.unfundedByAccount[account.id] ?? 0,
-                account.opening_balance,
-                // UI-7 · Payments since clear the opening balance first.
-                cardPaymentsSinceOpening(db, todayIST()).get(account.id) ?? 0,
-              )
+      // FX · A foreign account's register reads in its own currency.
+      const fx = fxPosition(db, account);
+      const native = fx ? nativeBalances(db).get(account.id) ?? null : null;
+      const balances = native ?? accountBalances(db).get(account.id)!;
+      const cardFilter = ctx.query.get("card");
+
+      /*
+       * 15 · Rows filed to an envelope the reader cannot see are left out, the
+       * same transactions memberScope hides from the transaction page, the
+       * activity log and the export. They are still read, so every running
+       * balance shown is the account's real balance after that row: the account
+       * is visible and so is its balance; the envelope, payee and memo are not.
+       */
+      const registerHidden = hiddenTransactionSql("t", viewer(ctx));
+      const raws = queryAll<{
+        id: string; date: string; amount: number; cleared: number; memo: string | null;
+        payee: string | null; category: string | null; transfer_pair_id: string | null;
+        card_label: string | null; owner_name: string | null; hidden: number; is_split: number;
+        pair_kind: string | null; ledger_amount: number; fx_rate: number | null;
+      }>(
+        db,
+        `SELECT t.id, t.date, ${fx ? "COALESCE(t.native_amount, t.amount)" : "t.amount"} AS amount,
+                t.amount AS ledger_amount, ${fx ? "t.fx_rate" : "NULL"} AS fx_rate,
+                t.cleared, t.memo, t.transfer_pair_id, t.is_split,
+                p.name AS payee, c.name AS category, cd.label AS card_label, m.name AS owner_name,
+                (SELECT pa.kind FROM transactions pt JOIN accounts pa ON pa.id = pt.account_id
+                  WHERE t.transfer_pair_id IS NOT NULL AND pt.transfer_pair_id = t.transfer_pair_id
+                    AND pt.id <> t.id LIMIT 1) AS pair_kind,
+                ${registerHidden.sql} AS hidden
+           FROM transactions t
+           LEFT JOIN payees p   ON p.id = t.payee_id
+           LEFT JOIN categories c ON c.id = t.category_id
+           LEFT JOIN cards cd   ON cd.id = t.card_id
+           LEFT JOIN members m  ON m.id = t.owner_member_id
+          WHERE t.account_id = ? AND t.deleted_at IS NULL
+            ${cardFilter ? "AND t.card_id = ?" : ""}
+          ORDER BY t.date DESC, t.created_at DESC
+          LIMIT 300`,
+        ...registerHidden.params,
+        ...(cardFilter ? [account.id, cardFilter] : [account.id]),
+      );
+
+      // Running balance is computed from the oldest row forward, then reversed
+      // back into newest-first display order.
+      let running = balances.working;
+      const rows: RegisterRow[] = raws.map((r) => {
+        const row: RegisterRow = {
+          id: r.id,
+          date: r.date,
+          payee: r.payee,
+          category: r.category,
+          memo: r.memo,
+          tags: tagsFor(db, r.id),
+          amount: r.amount,
+          cleared: r.cleared === 1,
+          isTransfer: r.transfer_pair_id !== null,
+          /*
+           * UI-10 · Money going into a card from another account, seen from
+           * either side, is a card payment; any other transfer is a transfer.
+           */
+          transferLabel: r.transfer_pair_id === null ? null
+            : (account.kind === "credit" && r.amount > 0) || (r.pair_kind === "credit" && r.amount < 0)
+              ? "Card payment"
+              : "Transfer",
+          isSplit: r.is_split === 1,
+          /*
+           * UI-2 · Review's own rule for "needs a category" (see /review): money
+           * out of a budget or credit account, not a transfer, not split, with no
+           * envelope. Income lands in Ready to Assign, a split's lines carry the
+           * envelopes, and a tracking account has none to give.
+           */
+          needsCategory:
+            r.category === null && r.is_split === 0 && r.transfer_pair_id === null
+            && account.kind !== "tracking" && r.amount < 0,
+          cardLabel: r.card_label,
+          ownerName: r.owner_name,
+          // R6 · The cycle this charge bills in, derived from the card's statement
+          // day. Cycles are not calendar months, so the register says which.
+          statementPeriod:
+            account.kind === "credit" && account.statement_day
+              ? statementPeriodOf(r.date, account.statement_day).label
+              : null,
+          runningBalance: running,
+          ledger: fx ? { amount: r.ledger_amount, currency: fx.ledgerCurrency, rate: r.fx_rate } : null,
+        };
+        running -= r.amount;
+        return r.hidden ? null : row;
+      }).filter((row): row is RegisterRow => row !== null);
+
+      const paymentCategory = account.kind === "credit" ? paymentCategoryFor(db, account.id) : null;
+      const view = paymentCategory ? buildBudgetView(db, undefined, undefined, viewer(ctx)) : null;
+      const funded = paymentCategory ? view?.categories.get(paymentCategory.id)?.state.balance ?? 0 : 0;
+
+      const recon = queryOne<{ as_of: string; broken_at: string | null }>(
+        db,
+        `SELECT as_of, broken_at FROM reconciliations WHERE account_id = ? ORDER BY as_of DESC LIMIT 1`,
+        account.id,
+      );
+
+      return render(
+        ctx,
+        account.nickname || account.name,
+        renderAccountDetail({
+          features: config.features,
+          account,
+          cardNumberOnFile: account.kind === "credit" ? maskedCardNumber(db, account.id) : null,
+          derived: derivedWorth(db, account, viewer(ctx)),
+          // A hand-valued asset has no transactions and never will, so its
+          // register shows the valuations instead of staying empty forever.
+          assetEvents: REVALUABLE_SUBTYPES.has(account.subtype)
+            ? assetHistory(db, account.id)
             : null,
-        paymentCategoryName: paymentCategory?.name ?? null,
-        paymentCategoryId: paymentCategory?.id ?? null,
-        lastStatement: (() => {
-          if (account.kind !== "credit") return null;
-          const st = lastCardStatement(db, account.id);
-          return st ? { amount: st.amount, date: st.statement_date, due: st.due_date } : null;
-        })(),
-        // UI-9 · With no statement, the next due date by the card's due day.
-        dueByDay: account.kind === "credit" && account.due_day && balances.working < 0
-          && !lastCardStatement(db, account.id)
-          ? nextDueByDay(account.due_day)
-          : null,
-        lastReconciled: recon?.as_of ?? null,
-        checkpointBroken: Boolean(recon?.broken_at),
-        deposit: config.features.deposits && account.kind === "tracking" && DEPOSIT_SUBTYPES.has(account.subtype)
-          ? (() => {
-              const computed = computedDepositValue(db, account.id);
-              const standing = standingValuation(db, account.id);
-              return {
-                terms: computed?.terms ?? null,
-                description: computed ? describeTerms(computed.terms) : null,
-                computed: computed?.value ?? null,
-                basisDate: computed?.basisDate ?? null,
-                maturity: computed?.maturity ?? null,
-                standing: standing && computed
-                  ? { value: standing.value, asOf: standing.asOf, source: standing.source }
-                  : null,
-                today: todayIST(),
-              };
-            })()
-          : null,
-      }),
-    );
+          members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
+          budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
+          balances,
+          fx,
+          // FX2 · Whether its currency can still change, with the module on.
+          currencyLock: config.features.multiCurrency
+            ? { currency: account.currency, lock: accountCurrencyLock(db, account) }
+            : null,
+          rows,
+          cards: listCards(db, account.id),
+          funding:
+            account.kind === "credit"
+              ? cardFunding(
+                  account.id,
+                  balances.working,
+                  funded,
+                  view?.monthState.unfundedByAccount[account.id] ?? 0,
+                  account.opening_balance,
+                  // UI-7 · Payments since clear the opening balance first.
+                  cardPaymentsSinceOpening(db, todayIST()).get(account.id) ?? 0,
+                )
+              : null,
+          paymentCategoryName: paymentCategory?.name ?? null,
+          paymentCategoryId: paymentCategory?.id ?? null,
+          lastStatement: (() => {
+            if (account.kind !== "credit") return null;
+            const st = lastCardStatement(db, account.id);
+            return st ? { amount: st.amount, date: st.statement_date, due: st.due_date } : null;
+          })(),
+          // UI-9 · With no statement, the next due date by the card's due day.
+          dueByDay: account.kind === "credit" && account.due_day && balances.working < 0
+            && !lastCardStatement(db, account.id)
+            ? nextDueByDay(account.due_day)
+            : null,
+          lastReconciled: recon?.as_of ?? null,
+          checkpointBroken: Boolean(recon?.broken_at),
+          deposit: config.features.deposits && account.kind === "tracking" && DEPOSIT_SUBTYPES.has(account.subtype)
+            ? (() => {
+                const computed = computedDepositValue(db, account.id);
+                const standing = standingValuation(db, account.id);
+                return {
+                  terms: computed?.terms ?? null,
+                  description: computed ? describeTerms(computed.terms) : null,
+                  computed: computed?.value ?? null,
+                  basisDate: computed?.basisDate ?? null,
+                  maturity: computed?.maturity ?? null,
+                  standing: standing && computed
+                    ? { value: standing.value, asOf: standing.asOf, source: standing.source }
+                    : null,
+                  today: todayIST(),
+                };
+              })()
+            : null,
+        }),
+      );
+    });
   });
 
   // -------------------------------------------------------------------------
@@ -3696,6 +3943,10 @@ export function buildApp(deps: AppDeps): {
         }),
         defaultAccountId: ctx.query.get("account") ?? lastUsed?.account_id ?? accounts[0]?.id ?? null,
         today: todayIST(),
+        foreign: config.features.multiCurrency
+          ? Object.fromEntries(accounts.filter((x) => isForeignAccount(db, x))
+            .map((x) => [x.id, { currency: x.currency, ledger: ledgerCurrency(db, x) }]))
+          : undefined,
         budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
         members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
         defaultSpenderId: viewer(ctx),
@@ -3721,7 +3972,17 @@ export function buildApp(deps: AppDeps): {
       if (guard) return guard;
     }
     return mutate(ctx, (a) => {
-      const magnitude = Math.abs(amountField(field(ctx.body, "amount")));
+      /*
+       * FX · In a foreign account the amount (and each envelope line) is typed
+       * as the bank shows it, in the account's currency, and converted once at
+       * the rate for the date, or at the rate or budget amount typed beside it.
+       */
+      const addAccount = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id"));
+      const foreignIn = isForeignAccount(db, addAccount) ? addAccount.currency : null;
+      const lineAmount = (raw: string | undefined, name?: string) =>
+        foreignIn ? amountIn(raw, foreignIn, name) : amountField(raw, name);
+      const fx = postedFx(ctx, addAccount, foreignIn);
+      const magnitude = Math.abs(foreignIn ? lineAmount(field(ctx.body, "amount")) : transactionAmountField(field(ctx.body, "amount")));
       const direction = field(ctx.body, "direction") ?? "out";
       const dateRaw = field(ctx.body, "date");
       const tags = (field(ctx.body, "tags") ?? "")
@@ -3757,7 +4018,7 @@ export function buildApp(deps: AppDeps): {
          */
         if (i > 0 && !cat && !raw) continue;
         if (i === 0 && cat === undefined && !raw) continue;
-        const magnitude = raw ? Math.abs(amountField(raw, `Envelope ${i + 1}`)) : null;
+        const magnitude = raw ? Math.abs(lineAmount(raw, `Envelope ${i + 1}`)) : null;
         lineValues.push({
           categoryId: cat ? requireVisibleCategory(ctx, cat)! : null,
           // The first line never carries one, whatever was posted.
@@ -3813,9 +4074,10 @@ export function buildApp(deps: AppDeps): {
         // H2 · Who spent it. A card with its own holder still wins — an add-on
         // charge belongs to whoever holds the add-on (R6.e).
         ownerMemberId: guardedField(ctx, "owner_member_id", requireMember) ?? undefined,
+        ...(fx ? { fx: { ...fx, ledgerAmount: fx.ledgerAmount == null ? null : (direction === "in" ? fx.ledgerAmount : -fx.ledgerAmount) } } : {}),
       }));
 
-      return { redirect: "/", message: `Saved ${formatPaise(magnitude)}.` };
+      return { redirect: "/", message: `Saved ${foreignIn ? formatIn(magnitude, foreignIn) : formatPaise(magnitude)}.` };
     });
   });
 
@@ -3851,19 +4113,47 @@ export function buildApp(deps: AppDeps): {
         categories: [...buildBudgetView(db, undefined, undefined, viewer(ctx)).categories.values()]
           .filter((c) => !c.hidden && !c.isPaymentCategory && !c.commitsToBudgetId)
           .map((c) => ({ id: c.id, name: c.name })),
+        currencies: config.features.multiCurrency && new Set(accounts.map((x) => x.currency)).size > 1
+          ? Object.fromEntries(accounts.map((x) => [x.id, x.currency]))
+          : null,
       }),
     );
   });
 
   router.post("/transfer", (ctx) =>
     mutate(ctx, (a) => {
-      const fromAccountId = requireVisibleAccount(ctx, requiredField(ctx.body, "from_account_id")).id;
-      const toAccountId = requireVisibleAccount(ctx, requiredField(ctx.body, "to_account_id")).id;
+      const fromAccount = requireVisibleAccount(ctx, requiredField(ctx.body, "from_account_id"));
+      const toAccount = requireVisibleAccount(ctx, requiredField(ctx.body, "to_account_id"));
+      const fromAccountId = fromAccount.id;
+      const toAccountId = toAccount.id;
       if (fromAccountId === toAccountId) {
         throw new HttpError(400, "A transfer needs two different accounts.");
       }
+      /*
+       * FX · Between accounts in two currencies both amounts are typed, as the
+       * two banks show them; nothing is converted. Refused with the module
+       * off, and ignored between accounts in one currency.
+       */
+      const fromRaw = String(field(ctx.body, "from_amount") ?? "").trim();
+      if (fromRaw && !config.features.multiCurrency) {
+        throw new HttpError(400, "This household keeps everything in one currency.");
+      }
+      const twoCurrencies = config.features.multiCurrency && fromAccount.currency !== toAccount.currency;
+      if (twoCurrencies && !fromRaw) {
+        throw new Refusal(
+          `${fromAccount.nickname || fromAccount.name} is in ${fromAccount.currency} and ` +
+          `${toAccount.nickname || toAccount.name} in ${toAccount.currency}. Give both amounts: what ` +
+          "left the first, and what arrived in the second.",
+        );
+      }
+      const fromAmount = twoCurrencies ? Math.abs(amountIn(fromRaw, fromAccount.currency, "What left")) : undefined;
+      const toAmount = Math.abs(config.features.multiCurrency
+        ? amountIn(field(ctx.body, "amount"), toAccount.currency)
+        : transactionAmountField(field(ctx.body, "amount")));
       const feeRaw = String(field(ctx.body, "fee_amount") ?? "").trim();
-      const feeAmount = feeRaw ? Math.abs(amountField(feeRaw, "Charge")) : 0;
+      const feeAmount = feeRaw
+        ? Math.abs(config.features.multiCurrency ? amountIn(feeRaw, fromAccount.currency, "Charge") : amountField(feeRaw, "Charge"))
+        : 0;
       const feeCategory = field(ctx.body, "fee_category_id");
       if (feeAmount > 0 && !feeCategory) {
         throw new Refusal("A bank charge needs an envelope to come out of.");
@@ -3872,13 +4162,20 @@ export function buildApp(deps: AppDeps): {
       createTransfer(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         fromAccountId,
         toAccountId,
-        amount: Math.abs(amountField(field(ctx.body, "amount"))),
+        amount: toAmount,
+        ...(fromAmount !== undefined ? { fromAmount } : {}),
         date: dateField(field(ctx.body, "date")),
         fee: feeAmount > 0
           ? { amount: feeAmount as Paise, categoryId: requireVisibleCategory(ctx, feeCategory!)! }
           : null,
       });
-      return { redirect: "/accounts", message: "Transfer recorded." };
+      return {
+        redirect: "/accounts",
+        message: fromAmount !== undefined
+          ? `Transfer recorded: ${formatIn(fromAmount, fromAccount.currency)} for ${formatIn(toAmount, toAccount.currency)}, ` +
+            `${impliedRate(fromAmount, fromAccount.currency, toAmount, toAccount.currency)} ${toAccount.currency} to the ${fromAccount.currency}.`
+          : "Transfer recorded.",
+      };
     }),
   );
 
@@ -4013,6 +4310,13 @@ export function buildApp(deps: AppDeps): {
             <button type="submit">Save</button>
           </form>
         </section>
+
+        ${when(config.features.multiCurrency, () => renderBudgetCurrencies(
+          budgetsFor(db, viewer(ctx)).map((b) => ({
+            id: b.id, name: b.name, currency: b.currency, lock: budgetCurrencyLock(db, b.id),
+          })),
+          baseCurrency(db),
+        ))}
 
         ${when(
           !config.demoMode && (config.features.gmail || config.features.gmailByo),
@@ -5041,7 +5345,7 @@ export function buildApp(deps: AppDeps): {
       // D7 · No amount field at all keeps the amount; a blank box is still refused.
       const magnitude = amountRaw === undefined
         ? Math.abs(transaction.amount)
-        : Math.abs(amountField(amountRaw));
+        : Math.abs(transactionAmountField(amountRaw));
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
       /*
        * A post that does not say which way the money went keeps the way it
@@ -5463,7 +5767,10 @@ export function buildApp(deps: AppDeps): {
     const asOfRaw = field(ctx.body, "as_of");
     const asOf = dateField(asOfRaw, "As of");
     const bankRaw = field(ctx.body, "bank_balance");
-    let bankBalance = amountField(bankRaw, "The bank's balance");
+    // FX · A foreign account is reconciled in its own currency.
+    let bankBalance = isForeignAccount(db, account)
+      ? amountIn(bankRaw, account.currency, "The bank's balance")
+      : amountField(bankRaw, "The bank's balance");
     if (isOwedAccount(account)) {
       // Decision 3 (E4) · The field asks how much you owe, so the figure is
       // owed whichever way it is written. In credit is the tick, or the
@@ -6046,6 +6353,7 @@ export function buildApp(deps: AppDeps): {
       if (outcome.duplicates) parts.push(`${outcome.duplicates} possible duplicates`);
       if (outcome.skipped) parts.push(`${outcome.skipped} already present`);
       if (outcome.errors) parts.push(`${outcome.errors} rows I couldn't read`);
+      if (outcome.rulesCutShort) parts.push(`${outcome.rulesCutShort} ${SLOW_RULE_NOTE}`);
 
       return {
         redirect: toReview > 0 ? "/review" : "/import",
@@ -6264,6 +6572,7 @@ export function buildApp(deps: AppDeps): {
     if (outcome.duplicates > 0) parts.push(`${outcome.duplicates} suspected duplicates`);
     if (outcome.skipped > 0) parts.push(`${outcome.skipped} already present`);
     if (parsed.errors.length > 0) parts.push(`${parsed.errors.length} unreadable rows`);
+    if (outcome.rulesCutShort > 0) parts.push(`${outcome.rulesCutShort} ${SLOW_RULE_NOTE}`);
 
     // The statement's own closing balance, which is the strongest confirmation
     // available that every row was read and read correctly.
@@ -6439,6 +6748,7 @@ export function buildApp(deps: AppDeps): {
       if (sum((o) => o.duplicates)) parts.push(`${sum((o) => o.duplicates)} possible duplicates`);
       if (sum((o) => o.skipped)) parts.push(`${sum((o) => o.skipped)} already present`);
       if (sum((o) => o.errors)) parts.push(`${sum((o) => o.errors)} rows I couldn't read`);
+      if (sum((o) => o.rulesCutShort)) parts.push(`${sum((o) => o.rulesCutShort)} ${SLOW_RULE_NOTE}`);
       return {
         redirect: toReview > 0 ? "/review" : "/import",
         message: `Read ${sum((o) => o.batch.rows_read)} rows from ${BUDGET_APP_NAMES[parse.app]} — ${parts.join(", ")}. ` +
@@ -6564,8 +6874,8 @@ export function buildApp(deps: AppDeps): {
       const historyFrom = field(ctx.body, "history_from");
       const firstDue = field(ctx.body, "first_instalment_date");
 
-      const holder = guardedField(ctx, "holder_member_id", requireMember);
       const visibility = field(ctx.body, "visibility") === "private" ? "private" : "household";
+      const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, holder, visibility, "loan");
 
@@ -6813,8 +7123,8 @@ export function buildApp(deps: AppDeps): {
       requireLoanVisible(ctx);
       const loan = getLoan(db, ctx.params.id!);
       if (!loan) throw new NotFound("That loan does not exist.");
-      const holder = guardedField(ctx, "holder_member_id", requireMember);
       const visibility = field(ctx.body, "visibility") === "private" ? "private" : "household";
+      const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       refuseForeignPrivate(
         a, getAccount(db, loan.account_id)?.holder_member_id ?? null, holder, visibility, "loan",
       );
@@ -7307,6 +7617,14 @@ export function buildApp(deps: AppDeps): {
     };
   }
 
+  /** UI-12 · Query rows plus one total per hidden source and month, newest first. */
+  function withHiddenSources(rows: QueryRow[], filter: TransactionFilter): QueryRow[] {
+    // The filter names the viewer: filterFromQuery and /reports both set it.
+    const extra = hiddenSourceRows(db, { ...filter, viewerMemberId: filter.viewerMemberId });
+    if (extra.length === 0) return rows;
+    return [...rows, ...extra].sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
+  }
+
   function queryPage(ctx: RequestContext, title?: string) {
     const { filter, period } = filterFromQuery(ctx);
     const groupBy = (ctx.query.get("group_by") ?? "category") as GroupBy;
@@ -7315,7 +7633,10 @@ export function buildApp(deps: AppDeps): {
      * the arithmetic over the whole set. The cap was always about how much HTML
      * to produce; it had quietly become the basis of the totals as well.
      */
-    const all = queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER });
+    // UI-12 · With a total per hidden source, so the figures match the budget's.
+    const all = withHiddenSources(
+      queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER }), filter,
+    );
 
     return render(
       ctx,
@@ -7358,7 +7679,10 @@ export function buildApp(deps: AppDeps): {
      * offering the switch at all.
      */
     const scope = budgetParam(ctx);
-    return render(
+    // FX2 · The budget's own figures in its currency; net worth, across every
+    // budget, is written in the base currency inside the page.
+    const display = config.features.multiCurrency ? getBudget(db, scope)?.currency ?? "INR" : "INR";
+    return withDisplayCurrency(display, () => render(
       ctx, "Overview",
       renderOverview({
         ...overviewData(db, {
@@ -7368,7 +7692,7 @@ export function buildApp(deps: AppDeps): {
         }),
         features: config.features,
       }),
-    );
+    ));
   });
 
   router.get("/query", (ctx) => queryPage(ctx));
@@ -7382,7 +7706,7 @@ export function buildApp(deps: AppDeps): {
     return {
       // B96 · No cap here. A CSV is carried off and totalled elsewhere, so a
       // silently partial one is worse than a slow one.
-      body: rowsToCsv(queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER })),
+      body: rowsToCsv(withHiddenSources(queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER }), filter)),
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="query-${todayIST()}.csv"`,
@@ -7403,11 +7727,13 @@ export function buildApp(deps: AppDeps): {
         ? asked
         : undefined;
 
+    const spendFilter: TransactionFilter = {
+      from: period.from, to: period.to, direction: "out", budgetId: scope,
+      viewerMemberId: viewer(ctx),
+    };
+    // UI-12 · Hidden sources count toward their envelope, unnamed.
     const categorySpend = groupTotals(
-      queryTransactions(db, {
-        from: period.from, to: period.to, direction: "out", budgetId: scope,
-        viewerMemberId: viewer(ctx),
-      }),
+      withHiddenSources(queryTransactions(db, spendFilter), spendFilter),
       "category",
     )
       .map((g) => ({ key: g.key, label: g.label, value: Math.abs(g.total) }))
@@ -8319,31 +8645,55 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /** The Categories grid of one budget, as this viewer may see it. */
+  function categoryGrid(ctx: RequestContext, budgetId: string) {
+    const view = buildBudgetView(db, undefined, budgetId, viewer(ctx));
+    return listGroups(db, budgetId).map((g) => ({
+      id: g.id,
+      name: g.name,
+      kind: g.kind,
+      categories: [...view.categories.values()]
+        .filter((c) => c.groupId === g.id)
+        .map((c) => {
+          const t = c.isPaymentCategory ? null : getTarget(db, c.id);
+          return {
+            id: c.id, name: c.name, hidden: c.hidden,
+            balance: c.state.balance, isPayment: c.isPaymentCategory,
+            target: t ? { amount: t.amount ?? 0, date: t.target_date, type: t.type } : null,
+          };
+        }),
+    }));
+  }
+
   router.get("/categories", (ctx) => {
     const budgetId = budgetParam(ctx);
-    const view = buildBudgetView(db, undefined, budgetId, viewer(ctx));
     const budget = getBudget(db, budgetId);
     return render(
       ctx, "Categories",
       renderCategories(
-        listGroups(db, budgetId).map((g) => ({
-          id: g.id,
-          name: g.name,
-          kind: g.kind,
-          categories: [...view.categories.values()]
-            .filter((c) => c.groupId === g.id)
-            .map((c) => {
-              const t = c.isPaymentCategory ? null : getTarget(db, c.id);
-              return {
-                id: c.id, name: c.name, hidden: c.hidden,
-                balance: c.state.balance, isPayment: c.isPaymentCategory,
-                target: t ? { amount: t.amount ?? 0, date: t.target_date, type: t.type } : null,
-              };
-            }),
-        })),
+        categoryGrid(ctx, budgetId),
         budget ? { id: budget.id, name: budget.name, kind: budget.kind } : undefined,
       ),
     );
+  });
+
+  // td-12-01 nit · The merge list, once, rather than on every row of Categories.
+  router.get("/categories/:id/merge", (ctx) => {
+    const id = requireVisibleCategory(ctx, ctx.params.id!)!;
+    const own = getCategory(db, id)!;
+    const groups = categoryGrid(ctx, own.budget_id ?? householdBudgetId(db));
+    const group = groups.find((g) => g.categories.some((c) => c.id === id));
+    const category = group?.categories.find((c) => c.id === id);
+    if (!group || !category) throw new NotFound("That envelope does not exist.");
+    if (category.isPayment || group.kind !== "normal") {
+      throw new Refusal("This envelope is managed by the app, so it can't be merged.");
+    }
+    return render(ctx, `Merge ${category.name}`, renderCategoryMerge({
+      category,
+      targets: groups.flatMap((g) => g.categories
+        .filter((c) => c.id !== id && !c.isPayment)
+        .map((c) => ({ id: c.id, name: c.name, group: g.name }))),
+    }));
   });
 
   // 15 · A group belongs to the budget being looked at, which is how a personal
@@ -8590,8 +8940,8 @@ export function buildApp(deps: AppDeps): {
   router.post("/family/new", (ctx) =>
     mutate(ctx, (a) => {
       const agreed = field(ctx.body, "agreed_total");
-      const holder = guardedField(ctx, "holder_member_id", requireMember);
       const visibility = field(ctx.body, "visibility") === "private" ? "private" : undefined;
+      const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, holder, visibility, "loan");
       const loan = createFamilyLoan(db, actorFor(a), {
@@ -8765,6 +9115,7 @@ export function buildApp(deps: AppDeps): {
   router.post("/insurance/new", (ctx) =>
     mutate(ctx, (a) => {
       const input = policyInput(ctx);
+      input.holderMemberId = privateHolder(a, input.holderMemberId, input.visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, input.holderMemberId ?? null, input.visibility, "policy");
       input.holderMemberId = holderOrSoleMember(input.holderMemberId);
@@ -8792,6 +9143,7 @@ export function buildApp(deps: AppDeps): {
     mutate(ctx, (a) => {
       const id = requireVisiblePolicy(ctx);
       const input = policyInput(ctx);
+      input.holderMemberId = privateHolder(a, input.holderMemberId, input.visibility);
       refuseForeignPrivate(
         a, getPolicy(db, id)?.holder_member_id ?? null, input.holderMemberId ?? null,
         input.visibility, "policy",
@@ -9207,8 +9559,15 @@ export function buildApp(deps: AppDeps): {
       code, codeVerifier: pending.verifier, fetchImpl: deps.fetchImpl,
     }));
 
+    // Import P4 · Name the mailbox Google granted, which can be another
+    // account than the one the member signs in with. The member's own address
+    // only when Gmail will not say.
+    const mailbox = await googleSaidNo(() => mailboxAddress({
+      accessToken: tokens.accessToken, fetchImpl: deps.fetchImpl,
+    }));
+
     saveConnection(db, actorFor(a), {
-      email: a.member.email, refreshToken: tokens.refreshToken, scope: tokens.scope,
+      email: mailbox ?? a.member.email, refreshToken: tokens.refreshToken, scope: tokens.scope,
       // Null marks the deployment's own client, as connections before GMAIL-BYO.
       clientId: client.source === "deployment" ? null : client.clientId,
     }, config.secretsKey);
@@ -9864,8 +10223,22 @@ export function buildApp(deps: AppDeps): {
     );
   });
 
-  router.post("/portfolio/add", (ctx) =>
-    mutate(ctx, (a) => {
+  router.post("/portfolio/add", (ctx) => {
+    // Signed in before anything is asked of MFAPI on anyone's behalf.
+    auth(ctx);
+    requireAssets();
+    /*
+     * UI-7 · A fund chosen from the search started with no class, so Tax's
+     * harvest table left it out ("no asset class is set") until somebody
+     * classified it on Allocation, though a Flexi Cap fund is plainly equity.
+     * AMFI's category is asked for once, before the write, and settles equity
+     * and debt; anything else stays for the household to say.
+     */
+    const schemeCodeRaw = field(ctx.body, "scheme_code");
+    const lookup = schemeCodeRaw && !field(ctx.body, "instrument_id") && field(ctx.body, "step") === "details"
+      ? fetchSchemeCategory(schemeCodeRaw, { fetchImpl: deps.fetchImpl }).catch(() => null)
+      : Promise.resolve(null);
+    return lookup.then((category) => mutate(ctx, (a) => {
       requireAssets();
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
 
@@ -9914,10 +10287,16 @@ export function buildApp(deps: AppDeps): {
           return getInstrument(db, found.id)!;
         }
         // Review 3: an ISIN or symbol matches only instruments this member can see.
-        return findOrCreateInstrument(db, actor, {
+        const made = findOrCreateInstrument(db, actor, {
           ...typed, symbol: symbol ? symbol.trim().toUpperCase() || null : null, isin, listed,
           provider: schemeCode ? "mfapi" : "manual",
         }, hidden);
+        const assetClass = assetClassFromSchemeCategory(category);
+        if (assetClass && made.asset_class === null) {
+          classifyInstrument(db, actor, made.id, { assetClass });
+          return getInstrument(db, made.id)!;
+        }
+        return made;
       };
       const instrument = chosenId
         ? getInstrument(db, requireVisibleInstrument(ctx, chosenId))!
@@ -9962,13 +10341,15 @@ export function buildApp(deps: AppDeps): {
         redirect: "/portfolio",
         message: `Added ${formatUnits(lot.units)} units of ${instrument.name}.`,
       };
-    }),
-  );
+    }));
+  });
 
   router.get("/portfolio/allocation", (ctx) => {
     requireAssets();
     auth(ctx);
-    const a = assetAllocation(db, todayIST(), "INR", { viewerMemberId: viewer(ctx) });
+    const a = assetAllocation(db, todayIST(), "INR", {
+      viewerMemberId: viewer(ctx), multiCurrency: config.features.multiCurrency,
+    });
     const foreign = a.byCurrency.some((c) => c.key !== "INR") || a.byRegion.length > 1;
     return render(ctx, "Allocation", renderAllocation({
       byClass: a.byClass,
@@ -9978,6 +10359,7 @@ export function buildApp(deps: AppDeps): {
       unclassified: a.unclassified,
       classes: ASSET_CLASSES.map((k) => ({ key: k, label: ASSET_CLASS_LABELS[k] })),
       hasForeign: foreign,
+      ...(a.fxRates ? { fxRates: a.fxRates } : {}),
     }));
   });
 
@@ -10374,8 +10756,8 @@ export function buildApp(deps: AppDeps): {
       // value typed for one would be stored and never read.
       const subtype = requiredField(ctx.body, "subtype") as "physical";
       const valueRaw = (subtype as string) === "investment" ? undefined : field(ctx.body, "value");
-      const holder = guardedField(ctx, "holder_member_id", requireMember);
       const visibility = field(ctx.body, "visibility") === "private" ? "private" : "household";
+      const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, holder, visibility, "asset");
       const account = createAssetAccount(db, actorFor(a), {
@@ -10964,7 +11346,12 @@ export function buildApp(deps: AppDeps): {
   router.get("/export.json", (ctx) => {
     const a = auth(ctx);
     return {
-      body: JSON.stringify(exportForMember(db, a.member.id), null, 2),
+      /*
+       * td-12-01 P-D · Written a row at a time, the same bytes as before. As one
+       * pretty-printed string, a 55,000-transaction household's 65 MB export
+       * took the server from about 340 MB to nearly 900 MB.
+       */
+      stream: batched(prettyJsonChunks(exportForMember(db, a.member.id))),
       headers: {
         "Content-Type": "application/json; charset=utf-8",
         "Content-Disposition": `attachment; filename="pathayam-${todayIST()}.json"`,
@@ -11062,7 +11449,8 @@ export function buildApp(deps: AppDeps): {
       {
         server: {
           name: "pathayam", title: "Pathayam", version: VERSION,
-          instructions: write ? writeInstructions(write.mode) : MCP_INSTRUCTIONS,
+          instructions: (write ? writeInstructions(write.mode) : MCP_INSTRUCTIONS)
+            + (config.features.multiCurrency ? MCP_CURRENCY_NOTE : ""),
         },
         tools: buildTools(db, a.member.id, { features: config.features }, write),
         transformResult: tokenRedacts(token) ? redactValue : undefined,

@@ -1,6 +1,7 @@
 # Data model
 
-78 tables. Money columns are integer paise; dates are `YYYY-MM-DD`; months are
+78 tables. Money columns are integer minor units of their currency (paise for rupees,
+cents for dollars, whole yen); dates are `YYYY-MM-DD`; months are
 `YYYY-MM`; timestamps are IST strings.
 
 ## Household and people
@@ -9,7 +10,7 @@
 |---|---|---|
 | `household` | `id`, `name`, `base_currency`, `overspend_model`, `auto_assign_on_rollover`, `first_day_of_week`, `fiscal_year_start_month`, `card_due_warning_days`, `setup_completed_at` | Single row, `id = 1`. |
 | `members` | `id`, `email`, `name`, `google_sub`, `theme`, `allowed`, `removed_at` | `removed_at` marks departure; rows are never deleted. |
-| `budgets` | `id`, `kind`, `member_id`, `name` | `kind` is `household` or `personal`. A personal budget names its member. |
+| `budgets` | `id`, `kind`, `member_id`, `name`, `currency` | `kind` is `household` or `personal`. A personal budget names its member. `currency` (0079, default `INR`) is the currency every envelope, assignment and Ready to Assign in the budget is in. |
 | `sessions` | `id`, `member_id`, `expires_at`, `revoked_at`, `impersonating_member_id`, `impersonation_writes`, `impersonation_expires_at` | Token stored as a SHA-256 hash in `id`. |
 | `api_tokens` | `id`, `member_id`, `name`, `token_hash`, `scope`, `expires_at`, `revoked_at`, `last_used_at` | `scope` is `read` or `read-write`. |
 | `password_setup_links` | `token_hash`, `member_id`, `created_by_member_id`, `created_at`, `expires_at`, `used_at` | One-time links that set a member's first password (0067). Only the SHA-256 of the token is kept; `created_by_member_id` is NULL for a link made with `npm run password-link`. Not exported. |
@@ -25,10 +26,10 @@
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `accounts` | `id`, `name`, `nickname`, `kind`, `subtype`, `institution`, `last4`, `currency`, `opening_balance`, `opening_date`, `statement_day`, `due_day`, `credit_limit`, `closed_at`, `holder_member_id`, `budget_id`, `visibility` | `kind` ∈ `budget`, `credit`, `tracking`. `visibility` ∈ `shared`, `private`. |
+| `accounts` | `id`, `name`, `nickname`, `kind`, `subtype`, `institution`, `last4`, `currency`, `opening_balance`, `opening_date`, `statement_day`, `due_day`, `credit_limit`, `closed_at`, `holder_member_id`, `budget_id`, `visibility`, `opening_balance_native`, `opening_fx_rate` | `kind` ∈ `budget`, `credit`, `tracking`. `visibility` ∈ `shared`, `private`. `opening_balance` is in the budget's currency; when `currency` differs from it, `opening_balance_native` and `opening_fx_rate` (0080) keep the bank's figure and the rate it was converted at. |
 | `cards` | `id`, `account_id`, `label`, `last4`, `is_primary`, `holder_member_id`, `closed_at` | Physical cards on one credit account, including add-ons. |
 | `card_statements` | `id`, `account_id`, `statement_date`, `due_date`, `amount`, `minimum_due` | |
-| `transactions` | `id`, `account_id`, `card_id`, `date`, `amount`, `payee_id`, `category_id`, `is_split`, `memo`, `cleared`, `owner_member_id`, `transfer_pair_id`, `reimbursable`, `source`, `import_batch_id`, `source_id`, `raw_*`, `deleted_at` | Negative is outflow. Deletion is soft. |
+| `transactions` | `id`, `account_id`, `card_id`, `date`, `amount`, `payee_id`, `category_id`, `is_split`, `memo`, `cleared`, `owner_member_id`, `transfer_pair_id`, `reimbursable`, `source`, `import_batch_id`, `source_id`, `raw_*`, `deleted_at`, `native_amount`, `fx_rate`, `fx_rate_source` | Negative is outflow. Deletion is soft. `amount` is in the budget's currency. In an account in another currency (0080), `native_amount` is the bank's figure, `fx_rate` the budget units per account unit fixed on the date, and `fx_rate_source` ∈ `market`, `manual`, `implied`; all three are NULL otherwise. |
 | `transaction_splits` | `id`, `transaction_id`, `category_id`, `amount`, `memo`, `sort` | Must sum to the transaction amount. |
 | `transaction_tags`, `tags` | `tag_id`, `name`, `budget_amount`, `starts_on`, `ends_on` | Tags may carry their own budget over a period. |
 | `payees`, `payee_aliases` | `id`, `name`, `default_account_id`, `merged_into_id`, `hidden_origin`; `payee_id`, `raw` | Merging sets `merged_into_id`. `hidden_origin` (0076) is 1 when the first row a payee landed on was private: such a payee is listed to nobody while nothing names it, and is deleted with its aliases once a rename, purge, erase or undo leaves it unused. |
@@ -69,7 +70,7 @@ A unique index on `transactions(account_id, source, source_id)` where
 |---|---|---|
 | `loans` | `id`, `account_id`, `lender`, `loan_type`, `sanctioned`, `sanction_date`, `interest_model`, `benchmark`, `tenure_months`, `original_tenure_months`, `first_instalment_date`, `instalment_day`, `repayment_account_id`, `payment_category_id`, `moratorium_months`, `card_id`, `converted_from_transaction_id`, `property_use`, `closed_at` | `property_use` (0064) is `self-occupied`, `let-out` or null: whether the loan's interest goes into its holder's tax estimate under 24(b). |
 | `loan_rates` | `id`, `loan_id`, `effective_from`, `annual_rate_pct` | Rate history; the schedule is recomputed from it. |
-| `loan_payments` | `id`, `loan_id`, `date`, `amount`, `principal`, `interest`, `estimated`, `kind`, `transaction_id`, `loan_transaction_id` | `kind` distinguishes instalments from prepayments. `transaction_id` is the payment from the paying account; `loan_transaction_id` is the credit it wrote on the loan's own account (the principal only). A zero-amount `charge` with a negative principal raises the outstanding: a re-anchor (no loan-account leg) or a capitalised moratorium's interest added at the first EMI (with one). |
+| `loan_payments` | `id`, `loan_id`, `date`, `amount`, `principal`, `interest`, `estimated`, `kind`, `transaction_id`, `loan_transaction_id` | `kind` distinguishes instalments from prepayments. `transaction_id` is the payment from the paying account; `loan_transaction_id` is the credit it wrote on the loan's own account (the principal only). A zero-amount `charge` with a negative principal raises the outstanding: a re-anchor (no loan-account leg) or a capitalised moratorium's interest added at the first EMI (with one). Indexed on `transaction_id` (0078). |
 | `loan_disbursements` | `id`, `loan_id`, `date`, `amount`, `destination`, `destination_account_id`, `transaction_id` | For tranche-drawn loans. `transaction_id` is the money it paid in, which income figures leave out. |
 | `loan_statements` | `id`, `loan_id`, `as_of`, `lender_outstanding`, `interest_paid_ytd`, `instalments_remaining`, `app_outstanding`, `resolved` | Records drift between the lender's figure and the app's. |
 | `family_loans` | `id`, `account_id`, `counterparty`, `direction`, `agreed_total`, `written_off_at`, `write_off_transaction_id`, `closed_at` | Balance is derived from transactions, not stored. |
@@ -89,7 +90,7 @@ A unique index on `transactions(account_id, source, source_id)` where
 |---|---|---|
 | `instruments` | `id`, `name`, `kind`, `symbol`, `isin`, `currency`, `provider`, `manual_only`, `asset_class`, `region`, `listed` | `kind` ∈ `mutual-fund`, `equity`, `etf`, `bond`, `commodity`, `other`. `listed` (0065) is a bond's or share's listing on an exchange: 1, 0, or NULL when unknown, which is taxed as unlisted for a bond and as listed for a share. |
 | `holdings` | `id`, `account_id`, `instrument_id`, `closed_at` | One instrument in one account. |
-| `lots` | `id`, `holding_id`, `trade_date`, `units`, `price`, `fees`, `cost`, `fx_rate`, `transaction_id`, `closed_at` | FIFO lots. |
+| `lots` | `id`, `holding_id`, `trade_date`, `units`, `price`, `fees`, `cost`, `fx_rate`, `transaction_id`, `closed_at` | FIFO lots. Indexed on `transaction_id` (0078). |
 | `holding_events` | `id`, `holding_id`, `date`, `kind`, `units`, `price`, `amount`, `realised_gain`, `ratio`, `detail_json` | Purchases, sales, dividends, splits, mergers, returns of capital. |
 | `prices`, `price_fetches` | `instrument_id`, `as_of`, `price`, `source`; fetch outcomes | |
 | `fx_rates` | `base`, `quote`, `as_of`, `rate`, `source` | |

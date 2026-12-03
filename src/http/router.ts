@@ -31,6 +31,11 @@ export interface Response {
   body?: string | SafeHtml | Buffer;
   redirect?: string;
   json?: unknown;
+  /**
+   * td-12-01 P-D · A body written a piece at a time, waiting for the socket to
+   * drain between pieces, for a download too large to hold as one string.
+   */
+  stream?: Iterable<string>;
 }
 
 interface Route {
