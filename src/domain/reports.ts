@@ -21,7 +21,7 @@ import {
 } from "../core/dates.ts";
 import { csvCell } from "../core/csv.ts";
 import {
-  SPENT_AMOUNT_SQL, INVESTMENT_PURCHASE_IDS_SQL, convertedPrincipalByTransaction,
+  SPENT_AMOUNT_SQL, PORTFOLIO_PURCHASE_IDS_SQL, convertedPrincipalByTransaction,
 } from "../engine/repository.ts";
 
 export interface TransactionFilter {
@@ -478,7 +478,7 @@ export function envelopeSpendByMonth(
          FROM categorised c
          JOIN categories cat ON cat.id = c.category_id
         WHERE cat.payment_account_id IS NULL
-          AND c.transaction_id NOT IN (${INVESTMENT_PURCHASE_IDS_SQL})
+          AND c.transaction_id NOT IN (${PORTFOLIO_PURCHASE_IDS_SQL})
           ${budgetId ? "AND cat.budget_id = ?" : ""}
         GROUP BY month, c.category_id
      )
@@ -523,7 +523,7 @@ export function spendingAndIncome(
   const invested = new Set(queryAll<{ id: string }>(
     db,
     `SELECT t.id FROM transactions t
-      WHERE t.date >= ? AND t.date <= ? AND t.id IN (${INVESTMENT_PURCHASE_IDS_SQL})`,
+      WHERE t.date >= ? AND t.date <= ? AND t.id IN (${PORTFOLIO_PURCHASE_IDS_SQL})`,
     from, to,
   ).map((r) => r.id));
   const budgetAccounts = new Set(queryAll<{ id: string }>(
