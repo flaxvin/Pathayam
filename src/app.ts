@@ -10319,6 +10319,8 @@ export function buildApp(deps: AppDeps): {
       // CAS-NPS / CAS-DEP · The NPS holdings and deposits ticked, and the choices beside them.
       const nps = fieldList(ctx.body, "nps").map(Number).filter(Number.isInteger);
       const deposits = fieldList(ctx.body, "deposit").map(Number).filter(Number.isInteger);
+      // CASJAN-1 · A deposit offered as a link that the person chose to add as new.
+      const depositsAsNew = deposits.filter((i) => field(ctx.body, `deposit_as_${i}`) === "new");
       if (chosen.length === 0 && nps.length === 0 && deposits.length === 0) {
         return { redirect: "/portfolio", message: "Nothing was ticked, so nothing was imported." };
       }
@@ -10333,7 +10335,7 @@ export function buildApp(deps: AppDeps): {
 
       const result = applyCasPlan(
         db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), plan, chosen,
-        { nps, deposits, npsTarget, npsSector },
+        { nps, deposits, npsTarget, npsSector, depositsAsNew },
       );
       takePlan(token, a.member.id);
 
@@ -10355,6 +10357,9 @@ export function buildApp(deps: AppDeps): {
       }
       if (result.depositsRevalued) {
         parts.push(`${result.depositsRevalued} ${result.depositsRevalued === 1 ? "deposit" : "deposits"} revalued`);
+      }
+      if (result.depositsLinked) {
+        parts.push(`${result.depositsLinked} ${result.depositsLinked === 1 ? "deposit" : "deposits"} linked to ${result.depositsLinked === 1 ? "its" : "their"} account`);
       }
 
       return {
