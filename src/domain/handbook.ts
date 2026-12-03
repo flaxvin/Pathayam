@@ -107,15 +107,7 @@ function kindLabel(a: Account): string {
   return SUBTYPE_LABELS[a.subtype] ?? ASSET_LABELS[a.subtype as AssetSubtype] ?? a.subtype;
 }
 
-function hrefFor(db: DB, a: Account): string {
-  if (a.subtype === "loan" || a.subtype === "emi") {
-    const loan = queryOne<{ id: string }>(db, `SELECT id FROM loans WHERE account_id = ?`, a.id);
-    if (loan) return `/loans/${loan.id}`;
-  }
-  if (a.subtype === "family-loan") {
-    const f = queryOne<{ id: string }>(db, `SELECT id FROM family_loans WHERE account_id = ?`, a.id);
-    if (f) return `/family/${f.id}`;
-  }
+function hrefFor(a: Account): string {
   return `/handbook/account/${a.id}`;
 }
 
@@ -126,7 +118,11 @@ const memberNames = (db: DB): Map<string, string> =>
  * The handbook as `viewerMemberId` may read it. Null is nobody in particular:
  * the household's shared things only.
  */
-export function buildHandbook(db: DB, viewerMemberId: string | null, asOf: IsoDate = todayIST()): Handbook {
+export function buildHandbook(
+  db: DB, viewerMemberId: string | null, asOf: IsoDate = todayIST(),
+  /** PLAN-1 · With the insurance module off, its policies are not listed. */
+  opts: { policies?: boolean } = {},
+): Handbook {
   const names = memberNames(db);
   const holderName = (id: string | null) => (id ? names.get(id) ?? "A former member" : "Joint (household)");
 
@@ -176,11 +172,13 @@ export function buildHandbook(db: DB, viewerMemberId: string | null, asOf: IsoDa
         && !a.nominee
         && (holdings.length === 0 || holdings.some((h) => !h.effectiveNominee)),
       holdings,
-      href: hrefFor(db, a),
+      href: hrefFor(a),
     });
   }
 
-  const policies = listPolicies(db, { viewerMemberId }).filter((p) => p.status === "active");
+  const policies = opts.policies === false
+    ? []
+    : listPolicies(db, { viewerMemberId }).filter((p) => p.status === "active");
   for (const p of policies) entries.push(policyEntry(p, holderName));
 
   const sections = HANDBOOK_SECTIONS.map((s) => ({
