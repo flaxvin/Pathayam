@@ -91,7 +91,9 @@ export function memberCount(db: DB): number {
 
 /** F1.2: any existing member may edit the allow-list. All members are peers (P5). */
 export function inviteMember(
-  db: DB, actor: Actor, input: { email: string; name?: string },
+  db: DB, actor: Actor,
+  /** FAMILY-2 · role applies to somebody new; asking for a member already in changes nothing. */
+  input: { email: string; name?: string; role?: MemberRole },
   /** PLAN-1 · MAX_MEMBERS. Null, or absent, is no limit. */
   opts: { maxMembers?: number | null } = {},
 ): Member {
@@ -133,19 +135,73 @@ export function inviteMember(
       return existing;
     }
 
+    /*
+     * FAMILY-2 · A viewer counts towards MAX_MEMBERS like anybody else: it is
+     * one more person who can sign in and read the household's figures, and a
+     * plan's limit is on people, not on what they may do.
+     */
     atLimit();
+    const role = input.role ?? "member";
+    if (role !== "member" && role !== "viewer") throw new Refusal("Choose what they may do.");
     const id = newId();
     execute(
       db,
-      `INSERT INTO members (id,email,name,created_at) VALUES (?,?,?,?)`,
-      id, email, input.name?.trim() || email.split("@")[0]!, nowIST(),
+      `INSERT INTO members (id,email,name,created_at,role) VALUES (?,?,?,?,?)`,
+      id, email, input.name?.trim() || email.split("@")[0]!, nowIST(), role,
     );
     const member = getMember(db, id)!;
     appendEvent(db, actor, {
       entity: "member", entityId: id, action: "invite", after: member,
-      summary: `Added ${email} to the household`,
+      summary: role === "viewer" ? `Added ${email} to the household, view only` : `Added ${email} to the household`,
     });
     return member;
+  });
+}
+
+/** FAMILY-2 · Members who can change things: the ones a household cannot run out of. */
+export function fullMemberCount(db: DB): number {
+  return queryOne<{ n: number }>(
+    db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL AND role = 'member'`,
+  )?.n ?? 0;
+}
+
+/**
+ * FAMILY-2 · Make a member view-only, or give a viewer back the right to
+ * change things.
+ *
+ * Becoming a viewer ends the ways in that act for them without a browser: API
+ * tokens, AI connections and their forwarding address all write (or read
+ * transactions, which a viewer is not shown). Their sessions stay, now read-only.
+ */
+export function setMemberRole(db: DB, actor: Actor, id: string, role: MemberRole): Member {
+  return transact(db, () => {
+    if (role !== "member" && role !== "viewer") throw new Refusal("Choose what they may do.");
+    const before = getMember(db, id);
+    if (!before || before.removed_at) throw new Missing("That member does not exist.");
+    if ((before.role ?? "member") === role) return before;
+    if (role === "viewer" && fullMemberCount(db) <= 1) {
+      throw new Refusal("Somebody has to be able to change things. Make another member a full member first.");
+    }
+    execute(db, `UPDATE members SET role = ? WHERE id = ?`, role, id);
+    if (role === "viewer") {
+      const now = nowIST();
+      execute(db, `UPDATE api_tokens SET revoked_at = ? WHERE member_id = ? AND revoked_at IS NULL`, now, id);
+      execute(db, `UPDATE oauth_refresh_tokens SET revoked_at = ?
+                    WHERE revoked_at IS NULL
+                      AND grant_id IN (SELECT id FROM oauth_grants WHERE member_id = ?)`, now, id);
+      execute(db, `UPDATE oauth_grants SET revoked_at = ? WHERE member_id = ? AND revoked_at IS NULL`, now, id);
+      execute(db, `DELETE FROM forwarding_addresses WHERE member_id = ?`, id);
+      // Impersonation started by them ends: viewing as somebody is a member's tool.
+      execute(db, `UPDATE sessions SET impersonating_member_id = NULL, impersonation_writes = 0,
+                                       impersonation_expires_at = NULL
+                    WHERE member_id = ? AND impersonating_member_id IS NOT NULL`, id);
+    }
+    const after = getMember(db, id)!;
+    appendEvent(db, actor, {
+      entity: "member", entityId: id, action: "role", before, after,
+      summary: role === "viewer" ? `Made ${before.name} view only` : `Let ${before.name} change things again`,
+    });
+    return after;
   });
 }
 
@@ -156,6 +212,12 @@ export function removeMember(db: DB, actor: Actor, id: string): void {
     if (!before) throw new Missing("That member does not exist.");
     if (memberCount(db) <= 1) {
       throw new Refusal("You cannot remove the last member — nobody would be able to sign in.");
+    }
+    if ((before.role ?? "member") === "member" && fullMemberCount(db) <= 1) {
+      throw new Refusal(
+        "This is the only member who can change things. Let a view-only member change things first, " +
+        "or the household could only be looked at.",
+      );
     }
     execute(db, `UPDATE members SET removed_at = ?, allowed = 0 WHERE id = ?`, nowIST(), id);
     execute(db, `UPDATE sessions SET revoked_at = ? WHERE member_id = ? AND revoked_at IS NULL`, nowIST(), id);
@@ -291,6 +353,9 @@ export function authenticate(db: DB, token: string | null, today = todayIST()): 
       }
     }
   }
+
+  // FAMILY-2 · A view-only member never writes, and nor does anybody viewing as one.
+  if (isViewOnly(member) || isViewOnly(viewingAs)) canWrite = false;
 
   execute(db, `UPDATE sessions SET last_seen_at = ? WHERE id = ?`, nowIST(), session.id);
 

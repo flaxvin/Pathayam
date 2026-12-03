@@ -103,6 +103,18 @@ function policyForm(opts: {
       </div>
       <div class="grid-2">
         <div class="field">
+          <label for="ins-papers">Where the papers are</label>
+          <input id="ins-papers" name="papers_kept" maxlength="300" value="${p?.papers_kept ?? ""}"
+                 placeholder="Optional — policy PDF in email, blue folder">
+        </div>
+        <div class="field">
+          <label for="ins-contact">Whom to call for a claim</label>
+          <input id="ins-contact" name="contact" maxlength="300" value="${p?.contact ?? ""}"
+                 placeholder="Optional — agent, TPA or claims line">
+        </div>
+      </div>
+      <div class="grid-2">
+        <div class="field">
           <label for="ins-tax">Counts toward</label>
           <select id="ins-tax" name="tax_group">
             ${TAX_GROUPS.map((g) => html`<option value="${g}" ${sel((p?.tax_group ?? "none") === g)}>${TAX_GROUP_LABELS[g]}</option>`)}

@@ -90,6 +90,8 @@ export interface LayoutOptions {
    * offer a button, because a printed Add form or rules list is nobody's goal.
    */
   print?: { caveat?: string } | null;
+  /** FAMILY-2 · A view-only member: the navigation offers only what they can open. */
+  viewOnly?: boolean;
   /** PRINT-1 · Named in the printed footer, so a sheet says whose it is. */
   householdName?: string | null;
   features?: Features & {
@@ -101,6 +103,14 @@ export interface LayoutOptions {
     separateBudgets?: boolean;
   };
 }
+
+/** FAMILY-2 · Everything a view-only member can open (src/auth/view-only.ts). */
+const VIEW_ONLY_NAV: NavItem[] = [
+  { href: "/net-worth", label: "Net worth", icon: "◈" },
+  { href: "/portfolio", label: "Portfolio", icon: "△" },
+  { href: "/handbook", label: "Handbook", icon: "❏" },
+  { href: "/settings", label: "Settings", icon: "⚒" },
+];
 
 const PRIMARY_NAV: NavItem[] = [
   { href: "/", label: "Budget", icon: "◧" },
@@ -115,7 +125,7 @@ export function page(options: LayoutOptions, content: SafeHtml): string {
     title, theme, path = "/", impersonating, devMode, demoMode, notice, bare,
     reviewCount = 0, memberName, memberId, features = { ...PLAN_PRESETS.selfhost.features },
     budgets = [], currentBudgetId = null, print = null, householdName = null,
-    householdErasureDue = null,
+    householdErasureDue = null, viewOnly = false,
   } = options;
 
   // "system" leaves the attribute off entirely so the CSS `prefers-color-scheme`
@@ -149,14 +159,14 @@ export function page(options: LayoutOptions, content: SafeHtml): string {
 <a class="skip-link" href="#main">Skip to content</a>
 ${String(renderBanners(impersonating, devMode, demoMode, path))}
 ${householdErasureDue ? String(html`<div class="banner banner-maintenance" role="alert"><span>This household is due to be erased on ${householdErasureDue}. <a href="/settings/privacy#household-erasure">See or cancel it</a></span></div>`) : ""}
-${bare ? "" : String(renderHeader(theme, memberName, budgets, currentBudgetId, path))}
+${bare ? "" : String(renderHeader(theme, memberName, budgets, currentBudgetId, path, viewOnly))}
 ${bare
     ? `<main id="main">${String(renderNotice(notice))}${content}</main>`
     : `<div class="with-sidebar">
-${String(renderSidebar(path, reviewCount, features, budgets, currentBudgetId))}
+${String(viewOnly ? renderViewOnlySidebar(path, features) : renderSidebar(path, reviewCount, features, budgets, currentBudgetId))}
 <main id="main">${String(renderPrintButton(print))}${String(renderNotice(notice))}${content}${String(renderPrintFooter(title, householdName, print))}</main>
 </div>
-${String(renderBottomNav(path, reviewCount))}`}
+${String(renderBottomNav(path, reviewCount, viewOnly))}`}
 <script src="/assets/app.js?v=${ASSET_VERSION.js}" defer></script>
 </body>
 </html>`;
@@ -217,6 +227,7 @@ function renderHeader(
   budgets: { id: string; name: string; kind: string }[],
   currentBudgetId: string | null,
   path: string,
+  viewOnly = false,
 ): SafeHtml {
   // R39.5: the toggle is in the header on every screen, never buried in
   // settings. It is a form post, so it works with no JavaScript at all.
@@ -263,10 +274,11 @@ function renderHeader(
         bottom bar already has it, and two Add buttons on one screen is one
         button's worth of header room the budget switcher needs.
       -->
+      ${when(!viewOnly, () => html`
       <a class="button button-primary button-small header-add" href="/add"
          title="Add a transaction (a)">
         <span aria-hidden="true">＋</span> Add
-      </a>
+      </a>`)}
       <form method="post" action="/settings/theme">
         <input type="hidden" name="theme" value="${next}">
         <!--
@@ -343,10 +355,10 @@ function isCurrent(path: string, href: string): boolean {
   return href === "/" ? path === "/" : path.startsWith(href);
 }
 
-function renderBottomNav(path: string, reviewCount: number): SafeHtml {
+function renderBottomNav(path: string, reviewCount: number, viewOnly = false): SafeHtml {
   return html`
     <nav class="bottom-nav" aria-label="Primary">
-      ${PRIMARY_NAV.map(
+      ${(viewOnly ? VIEW_ONLY_NAV : PRIMARY_NAV).map(
         (item) => html`
           <a href="${item.href}" ${raw(isCurrent(path, item.href) ? 'aria-current="page"' : "")}>
             <span class="nav-icon" aria-hidden="true">${item.icon}</span>
@@ -382,6 +394,21 @@ function honoursBudget(path: string): boolean {
   return BUDGET_SCOPED.some((p) => (p === "/" ? path === "/" : path.startsWith(p)));
 }
 
+/** FAMILY-2 · A viewer's sidebar: the four screens they can open, and nothing to manage. */
+function renderViewOnlySidebar(path: string, features: Features): SafeHtml {
+  return html`
+    <nav class="sidebar" aria-label="Sections">
+      <div class="group-label">View only</div>
+      ${VIEW_ONLY_NAV.filter((item) => pathAvailable(item.href, features)).map((item) => html`
+        <a href="${item.href}" ${raw(isCurrent(path, item.href) ? 'aria-current="page"' : "")}>
+          <span class="nav-icon" aria-hidden="true">${item.icon}</span>
+          <span>${item.label}</span>
+        </a>
+      `)}
+    </nav>
+  `;
+}
+
 function renderSidebar(
   path: string,
   reviewCount: number,
@@ -405,6 +432,7 @@ function renderSidebar(
     { href: "/loans", label: "Loans", icon: "▽" },
     { href: "/portfolio", label: "Portfolio", icon: "△" },
     { href: "/net-worth", label: "Net worth", icon: "◈" },
+    { href: "/handbook", label: "Family handbook", icon: "❏" },
     { href: "/fire", label: "Independence", icon: "◉" },
     { href: "/tax", label: "Tax", icon: "₹" },
   // PLAN-1 · One rule for every module: an item whose page this deployment
