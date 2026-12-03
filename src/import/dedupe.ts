@@ -39,6 +39,12 @@ export interface Candidate {
   staged?: boolean;
   /** IMP-5 · A row of the file being imported, auto-approved a moment ago. */
   thisFile?: boolean;
+  /**
+   * UI-8 · For one leg of a transfer, the account on the other side: its name
+   * when the whole household can see it (null when it is private to someone),
+   * and whether it is a cash account.
+   */
+  transferPeer?: { name: string | null; cash: boolean } | null;
 }
 
 export interface Incoming {
@@ -49,6 +55,8 @@ export interface Incoming {
   reference: string | null;
   source: string;
   sourceId: string | null;
+  /** UI-8 · The bank's own words for the row, where there are any. */
+  narration?: string | null;
 }
 
 export interface DuplicateMatch {
@@ -160,6 +168,17 @@ export function findDuplicate(incoming: Incoming, candidates: Candidate[]): Dupl
 
   const incomingPayee = normalisePayee(incoming.payee);
 
+  /*
+   * UI-8 · A cash withdrawal is not a transfer to a deposit. The bank's "ATM
+   * WDL KOCHI MG ROAD ₹5,000" was offered as the ₹5,000 typed as a transfer
+   * from SBI to the SBI RD two days later, and merging the pair dropped the
+   * withdrawal. Past the bank's own reference, a withdrawal is matched against
+   * a transfer only when the transfer went to a cash account, which is what a
+   * withdrawal typed by hand is.
+   */
+  const cashOut = incoming.amount < 0 && isCashWithdrawal(incoming.narration ?? incoming.payee);
+  const fuzzy = sameAmount.filter((c) => !(cashOut && c.transferPeer && !c.transferPeer.cash));
+
   // Manual-vs-imported: a wider window, because someone typing at the counter
   // dates it today while the bank posts it days later.
   // CARDS-REG-4 · It is also how a schedule marked paid meets the bank's own
@@ -167,15 +186,20 @@ export function findDuplicate(incoming: Incoming, candidates: Candidate[]): Dupl
   // 01-08-2025; Business Standard 29-07-2025, read 02-12-2026), so a debit due
   // late on the 5th can post on the 6th or a retry later still. Keep this at
   // two days or more (schedule-autopay-late.test.ts).
-  const manual = sameAmount.find(
+  const manual = fuzzy.find(
     (c) => c.source === "manual" && Math.abs(daysBetween(c.date, incoming.date)) <= 5,
   );
   if (manual && incoming.source !== "manual") {
+    // UI-8 · A transfer says so, so the pair is not taken for two spends.
+    const what = manual.transferPeer
+      ? `a ${describeAmount(incoming.amount)} transfer ${manual.amount < 0 ? "to" : "from"} ` +
+        `${manual.transferPeer.name ?? "another account"}`
+      : describeAmount(incoming.amount);
     return {
       tier: "manual-vs-imported",
       existing: manual,
       reason:
-        `You entered ${describeAmount(incoming.amount)} by hand on ${formatDate(manual.date)}, ` +
+        `You entered ${what} by hand on ${formatDate(manual.date)}, ` +
         `and the bank has now sent the same amount.`,
       action: "ask",
       // The manual entry has the category you chose; the import has the
@@ -185,7 +209,7 @@ export function findDuplicate(incoming: Incoming, candidates: Candidate[]): Dupl
   }
 
   // Probable: same amount, ±3 days, and the payee matches.
-  const probable = sameAmount.find(
+  const probable = fuzzy.find(
     (c) =>
       Math.abs(daysBetween(c.date, incoming.date)) <= 3 &&
       incomingPayee !== "" &&
@@ -203,7 +227,7 @@ export function findDuplicate(incoming: Incoming, candidates: Candidate[]): Dupl
 
   // Weak: same amount, ±1 day, no payee match. Queued at lower prominence,
   // because two people at the same restaurant is a normal Saturday (H5).
-  const weak = sameAmount.find((c) => Math.abs(daysBetween(c.date, incoming.date)) <= 1);
+  const weak = fuzzy.find((c) => Math.abs(daysBetween(c.date, incoming.date)) <= 1);
   if (weak) {
     return {
       tier: "weak",
@@ -215,6 +239,15 @@ export function findDuplicate(incoming: Incoming, candidates: Candidate[]): Dupl
   }
 
   return null;
+}
+
+/**
+ * UI-8 · Whether a bank's narration is cash taken out: an ATM or branch
+ * withdrawal ("ATM WDL", "NWD", "CASH WITHDRAWAL", "ATW", "CWDR").
+ */
+export function isCashWithdrawal(narration: string | null | undefined): boolean {
+  if (!narration) return false;
+  return /\b(atm|nwd|atw|cwdr|cash\s*(wdl|withdrawal|withdrawn|wd))\b/i.test(narration);
 }
 
 /** A reference as compared: trimmed, upper case, leading zeros dropped. */

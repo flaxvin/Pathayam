@@ -108,6 +108,26 @@ export async function listMessageIds(
   return ids.slice(0, maxResults);
 }
 
+/**
+ * The address of the mailbox the grant actually reads, which need not be the
+ * member's sign-in address: Google lets them pick any account on the consent
+ * screen. Null when Gmail answers without one or refuses the question; a
+ * Google that cannot be reached is still said as GoogleUnreachable.
+ */
+export async function mailboxAddress(opts: GmailClientOptions): Promise<string | null> {
+  let body: unknown;
+  try {
+    body = await get("/profile", opts);
+  } catch (error) {
+    if (error instanceof GmailApiError) return null;
+    throw error;
+  }
+  const address = (body as { emailAddress?: unknown } | null)?.emailAddress;
+  return typeof address === "string" && address.includes("@") && address.length <= 320
+    ? address.trim().toLowerCase()
+    : null;
+}
+
 export async function getMessage(id: string, opts: GmailClientOptions): Promise<GmailMessage> {
   return (await get(`/messages/${id}?format=full`, opts)) as GmailMessage;
 }

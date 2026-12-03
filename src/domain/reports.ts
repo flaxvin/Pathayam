@@ -11,17 +11,19 @@
  */
 
 import { formatTaxYear } from "./tax-year.ts";
-import { notIncomeRowSql } from "./borrowed.ts";
+import { notIncomeRowSql, notIncomeTransactionIds } from "./borrowed.ts";
 import type { DB } from "../db/db.ts";
 import { queryAll } from "../db/db.ts";
-import type { Paise } from "../core/money.ts";
-import { hiddenTransactionSql } from "./member-scope.ts";
+import { formatPaise, type Paise } from "../core/money.ts";
+import { hiddenTransactionSql, hiddenCategorySql, hiddenAccountSql } from "./member-scope.ts";
 import {
-  todayIST, addDays, addMonths, daysInMonth, monthOf, fiscalYearOf, fiscalYearRange,
-  heldMoreThanMonths, type IsoDate, type MonthKey,
+  todayIST, addDays, addMonths, daysInMonth, monthOf, fiscalYearOf, fiscalYearRange, formatFiscalYear,
+  heldMoreThanMonths, lastDayOfMonth, type IsoDate, type MonthKey,
 } from "../core/dates.ts";
 import { csvCell } from "../core/csv.ts";
-import { SPENT_AMOUNT_SQL } from "../engine/repository.ts";
+import {
+  SPENT_AMOUNT_SQL, PORTFOLIO_PURCHASE_IDS_SQL, convertedPrincipalByTransaction,
+} from "../engine/repository.ts";
 
 export interface TransactionFilter {
   from?: IsoDate;
@@ -112,6 +114,12 @@ export interface QueryRow {
   cleared: number;
   isTransfer: number;
   raw_narration: string | null;
+  /**
+   * UI-12 · Set on a row that stands for a month's spending from a source the
+   * viewer may not see (hiddenSourceRows): what to call it. It has no id and
+   * links nowhere.
+   */
+  hiddenSource?: string;
 }
 
 /**
@@ -245,6 +253,147 @@ export interface GroupedTotal {
 
 export type GroupBy = "category" | "payee" | "account" | "owner" | "month" | "tag";
 
+/**
+ * UI-12 · Spending a viewer may not see, filed to an envelope they can.
+ *
+ * A member may pay for the household from their own private account and file
+ * it to a household envelope: that is spending on the household's behalf, and
+ * their commitment to the household covers it. The budget counted it ("Personal
+ * spent ₹6,010") while Explain, Reports and Query left the row out with
+ * everything else about that account, so they showed ₹2,400 and nothing said
+ * where the other ₹3,610 went.
+ *
+ * Here it is, one total per hidden source, envelope and month: no payee, no
+ * date, no account, no memo. A source is the member whose private account it
+ * was (`account`), or, for a split row on an account the viewer can see, the
+ * other member's own envelope beside this one (`envelope`). The source key is
+ * an opaque index, never a member id. Month and envelope are already what the
+ * budget grid shows.
+ */
+export interface HiddenSourceLine {
+  /** 1, 2, … in a stable order; only tells sources apart. */
+  source: number;
+  reason: "account" | "envelope";
+  categoryId: string;
+  category: string;
+  month: MonthKey;
+  amount: Paise;
+}
+
+export function hiddenSourceSpending(
+  db: DB, viewerMemberId: string | null,
+  opts: { from?: IsoDate; to?: IsoDate; categoryIds?: string[]; budgetId?: string; direction?: "in" | "out" } = {},
+): HiddenSourceLine[] {
+  const hiddenTx = hiddenTransactionSql("t", viewerMemberId);
+  const hiddenCat = hiddenCategorySql("line.category_id", viewerMemberId);
+  const hiddenAcct = hiddenAccountSql("a", viewerMemberId);
+  const where: string[] = [
+    "t.deleted_at IS NULL", "t.transfer_pair_id IS NULL",
+    "t.account_id NOT IN (SELECT account_id FROM loans)",
+    "line.category_id IS NOT NULL",
+    `${hiddenTx.sql}`, `NOT ${hiddenCat.sql}`,
+  ];
+  const params: (string | number | null)[] = [...hiddenTx.params, ...hiddenCat.params];
+  if (opts.from) { where.push("t.date >= ?"); params.push(opts.from); }
+  if (opts.to) { where.push("t.date <= ?"); params.push(opts.to); }
+  if (opts.direction === "out") where.push("line.amount < 0");
+  if (opts.direction === "in") where.push("line.amount > 0");
+  if (opts.categoryIds?.length) {
+    where.push(`line.category_id IN (${opts.categoryIds.map(() => "?").join(",")})`);
+    params.push(...opts.categoryIds);
+  }
+  if (opts.budgetId) { where.push("c.budget_id = ?"); params.push(opts.budgetId); }
+
+  const rows = queryAll<{
+    holder: string | null; via_account: number; category_id: string; category: string; month: string; amount: number;
+  }>(
+    db,
+    `WITH lines AS (
+       SELECT t.id AS tx_id, t.category_id AS category_id, t.amount AS amount
+         FROM transactions t WHERE t.is_split = 0
+       UNION ALL
+       SELECT s.transaction_id, s.category_id, s.amount FROM transaction_splits s
+     )
+     SELECT CASE WHEN ${hiddenAcct.sql} THEN a.holder_member_id ELSE NULL END AS holder,
+            CASE WHEN ${hiddenAcct.sql} THEN 1 ELSE 0 END AS via_account,
+            line.category_id AS category_id, c.name AS category,
+            substr(t.date, 1, 7) AS month, SUM(line.amount) AS amount
+       FROM transactions t
+       JOIN lines line ON line.tx_id = t.id
+       JOIN accounts a ON a.id = t.account_id
+       JOIN categories c ON c.id = line.category_id
+      WHERE ${where.join(" AND ")}
+      GROUP BY holder, via_account, line.category_id, month
+      HAVING SUM(line.amount) <> 0
+      ORDER BY month DESC, c.name, holder`,
+    ...hiddenAcct.params, ...hiddenAcct.params, ...params,
+  );
+  // Opaque, stable numbering: by member id, so the same person is the same
+  // number on every screen, without the id itself leaving the server.
+  const keys = [...new Set(rows.map((r) => `${r.via_account}:${r.holder ?? ""}`))].sort();
+  return rows.map((r) => ({
+    source: keys.indexOf(`${r.via_account}:${r.holder ?? ""}`) + 1,
+    reason: r.via_account ? "account" : "envelope",
+    categoryId: r.category_id,
+    category: r.category,
+    month: r.month as MonthKey,
+    amount: r.amount as Paise,
+  }));
+}
+
+/** UI-12 · How a hidden source is named: never by person, account or payee. */
+export function hiddenSourceLabel(line: Pick<HiddenSourceLine, "reason">): string {
+  return line.reason === "account"
+    ? "Spent from another member's private account (their commitment to the household covers it)"
+    : "Part of a payment split with another member's own envelope";
+}
+
+/** UI-12 · The Explain line for one hidden source's total in an envelope. */
+export function hiddenSourceSentence(reason: HiddenSourceLine["reason"], amount: number): string {
+  const figure = formatPaise(Math.abs(amount));
+  const verb = amount < 0 ? "spent" : "came back";
+  return reason === "account"
+    ? `${figure} ${verb} from another member's private account (their commitment to the household covers it)`
+    : `${figure} ${verb} as part of a payment split with another member's own envelope`;
+}
+
+/**
+ * UI-12 · The same lines as Query rows, so totals, groupings and the CSV
+ * reconcile with the budget. Only for a filter that a total of hidden rows can
+ * honestly answer: an account, payee, text, tag, owner or amount filter asks
+ * about details these rows do not carry, so they are left out then.
+ */
+export function hiddenSourceRows(db: DB, filter: TransactionFilter): QueryRow[] {
+  if (filter.viewerMemberId === undefined) return [];
+  if (filter.accountIds?.length || filter.payeeIds?.length || filter.ownerIds?.length ||
+      filter.text || filter.tagNames?.length || filter.minAmount !== undefined ||
+      filter.maxAmount !== undefined || filter.uncategorisedOnly || filter.includeTransfers) {
+    return [];
+  }
+  return hiddenSourceSpending(db, filter.viewerMemberId, {
+    from: filter.from, to: filter.to, categoryIds: filter.categoryIds,
+    budgetId: filter.budgetId, direction: filter.direction,
+  }).map((l) => {
+    const monthEnd = lastDayOfMonth(l.month);
+    return {
+      id: "",
+      date: filter.to && filter.to < monthEnd ? filter.to : monthEnd,
+      account: "Another member's private account",
+      accountId: `hidden-source-${l.source}`,
+      payee: null,
+      category: l.category,
+      categoryId: l.categoryId,
+      memo: hiddenSourceLabel(l),
+      amount: l.amount,
+      owner: null,
+      cleared: 1,
+      isTransfer: 0,
+      raw_narration: null,
+      hiddenSource: hiddenSourceLabel(l),
+    };
+  });
+}
+
 /** F10.3 · Group the same query by any dimension. */
 export function groupTotals(rows: QueryRow[], by: GroupBy): GroupedTotal[] {
   const groups = new Map<string, GroupedTotal>();
@@ -339,11 +488,27 @@ export interface TrendPoint {
 }
 
 /**
+ * ENGINE-2 · The part of transaction `t` filed to no envelope: the whole row
+ * when it is unsplit and has no category, otherwise its split lines with none.
+ * A split line is found through idx_splits_tx, and only for a split row.
+ */
+const UNFILED_AMOUNT_SQL = `(CASE WHEN t.is_split = 0
+    THEN CASE WHEN t.category_id IS NULL THEN t.amount ELSE 0 END
+    ELSE MAX(0, COALESCE((SELECT SUM(s.amount) FROM transaction_splits s
+                           WHERE s.transaction_id = t.id AND s.category_id IS NULL), 0)) END)`;
+
+/**
  * F10.1 · Income against expense over time, and the net cash position.
  *
  * ENG-22/23 · Income leaves out money a loan paid in, and a sale's proceeds
  * (src/domain/borrowed.ts).
  * It still reaches Ready to Assign; it is just not earnings.
+ *
+ * ENGINE-2 · Income is money that reached Ready to Assign. An inflow filed to
+ * an envelope is a refund (or a reimbursement): `envelopeSpendByMonth` nets it
+ * against that envelope's spending, so counting it here as well made a ₹5,000
+ * refund into the bank read as ₹5,000 earned. `spending` stays cash leaving
+ * budget accounts, the cashflow measure.
  */
 export function incomeVsExpense(
   db: DB, from: IsoDate, to: IsoDate, budgetId?: string,
@@ -355,8 +520,10 @@ export function incomeVsExpense(
     db,
     `SELECT substr(t.date,1,7) AS month,
             -- ENG-22/23 · Borrowed or returned money is not earned.
+            -- ENGINE-2 · Only the part filed to no envelope is income: money
+            -- filed to one is a refund, netted against that envelope's spending.
             COALESCE(SUM(CASE WHEN t.amount > 0 AND NOT ${notIncomeRowSql("t")}
-                              THEN t.amount ELSE 0 END),0) AS income,
+                              THEN ${UNFILED_AMOUNT_SQL} ELSE 0 END),0) AS income,
             COALESCE(SUM(CASE WHEN t.amount < 0 THEN -t.amount ELSE 0 END),0) AS spending
        FROM transactions t
        JOIN accounts a ON a.id = t.account_id
@@ -418,36 +585,141 @@ export function incomeAndSpending(
  * This is the same definition `averageDailySpend` already uses for R12's
  * buffer; it simply had no monthly form, so the Overview reached for the
  * cashflow number instead.
+ *
+ * ENGINE-2 · Refunds net, per envelope per month, floored at 0 (ENG-6, the
+ * rule envelopeSpendBetween applies for FIRE and the buffer). Counting only
+ * money leaving, ₹50,000 bought on a card and refunded to it read as ₹50,000
+ * spent on Reports and the Overview. The floor keeps a refund of something
+ * bought in an earlier month from eating other envelopes' spending; that
+ * month's figure stays as it was.
+ *
+ * ENGINE-4 · A purchase recorded through the portfolio (a transaction named on
+ * a lot) is saving, not spending, as envelopeSpendBetween has it for FIRE and
+ * the buffer. ₹1,00,000 in, ₹30,000 of groceries and a ₹50,000 SIP filed to an
+ * "Investments" envelope read as Out ₹80,000 and net saved ₹20,000, and the
+ * Overview's runway was measured on ₹80,000 a month.
  */
 export function envelopeSpendByMonth(
   db: DB, from: IsoDate, to: IsoDate, budgetId?: string, viewerMemberId?: string | null,
 ): { month: string; spent: Paise }[] {
-  const seen = hiddenClause(viewerMemberId);
+  /*
+   * UI-12 · Envelope spend is judged by the envelope alone. A member's private
+   * account paying into a household envelope is spending the household's
+   * budget counts, and the Overview's "Spent this month" left it out because
+   * the row's account was hidden. A month's total per envelope is what the
+   * budget grid already shows; nothing finer leaves here.
+   */
+  const visible = (column: string) => {
+    if (viewerMemberId === undefined) return { sql: "", params: [] as (string | null)[] };
+    const hidden = hiddenCategorySql(column, viewerMemberId);
+    return { sql: ` AND NOT ${hidden.sql}`, params: hidden.params };
+  };
+  const filed = visible("t.category_id");
+  const splitLine = visible("s.category_id");
   // 15 · Spending belongs to the envelope's budget, which is the budget that
   // planned for it — the same rule the engine uses (15 §3A.4).
   return queryAll<{ month: string; spent: number }>(
     db,
     `WITH categorised AS (
-       SELECT t.date AS date, t.category_id AS category_id, ${SPENT_AMOUNT_SQL} AS amount
+       SELECT t.id AS transaction_id, t.date AS date, t.category_id AS category_id,
+              ${SPENT_AMOUNT_SQL} AS amount
          FROM transactions t JOIN accounts a ON a.id = t.account_id
         WHERE t.deleted_at IS NULL AND t.is_split = 0 AND t.category_id IS NOT NULL
-          AND t.date >= ? AND t.date <= ?${seen.sql}
+          AND t.date >= ? AND t.date <= ?${filed.sql}
        UNION ALL
-       SELECT t.date, s.category_id, s.amount
+       SELECT t.id, t.date, s.category_id, s.amount
          FROM transaction_splits s
          JOIN transactions t ON t.id = s.transaction_id
          JOIN accounts a ON a.id = t.account_id
         WHERE t.deleted_at IS NULL AND s.category_id IS NOT NULL
-          AND t.date >= ? AND t.date <= ?${seen.sql}
+          AND t.date >= ? AND t.date <= ?${splitLine.sql}
+     ),
+     by_envelope AS (
+       SELECT substr(c.date,1,7) AS month, SUM(-c.amount) AS net
+         FROM categorised c
+         JOIN categories cat ON cat.id = c.category_id
+        WHERE cat.payment_account_id IS NULL
+          AND c.transaction_id NOT IN (${PORTFOLIO_PURCHASE_IDS_SQL})
+          ${budgetId ? "AND cat.budget_id = ?" : ""}
+        GROUP BY month, c.category_id
      )
-     SELECT substr(c.date,1,7) AS month, COALESCE(SUM(-c.amount),0) AS spent
-       FROM categorised c
-       JOIN categories cat ON cat.id = c.category_id
-      WHERE c.amount < 0 AND cat.payment_account_id IS NULL
-        ${budgetId ? "AND cat.budget_id = ?" : ""}
+     SELECT month, SUM(net) AS spent
+       FROM by_envelope WHERE net > 0
       GROUP BY month ORDER BY month`,
-    from, to, ...seen.params, from, to, ...seen.params, ...(budgetId ? [budgetId] : []),
+    from, to, ...filed.params, from, to, ...splitLine.params, ...(budgetId ? [budgetId] : []),
   ).map((r) => ({ month: r.month, spent: r.spent as Paise }));
+}
+
+/**
+ * ENGINE-3 · The same basis as Reports and the Overview, over lines a caller
+ * already holds (the month close reads its budget's rows through either end,
+ * as `queryTransactions` does). Keep it in step with `incomeVsExpense`'s In
+ * and `envelopeSpendByMonth`:
+ *
+ * - **Came in** is money filed to no envelope arriving in a budget account,
+ *   less a loan paid in and a sale's proceeds (ENG-22/23).
+ * - **Spent** nets each envelope over the lines given, floored at 0, so a
+ *   refund (to a card or the bank) takes back its own envelope's spending and
+ *   is never income. The close counted a ₹50,000 card refund as ₹50,000 came
+ *   in, beside the ₹50,000 spent: net right, income and savings rate wrong.
+ * - Payment envelopes settle a card and are not spending (R6); a card EMI
+ *   instalment's converted principal repays a purchase already spent (ENG-17).
+ * - A purchase recorded through the portfolio (a transaction named on a lot)
+ *   is saving, not spending (ENGINE-4).
+ * - Money filed to nothing that left is spending, as it always was at the
+ *   close; an unfiled inflow outside the budget accounts (a card refund nobody
+ *   filed) nets against it rather than counting as income.
+ *
+ * The lines are expected to be one month's: the floor is per envelope over
+ * what is passed.
+ */
+export function spendingAndIncome(
+  db: DB, lines: readonly QueryRow[], from: IsoDate, to: IsoDate,
+): { income: Paise; spending: Paise; byCategory: Map<string, { name: string; amount: Paise }> } {
+  const borrowed = notIncomeTransactionIds(db, from, to);
+  const repaid = convertedPrincipalByTransaction(db, from, to);
+  const payment = new Set(queryAll<{ id: string }>(
+    db, `SELECT id FROM categories WHERE payment_account_id IS NOT NULL`,
+  ).map((r) => r.id));
+  const invested = new Set(queryAll<{ id: string }>(
+    db,
+    `SELECT t.id FROM transactions t
+      WHERE t.date >= ? AND t.date <= ? AND t.id IN (${PORTFOLIO_PURCHASE_IDS_SQL})`,
+    from, to,
+  ).map((r) => r.id));
+  const budgetAccounts = new Set(queryAll<{ id: string }>(
+    db, `SELECT id FROM accounts WHERE kind = 'budget'`,
+  ).map((r) => r.id));
+
+  let income = 0;
+  let unfiled = 0;
+  const byEnvelope = new Map<string, { name: string; amount: number }>();
+  for (const line of lines) {
+    // A transfer is the same money in a different place.
+    if (line.isTransfer) continue;
+    if (line.categoryId && payment.has(line.categoryId)) continue;
+    if (invested.has(line.id)) continue;
+    const spent = line.amount < 0
+      ? Math.max(0, -line.amount - (repaid.get(line.id) ?? 0))
+      : -line.amount;
+    if (line.categoryId) {
+      const entry = byEnvelope.get(line.categoryId) ??
+        { name: line.category ?? "Uncategorised", amount: 0 };
+      entry.amount += spent;
+      byEnvelope.set(line.categoryId, entry);
+    } else if (line.amount > 0 && budgetAccounts.has(line.accountId)) {
+      if (!borrowed.has(line.id)) income += line.amount;
+    } else {
+      unfiled += spent;
+    }
+  }
+
+  const byCategory = new Map<string, { name: string; amount: Paise }>();
+  for (const [id, e] of byEnvelope) {
+    if (e.amount > 0) byCategory.set(id, { name: e.name, amount: e.amount as Paise });
+  }
+  const spending = [...byCategory.values()].reduce((sum, e) => sum + e.amount, Math.max(0, unfiled));
+  return { income: income as Paise, spending: spending as Paise, byCategory };
 }
 
 /** F10.1 · One category's trend, for the category detail sheet. */

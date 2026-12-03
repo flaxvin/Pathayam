@@ -341,6 +341,36 @@ describe("FWD · a forwarded alert", () => {
     }
   });
 
+  test("import P5 · the same signed alert re-sent under a new Message-ID is skipped, not asked about", async () => {
+    const db = setup();
+    createAccount(db, actor, {
+      name: "HDFC Card", kind: "credit", subtype: "credit-card", openingDate: "2026-08-01", last4: "1111", institution: "HDFC Bank",
+    });
+    issueAddress(db, actor);
+    const a = await app(db);
+    try {
+      // A card alert carries no reference, so only the message's own key can
+      // tell a re-send from a second ₹99 order (IMPORT-3).
+      const alert = "Dear Card Member,\nRs. 99.00 has been debited from your HDFC Bank Credit Card ending 1111 " +
+        "towards SWIGGY INSTAMART on 31 Aug, 2026 at 09:10:00.";
+      // A bank that leaves Message-ID out of h=: anyone holding the message can change it.
+      const signed = Buffer.from(signDkim(plainMail("alerts@hdfcbank.bank.in", "Rs.99 debited", alert), {
+        domain: "hdfcbank.bank.in", selector: "s1", privateKey: keyFor("hdfcbank.bank.in").privateKey,
+        headers: ["from", "to", "subject", "date", "mime-version", "content-type"],
+      })).toString("latin1");
+      const resent = signed.replace("<a1@bank.test>", "<resent-77@relay.test>");
+      assert.notEqual(resent, signed);
+      for (const raw of [signed, resent]) {
+        assert.equal((await handOff(a, addressOf(db), new Uint8Array(Buffer.from(raw, "latin1")))).status, 202);
+      }
+      assert.deepEqual(log(db).map((l) => l.signed), [1, 1], "both pass the bank's signature");
+      const rows = queryAll<{ duplicate_reason: string | null }>(db, "SELECT duplicate_reason FROM staged_transactions");
+      assert.deepEqual(rows.map((r) => r.duplicate_reason), [null], "one row, and no duplicate question");
+    } finally {
+      await a.close();
+    }
+  });
+
   test("IMPORT-2 · lines slipped among the bank's headers are not read as its message", async () => {
     const db = setup();
     createAccount(db, actor, {

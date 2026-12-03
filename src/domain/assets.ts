@@ -36,7 +36,7 @@ import { parseIdentifier } from "../portfolio/bhavcopy.ts";
 import { computedDepositValue } from "./deposits.ts";
 import {
   makeLot, previewSale, totalUnits, costBasis, averageCost, averageUnitPrice, marketValue,
-  unrealisedGain, absoluteReturn, xirr, holdingCashFlows, decomposeGain,
+  unrealisedGain, absoluteReturn, xirr, holdingCashFlows, decomposeGain, heldSince, oldEnoughForXirr,
   applySplit, bonusLot, applyMerger, applyReturnOfCapital, formatUnits, valueOf,
   type Lot, type Holding, type Milliunits, type MicroRupees,
   type SalePreview, type GainDecomposition, type CashFlow,
@@ -107,7 +107,7 @@ export interface HoldingRecord {
   instrument_id: string;
   note: string | null;
   closed_at: string | null;
-  /** BUDGET26-1 · Migration 0078: a Sovereign Gold Bond bought at issue or on the exchange; null otherwise. */
+  /** BUDGET26-1 · Migration 0081: a Sovereign Gold Bond bought at issue or on the exchange; null otherwise. */
   sgb_origin?: "issue" | "exchange" | null;
 }
 
@@ -1106,8 +1106,14 @@ export interface HoldingView {
   marketValue: Paise;
   unrealisedGain: Paise;
   absoluteReturn: number;
-  /** R27.1 · The default headline for anything with more than one lot. */
+  /**
+   * R27.1 · The default headline for anything with more than one lot. UI-6 ·
+   * Null until the money has been in a year (XIRR_MIN_DAYS): the headline is
+   * then the absolute return since `heldSince`.
+   */
   xirr: number | null;
+  /** UI-6 · The first purchase still held, which the absolute return runs from. */
+  heldSince: IsoDate | null;
   /** The dated flows the XIRR is solved from — the portfolio's XIRR pools them. */
   cashFlows: CashFlow[];
   realisedGain: Paise;
@@ -1207,7 +1213,8 @@ export function viewHolding(
     marketValue: marketValue(holding, unitPrice, valueRate),
     unrealisedGain: unrealisedGain(holding, unitPrice, valueRate),
     absoluteReturn: absoluteReturn(holding, unitPrice, valueRate),
-    xirr: cashFlows.length > 0 ? xirr(cashFlows) : null,
+    xirr: cashFlows.length > 0 && oldEnoughForXirr(heldSince(cashFlows), asOf) ? xirr(cashFlows) : null,
+    heldSince: heldSince(cashFlows),
     cashFlows,
     realisedGain,
     dividends,

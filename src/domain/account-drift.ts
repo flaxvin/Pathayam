@@ -174,7 +174,11 @@ export function accountDrifts(
     if (!projection) continue;
 
     // The ledger's view of the debt is negative; the projection's is positive.
-    const owedByLedger = Math.max(0, -ledgerBalance(db, loan.account_id)) as Paise;
+    // LOAN-1 · Less the instalments due before the loan was added, which the
+    // schedule takes as paid and the ledger never saw.
+    const owedByLedger = Math.max(
+      0, -ledgerBalance(db, loan.account_id) - (projection.beforeAdded?.principal ?? 0),
+    ) as Paise;
     const gap = (owedByLedger - projection.outstanding) as Paise;
     if (Math.abs(gap) < DRIFT_THRESHOLD) continue;
 

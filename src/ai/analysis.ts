@@ -57,11 +57,16 @@ import { goalProgress } from "../domain/goals.ts";
 import { fireProjection } from "../domain/fire.ts";
 import { monthInReach } from "../engine/repository.ts";
 import { UNIT_SCALE, PRICE_SCALE, type MicroRupees } from "../portfolio/holdings.ts";
-import { buildBudgetView, type BudgetView, type CategoryView } from "../web/viewmodel.ts";
+import {
+  buildBudgetView, computeBudgetThrough, type BudgetView, type CategoryView, type ComputedBudget,
+} from "../web/viewmodel.ts";
 import {
   accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope,
 } from "../web/screen-data.ts";
 import { explainLineFor } from "../web/pages/actions.ts";
+import { withDisplayCurrency, displayCurrency } from "../core/money.ts";
+import { exponentOf, isCurrency } from "../core/currency.ts";
+import { ledgerCurrency, nativeBalances, BaseConverter, type RateNote } from "../domain/fx.ts";
 
 // ---------------------------------------------------------------------------
 // Shape
@@ -100,9 +105,13 @@ export function inr(paise: number | null | undefined): number | null;
 export function inr(paise: number | null | undefined): number | null {
   if (paise === null || paise === undefined || !Number.isFinite(paise)) return null;
   const rounded = Math.round(paise);
+  // FX-8 · A figure in another currency is in that currency's minor units
+  // (whole yen, thousandths of a dinar); the budget or account being
+  // described sets it, as it does for the screens (money.ts).
+  const exponent = exponentOf(displayCurrency());
   // `+ 0` folds −0 into 0, which JSON would otherwise print as "0" anyway but
   // a deepEqual in a test would not.
-  return rounded / 100 + 0;
+  return (exponent === 2 ? rounded / 100 : rounded / 10 ** exponent) + 0;
 }
 
 /** Rupees in (a filter an AI typed), paise out. */
@@ -170,7 +179,16 @@ function visibleBudgets(db: DB, viewerMemberId: string): (Budget & { label: stri
 }
 
 function budgetRef(b: Budget & { label: string }) {
-  return { budget_id: b.id, budget_name: b.label, budget_kind: b.kind };
+  // FX-8 · A budget kept in another currency says so beside its name; its
+  // figures are in that currency. A rupee budget's row is as it always was.
+  return b.currency && b.currency !== CURRENCY
+    ? { budget_id: b.id, budget_name: b.label, budget_kind: b.kind, currency: b.currency }
+    : { budget_id: b.id, budget_name: b.label, budget_kind: b.kind };
+}
+
+/** FX-8 · A budget's figures, read in its own currency. */
+function inBudgetCurrency<T>(b: Budget, fn: () => T): T {
+  return withDisplayCurrency(b.currency ?? CURRENCY, fn);
 }
 
 /**
@@ -199,7 +217,7 @@ export function aiOverview(
 ) {
   const month = requireMonth(args.month, db);
   const hidden = memberScope(db, viewerMemberId).categories;
-  const budgets = visibleBudgets(db, viewerMemberId).map((b) => {
+  const budgets = visibleBudgets(db, viewerMemberId).map((b) => inBudgetCurrency(b, () => {
     const view = buildBudgetView(db, month, b.id, viewerMemberId);
     const now = overviewData(db, {
       budgetId: b.id, viewerMemberId, assets: assetsOn(opts),
@@ -240,7 +258,7 @@ export function aiOverview(
         this_month: inr(i.current), usual: inr(i.baseline), text: i.text,
       })),
     };
-  });
+  }));
 
   const accounts = aiAccounts(db, viewerMemberId, {}, opts);
 
@@ -293,12 +311,14 @@ export function aiAccounts(
 ) {
   const budgets = visibleBudgets(db, viewerMemberId);
   const budgetLabel = new Map(budgets.map((b) => [b.id, b.label]));
+  const ledgerOf = (a: { kind: string; budget_id: string | null; currency: string }) => ledgerOfAccount(db, a);
+  const native = nativeBalances(db);
   const seen = new Set<string>();
   const accounts = budgets.flatMap((b) =>
     accountRows(db, { budgetId: b.id, viewerMemberId, includeClosed: Boolean(args.includeClosed) }),
   )
     .filter((row) => (seen.has(row.account.id) ? false : (seen.add(row.account.id), true)))
-    .map((row) => {
+    .map((row) => withDisplayCurrency(ledgerOf(row.account), () => {
       const a = row.account;
       // What the account is worth where that is not its register (a loan, a
       // demat, a valued asset, a deposit with terms) — the figure the list shows.
@@ -338,27 +358,97 @@ export function aiAccounts(
               due_day: a.due_day,
             }
           : null,
+        ...foreignFields(a, native.get(a.id)),
       };
-    });
+    }));
 
-  const totals = new Map<string, { kind: string; count: number; total: number }>();
+  // FX-8 · Figures in different currencies are not added together: a kind
+  // with accounts in another budget's currency gets a total of its own.
+  const totals = new Map<string, { kind: string; currency: string; count: number; total: number }>();
   for (const a of accounts) {
     if (a.closed) continue;
-    const t = totals.get(a.kind) ?? { kind: a.kind, count: 0, total: 0 };
+    const currency = "amounts_in" in a && a.amounts_in ? a.amounts_in : ledgerOf(a);
+    const key = currency === CURRENCY ? a.kind : `${a.kind}:${currency}`;
+    const t = totals.get(key) ?? { kind: a.kind, currency, count: 0, total: 0 };
     t.count++;
-    t.total += Math.round((a.value ?? 0) * 100);
-    totals.set(a.kind, t);
+    t.total += Math.round((a.value ?? 0) * 10 ** exponentOf(currency));
+    totals.set(key, t);
   }
 
   return {
     currency: CURRENCY,
     as_of: todayIST(),
     accounts,
-    totals_by_kind: [...totals.values()].map((t) => ({
-      kind: t.kind, account_count: t.count, total: inr(t.total),
+    totals_by_kind: [...totals.values()].map((t) => withDisplayCurrency(t.currency, () => ({
+      kind: t.kind,
+      ...(t.currency === CURRENCY ? {} : { currency: t.currency }),
+      account_count: t.count, total: inr(t.total),
       meaning: t.kind === "budget" ? "cash in accounts that fund a budget"
         : t.kind === "credit" ? "card balances (negative is owed)"
         : "tracking accounts: loans, deposits, investments and assets outside the budget",
+    }))),
+  };
+}
+
+interface ForeignRow {
+  id: string; native_amount: number; fx_rate: number; fx_rate_source: string;
+  currency: string; budget_currency: string;
+}
+
+function foreignRows(db: DB, ids: string[]): ForeignRow[] {
+  try {
+    return queryAll<ForeignRow>(
+      db,
+      `SELECT t.id, t.native_amount, t.fx_rate, t.fx_rate_source, a.currency, b.currency AS budget_currency
+         FROM transactions t JOIN accounts a ON a.id = t.account_id
+         JOIN budgets b ON b.id = a.budget_id
+        WHERE t.id IN (${ids.map(() => "?").join(",")}) AND t.native_amount IS NOT NULL`,
+      ...ids,
+    );
+  } catch (e) {
+    // A database from before migration 0080 has no foreign rows to show.
+    if (/no such column/.test(String(e))) return [];
+    throw e;
+  }
+}
+
+function foreignTransaction(row: ForeignRow | undefined) {
+  if (!row) return {};
+  return {
+    amounts_in: row.budget_currency,
+    in_own_currency: withDisplayCurrency(row.currency, () => ({
+      currency: row.currency,
+      amount: inr(row.native_amount),
+      rate: row.fx_rate,
+      rate_source: row.fx_rate_source,
+      rate_meaning: `${row.budget_currency} per 1 ${row.currency}, fixed on the transaction's date`,
+    })),
+  };
+}
+
+/**
+ * FX-8 · The currency an account's figures here are in: its budget's.
+ * Tracking accounts keep the rupee figures they always had here.
+ */
+function ledgerOfAccount(db: DB, a: { kind: string; budget_id: string | null; currency: string }): string {
+  if (a.kind === "tracking" || !a.budget_id) return CURRENCY;
+  const code = ledgerCurrency(db, a);
+  return isCurrency(code) ? code : CURRENCY;
+}
+
+/**
+ * FX-8 · An account in another currency than its budget's: what the bank
+ * shows, in the bank's currency, beside the budget's figures. Nothing is
+ * added for any other account, so a rupee household's answer is unchanged.
+ */
+function foreignFields(
+  a: { currency: string }, native: { currency: string; ledgerCurrency: string; working: number; cleared: number } | undefined,
+): { amounts_in?: string; in_own_currency?: { currency: string; balance: number; cleared_balance: number } } {
+  if (!native) return {};
+  return {
+    amounts_in: native.ledgerCurrency,
+    in_own_currency: withDisplayCurrency(a.currency, () => ({
+      currency: a.currency, balance: inr(native.working), cleared_balance: inr(native.cleared),
     })),
   };
 }
@@ -466,6 +556,22 @@ export function aiTransactions(
       ...ids,
     ).map((r) => [r.id, r]),
   );
+  // FX-8 · The bank's figure and the frozen rate, for rows in an account kept
+  // in another currency than its budget's. None for any other row.
+  const foreign = new Map(
+    ids.length === 0 ? [] : foreignRows(db, ids).map((r) => [r.id, r]),
+  );
+  const ledgers = new Map<string, string>();
+  const ledgerFor = (accountId: string): string => {
+    let code = ledgers.get(accountId);
+    if (code === undefined) {
+      const a = queryAll<{ kind: string; budget_id: string | null; currency: string }>(
+        db, `SELECT kind, budget_id, currency FROM accounts WHERE id = ?`, accountId)[0];
+      code = a ? ledgerOfAccount(db, a) : CURRENCY;
+      ledgers.set(accountId, code);
+    }
+    return code;
+  };
 
   const sum = (rows: QueryRow[]) => rows.reduce((s, r) => s + r.amount, 0);
   return {
@@ -483,7 +589,7 @@ export function aiTransactions(
       outflow: inr(sum(matching.filter((r) => r.amount < 0))),
     },
     limit,
-    transactions: page.map((rows) => {
+    transactions: page.map((rows) => withDisplayCurrency(ledgerFor(rows[0]!.accountId), () => {
       const first = rows[0]!;
       const fact = facts.get(first.id);
       const split = fact ? fact.is_split === 1 : rows.length > 1;
@@ -504,8 +610,9 @@ export function aiTransactions(
         // The envelope, when there is one; a split's envelopes are its lines'.
         category_id: split ? null : first.categoryId,
         category_name: split ? null : first.category ?? "Uncategorised",
+        ...foreignTransaction(foreign.get(first.id)),
       };
-    }),
+    })),
     next_cursor: offset + limit < all.length ? encodeCursor(offset + limit) : null,
   };
 }
@@ -540,8 +647,18 @@ function envelope(c: CategoryView) {
   };
 }
 
-function budgetMonth(db: DB, viewerMemberId: string, b: Budget & { label: string }, month: MonthKey, hidden: Set<string>, full: boolean) {
-  const view = buildBudgetView(db, month, b.id, viewerMemberId);
+function budgetMonth(
+  db: DB, viewerMemberId: string, b: Budget & { label: string }, month: MonthKey, hidden: Set<string>, full: boolean,
+  computed?: ComputedBudget,
+) {
+  return inBudgetCurrency(b, () => budgetMonthIn(db, viewerMemberId, b, month, hidden, full, computed));
+}
+
+function budgetMonthIn(
+  db: DB, viewerMemberId: string, b: Budget & { label: string }, month: MonthKey, hidden: Set<string>, full: boolean,
+  computed?: ComputedBudget,
+) {
+  const view = buildBudgetView(db, month, b.id, viewerMemberId, computed);
   const shown = new Set(visibleCategories(view, hidden).map((c) => c.id));
   const groups = view.groups.map((g) => {
     const cats = g.categories.filter((c) => shown.has(c.id));
@@ -556,7 +673,7 @@ function budgetMonth(db: DB, viewerMemberId: string, b: Budget & { label: string
   }).filter((g) => g.envelopes.length > 0);
   const all = groups.flatMap((g) => g.envelopes);
   const total = (k: "assigned" | "activity" | "available") =>
-    inr(all.reduce((s, e) => s + Math.round((e[k] ?? 0) * 100), 0));
+    inr(all.reduce((s, e) => s + Math.round((e[k] ?? 0) * 10 ** exponentOf(displayCurrency())), 0));
   const summary = {
     ...budgetRef(b),
     month,
@@ -603,7 +720,7 @@ export type SpendingGroupBy = "category" | "payee" | "month" | "account";
 export function aiSpending(
   db: DB, viewerMemberId: string,
   args: { from: string; to: string; group_by?: SpendingGroupBy },
-  _opts: AnalysisOptions = {},
+  opts: AnalysisOptions = {},
 ) {
   const from = requireDate(args.from, "from");
   const to = requireDate(args.to, "to");
@@ -614,7 +731,14 @@ export function aiSpending(
     throw new Refusal(`group_by is one of category, payee, month or account.`);
   }
 
-  const rows = queryTransactions(db, { from, to, direction: "out", viewerMemberId });
+  const listed = queryTransactions(db, { from, to, direction: "out", viewerMemberId });
+  // FX2 · Spending across budgets, each line in its budget's currency, is
+  // added up in the base currency at today's rate. All in rupees, nothing moves.
+  const toBase = new BaseConverter(db, { base: CURRENCY });
+  const ledgerFor = accountLedgers(db);
+  const rows = on(opts, "multiCurrency") && listed.some((r) => ledgerFor(r.accountId) !== CURRENCY)
+    ? listed.map((r) => ({ ...r, amount: toBase.convert(r.amount, ledgerFor(r.accountId)) }))
+    : listed;
   const groups = groupTotals(rows, by)
     .map((g) => ({ key: g.key, label: g.label, total: Math.abs(g.total), count: g.count }))
     .filter((g) => g.total > 0)
@@ -635,6 +759,46 @@ export function aiSpending(
       line_count: g.count,
       share_pct: total > 0 ? round((g.total / total) * 100, 1) : 0,
     })),
+    ...convertedNote(toBase),
+  };
+}
+
+/** FX2 · Each account's ledger currency (its budget's), looked up once. */
+function accountLedgers(db: DB): (accountId: string) => string {
+  const seen = new Map<string, string>();
+  return (accountId) => {
+    let code = seen.get(accountId);
+    if (code === undefined) {
+      const a = queryAll<{ kind: string; budget_id: string | null; currency: string }>(
+        db, `SELECT kind, budget_id, currency FROM accounts WHERE id = ?`, accountId)[0];
+      code = a ? ledgerCurrency(db, a) : CURRENCY;
+      if (!isCurrency(code)) code = CURRENCY;
+      seen.set(accountId, code);
+    }
+    return code;
+  };
+}
+
+/**
+ * FX2 · What a total across budgets was converted at. Nothing at all when no
+ * figure was in another currency, so a rupee household's answer is unchanged.
+ */
+function convertedNote(toBase: BaseConverter): { converted?: {
+  to: string; as_of: IsoDate; meaning: string;
+  rates: { currency: string; rate: number | null; rate_date: IsoDate | null; stale: boolean; missing: boolean }[];
+} } {
+  const notes: RateNote[] = toBase.notes();
+  if (notes.length === 0) return {};
+  return {
+    converted: {
+      to: toBase.base,
+      as_of: toBase.asOf,
+      meaning: `Figures in other currencies are converted to ${toBase.base} at the rate stored on or before ` +
+        `${toBase.asOf}. A stale rate is older than five days; a missing one is counted at 1.`,
+      rates: notes.map((n) => ({
+        currency: n.currency, rate: n.rate, rate_date: n.rateDate, stale: n.stale, missing: n.missing,
+      })),
+    },
   };
 }
 
@@ -761,7 +925,7 @@ function perUnit(micro: MicroRupees | null | undefined): number | null {
 export function aiPortfolio(db: DB, viewerMemberId: string, _args: Record<string, never> = {}, opts: AnalysisOptions = {}) {
   if (!assetsOn(opts)) return DISABLED_ASSETS;
   const data = portfolioData(db, { viewerMemberId, scope: "household" });
-  const allocation = assetAllocation(db, todayIST(), "INR", { viewerMemberId });
+  const allocation = assetAllocation(db, todayIST(), "INR", { viewerMemberId, multiCurrency: on(opts, "multiCurrency") });
   const invested = data.rows.reduce((s, r) => s + r.view.costBasis, 0);
   const value = data.rows.reduce((s, r) => s + r.view.marketValue, 0);
   const slices = (list: { key: string; label: string; value: number; share: number }[]) =>
@@ -775,7 +939,9 @@ export function aiPortfolio(db: DB, viewerMemberId: string, _args: Record<string
       invested: inr(invested),
       market_value: inr(value),
       unrealised_gain: inr(value - invested),
+      // UI-6 · Null until the money has been in a year; held_since says from when.
       portfolio_xirr_pct: round(data.portfolioXirr, 2),
+      held_since: data.portfolioSince,
       hand_valued_assets: inr(data.manualAssets.reduce((s, a) => s + a.value, 0)),
     },
     holdings: data.rows.map(({ view: v, accountName: acct }) => ({
@@ -799,6 +965,7 @@ export function aiPortfolio(db: DB, viewerMemberId: string, _args: Record<string
       unrealised_gain: inr(v.unrealisedGain),
       absolute_return_pct: round(v.absoluteReturn, 2),
       xirr_pct: round(v.xirr, 2),
+      held_since: v.heldSince,
       realised_gain: inr(v.realisedGain),
       dividends: inr(v.dividends),
     })),
@@ -916,6 +1083,9 @@ export function aiTaxEstimate(
       // card lists them; without them the lines above did not add up to it.
       employer_nps_80ccd2: inr(r.employerNps),
       interest_deduction: inr(r.interestDeduction), interest_deduction_section: r.interestSection,
+      // ENGINE-P2 · The old regime's age table used: null under the new
+      // regime, or under the old with no date of birth (the under-60 table).
+      slab_age_band: r.ageBand,
       taxable_income: inr(r.taxable), tax_before_rebate: inr(r.taxBeforeRebate), rebate_87a: inr(r.rebate), marginal_relief_87a: inr(r.marginalRelief),
       tax_on_capital_gains: inr(r.specialRateTax), surcharge: inr(r.surcharge), cess: inr(r.cess),
       total_tax: inr(r.total), effective_rate_pct: r.effectiveRatePct,
@@ -951,6 +1121,10 @@ export function aiTaxEstimate(
         label: a.label, due_date: a.date, cumulative_pct: a.cumulativePct, instalment: inr(a.instalmentAmount),
         paid_by_then: inr(a.paidByThen), short_by: inr(a.shortBy),
       })),
+      // ENGINE-P3 · Why advance_tax is empty for a member 60 or over.
+      advance_tax_note: p.advanceSeniorExempt
+        ? `A resident senior citizen with no business income pays no advance tax (section ${p.advanceSeniorExempt}).`
+        : null,
       // HARVEST-1 · The s112A exemption left in the year in progress, as the
       // Tax page's card shows it; null for any other year. WEB-1 · And null
       // with FEATURE_ASSETS off, as the page leaves the card out: it lists
@@ -1005,14 +1179,45 @@ export function aiCashflow(
   const end = addDays(today, days);
   const budgets = visibleBudgets(db, viewerMemberId);
   const schedules = listSchedules(db, { viewerMemberId });
+  const projected = budgets.map((b) => ({ b, cashflow: projectCashflow(db, { days, budgetId: b.id, viewerMemberId }) }));
+  const multi = on(opts, "multiCurrency");
+
+  /*
+   * FX2 · Each budget's projection stays in its own currency. When they are
+   * not all in rupees, one more block adds them up in the base currency at
+   * today's rate, naming the rates. A lowest point is not additive across
+   * budgets, so it is not given there.
+   */
+  const acrossBudgets = () => {
+    if (!multi || projected.every(({ b }) => (b.currency ?? CURRENCY) === CURRENCY)) return {};
+    const toBase = new BaseConverter(db, { base: CURRENCY });
+    let opening = 0, closing = 0, inflow = 0, outflow = 0;
+    for (const { b, cashflow } of projected) {
+      const code = b.currency ?? CURRENCY;
+      const last = cashflow.days.at(-1)?.projectedBalance ?? cashflow.openingBalance;
+      opening += toBase.convert(cashflow.openingBalance, code);
+      closing += toBase.convert(last, code);
+      inflow += toBase.convert(cashflow.days.flatMap((d) => d.inflows).reduce((t, x) => t + x.amount, 0), code);
+      outflow += toBase.convert(cashflow.days.flatMap((d) => d.outflows).reduce((t, x) => t + x.amount, 0), code);
+    }
+    return {
+      all_budgets: {
+        currency: CURRENCY,
+        opening_balance: inr(opening),
+        projected_closing_balance: inr(closing),
+        inflow_total: inr(inflow),
+        outflow_total: inr(outflow),
+        ...convertedNote(toBase),
+      },
+    };
+  };
 
   return {
     currency: CURRENCY,
     from: today, to: end, days,
     // Per budget, as the Schedules page projects it: "will I make it to the
     // 30th" is a question about one budget's accounts (15).
-    budgets: budgets.map((b) => {
-      const cashflow = projectCashflow(db, { days, budgetId: b.id, viewerMemberId });
+    budgets: projected.map(({ b, cashflow }) => inBudgetCurrency(b, () => {
       const inScope = scheduleInScope(db, { budgetId: b.id, viewerMemberId });
       return {
         ...budgetRef(b),
@@ -1048,10 +1253,16 @@ export function aiCashflow(
         insurance_premiums: policiesDueBy(db, { viewerMemberId, until: end, budgetId: b.id })
           .map((p) => ({ policy_id: p.id, name: p.name, amount: inr(p.amount), due_date: p.nextDue })),
       };
-    }),
-    deposit_maturities: listMaturities(db, { from: today, to: end, viewerMemberId }).map((m) => ({
-      account_id: m.accountId, name: m.name, kind: m.kind, date: m.date, amount: inr(m.amount),
     })),
+    ...acrossBudgets(),
+    deposit_maturities: listMaturities(db, { from: today, to: end, viewerMemberId }).map((m) => {
+      const own = multi ? accountLedgers(db)(m.accountId) : CURRENCY;
+      return own === CURRENCY
+        ? { account_id: m.accountId, name: m.name, kind: m.kind, date: m.date, amount: inr(m.amount) }
+        : withDisplayCurrency(own, () => ({
+            account_id: m.accountId, name: m.name, kind: m.kind, date: m.date, currency: own, amount: inr(m.amount),
+          }));
+    }),
   };
 }
 
@@ -1344,13 +1555,23 @@ export function aiSnapshot(
     overview: sectionOf(() => aiOverview(db, viewerMemberId, {}, opts)),
     accounts: sectionOf(() => aiAccounts(db, viewerMemberId, {}, opts).accounts),
     budget_current_month: sectionOf(() => aiBudgetMonth(db, viewerMemberId, { month: current }, opts).budgets),
-    budget_by_month: sectionOf(() => budgets.map((b) => ({
-      ...budgetRef(b),
-      months: inReach.map((m) => {
-        const { budget_id: _i, budget_name: _n, budget_kind: _k, ...rest } = budgetMonth(db, viewerMemberId, b, m, hidden, false);
-        return rest;
-      }),
-    }))),
+    budget_by_month: sectionOf(() => budgets.map((b) => {
+      /*
+       * td-12-01 P-C · Each budget folded once, through the latest month asked
+       * for, and every month read from that one result. Folding the whole
+       * history again for each of 13 (or 37) months held the server for
+       * seconds on a large household, every other request waiting behind it.
+       */
+      const computed = inReach.length > 0 ? computeBudgetThrough(db, inReach[inReach.length - 1]!, b.id) : undefined;
+      return {
+        ...budgetRef(b),
+        months: inReach.map((m) => {
+          const { budget_id: _i, budget_name: _n, budget_kind: _k, ...rest } =
+            budgetMonth(db, viewerMemberId, b, m, hidden, false, computed);
+          return rest;
+        }),
+      };
+    })),
     spending_by_month: spendingByMonth,
     loans: sectionOf(() => aiLoans(db, viewerMemberId, {}, opts)),
     portfolio: sectionOf(() => aiPortfolio(db, viewerMemberId, {}, opts)),

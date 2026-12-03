@@ -36,6 +36,37 @@ or above 100% a year; a tenure that is not a whole number of months from 1 to
 model outside the lists; and an outstanding above the sanction, except on a
 capitalised moratorium, where unpaid interest can take it there.
 
+The add-a-loan form also refuses a loan whose instalments have already begun
+when *What you owe today* is blank: the first instalment date is before today,
+or, with no first instalment date, the sanction plus a month (and any
+moratorium) is. The lender's app or latest statement has the figure.
+
+### A loan added after its instalments began
+
+Enter the full tenure from the sanction letter. The schedule runs from the
+first instalment (a month after the sanction when no date is given), and the
+instalments due before the day the loan was added count as gone: an
+instalment due on that day or later is yours to record.
+
+- **With what you owe today**, that figure is the outstanding, and it is
+  spread over the instalments the calendar leaves. ₹6,09,000 owed on a 60-month
+  loan whose first instalment was 17 months back is priced over 43.
+- **Without it** (a loan added before the form asked, or through another
+  path), the instalments due before it was added are taken as paid on
+  schedule. A ₹8,00,000 car loan at 9.25% over 60 months, added 17 instalments
+  in, owes ₹6,09,382.69 with 43 instalments left: the outstanding, the
+  instalments left, the chart and net worth all come from the one schedule.
+  The principal those instalments carried is not on the loan account's
+  ledger, so the ledger-against-schedule check leaves it out; their interest
+  counts in the lifetime interest projected, never as interest paid.
+  Recording a lender statement re-anchors to the lender's figure as usual.
+
+Nothing is stored for this: it is read from the loan's dates, so a loan added
+before the change is corrected too. It does not apply to a moratorium loan or
+a card EMI, which have schedules of their own, or to a loan with any payment
+recorded before the day it was added: that history is then the household's
+own record, and the projection runs on it as before.
+
 ### Schedule
 
 The amortisation schedule is computed from the rate history in `loan_rates`, not
@@ -353,7 +384,7 @@ A `holding` is one instrument in one asset account. Its units and cost come from
 `lots`, which are FIFO.
 
 A holding of a bond or gold (not a fund or an ETF) can be marked as a
-**Sovereign Gold Bond** (`holdings.sgb_origin`, migration 0078), from its
+**Sovereign Gold Bond** (`holdings.sgb_origin`, migration 0081), from its
 holding page: bought at issue from the RBI, or bought on the exchange. It is on
 the holding, not the instrument, because one series can be bought both ways.
 From 01-04-2026 a redemption is exempt only for a bond bought at issue and
@@ -512,6 +543,11 @@ purchase is never ₹1,000.
 XIRR is computed from the dated cash flows of a holding or the portfolio: each
 open lot's cost out, each cash dividend back on its date, and today's value back.
 A reinvested dividend is not new money: its units are return, not a purchase.
+XIRR is shown only once the money has been in for a year, counted from the
+first purchase still held. Before that the screen shows the return since that
+date instead ("Return since 28-11-2026: -1.50%"), because annualising a few
+days of movement turns a 1.5% dip into "-85%". The AI connection's `portfolio`
+answer follows the same rule, with `held_since` beside each figure.
 Realised gains are reported by financial year and split by holding period, which
 is what Indian capital gains treatment requires. The holding period is counted in
 calendar months ("more than 12 months"), not days, by the same test the tax

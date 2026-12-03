@@ -1,7 +1,7 @@
 # Deploying the website
 
-The site is static: HTML, a shared stylesheet (`style.css`, which imports
-`tokens.css` and `base.css`) plus one per page, one script, images and fonts. Any
+The site is static: HTML, three shared stylesheets (`tokens.css`, `base.css`
+and `style.css`, linked in that order) plus one per page, one script, images and fonts. Any
 static host serves it. Nothing here needs a build step.
 
 ```
@@ -168,6 +168,16 @@ everything else. `src/web/sitemap.test.ts` fails if a page is added, renamed or
 removed without the sitemap following. Otherwise nothing would report the
 problem, and the first sign would be a page that never appears in search.
 
+### Link previews
+
+Every page has a canonical link, Open Graph and Twitter card tags, and one
+shared preview image, [`img/og.png`](img/og.png) (1200 by 630: the headline
+beside the budget screen). The tags use absolute `https://pathayam.app/` URLs,
+because a chat app or Product Hunt fetches them from outside the site. A new
+page needs the same block in its head; `src/web/website.test.ts` fails until
+it has one. To check a page once it is live, paste its address into a chat or
+the [LinkedIn Post Inspector](https://www.linkedin.com/post-inspector/).
+
 ### Check nothing leaks
 
 The site loads no third-party resource: fonts are served from
@@ -209,6 +219,14 @@ To remove it, turn it off in the Cloudflare dashboard for the zone
 the "no analytics" wording in `privacy.html`. Do not instead add the host to
 the app's CSP: that would let it run on the pages holding somebody's money,
 which is the one place it is currently guaranteed not to.
+
+### Also on: Cloudflare JavaScript Detections
+
+Bot Management's **JavaScript Detections** is on for the zone, deliberately
+(Febin, 02-12-2026). Like the analytics beacon it is injected at the edge, and it
+may set the `cf_clearance` cookie. [`privacy.html`](privacy.html#website) and
+[`terms.html`](terms.html#site) disclose it. If it is ever turned off, remove
+those sentences.
 
 ---
 

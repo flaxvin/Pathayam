@@ -18,6 +18,7 @@ import { createAccount } from "./accounts.ts";
 import { ensurePersonalBudget } from "./budgets.ts";
 import { startPersonalBudget, createGroup, createCategory, setAssigned } from "./budget.ts";
 import { createLoan, recordPrepayment, paymentCategoryForLoan } from "./loans.ts";
+import { execute } from "../db/db.ts";
 import { loadEngineInput } from "../engine/repository.ts";
 import { computeBudget } from "../engine/engine.ts";
 import { monthOf, todayIST } from "../core/dates.ts";
@@ -51,6 +52,9 @@ function setup() {
     sanctioned: 5_000_000, sanctionDate: "2026-01-01", interestModel: "reducing",
     annualRatePct: 14, tenureMonths: 12, currentOutstanding: 5_000_000, repaymentAccountId: rBank,
   });
+  // LOAN-1 · Added on its sanction day, as these figures assume: added today, the
+  // instalments due since would be counted as gone.
+  execute(db, `UPDATE loans SET created_at = ? WHERE id = ?`, `${"2026-01-01"}T10:00:00+05:30`, loan.id);
   const rta = (budgetId: string) =>
     computeBudget(loadEngineInput(db, { through: month, budgetId })).get(month)!.readyToAssign;
   return { db, ravi, hFood, rFun, loan, rta };

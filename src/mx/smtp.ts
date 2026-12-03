@@ -338,6 +338,8 @@ function handleConnection(
   /** MAIL-8 · The shared budget had no room: read to the dot, then 451. */
   let overBudget = false;
   let lineStart = true;
+  /** Whether the line before this one ended in CRLF (DATA's own line counts as one). */
+  let prevCrlf = true;
 
   // MAIL-8 · However the session is spent, it ends this long after it began.
   const cancelSessionTimer = (opts.schedule ?? schedule)(() => {
@@ -387,6 +389,7 @@ function handleConnection(
     oversize = false;
     overBudget = false;
     lineStart = true;
+    prevCrlf = true;
   }
 
   function onData(chunk: Buffer): void {
@@ -457,7 +460,8 @@ function handleConnection(
 
   /**
    * Takes one line of message data. Lines may end in CRLF or a bare LF; both
-   * are stored as CRLF, which is what the hand-off contract promises.
+   * are stored as CRLF, which is what the hand-off contract promises. The
+   * end-of-data dot alone must be CRLF on both sides.
    */
   function takeDataLine(): boolean {
     const lf = buf.indexOf(LF);
@@ -474,9 +478,21 @@ function handleConnection(
     }
     let line = buf.subarray(0, lf);
     buf = buf.subarray(lf + 1);
-    if (line.at(-1) === CR) line = line.subarray(0, -1);
+    const crlf = line.at(-1) === CR;
+    if (crlf) line = line.subarray(0, -1);
+    const afterCrlf = prevCrlf;
+    prevCrlf = crlf;
     if (lineStart && line.length === 1 && line[0] === DOT) {
-      endData();
+      // Only <CR><LF>.<CR><LF> ends the data. A dot line next to a bare LF is
+      // the SMTP-smuggling shape: a relay in front of us would read it as
+      // text, so we keep it as text too rather than start a second message.
+      if (afterCrlf && crlf) {
+        endData();
+        return true;
+      }
+      append(line);
+      append(CRLF);
+      lineStart = true;
       return true;
     }
     if (lineStart && line[0] === DOT) line = line.subarray(1); // RFC 5321 §4.5.2 dot-unstuffing
@@ -609,6 +625,7 @@ function handleConnection(
         oversize = false;
         overBudget = false;
         lineStart = true;
+        prevCrlf = true;
         return reply(354, "End data with <CR><LF>.<CR><LF>");
       case "RSET":
         resetTransaction();
