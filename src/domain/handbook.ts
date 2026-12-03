@@ -203,7 +203,7 @@ function policyEntry(p: Policy, holderName: (id: string | null) => string): Hand
     entity: "insurance-policy",
     id: p.id,
     section: "insurance",
-    name: `${p.insurer} ${KIND_LABELS[p.kind].toLowerCase()}`,
+    name: p.insurer,
     kind: `${KIND_LABELS[p.kind]} insurance${p.covered ? `, covers ${p.covered}` : ""}`,
     institution: p.insurer,
     last4: p.policy_last4,

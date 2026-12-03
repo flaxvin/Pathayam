@@ -99,7 +99,7 @@ export function exportForMember(db: DB, memberId: string): Record<string, unknow
     controlTotals: totalsOf(data),
     /*
      * FAMILY-1 · The family handbook as this member reads it on screen: the
-     * same rows are in \`data\`, but this is the list somebody left behind can
+     * same rows are in `data`, but this is the list somebody left behind can
      * read without knowing the schema.
      */
     familyHandbook: buildHandbook(db, memberId),
