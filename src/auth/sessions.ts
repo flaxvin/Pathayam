@@ -24,6 +24,18 @@ export interface Member {
   created_at: string;
   last_seen_at: string | null;
   removed_at: string | null;
+  /**
+   * FAMILY-2 · 'viewer' reads net worth, holdings and the family handbook and
+   * changes nothing. Absent on a row built by hand in a test: a member.
+   */
+  role?: MemberRole;
+}
+
+export type MemberRole = "member" | "viewer";
+
+/** FAMILY-2 · A view-only member: refused every change, shown only the wealth screens. */
+export function isViewOnly(member: Pick<Member, "role"> | null | undefined): boolean {
+  return member?.role === "viewer";
 }
 
 export interface Session {

@@ -54,6 +54,7 @@ import {
   listPolicies, policiesDueBy, isCurrent, KIND_LABELS, FREQUENCY_LABELS, TAX_GROUP_LABELS,
 } from "../domain/insurance.ts";
 import { goalProgress } from "../domain/goals.ts";
+import { buildHandbook } from "../domain/handbook.ts";
 import { fireProjection } from "../domain/fire.ts";
 import { monthInReach } from "../engine/repository.ts";
 import { UNIT_SCALE, PRICE_SCALE, type MicroRupees } from "../portfolio/holdings.ts";
@@ -1267,6 +1268,59 @@ export function aiCashflow(
 }
 
 // ---------------------------------------------------------------------------
+// FAMILY-1 · The family handbook
+// ---------------------------------------------------------------------------
+
+/**
+ * A nominee is somebody outside the app, often not a member, and the AI has no
+ * need of their name to say that one is missing. Initials are enough to tell
+ * "the same person on every account" from "a different one here".
+ */
+export function maskPersonName(name: string | null): string | null {
+  if (!name) return null;
+  return name.split(/\s+/).filter(Boolean).map((w) => `${w[0]!.toUpperCase()}•••`).join(" ");
+}
+
+/**
+ * What the family handbook lists, as the member sees it, masked: nominees as
+ * initials, and only whether the papers' whereabouts and a contact are
+ * recorded, never what they say. Where a locker key is kept is the one thing
+ * here worth more to a stranger than to an assistant.
+ */
+export function aiHandbook(db: DB, viewerMemberId: string, _args: Record<string, never> = {}, _opts: AnalysisOptions = {}) {
+  const book = buildHandbook(db, viewerMemberId);
+  return {
+    currency: CURRENCY,
+    as_of: book.asOf,
+    missing_nominees: book.missingNominees,
+    missing_papers: book.missingPapers,
+    sections: book.sections.map((s) => ({
+      section: s.id,
+      title: s.title,
+      entries: s.entries.map((e) => ({
+        kind: e.entity === "account" ? "account" : "insurance_policy",
+        id: e.id,
+        name: e.name,
+        type: e.kind,
+        institution: e.institution,
+        holder_name: e.holderName,
+        private: e.private,
+        value: e.value === null ? null : inr(e.value),
+        value_is: e.valueLabel,
+        nominee_initials: maskPersonName(e.nominee),
+        needs_nominee: e.needsNominee,
+        papers_location_recorded: !!e.papersKept,
+        contact_recorded: !!e.contact,
+        holdings: e.holdings.map((h) => ({
+          holding_id: h.id, name: h.name, value: inr(h.value),
+          nominee_initials: maskPersonName(h.effectiveNominee),
+        })),
+      })),
+    })),
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Insurance, goals, FIRE
 // ---------------------------------------------------------------------------
 
@@ -1579,6 +1633,7 @@ export function aiSnapshot(
     cashflow_30_days: sectionOf(() => aiCashflow(db, viewerMemberId, { days: 30 }, opts)),
     goals: sectionOf(() => { const g = aiGoals(db, viewerMemberId, {}, opts); return "goals" in g ? g.goals : g; }),
     insurance: sectionOf(() => { const p = aiInsurance(db, viewerMemberId, {}, opts); return "policies" in p ? p.policies : p; }),
+    family_handbook: sectionOf(() => aiHandbook(db, viewerMemberId, {}, opts)),
     tax_estimate_current_fy: sectionOf(() => aiTaxEstimate(db, viewerMemberId, {}, opts)),
   };
 }
