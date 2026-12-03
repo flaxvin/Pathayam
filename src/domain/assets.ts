@@ -34,6 +34,7 @@ import { createTransaction, UndoRefused } from "./transactions.ts";
 import { dependantsOf } from "./dependants.ts";
 import { parseIdentifier } from "../portfolio/bhavcopy.ts";
 import { computedDepositValue } from "./deposits.ts";
+import { undoHandbookDetails } from "./handbook-fields.ts";
 import {
   makeLot, previewSale, totalUnits, costBasis, averageCost, averageUnitPrice, marketValue,
   unrealisedGain, absoluteReturn, xirr, holdingCashFlows, decomposeGain, heldSince, oldEnoughForXirr,
@@ -1828,6 +1829,7 @@ export function recordReturnOfCapital(
 
 registerUndoHandler("holding", (db, event) => {
   if (event.action === "safegold-import") return undoStatementImport(db, event);
+  if (event.action === "handbook") return undoHandbookDetails(db, event);
   // BUDGET26-1 · Puts back how the bond was recorded as bought.
   if (event.action === "sgb-origin") {
     const before = (event.before ?? {}) as { sgb_origin?: "issue" | "exchange" | null };
