@@ -275,12 +275,16 @@ export function fireProjection(
    * Is there enough history for a trailing year to be a year? History starts
    * with the first transaction or the first budget or card account opened,
    * whichever is earlier: an account open since last September with a quiet
-   * spring has a year of history, and its quiet months are real.
+   * spring has a year of history, and its quiet months are real. Only rows in
+   * those accounts: a loan's disbursement, written to its tracking account on
+   * a sanction date years back, is not spending history.
    */
   const earliest = queryAll<{ d: string | null }>(
     db,
     `SELECT MIN(d) AS d FROM (
-       SELECT MIN(date) AS d FROM transactions WHERE deleted_at IS NULL
+       SELECT MIN(t.date) AS d FROM transactions t
+         JOIN accounts a ON a.id = t.account_id
+        WHERE t.deleted_at IS NULL AND a.kind IN ('budget','credit')
        UNION ALL
        SELECT MIN(opening_date) FROM accounts WHERE kind IN ('budget','credit')
      )`,

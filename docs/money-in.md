@@ -17,6 +17,19 @@ text as printed (`03/08/26`, `1,450.50 Dr`, `INR 600.00`,
 `28-08-26, 00:01:28 IST`), never the parsed date or the signed rupees. An alert
 dated only by the message's received date has no raw date, and stores NULL.
 
+## How much one import takes
+
+One import stages at most 20,000 rows (2,000 with `DEMO_MODE`), counting rows
+that could not be read. A larger file is refused before anything is staged,
+with the limit and a suggestion to split it by date range. The check is in
+`ingest()`, so CSV, PDF, the mapping step and Gmail share it; a YNAB or Actual
+export is held to it over the whole file, not per account. The Import screen
+states the limit.
+
+Review shows imported rows 200 at a time (`/review?page=N`), with previous and
+next links. The counts and the badge are the whole queue. Every Approve,
+Dismiss and Merge acts on its own row, and returns to the page it was on.
+
 ## CSV
 
 `POST /import` with a pasted or uploaded delimited file.

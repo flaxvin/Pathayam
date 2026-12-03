@@ -24,6 +24,28 @@ public surface: a change that breaks one of them is a major version.
   opening balance, schedule, statement or imported row goes in, and says why
   once it can't. The server refuses it too, and the change can be undone.
 
+- **Refunds are not spending, and not income.** A refund filed to an envelope
+  takes back that envelope's spending in its month (never below nothing), on
+  Reports' "Income and spending" and the Overview's "Spent this month" and
+  runway, as FIRE and the buffer already did. ₹50,000 bought on a card and
+  refunded to it showed ₹50,000 spent; a refund into the bank was counted as
+  income. The month close counts them the same way: a card refund was
+  "came in", which overstated income and the savings rate.
+
+- **Investing is not spending, everywhere.** Units bought through the
+  portfolio and filed to an envelope were left out of FIRE and the buffer but
+  counted as spending on Reports, the Overview (and its runway) and the month
+  close. ₹1,00,000 in, ₹30,000 of groceries and a ₹50,000 SIP now reads Out
+  ₹30,000 and net saved ₹70,000, and the runway is measured on ₹30,000 a month.
+
+- **A very long import no longer takes Review down.** One import brings in at
+  most 20,000 rows (2,000 on the demo); a longer file is turned away before
+  anything is added, with the limit and a suggestion to split it by date
+  range. Review shows imported rows 200 at a time with previous and next
+  links, and approving or dismissing a row returns to the same page. A
+  98,000-row CSV had held the server for about 9 s and made a 257 MB Review
+  page for every member.
+
 - **No advance-tax instalments for seniors.** When the date of birth in
   Settings makes you 60 or over in the year, the Tax page no longer lists four
   instalments and what you are "short" of each. It says, in one sentence, that
@@ -35,12 +57,6 @@ public surface: a change that breaks one of them is a major version.
   and the card says which one it used. A 61-year-old with ₹8,00,000 taxable is
   now shown ₹72,800 rather than ₹75,400, and the lower regime is chosen on the
   right figures.
-
-- **A SIP is saving everywhere.** Units bought on Portfolio and filed to an
-  envelope such as "Investments" were already left out of FIRE and the buffer,
-  but Reports, the Overview and the month close still counted them as spending.
-  With ₹1,00,000 in, ₹30,000 of groceries and a ₹50,000 SIP, Reports now shows
-  ₹30,000 out and ₹70,000 saved, and the runway is measured on ₹30,000 a month.
 
 - **A quote mark inside a CSV narration no longer swallows rows.** A
   narration such as `12" PIZZA` opened a quoted field mid-cell, and a later

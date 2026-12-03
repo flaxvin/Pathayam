@@ -130,6 +130,10 @@ export const MANAGED_SUBTYPES: Record<string, { where: string; label: string }> 
  */
 export const SIMPLE_TRACKING_SUBTYPES = [
   "asset", "liability", "fixed-deposit", "recurring-deposit",
+  // A savings or current account kept only to watch is a plain balance too.
+  // Left off this list, it was in no total: not net worth, not the
+  // allocation, and it could be closed with money still in it.
+  "savings", "current",
 ] as const;
 
 /** A tracking account whose worth is its ledger balance: a plain one, or a family loan. */

@@ -323,7 +323,39 @@ export function applyCasPlan(
   return transact(db, () => {
     const result: CasApplyResult = { lots: 0, sales: 0, dividends: 0, instruments: 0 };
 
-    for (const index of schemeIndexes) {
+    // Each chosen scheme's holding's references as they stand before this
+    // apply, counted; schemes sharing a holding share one tally.
+    const tallies = new Map<string, Map<string, number>>();
+    const recordedBefore = new Map<number, Map<string, number>>();
+    const instruments = listInstruments(db);
+    for (const index of new Set(schemeIndexes)) {
+      const planned = plan.schemes[index];
+      if (!planned || !planned.accountId || recordedBefore.has(index)) continue;
+      const instrumentId = planned.instrumentId
+        ?? (planned.scheme.isin ? instruments.find((i) => i.isin === planned.scheme.isin)?.id : undefined)
+        ?? instruments.find((i) => i.name.toLowerCase() === planned.scheme.name.toLowerCase())?.id;
+      const holding = instrumentId
+        ? listHoldings(db, planned.accountId).find((h) => h.instrument_id === instrumentId)
+        : undefined;
+      const key = holding?.id ?? `none:${index}`;
+      let tally = tallies.get(key);
+      if (!tally) {
+        tally = new Map();
+        if (holding) {
+          for (const { source_ref } of queryAll<{ source_ref: string }>(
+            db,
+            `SELECT source_ref FROM lots WHERE holding_id = ? AND source_ref IS NOT NULL
+             UNION ALL
+             SELECT source_ref FROM holding_events WHERE holding_id = ? AND source_ref IS NOT NULL`,
+            holding.id, holding.id,
+          )) tally.set(source_ref, (tally.get(source_ref) ?? 0) + 1);
+        }
+        tallies.set(key, tally);
+      }
+      recordedBefore.set(index, tally);
+    }
+
+    for (const index of new Set(schemeIndexes)) {
       const planned = plan.schemes[index];
       if (!planned || !planned.accountId) continue;
 
@@ -342,8 +374,22 @@ export function applyCasPlan(
         result.instruments++;
       }
 
+      // What was recorded before this confirmation, not when the plan was
+      // made: two reviews of one statement are both confirmable, and the
+      // second must add nothing the first already did (as REV-2 for SafeGold).
+      // Counted, and taken before this apply writes: two folios of one fund
+      // share a holding and give an identical SIP the same reference.
+      const before = recordedBefore.get(index)!;
+
       // Oldest first, so FIFO lots exist before any sale consumes them.
       const rows = planned.rows
+        .filter((r) => {
+          if (r.status !== "new") return true;
+          const left = before.get(r.ref) ?? 0;
+          if (left === 0) return true;
+          before.set(r.ref, left - 1);
+          return false;
+        })
         .filter((r) => r.status === "new")
         .sort((a, b) => a.row.date.localeCompare(b.row.date));
 

@@ -404,3 +404,62 @@ ${row}
     db.close();
   });
 });
+
+describe("weekly 02-12 · two reviews of one CAS, both confirmed", () => {
+  test("the second confirmation records nothing the first already did", () => {
+    /*
+     * The statement uploaded twice (a second tab, or a re-upload when the
+     * first seemed to hang) gives two review pages, each planned before
+     * either was confirmed — so every row reads "new" on both. Confirming
+     * both recorded every lot, sale and payout twice: the portfolio doubled.
+     */
+    const { db, account } = setup();
+    const cas = parseCasText(`
+Folio No: 8888
+Some Fund - IDCW Option
+ISIN: INF846K01131
+01/05/2026  Purchase  10,000.00  200.000  50.0000  200.000
+01/06/2026  Redemption  5,500.00  100.000  55.0000  100.000
+15/06/2026  Dividend Payout  350.00  0.000  0.0000  100.000
+Closing Unit Balance: 100.000
+`);
+    const first = planCasImport(db, cas, account.id);
+    const second = planCasImport(db, cas, account.id);
+
+    applyCasPlan(db, actor, first, [0]);
+    const again = applyCasPlan(db, actor, second, [0]);
+    assert.deepEqual([again.lots, again.sales, again.dividends], [0, 0, 0]);
+
+    const holding = listHoldings(db, account.id)[0]!;
+    assert.equal(lotsFor(db, holding.id).reduce((sum, l) => sum + l.units, 0), 100_000, "100 units, not 200");
+    const events = db.prepare(`SELECT kind FROM holding_events WHERE holding_id = ? AND source_ref IS NOT NULL ORDER BY kind`)
+      .all(holding.id) as { kind: string }[];
+    assert.deepEqual(events.map((e) => e.kind), ["dividend", "sale"]);
+    db.close();
+  });
+
+  test("the same SIP in two folios of one fund is still two lots", () => {
+    // Two folios of one ISIN land in one holding and give identical rows the
+    // same reference; the first folio's lot must not hide the second's.
+    const { db, account } = setup();
+    const cas = parseCasText(`
+Folio No: 1001
+Some Fund - Growth
+ISIN: INF846K01131
+05/05/2026  Purchase  5,000.00  100.000  50.0000  100.000
+Closing Unit Balance: 100.000
+Folio No: 1002
+Some Fund - Growth
+ISIN: INF846K01131
+05/05/2026  Purchase  5,000.00  100.000  50.0000  100.000
+Closing Unit Balance: 100.000
+`);
+    assert.equal(cas.schemes.length, 2);
+    const first = planCasImport(db, cas, account.id);
+    const second = planCasImport(db, cas, account.id);
+    assert.equal(applyCasPlan(db, actor, first, [0, 1]).lots, 2);
+    assert.equal(applyCasPlan(db, actor, second, [0, 1]).lots, 0);
+    assert.equal(lotsFor(db, listHoldings(db, account.id)[0]!.id).length, 2);
+    db.close();
+  });
+});

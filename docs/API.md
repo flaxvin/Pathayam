@@ -613,10 +613,10 @@ only (out of a token's reach).
 
 | Method | Path | Token | Purpose |
 |---|---|---|---|
-| GET | `/review` | R | The review queue. |
-| POST | `/review/approve` · `/review/reject` · `/review/merge` | W | Act on staged items. |
+| GET | `/review` | R | The review queue. Imported rows 200 at a time: `?page=N`. |
+| POST | `/review/approve` · `/review/reject` · `/review/merge` | W | Act on one staged item (`staged_id`); an optional `page` redirects back to that page of Review. |
 | POST | `/review/ai/:id/approve` · `/review/ai/:id/reject` | W | Decide on a change one of the member's own AI connections suggested (`AI_WRITE=standard`). Approving makes it as the member; another member's is 404. Not reachable by an AI connection's token. |
-| GET/POST | `/import` | R/W | CSV paste import. |
+| GET/POST | `/import` | R/W | CSV paste import. At most 20,000 rows per import (2,000 on the demo); a larger file is a 422 and nothing is staged. |
 | POST | `/import/pdf` | W | Statement-PDF upload. |
 | POST | `/import/map` | W | Save a column mapping. |
 | POST | `/import/budget-app` | W | Import a YNAB or Actual Budget export: `csv`, `account_<n>` (an account id or `skip`, one per account in the file, in order), and `date_order` when every date reads both ways. Transactions only. |
