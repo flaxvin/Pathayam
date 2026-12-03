@@ -7,6 +7,12 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Docker Compose passes every setting through.** compose.yaml did not list
+  `LOCAL_LOGIN`, the `OIDC_*` settings, `AI_WRITE`, `HOSTED`, the grievance
+  contact, `SECURITY_LOG_DAYS` or `ACME_DNS_PROVIDER`, so setting them in
+  `.env` did nothing: a household without Google could not turn on passwords
+  or its own sign-in provider, and one using a hosted `PLAN` preset could not
+  switch the hosted privacy notice off.
 - **A Bulgarian lev account gets its rate again.** Bulgaria took the euro on
   01-01-2026 and the ECB stopped publishing the lev, so the morning run failed
   for it every day and every entry needed a rate typed. The lev is now worked
