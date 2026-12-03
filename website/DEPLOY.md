@@ -220,6 +220,14 @@ the "no analytics" wording in `privacy.html`. Do not instead add the host to
 the app's CSP: that would let it run on the pages holding somebody's money,
 which is the one place it is currently guaranteed not to.
 
+### Also on: Cloudflare JavaScript Detections
+
+Bot Management's **JavaScript Detections** is on for the zone, deliberately
+(Febin, 02-12-2026). Like the analytics beacon it is injected at the edge, and it
+may set the `cf_clearance` cookie. [`privacy.html`](privacy.html#website) and
+[`terms.html`](terms.html#site) disclose it. If it is ever turned off, remove
+those sentences.
+
 ---
 
 ## 3 · Publishing
