@@ -387,11 +387,20 @@ everything up in the household's base currency at today's rate, with the
 difference against what the foreign balances were booked at shown on a line of
 its own, marked not yet realised.
 
-**Not converted yet.** The allocation view, the Overview's cross-budget totals
-and AI spending reports add figures across budgets as they are, so with budgets
-in two currencies those totals mix them. An account's currency is fixed once it
-is created. Schedules in a foreign account post at the rate on the day they
-post.
+**Totals across budgets.** Net worth, the Overview's net-worth figure, the
+allocation view and the AI connector's spending and cashflow totals add every
+budget up in the base currency at today's rate. Each names the rates it used
+with their dates; a rate older than five days is marked stale, and a missing
+one is counted at 1 and marked too, as net worth does. One budget's own figures
+(its Ready to Assign, its spending, its cashflow) stay in that budget's
+currency. The household and reports screens are one budget each and are not
+converted.
+
+**Changing an account's currency.** It can change while the account is empty:
+no opening balance and nothing recorded in it (transactions, deleted ones
+included since undo can bring them back, schedules, statements,
+reconciliations, valuations, imported rows). After that it is fixed. Schedules
+in a foreign account post at the rate on the day they post.
 
 **Minor units.** Amounts are whole minor units of their currency: yen and won
 have none, the Gulf dinars three. A conversion rounds half to even, once, when

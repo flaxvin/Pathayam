@@ -63,8 +63,12 @@ transaction in another currency than its budget's adds `amounts_in` (the
 budget's currency) and `in_own_currency`: the bank's figure and, for a
 transaction, the rate fixed on its date. Account totals are given per currency.
 The transactions CSV gains `currency`, `account_currency`, `account_amount` and
-`fx_rate` columns once anything is in another currency. A rupee-only household
-sees none of these.
+`fx_rate` columns once anything is in another currency. The spending tool adds
+every budget up in rupees at today's rate and says so in `converted`: the rate
+for each currency, its date, and whether it is `stale` or `missing` (then counted
+at 1). The cashflow tool keeps each budget in its own currency and adds an
+`all_budgets` block in rupees, with the same `converted` note, when the budgets
+are not all in rupees. A rupee-only household sees none of these.
 
 | Tool | Answers |
 |---|---|
