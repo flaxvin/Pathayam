@@ -36,6 +36,37 @@ or above 100% a year; a tenure that is not a whole number of months from 1 to
 model outside the lists; and an outstanding above the sanction, except on a
 capitalised moratorium, where unpaid interest can take it there.
 
+The add-a-loan form also refuses a loan whose instalments have already begun
+when *What you owe today* is blank: the first instalment date is before today,
+or, with no first instalment date, the sanction plus a month (and any
+moratorium) is. The lender's app or latest statement has the figure.
+
+### A loan added after its instalments began
+
+Enter the full tenure from the sanction letter. The schedule runs from the
+first instalment (a month after the sanction when no date is given), and the
+instalments due before the day the loan was added count as gone: an
+instalment due on that day or later is yours to record.
+
+- **With what you owe today**, that figure is the outstanding, and it is
+  spread over the instalments the calendar leaves. ₹6,09,000 owed on a 60-month
+  loan whose first instalment was 17 months back is priced over 43.
+- **Without it** (a loan added before the form asked, or through another
+  path), the instalments due before it was added are taken as paid on
+  schedule. A ₹8,00,000 car loan at 9.25% over 60 months, added 17 instalments
+  in, owes ₹6,09,382.69 with 43 instalments left: the outstanding, the
+  instalments left, the chart and net worth all come from the one schedule.
+  The principal those instalments carried is not on the loan account's
+  ledger, so the ledger-against-schedule check leaves it out; their interest
+  counts in the lifetime interest projected, never as interest paid.
+  Recording a lender statement re-anchors to the lender's figure as usual.
+
+Nothing is stored for this: it is read from the loan's dates, so a loan added
+before the change is corrected too. It does not apply to a moratorium loan or
+a card EMI, which have schedules of their own, or to a loan with any payment
+recorded before the day it was added: that history is then the household's
+own record, and the projection runs on it as before.
+
 ### Schedule
 
 The amortisation schedule is computed from the rate history in `loan_rates`, not

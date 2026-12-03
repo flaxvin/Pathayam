@@ -294,7 +294,7 @@ Everything the app reads, and nothing it does not:
 | `HOST` | `0.0.0.0` | |
 | `DATA_DIR` | `./data` | Where the database, backups and attachments live. |
 | `DATABASE_PATH` | `$DATA_DIR/pathayam.sqlite` | |
-| `BACKUP_DIR` | `$DATA_DIR/backups` | |
+| `BACKUP_DIR` | `$DATA_DIR/backups` | A folder of its own: the app refuses to start if it is the folder that holds the database (or one above it). Only the `budget-*.sqlite` files the app writes count as backups; anything else there is left alone. |
 | `ATTACHMENT_DIR` | `$DATA_DIR/attachments` | |
 | `SESSION_DAYS` | `30` | How long a session lasts from sign-in (absolute, not extended by use). 1 to 3650; anything else stops startup. |
 | `LOG_LEVEL` | `info` in production | `debug`, `info`, `warn` or `error` (any case); anything else refuses to start. No financial value is ever logged. |

@@ -16,7 +16,14 @@ import type { Account } from "../../domain/accounts.ts";
 import { renderProposals, type ProposedRule } from "./manage.ts";
 
 export interface ReviewData {
+  /** IMPORT-3 · One page of the imported rows waiting (all of them, if not paged). */
   staged: StagedRow[];
+  /**
+   * IMPORT-3 · The whole queue, when `staged` is one page of it: how many are
+   * waiting in all, how many of those are suspected duplicates, and where
+   * this page sits. Optional so a caller that predates paging renders as before.
+   */
+  stagedPage?: { page: number; pages: number; offset: number; total: number; duplicates: number };
   /** IMPORTS-SCHEDULES-32 · The viewer's accounts a staged row can be a transfer with. */
   transferAccounts?: { id: string; name: string }[];
   uncategorised: {
@@ -45,7 +52,7 @@ export interface ReviewData {
 
 export function renderReview(data: ReviewData): SafeHtml {
   const total =
-    data.staged.length + data.uncategorised.length + data.overspent.length +
+    (data.stagedPage?.total ?? data.staged.length) + data.uncategorised.length + data.overspent.length +
     data.unfundedCards.length + data.brokenCheckpoints.length + data.proposedRules.length +
     (data.aiSuggestions?.length ?? 0);
   // Outstanding claims are shown but never counted: being owed money is a
@@ -95,18 +102,25 @@ function renderStaged(data: ReviewData): SafeHtml {
     .sort((a, b) => rank(a) - rank(b));
   const weak = duplicates.filter((r) => prominence(r) === "low").length;
   const plain = data.staged.filter((r) => r.duplicate_of_id === null);
+  // IMPORT-3 · The chips count the whole queue, not this page of it.
+  const paging = data.stagedPage;
+  const duplicateTotal = paging?.duplicates ?? duplicates.length;
+  const plainTotal = paging ? paging.total - paging.duplicates : plain.length;
+  const page = paging && paging.page > 1 ? paging.page : null;
 
   return html`
+    ${when(paging && paging.pages > 1, () => renderStagedPager(paging!, data.staged.length))}
+
     ${when(plain.length > 0, () => html`
       <section class="card">
-        <h2>Imported, needs confirmation <span class="chip">${plain.length}</span></h2>
-        ${plain.map((row) => renderStagedRow(row, data.categories, data.transferAccounts ?? []))}
+        <h2>Imported, needs confirmation <span class="chip">${plainTotal}</span></h2>
+        ${plain.map((row) => renderStagedRow(row, data.categories, data.transferAccounts ?? [], page))}
       </section>
     `)}
 
     ${when(duplicates.length > 0, () => html`
       <section class="card">
-        <h2>Suspected duplicates <span class="chip chip-warning">${duplicates.length}</span></h2>
+        <h2>Suspected duplicates <span class="chip chip-warning">${duplicateTotal}</span></h2>
         <p class="faint" style="margin-top:-.25rem">
           Two people paying for two things at the same restaurant is normal —
           keeping both is one tap.${weak > 0
@@ -114,14 +128,53 @@ function renderStaged(data: ReviewData): SafeHtml {
               `shown last.`
             : ""}
         </p>
-        ${duplicates.map((row) => renderDuplicateRow(row, data.categories, prominence(row)))}
+        ${duplicates.map((row) => renderDuplicateRow(row, data.categories, prominence(row), page))}
       </section>
     `)}
+
+    ${when(paging && paging.pages > 1, () => renderStagedPager(paging!, data.staged.length, false))}
+  `;
+}
+
+/**
+ * IMPORT-3 · Where this page of imported rows sits, with plain links either
+ * side, so it works without a script. There is no "approve all": every button
+ * here acts on its own row, which the page says, so nobody reads a page as
+ * the whole import.
+ */
+function renderStagedPager(
+  paging: NonNullable<ReviewData["stagedPage"]>, shown: number, explain = true,
+): SafeHtml {
+  const n = (v: number) => v.toLocaleString("en-IN");
+  const from = paging.offset + 1;
+  const to = paging.offset + shown;
+  return html`
+    <nav class="card row-between" aria-label="Pages of imported rows" style="flex-wrap:wrap;gap:.5rem">
+      <div>
+        <strong>Showing ${n(from)}–${n(to)} of ${n(paging.total)}</strong> imported rows waiting
+        <span class="faint">(page ${paging.page} of ${paging.pages})</span>
+        ${when(explain, () => html`
+          <p class="faint" style="margin:.25rem 0 0">
+            Each Approve, Dismiss or Merge button acts on that row only. The rest
+            wait on the other pages, and nothing reaches your ledger until you decide.
+          </p>
+        `)}
+      </div>
+      <div class="row" style="gap:.5rem">
+        ${paging.page > 1
+          ? html`<a class="button button-small" rel="prev" href="/review?page=${paging.page - 1}">← Previous page</a>`
+          : raw("")}
+        ${paging.page < paging.pages
+          ? html`<a class="button button-small" rel="next" href="/review?page=${paging.page + 1}">Next page →</a>`
+          : raw("")}
+      </div>
+    </nav>
   `;
 }
 
 function renderStagedRow(
   row: StagedRow, categories: CategoryView[], transferAccounts: { id: string; name: string }[],
+  page: number | null = null,
 ): SafeHtml {
   const others = transferAccounts.filter((a) => a.id !== row.account_id);
   /*
@@ -141,6 +194,7 @@ function renderStagedRow(
     <form method="post" action="/review/approve"
           style="padding:.75rem 0;border-top:1px solid var(--border)">
       <input type="hidden" name="staged_id" value="${row.id}">
+      ${pageField(page)}
 
       <div class="row-between" style="align-items:flex-start">
         <div style="flex:1;min-width:0">
@@ -240,6 +294,11 @@ function renderStagedRow(
   `;
 }
 
+/** IMPORT-3 · Brings the reader back to the page they acted on. */
+function pageField(page: number | null): SafeHtml {
+  return page ? html`<input type="hidden" name="page" value="${page}">` : raw("");
+}
+
 /** How loudly this pair should be put to the reader (S4 §2). */
 function prominence(row: StagedRow): "high" | "low" {
   return row.duplicate_tier ? prominenceOf(row.duplicate_tier as DuplicateTier) : "high";
@@ -253,11 +312,13 @@ function rank(row: StagedRow): number {
 /** S4 §2: pairs side by side, with the match reason stated. */
 function renderDuplicateRow(
   row: StagedRow, categories: CategoryView[], loudness: "high" | "low" = "high",
+  page: number | null = null,
 ): SafeHtml {
   return html`
     <form method="post" action="/review/merge"
           style="padding:.75rem 0;border-top:1px solid var(--border)">
       <input type="hidden" name="staged_id" value="${row.id}">
+      ${pageField(page)}
 
       ${loudness === "high"
         ? html`<p class="notice notice-warning" style="margin-bottom:.5rem">${row.duplicate_reason}</p>`
@@ -793,6 +854,8 @@ export function renderImport(opts: {
    * is put back — the digits box and the password box come back empty.
    */
   pdf?: { accountId: string; askDigits: 4 | 6; error: string } | null;
+  /** IMPORT-2 · The most rows one file may bring in, said before it is chosen. */
+  rowLimit?: number;
   preview?: {
     accountId: string;
     fileName: string;
@@ -911,6 +974,10 @@ export function renderImport(opts: {
       <button class="button-primary" type="submit">Read it</button>
       <p class="field-hint">
         Nothing goes into your ledger yet — every row lands in Review first.
+        ${when(opts.rowLimit, () => html`
+          One file can bring in up to ${opts.rowLimit!.toLocaleString("en-IN")} rows; split a
+          longer one by date range.
+        `)}
       </p>
     </form>
     `)}

@@ -677,6 +677,12 @@ land in Review like any import: transfers between two accounts you brought acros
 arrive as transfers, splits stay split, and envelopes are matched by name where one
 exists. Only transactions come across. The other app’s budget assignments were
 worked out against its own balances and months, and are never imported.</p>
+<h4>Very long files</h4>
+<p>One import brings in at most 20,000 rows (2,000 on the public demo). A longer
+file is turned away before anything is added, with a message saying so: split it
+by date range, a few months at a time, and import each part. Review then shows the
+imported rows 200 at a time, with links to the previous and next page. Each button
+acts on its own row only.</p>
 <h4>Undoing an import</h4>
 <p>Any import can be reversed in one step from the import log, taking every row it
 created with it, except rows you have edited since, which are left alone and counted.
@@ -943,6 +949,11 @@ own, and every transaction still records which card it was and whose.</p>
             <h3>Loans</h3>
 <p>Add a loan with its principal, rate and tenure. The one thing to get right is the
 <strong>interest model</strong>.</p>
+<p>Adding a loan you have been paying for a while? Enter the full tenure from the
+sanction letter and the first instalment date, and fill in <strong>what you owe
+today</strong> from your lender&rsquo;s app or latest statement: the form asks for it
+whenever the first instalment is already past. The instalments due before today
+count as gone, and what you owe is spread over the ones left.</p>
 <div class="note"><b>A rate quoted &ldquo;flat&rdquo; is higher than it looks.</b>
 Flat interest is charged on the original principal for the whole tenure, even as you
 pay it down. The app shows the equivalent reducing rate beside it, which is usually
@@ -1099,7 +1110,10 @@ library is used, and none of your figures leave the machine to be drawn.</p>
     you can see whether the gap is widening or it was one good month. Spending is
     what left your envelopes, the same as <em>Spent this month</em> on the Overview: a
     card purchase counts on the day you made it, and paying the card off is not
-    counted again.</li>
+    counted again. A refund takes back its envelope’s spending rather than counting
+    as income, so something bought and returned is nothing spent. Units bought
+    through the portfolio are saving, not spending, here, on the Overview and at
+    the month close.</li>
   <li><strong>Category trends</strong> over time, which show patterns such as groceries
     drifting up ₹500 a month for a year.</li>
   <li><strong>Loan interest by financial year</strong>, April to March: the interest
