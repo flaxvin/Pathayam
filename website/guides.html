@@ -111,15 +111,20 @@
             <li><a href="#shared-spending">Paying for shared things</a></li>
             <li><a href="#squaring-up">Squaring up a month</a></li>
             <li><a href="#leaving">When somebody leaves</a></li>
+          <li class="rail-part">Money in other currencies</li>
             <li><a href="#currencies">Money in another currency</a></li>
+            <li><a href="#currency-accounts">An account in another currency</a></li>
+            <li><a href="#currency-moves">Moving money, revaluing and totals</a></li>
           <li class="rail-part">Money coming in</li>
             <li><a href="#import">Import statements and CSVs</a></li>
             <li><a href="#review">The review queue</a></li>
+            <li><a href="#upi-epfo">UPI Lite and money from EPFO</a></li>
             <li><a href="#rules">Rules and automatic filing</a></li>
             <li><a href="#gmail">Bank alerts by email</a></li>
             <li><a href="#gmail-keys">Create your Google OAuth client</a></li>
           <li class="rail-part">Cards and debt</li>
             <li><a href="#cards">Credit cards</a></li>
+            <li><a href="#card-cycle">When the bank moves your billing cycle</a></li>
             <li><a href="#loans">Loans</a></li>
             <li><a href="#family">Lending to family</a></li>
           <li class="rail-part">Making sense of it</li>
@@ -133,12 +138,15 @@
             <li><a href="#connect-ai">Connect Claude, ChatGPT or Gemini</a></li>
           <li class="rail-part">Investments and net worth</li>
             <li><a href="#portfolio">Portfolio</a></li>
+            <li><a href="#cas-nps">NPS and deposits from a CAS</a></li>
             <li><a href="#share-prices">Prices for Indian shares without a key</a></li>
             <li><a href="#valuations">Hand-valued assets</a></li>
             <li><a href="#allocation">Allocation</a></li>
             <li><a href="#networth">Net worth</a></li>
             <li><a href="#fire">Financial independence</a></li>
             <li><a href="#tax">Tax estimate</a></li>
+            <li><a href="#tax-year">Tax year 2026-27</a></li>
+            <li><a href="#sgb-buyback">Gold bonds and buybacks</a></li>
             <li><a href="#ais">Read your AIS into the tax estimate</a></li>
             <li><a href="#tax-free-gains">Use your tax-free gains before 31 March</a></li>
             <li><a href="#insurance">Keep an insurance register</a></li>
@@ -148,6 +156,7 @@
             <li><a href="#activity">Activity and undo</a></li>
             <li><a href="#health">Backups and health</a></li>
             <li><a href="#settings">Settings, members and tokens</a></li>
+            <li><a href="#your-privacy">Your privacy on a hosted plan</a></li>
             <li><a href="#plans">Plans and modules</a></li>
             <li><a href="#groups">Groups and tidying the grid</a></li>
             <li><a href="#troubleshoot">When something looks wrong</a></li>
@@ -650,46 +659,146 @@ balance doesn’t disappear when somebody leaves, and it is never left without
 an owner.</div>
           </article>
 
+          <h2 class="guide-part" id="part-other-currencies">Money in other currencies</h2>
           <article class="guide" id="currencies">
             <h3>Money in another currency</h3>
-<p>A dollar salary account, a euro card from a year abroad, a yen wallet for a
-trip: with the multi-currency module switched on, each of these can sit in your
-budget as it is. The module is off unless your server turns it on
-(<a href="#plans">Plans and modules</a>).</p>
-<h4>A budget has one currency</h4>
-<p>Every budget is in one currency, rupees unless you pick another when you open
-it. Its envelopes, Ready to Assign and reports are all in that currency. You can
-change it in Settings under <strong>Currencies</strong> until the first
-transaction or assignment goes in; after that it stays.</p>
-<h4>An account can be in another</h4>
-<p>When you add an account, pick its currency. Picked the wrong one? Change it
-on the account’s page until the first transaction or opening balance goes in. A dollar account in a rupee
-budget is entered in dollars, exactly as the bank shows it. Each transaction
-keeps three things: the dollars, the rate on its date and the rupees the budget
-counts. The rupees never change afterwards, so last month stays as it was when
-the rate moves. If no rate is stored for that day, type one, or type the rupee
-figure from your bank’s advice and the rate is worked out for you.</p>
-<p>The account’s page shows the bank’s balance in dollars with the budget’s
-figure beside it, and you reconcile against the dollar statement. Imported
-statements are read in the account’s own currency too.</p>
-<h4>When the rate moves</h4>
-<p>Dollars that came in at ₹84 are worth more at ₹85. The account’s page shows
-that difference, and <strong>Revalue</strong> adds it to Ready to Assign (or takes
-it out, if the rate fell) on the day you choose. Until then it stays out of your
-budget. Net worth always counts today’s value, with the difference on a line of
-its own.</p>
+<p>A dollar salary account, a euro card kept from a year abroad, savings in
+Singapore: with the multi-currency module on, each of these sits in your budget
+in its own currency, and the budget still adds up in one. This guide shows how
+the pieces fit together. The next two cover the day-to-day:
+<a href="#currency-accounts">an account in another currency</a>, and
+<a href="#currency-moves">moving money, revaluing and totals</a>.</p>
+<h4>Switching it on</h4>
+<p>The module is off on every plan until the server turns it on with
+<code>FEATURE_MULTI_CURRENCY=true</code> (see <a href="#plans">Plans and
+modules</a>). While it is off, nothing you see changes. Turning it on later is
+safe: everything already recorded is in rupees and stays exactly as it was, and
+the currency controls simply appear beside it.</p>
+<h4>Three rules hold it together</h4>
+<ol class="steps">
+  <li><div><strong>A budget has one currency.</strong> Rupees, unless you pick
+    another when you open it. Its envelopes, Ready to Assign, targets and reports
+    are all in that currency, and an envelope cannot hold another. You can change
+    it in Settings under <strong>Currencies</strong> until the first transaction,
+    opening balance or assignment goes in; after that it stays.</div></li>
+  <li><div><strong>An account can have another.</strong> A dollar account can
+    fund a rupee budget. You enter its transactions in dollars, exactly as the
+    bank shows them.</div></li>
+  <li><div><strong>The budget’s figure never moves.</strong> Each transaction in
+    that account keeps three things: the bank’s figure, the rate on its date, and
+    the figure the budget counts. That last one is fixed when you enter it, so a
+    rate that moves next month never quietly rewrites this one.</div></li>
+</ol>
+<h4>An example</h4>
+<p>Meera is paid $2,000 into her US account on 1 November, when a dollar is
+₹88.40. Her rupee budget receives ₹1,76,800 in Ready to Assign, and she gives it
+jobs like any other income. In December the dollar is at ₹88.90, so the same
+dollars are now worth ₹1,77,800. November’s budget still shows ₹1,76,800, because
+that is what she had to plan with. The ₹1,000 difference waits on the account’s
+page, and joins her budget only when she chooses to <em>Revalue</em> (see
+<a href="#currency-moves">Moving money, revaluing and totals</a>). Net worth, which
+is about today, counts it straight away, on a line of its own.</p>
+<div class="note note--good"><b>Why it works this way.</b> A budget is a plan made
+with the money you had at the time. If every movement in the rate rippled back
+through past months, last month’s envelopes would never quite add up. Freezing the budget’s figure keeps
+the plan steady, and the difference is always shown, never hidden.</div>
+<h4>Which currencies</h4>
+<p>Thirty-seven, from the US dollar and the euro to the yen and the Gulf
+currencies, listed by name in each currency picker. Each is kept in its own
+smallest unit: yen, won and króna are whole numbers, and the Kuwaiti and
+Bahraini dinars and the Omani rial have three decimal places.</p>
+<p>Rates arrive every morning at 04:00 IST from the European Central Bank’s daily
+reference rates, for every currency you hold something in. The ECB does not
+publish the UAE dirham, the Saudi and Qatari riyals, the Kuwaiti and Bahraini
+dinars or the Omani rial. For an account in one of those, type the rate (or the
+budget’s figure from your bank’s advice) on each entry; anywhere a total needs
+a rate the app does not have, the figure is marked as having none rather than
+quietly left out.</p>
+          </article>
+
+          <article class="guide" id="currency-accounts">
+            <h3>An account in another currency</h3>
+<p>Once the module is on, every account has a currency of its own. It starts as
+its budget’s, so nothing changes for the accounts you already have.</p>
+<ol class="steps">
+  <li><div><strong>Add the account and pick its currency.</strong> The picker
+    is on the account form. Picked the wrong one? The account’s page lets you
+    change it while the account is still empty: no opening balance, and nothing
+    recorded in it yet. After that it is fixed, and the page says why.</div></li>
+  <li><div><strong>Give it an opening balance in its own currency.</strong> The
+    opening balance keeps its rate too, so the budget’s starting figure is fixed
+    in the same way as any transaction’s.</div></li>
+  <li><div><strong>Record transactions as the bank shows them.</strong> On
+    <em>Add</em>, the amount is in the account’s currency. The rate for the date
+    fills in by itself. You can type your own rate instead, or type the budget’s
+    figure from your bank’s advice and the rate is worked out from the
+    two.</div></li>
+</ol>
+<p>When no rate is stored for that date or any day before it, the form asks for
+one rather than guessing. Usually that means a currency the ECB does not
+publish, or a date before the first rate was fetched.</p>
+<h4>Splits and edits</h4>
+<p>A split is converted line by line, and the lines always add up to the
+budget’s figure exactly: any paisa of rounding sits on the largest line. Editing
+the amount later converts the new figure at the rate already on the transaction.
+Changing the rate itself is a separate, deliberate edit, so it never happens by
+accident.</p>
+<h4>The account’s page</h4>
+<p>The register shows the bank’s balance, in the account’s currency, with the
+budget’s figure beside it. Each row shows the bank’s figure, and the budget’s
+where it differs. Reconcile against the bank’s statement in the account’s own
+currency, so the number you type is the one the bank prints.</p>
+<h4>Statements and schedules</h4>
+<p>An imported statement is read in the account’s currency, whole yen and three
+places for a dinar included, matched against the bank figures already entered,
+and converted once, when you approve each row in Review. A schedule on a foreign
+account posts at the rate on the day it posts. The AI connection, the analysis
+file and the CSV download all say which currency each figure is in.</p>
+<div class="note"><b>A card can be in another currency too.</b> It is budgeted
+like any card: each charge’s budget figure moves into the card’s payment
+envelope, and paying it from a rupee account is a transfer with both
+amounts.</div>
+          </article>
+
+          <article class="guide" id="currency-moves">
+            <h3>Moving money, revaluing and totals</h3>
+<h4>Transfers between currencies</h4>
+<p>Move dollars to your rupee account and the transfer asks for both amounts:
+what left and what arrived. The rate those two imply is shown with it, so the
+bank’s spread is plain to see. $1,000 out and ₹88,150 in is ₹88.15 to the dollar,
+on a day the reference rate was ₹88.40. A card payment from an account in
+another currency works the same way.</p>
+<p>A transfer between currencies is not edited afterwards. If one figure is
+wrong, delete it and record it again, so both sides always agree. A statement only
+ever carries one of the two figures, so when an import brings in one side of
+such a transfer, Review will not approve it alone: record it with
+<em>Transfer</em>, giving both amounts, and reject the imported row.</p>
+<h4>When the rate moves: Revalue</h4>
+<p>The account’s page shows what its balance was booked at and what it is worth
+at today’s rate. <strong>Revalue</strong> brings the difference into Ready to
+Assign on the day you choose, or takes it out if the rate fell. It is recorded as
+one dated line that moves nothing at the bank, so the bank balance and the
+statement still agree. How often you revalue is up to you: monthly, when you move
+the money home, or never.</p>
+<h4>Moving or closing the account</h4>
+<p>An account moves only between budgets in the same currency. It closes at nil
+in both currencies; if the bank balance is nil but the budget’s figure is not,
+revalue first and the two meet.</p>
 <h4>Totals across budgets</h4>
-<p>A budget’s own screens stay in its currency. Anything that adds budgets
+<p>Each budget’s own screens stay in its currency. Anything that adds budgets
 together (net worth, the net-worth figure on the Overview, Allocation, and an
-AI’s spending and cashflow totals) is in rupees at today’s rate, and says which
-rate and from which day. A rate more than five days old is marked stale; with
-no rate at all the figure is counted at 1 and marked, so it is never quietly
-left out.</p>
-<h4>Moving money across</h4>
-<p>A transfer from the dollar account to a rupee account asks for both amounts:
-what left and what arrived. The rate they imply is shown with it, so the bank’s
-spread is plain to see. Commitments, filing a purchase into another budget and
-paying its card work only between budgets in the same currency.</p>
+AI’s spending and cashflow totals) is in rupees at today’s rate, and names the
+rate and its date. A rate more than five days old is marked stale. Net worth
+also shows the gap between what foreign balances were booked at and what they
+are worth today, on a line of its own, marked not yet realised.</p>
+<p>A few things work only between budgets in the same currency: a commitment
+envelope, filing a purchase into another budget, and paying another budget’s
+card. They depend on one figure meaning the same thing on both sides.</p>
+<div class="note"><b>Rates every morning.</b> At 04:00 IST the app fetches rates
+for every currency in use, one at a time with retries. If the server was off at
+four, it catches up a minute after it starts. A rate that could not be fetched
+keeps its last value, with its date. A household with nothing foreign makes no
+request at all.</div>
           </article>
 
           <h2 class="guide-part" id="part-money-coming-in">Money coming in</h2>
@@ -792,6 +901,37 @@ there is nothing to categorise.</div>
                 <figcaption>The review queue, with the raw imported text kept.</figcaption>
               </figure>
             </div>
+          </article>
+          <article class="guide" id="upi-epfo">
+            <h3>UPI Lite and money from EPFO</h3>
+<p>Two kinds of bank row look like spending or income and are neither. Review
+recognises both and proposes what they really are. Neither is ever approved on
+its own: you look, then accept or change it.</p>
+<h4>A UPI Lite top-up is a transfer</h4>
+<p>Loading UPI Lite moves money from your bank into a small balance in your UPI
+app. The bank statement only ever shows the top-up, so filing it to an envelope
+would count it as spent before you had spent it.</p>
+<ol class="steps">
+  <li><div><strong>Add a wallet account for it</strong>, with <em>Lite</em> in
+    its name or nickname, such as <em>UPI Lite</em>. If Review finds a top-up and
+    you have no such wallet, it says what the row is and suggests adding
+    one.</div></li>
+  <li><div><strong>Approve the top-up as a transfer.</strong> Each imported row
+    whose narration says UPI Lite is offered as a transfer from the bank to that
+    wallet.</div></li>
+  <li><div><strong>Record what you spend from Lite</strong> on the wallet, if you
+    want that detail. Those payments never reach the bank statement, so this is
+    the only place they appear.</div></li>
+</ol>
+<p>With two Lite wallets open, Review still says what the row is, but leaves it
+to you to say which wallet it went to.</p>
+<h4>Money from EPFO is a withdrawal, not income</h4>
+<p>A bank credit that says EPFO, EPF withdrawal or EPF settlement is your own
+provident fund coming out, so counting it as income would inflate the month. When
+you have exactly one EPF account, Review proposes the row as a transfer out of
+it, marked <em>from EPFO: proposed as money out of your EPF, not income</em>.
+With no EPF account, or more than one, the row waits in Review as any other
+import does.</p>
           </article>
           <article class="guide" id="rules">
             <h3>Rules and automatic filing</h3>
@@ -1007,6 +1147,45 @@ own, and every transaction still records which card it was and whose.</p>
                 <figcaption>Cards, in the order they fall due.</figcaption>
               </figure>
             </div>
+          </article>
+          <article class="guide" id="card-cycle">
+            <h3>When the bank moves your billing cycle</h3>
+<p>RBI’s card rules let every cardholder ask for a different billing cycle at
+least once. When your bank has moved it, tell the app from the date it applies,
+so last month’s charges keep the cycle they actually billed in.</p>
+<ol class="steps">
+  <li><div><strong>Open the card’s account page</strong> and expand
+    <em>Billing cycle</em>, which shows the current statement and due day.</div></li>
+  <li><div><strong>Give the new statement day</strong>, and the new due day if
+    that moved too. Leave the due day as <em>Not set</em> to keep the one you
+    have.</div></li>
+  <li><div><strong>Say when it applies.</strong> The first statement on the new
+    day is the first one dated on or after this date. Press <em>Change billing
+    cycle</em>.</div></li>
+</ol>
+<p>Charges before the date keep their old cycle, and the cashflow projection pays
+each one by the statement that actually takes it in. The month of the change may
+hold one short cycle or one long one, just as it does at the bank. Each change is
+listed on the card (<em>From 01-12-2026: the 5th, was the 18th</em>), and the
+latest can be undone.</p>
+<div class="note"><b>Moved by the bank, or entered wrong?</b> Use <em>Billing
+cycle</em> when the bank changed it. If the statement day was simply typed
+wrong when you added the card, correct it with <em>Edit</em> instead, which
+re-reads every past cycle with the right day.</div>
+<h4>The interest-free period</h4>
+<p>While any part of a previous bill is unpaid after its due date, a card has no
+interest-free period, so new purchases can attract interest from the day you
+make them. When a card’s last recorded statement is still not paid in full after
+its due date, Cards and the digest say so, with what is left. Before the due
+date, they say so when the payment envelope holds less than what is left on the
+statement, so there is still time to top it up. A statement paid in full, on
+time or late, says nothing. It is a fact about your card, not advice.</p>
+<h4>UPI on a credit line</h4>
+<p>A UPI payment made from a RuPay credit card, or from a bank’s pre-approved
+credit line on UPI, belongs on that credit account, not on your bank account.
+Add the credit line as a credit card account if it is not one already. Imports
+read the UPI payee and reference wherever the row lands, and the spend is
+budgeted like any card spend, with a payment envelope behind it.</p>
           </article>
           <article class="guide" id="loans">
             <h3>Loans</h3>
@@ -1507,7 +1686,8 @@ true return figure possible.</p>
 <h4>Getting holdings in</h4>
 <p>The monthly consolidated statement is the primary route: it already covers every
 fund folio and demat holding, and rows reconcile against lots you already have rather
-than duplicating them. Prices for funds, currencies, and Indian shares and ETFs that
+than duplicating them. It can bring in your NPS and bank deposits too (see
+<a href="#cas-nps">Bring in your NPS and bank deposits from a CAS</a>). Prices for funds, currencies, and Indian shares and ETFs that
 carry an ISIN or NSE symbol refresh automatically, with no key to set up (see
 <a href="#share-prices">Prices for Indian shares without a key</a>).</p>
 <h4>Digital gold from SafeGold</h4>
@@ -1521,6 +1701,13 @@ nothing, and the whole import undoes as one action. Its password is the first fo
 letters of your name in capitals and your mobile’s last four, so with your statement
 identity saved it opens by itself. A statement for gold held through a partner bank
 says it has nothing to import.</p>
+<div class="note"><b>Digital gold is not regulated by SEBI.</b> SEBI said on
+08-11-2025 that digital gold sits outside the securities market’s investor
+protections, and that gold ETFs and Electronic Gold Receipts are the regulated
+ways to hold gold. Pathayam tracks SafeGold exactly as before, and says so on the
+import and the holding. To track a gold ETF, add it as an ETF with its ISIN; it is
+priced each evening from the exchanges’ files, and you set its class to gold. An
+Electronic Gold Receipt is added as a commodity and priced by hand.</div>
             <div class="shots">
               <figure class="shot">
                 <div class="frame"><picture>
@@ -1530,6 +1717,46 @@ says it has nothing to import.</p>
                 <figcaption>Holdings as units, with XIRR.</figcaption>
               </figure>
             </div>
+          </article>
+          <article class="guide" id="cas-nps">
+            <h3>Bring in your NPS and bank deposits from a CAS</h3>
+<p>The consolidated account statement from CDSL or NSDL can carry more than your
+funds and shares. If you have asked your CRA to include it, it carries your NPS
+too, and from about January 2027 it is due to carry your bank deposits. Both are
+read on <strong>Import a CAS</strong>, shown on the review screen, and recorded
+only when you tick them.</p>
+<h4>Your NPS</h4>
+<p>Each PRAN becomes one retirement balance, holding every scheme in it, in Tier
+I and Tier II, with its units, NAV and value on the statement’s date. Net worth
+reads it like any other retirement balance. The next statement updates the same
+account, matched by the last four digits of the PRAN, which are all the app
+keeps.</p>
+<ul>
+  <li><strong>Already typed it in?</strong> If you keep an NPS balance by hand,
+    the review picks it, and the statement fills it in rather than counting it
+    twice. You can pick a different one.</li>
+  <li><strong>Whose NPS is it?</strong> The review asks, because the exit rules
+    differ: most people can take up to 80% as a lump sum at sixty, a government
+    employee 60%. <a href="#fire">Financial independence</a> uses the
+    answer.</li>
+  <li><strong>A snapshot, not lots.</strong> The statement gives units and NAV,
+    not what each unit cost, so there is no gain, XIRR or tax figure for NPS
+    schemes.</li>
+</ul>
+<h4>Your bank deposits</h4>
+<p>Each deposit in the statement is matched by bank and last four digits against
+every account you already have, so nothing is counted twice in net worth. A
+fixed or recurring deposit you track by hand is revalued at the statement’s
+balance. One you do not track yet is added as a tracking account. A savings or
+current account you have not added is only listed: add it under
+<strong>Accounts</strong> with its last four digits, and the next statement will
+recognise it.</p>
+<div class="note"><b>Nothing is guessed.</b> The deposit section has not been
+published yet, so the reader is built to be careful. Any line it cannot read
+with confidence is listed under <em>Not read</em> with the reason, and long
+numbers in those lines are cut to their last four digits. A statement with only
+NPS and deposits, and no funds, no longer needs an investment account to
+import.</div>
           </article>
           <article class="guide" id="share-prices">
             <h3>Prices for Indian shares without a key</h3>
@@ -1709,6 +1936,15 @@ shown, so the estimate errs on the cautious side.</div>
 stopping and the date the provident fund can be withdrawn, and whether the drawable corpus alone
 covers them. A plan that counts EPF towards the target can still fall short here,
 because that money becomes available too late.</p>
+<h4>How your NPS is counted</h4>
+<p>NPS follows PFRDA’s exit rules of December 2025, so it is not all counted
+alike. Tier II can be withdrawn at any time, so it counts as money you have now.
+Of Tier I, only what can come out as a lump sum counts towards the target: up to
+80% for most people and 60% for a government employee, or all of it when the
+corpus is ₹8 lakh or less. The rest must buy a pension, and is listed under
+<em>Not counted</em> with the reason. The split is worked on today’s Tier I
+balance, using the tiers from your latest <a href="#cas-nps">CAS</a>. An NPS
+balance you keep by hand is treated as a non-government NPS.</p>
 <div class="note"><b>The default withdrawal rate is 3.5%, not 4%.</b> The familiar
 figure comes from US data over a 30-year retirement. Indian inflation has run
 higher and retiring early asks the money to last longer, so the more cautious figure
@@ -1822,6 +2058,89 @@ equity exemption you have left, and what could be sold to use it. See
                 <figcaption>Both regimes side by side, with the working.</figcaption>
               </figure>
             </div>
+          </article>
+          <article class="guide" id="tax-year">
+            <h3>Tax year 2026-27 and the new section numbers</h3>
+<p>The Income-tax Act, 2025 applies from 1 April 2026, and it renames and
+renumbers what you know. The Tax page follows it, while keeping the names you
+are used to beside the new ones.</p>
+<h4>The year’s name</h4>
+<p>The year that began on 01-04-2026 is called <strong>Tax year 2026-27</strong>,
+as the new Act names it, on the Tax page, in the gains report and in what an AI
+connection is told. The year before keeps <em>FY 2025-26 (AY 2026-27)</em>,
+because that return is still filed under the 1961 Act.</p>
+<h4>Old numbers, with the new beside them</h4>
+<p>From tax year 2026-27, each section shows its old number with the new one
+next to it, so “80C (s123)” is still easy to find. The forms are named the same
+way: <em>Form 130 (was Form 16)</em> and <em>Form 168 (was 26AS)</em>.</p>
+<div class="table-scroll">
+<table>
+  <thead><tr><th>What it is</th><th>1961 Act</th><th>2025 Act</th></tr></thead>
+  <tbody>
+  <tr><td>Investments such as PPF, ELSS and life cover</td><td>80C</td><td>s123</td></tr>
+  <tr><td>Health insurance</td><td>80D</td><td>s126</td></tr>
+  <tr><td>Your employer’s NPS contribution</td><td>80CCD(2)</td><td>s124(1)</td></tr>
+  <tr><td>Your own extra NPS contribution</td><td>80CCD(1B)</td><td>s124(3)</td></tr>
+  <tr><td>Savings interest (80TTB from 60)</td><td>80TTA, 80TTB</td><td>s153</td></tr>
+  <tr><td>Home-loan interest</td><td>24(b)</td><td>s22</td></tr>
+  <tr><td>Standard deduction</td><td>16(ia)</td><td>s19</td></tr>
+  <tr><td>Rebate</td><td>87A</td><td>s156</td></tr>
+  <tr><td>The new regime</td><td>115BAC</td><td>s202</td></tr>
+  <tr><td>Equity gains: short, other long, long</td><td>111A, 112, 112A</td><td>s196, s197, s198</td></tr>
+  </tbody>
+</table>
+</div>
+<p>Every new number was checked on the department’s own pages. The few that could
+not be (80E, 80G and the HRA exemption) show the old number alone until they
+are. The slabs, rebate and standard deduction for tax year 2026-27 are the same
+as for FY 2025-26.</p>
+<h4>A hint about the return form</h4>
+<p>For FY 2025-26 only, when your gains are long-term gains on listed equity
+within ₹1,25,000 and nothing else, and your total income is within ₹50 lakh, the
+page adds one line: ITR-1 (Sahaj) may be the form, as the rules now allow. Its
+other conditions (being resident, at most two houses, no unlisted shares, not a
+company director) are named for you to check, not checked by the app. No form is
+suggested for tax year 2026-27 yet.</p>
+<h4>For 60 and over</h4>
+<p>Save your date of birth in Settings and the old regime uses the right table
+for your age, and the advance-tax instalments give way to a single line when you
+pay none. See <a href="#tax">Tax estimate</a>.</p>
+          </article>
+          <article class="guide" id="sgb-buyback">
+            <h3>Gold bonds and buybacks at tax time</h3>
+<p>Budget 2026 changed how two familiar things are taxed, and in both cases the
+answer depends on something only you know. Mark it once and the Tax page does
+the rest.</p>
+<h4>Sovereign Gold Bonds</h4>
+<p>On a gold or bond holding’s page, answer <em>Is this a Sovereign Gold
+Bond?</em>: <em>Yes, bought at issue from the RBI</em> or <em>Yes, bought on the
+exchange</em>. The mark sits on your holding rather than on the bond series,
+because one series can be bought both ways.</p>
+<ul>
+  <li><strong>Bought at issue and held to maturity</strong>, eight years on: the
+    gain on redemption is tax-free, and the gains card shows it as
+    exempt.</li>
+  <li><strong>Bought on the exchange, or redeemed early</strong>: from
+    01-04-2026 it is taxed like other listed securities, 12.5% after twelve
+    months and your slab rate before.</li>
+  <li><strong>Redeemed at maturity before 01-04-2026</strong>: exempt, however
+    it was bought.</li>
+</ul>
+<p>A gold bond left unmarked is taxed as before, and never treated as exempt, so
+the estimate errs on the side of tax due. The mark undoes from Activity.</p>
+<h4>Buybacks</h4>
+<p>When a company buys back your shares, tick <em>The company bought these shares
+back (a buyback)</em> on the sale form. The Tax page then treats it by the sale’s
+date:</p>
+<ul>
+  <li><strong>From 01-04-2026</strong>: a capital gain, exactly like a
+    sale.</li>
+  <li><strong>From 01-10-2024 to 31-03-2026</strong>: the whole amount is a
+    dividend, taxed at your slab rate, and the shares’ cost counts as a capital
+    loss.</li>
+  <li><strong>Before 01-10-2024</strong>: exempt in your hands.</li>
+</ul>
+<p>The extra tax a promoter pays on a buyback is not worked out.</p>
           </article>
           <article class="guide" id="ais">
             <h3>Read your AIS into the tax estimate</h3>
@@ -2008,6 +2327,17 @@ figure.</p>
 <p>A PPF or EPF also reads its register: every transaction from the start date is a
 contribution, and interest is credited each 31 March as the scheme does it. Interest
 that is paid out leaves a deposit worth its principal.</p>
+<h4>Follow the government’s rate</h4>
+<p>A PPF’s rate is reset every quarter and an EPF’s every financial year. Leave
+the rate empty on a PPF or EPF and each month earns the rate in force that
+month, from a dated table of the published small-savings and EPF rates. A new
+rate next quarter leaves the past alone. Months the table does not cover yet
+use the last known rate, and the account page names them as assumed, including
+the EPF year still running, since EPFO declares a year’s rate only after it
+ends. A rate you type in stays the deposit’s own for its whole life, exactly as
+before, and the rate field lists this quarter’s published post-office rates to
+make the right one easy to find. A post-office FD, RD, NSC, KVP, SCSS or MIS keeps
+the rate it was opened at, so give it that rate.</p>
 <h4>When you know better</h4>
 <p>A passbook or an interest certificate takes priority over the calculation. Revalue the account,
 or fill it in on the valuations screen, and a figure dated on or after the
@@ -2143,6 +2473,44 @@ it is active. Writes require an explicit toggle within the session.</p>
                 <figcaption>Settings: members, identity, connections and tokens.</figcaption>
               </figure>
             </div>
+          </article>
+          <article class="guide" id="your-privacy">
+            <h3>Your privacy on a hosted plan</h3>
+<p>On a plan hosted by Flaxvin Technologies, you are in charge of what you have
+agreed to, as India’s DPDP Rules, 2025 expect. If you run Pathayam on your own
+server, none of this is added unless you turn it on.</p>
+<h4>The notice comes first</h4>
+<p>Before anything else, each member reads a plain privacy notice and accepts
+it: what this instance holds for the modules your plan includes, why, who else
+handles it, how long it is kept, your rights, and who to write to with a
+complaint. When the notice changes, everyone is asked again. Gmail and AI apps
+ask for their own consent when you connect them, separately from Google’s or the
+AI app’s own screens.</p>
+<h4>Taking it back</h4>
+<p><strong>Settings → Your privacy</strong> lists everything you have agreed to,
+each with its own button to withdraw. Withdrawing is as easy as agreeing
+was.</p>
+<h4>Erasing your data</h4>
+<ol class="steps">
+  <li><div><strong>Choose what to erase.</strong> Under <em>Erase my data</em>,
+    ask for yourself alone, or for the whole household.</div></li>
+  <li><div><strong>You have 48 hours to change your mind.</strong> You can cancel
+    your own request; any member can cancel one for the household.</div></li>
+  <li><div><strong>Then it runs.</strong> Your sign-ins, connections, tax figures,
+    statement details and forwarding address go, and your name becomes
+    <em>Former member</em>. The household’s ledger stays whole, so everyone
+    else’s figures and undo history still add up.</div></li>
+</ol>
+<p>If you leave a balance with the household, it is settled the way you choose
+when you ask, as it is when a member leaves (see
+<a href="#leaving">When somebody leaves</a>). Erasing the household empties it
+entirely, and nobody can sign in afterwards.</p>
+<div class="note"><b>Backups age out on their own.</b> What was erased stays in
+earlier backups until they expire, and the page says so. If a backup is ever
+restored, every completed erasure is run again, so nobody comes back.</div>
+<h4>The security log</h4>
+<p>Sign-ins, consents, exports, erasures and AI connections are kept in a
+security log for a year, then pruned. It does not record what anyone reads.</p>
           </article>
           <article class="guide" id="plans">
             <h3>Plans and modules</h3>
