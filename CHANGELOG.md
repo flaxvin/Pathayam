@@ -7,6 +7,19 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Totals across budgets in one currency.** With multi-currency on, the
+  Overview shows a budget's own figures in its currency and net worth in rupees,
+  with the rate and its date. Net worth, Allocation and the AI connector's
+  spending and cashflow totals add budgets in different currencies up at
+  today's rate and name the rates, marking a stale one and counting a missing
+  one at 1, as net worth always has. Spending insights are written in each
+  envelope's own currency.
+
+- **An account's currency can be changed while it is empty.** With
+  multi-currency on, the account's page offers it until the first transaction,
+  opening balance, schedule, statement or imported row goes in, and says why
+  once it can't. The server refuses it too, and the change can be undone.
+
 - **No advance-tax instalments for seniors.** When the date of birth in
   Settings makes you 60 or over in the year, the Tax page no longer lists four
   instalments and what you are "short" of each. It says, in one sentence, that
