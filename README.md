@@ -27,7 +27,18 @@ v1.0.0 · 0 runtime dependencies · 85 migrations · 267 routes
   under one of two models.
 - **Credit cards.** Spending on a card moves cash into that card's payment
   envelope. The interface reports how much of a card balance no envelope is
-  funding, and what clears it.
+  funding, and what clears it. A billing cycle the bank moves is recorded from
+  the date it applies, and Cards says when an unpaid bill means new purchases
+  may attract interest from the day they are made.
+- **Accounts and budgets in other currencies.** With `FEATURE_MULTI_CURRENCY`
+  on, each budget has a currency and an account can be in another: a dollar
+  salary account in a rupee budget, say. Each transaction keeps the bank's
+  figure, the rate on its date and the budget's figure, and the budget's figure
+  never moves afterwards. Revalue brings an exchange gain into Ready to Assign
+  when you choose; net worth shows it at once, on a line of its own. Transfers
+  between currencies take both amounts. Rates come from the European Central
+  Bank's daily reference rates at 04:00 IST. Thirty-seven currencies, each in
+  its own minor unit.
 - **Ask an AI about your money.** A built-in MCP server at `/mcp` lets Claude
   (claude.ai, the Claude apps, Claude Code, Claude Desktop), ChatGPT, Gemini
   CLI and other MCP clients answer questions from your household's own
@@ -45,14 +56,18 @@ v1.0.0 · 0 runtime dependencies · 85 migrations · 267 routes
   app. UPI narration
   parsing. Reducing-balance and flat loans, rate changes, prepayment
   comparison, EMI conversion (with the 18% GST on each instalment's interest charged as its own card
-  line, and the processing fee counted in the plan's cost). CAS portfolio import. Realised gains by financial year. Mutual funds,
+  line, and the processing fee counted in the plan's cost). CAS import of
+  funds, shares and NPS (one balance per PRAN, both tiers), ready for the bank
+  deposits the CAS is due to carry from January 2027. UPI Lite top-ups and
+  money from EPFO are proposed as the transfers they are. Realised gains by financial year. Mutual funds,
   and Indian shares and ETFs from NSE's and BSE's end-of-day files, priced
   without any API key and refreshed again every night at midnight IST.
 - **Deposits that value themselves.** An FD, RD, PPF or EPF account given its
   terms (principal or instalment, rate, compounding, start and maturity) is
   valued from them through to maturity, and the maturity shows on the account,
   the cashflow calendar and the overview. A newer value entered by hand still
-  takes precedence.
+  takes precedence. Leave the rate empty on a PPF or EPF and it follows the
+  government's published rate, quarter by quarter, without re-pricing the past.
 - **Coming from another app.** YNAB and Actual Budget CSV exports are
   recognised on the import screen and land in Review with their transfers and
   splits intact.
@@ -78,7 +93,10 @@ v1.0.0 · 0 runtime dependencies · 85 migrations · 267 routes
   With an AIS, the standard deduction is given on its salary alone, and the old
   regime takes 80TTA or 80TTB on its interest. FY
   2024-25 gains are split at 23-07-2024, and listed bonds held over a year
-  are taxed at 12.5%. Slabs are data keyed by financial year, so a year the
+  are taxed at 12.5%. From 01-04-2026 the year is "Tax year 2026-27", as the
+  Income-tax Act, 2025 names it, with each new section number beside the old
+  ("80C (s123)"). Sovereign Gold Bonds and buybacks follow Budget 2026's rules,
+  and the old regime uses the slabs for the member's age. Slabs are data keyed by financial year, so a year the
   app does not have rates for is refused rather than computed with last year's.
   For the year in progress it shows how much of the ₹1,25,000 s112A exemption
   on long-term listed equity is still unused, and how many units of each
@@ -86,7 +104,9 @@ v1.0.0 · 0 runtime dependencies · 85 migrations · 267 routes
 - **Financial independence.** A target based on what the household actually
   spent, measured against the assets that could fund it (your home belongs on
   the net worth statement, not here). It assumes no further earnings, and
-  reports the years a locked provident fund leaves uncovered.
+  reports the years a locked provident fund leaves uncovered. NPS follows
+  PFRDA's exit rules: Tier II counts now, and of Tier I only the share that can
+  come out as a lump sum.
 - **Insurance and paper.** A policy register with premiums due, renewals and
   the 80C / 80D they suggest for the tax estimate. The tax estimate, reports,
   month close, net worth and a loan's schedule print as documents.
@@ -167,14 +187,19 @@ runs that way; self-hosted and the Household and Power plans have it on.
 
 One variable sets what an instance offers. `PLAN=solo`, `household` or
 `power` applies the hosted tier's limits, and leaving it unset is
-self-hosted, with everything on. Each module can also be switched on its own
+self-hosted, with everything on except multi-currency, which waits for
+`FEATURE_MULTI_CURRENCY=true` on every plan. Each module can also be switched on its own
 with `FEATURE_*` (loans, family lending, investments and net worth, deposits,
 insurance, goals, tax, reports, schedules, rules, receipts, the three import
 paths, Gmail with the deployment's Google client, Gmail with your own Google
-keys, API tokens, AI connections and multi-currency). `MAX_MEMBERS`
+keys, API tokens, AI connections, the forwarding address and multi-currency). `MAX_MEMBERS`
 and `BACKUP_RETENTION_DAYS` set the limits. A module that is off disappears
 from every page and keeps its data. The full table, with each plan's values,
 is in [docs/operations.md](docs/operations.md#plans-and-modules).
+A hosted plan also sets `HOSTED`, which adds what the DPDP Rules, 2025 ask
+for: a privacy notice each member accepts first, consents withdrawn from
+Settings → Your privacy, and erasure on request with 48 hours to cancel
+([docs/privacy.md](docs/privacy.md#hosted-instances)).
 
 | | Self-host | Solo | Household | Power |
 |---|---|---|---|---|
@@ -206,10 +231,10 @@ in [docs/operations.md](docs/operations.md#on-flyio).
 | [docs/architecture.md](docs/architecture.md) | Process model, modules, request lifecycle, storage. |
 | [docs/data-model.md](docs/data-model.md) | Every table and its columns. |
 | [docs/budgeting.md](docs/budgeting.md) | Engine definitions, formulas, overspend models, targets. |
-| [docs/accounts.md](docs/accounts.md) | Account kinds, transactions, transfers, splits, reconciliation. |
+| [docs/accounts.md](docs/accounts.md) | Account kinds, transactions, transfers, splits, reconciliation, accounts in another currency, card billing cycles, UPI Lite. |
 | [docs/money-in.md](docs/money-in.md) | CSV, YNAB and Actual Budget, PDF statements, Gmail, duplicates, rules. |
-| [docs/loans-and-assets.md](docs/loans-and-assets.md) | Loans, lending, deposits, insurance, portfolio, net worth, tax, financial independence. |
-| [docs/privacy.md](docs/privacy.md) | Visibility model and enforcement. |
+| [docs/loans-and-assets.md](docs/loans-and-assets.md) | Loans, lending, deposits (and the government PPF and EPF rates), insurance, portfolio, the CAS (NPS and deposits), net worth, tax, financial independence. |
+| [docs/privacy.md](docs/privacy.md) | Visibility model and enforcement, and the DPDP controls on hosted instances. |
 | [docs/security.md](docs/security.md) | Authentication, authorisation, headers, input handling. |
 | [docs/screens.md](docs/screens.md) | Every route, and what prints. |
 | [docs/operations.md](docs/operations.md) | Deployment, configuration, backup, restore. |
