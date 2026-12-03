@@ -3709,177 +3709,186 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /*
+   * FX2 · An account in a budget kept in another currency reads in that
+   * currency on its own page, as the budget does. A foreign account's own
+   * figures are written in its currency inside the page.
+   */
   router.get("/accounts/:id", (ctx) => {
-    auth(ctx);
-    const account = requireVisibleAccount(ctx, ctx.params.id!);
+    const shown = config.features.multiCurrency ? getAccount(db, ctx.params.id!) : null;
+    const display = shown && shown.kind !== "tracking" ? ledgerCurrency(db, shown) : "INR";
+    return withDisplayCurrency(display, () => {
+      auth(ctx);
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
 
-    // FX · A foreign account's register reads in its own currency.
-    const fx = fxPosition(db, account);
-    const native = fx ? nativeBalances(db).get(account.id) ?? null : null;
-    const balances = native ?? accountBalances(db).get(account.id)!;
-    const cardFilter = ctx.query.get("card");
+      // FX · A foreign account's register reads in its own currency.
+      const fx = fxPosition(db, account);
+      const native = fx ? nativeBalances(db).get(account.id) ?? null : null;
+      const balances = native ?? accountBalances(db).get(account.id)!;
+      const cardFilter = ctx.query.get("card");
 
-    /*
-     * 15 · Rows filed to an envelope the reader cannot see are left out, the
-     * same transactions memberScope hides from the transaction page, the
-     * activity log and the export. They are still read, so every running
-     * balance shown is the account's real balance after that row: the account
-     * is visible and so is its balance; the envelope, payee and memo are not.
-     */
-    const registerHidden = hiddenTransactionSql("t", viewer(ctx));
-    const raws = queryAll<{
-      id: string; date: string; amount: number; cleared: number; memo: string | null;
-      payee: string | null; category: string | null; transfer_pair_id: string | null;
-      card_label: string | null; owner_name: string | null; hidden: number; is_split: number;
-      pair_kind: string | null; ledger_amount: number; fx_rate: number | null;
-    }>(
-      db,
-      `SELECT t.id, t.date, ${fx ? "COALESCE(t.native_amount, t.amount)" : "t.amount"} AS amount,
-              t.amount AS ledger_amount, ${fx ? "t.fx_rate" : "NULL"} AS fx_rate,
-              t.cleared, t.memo, t.transfer_pair_id, t.is_split,
-              p.name AS payee, c.name AS category, cd.label AS card_label, m.name AS owner_name,
-              (SELECT pa.kind FROM transactions pt JOIN accounts pa ON pa.id = pt.account_id
-                WHERE t.transfer_pair_id IS NOT NULL AND pt.transfer_pair_id = t.transfer_pair_id
-                  AND pt.id <> t.id LIMIT 1) AS pair_kind,
-              ${registerHidden.sql} AS hidden
-         FROM transactions t
-         LEFT JOIN payees p   ON p.id = t.payee_id
-         LEFT JOIN categories c ON c.id = t.category_id
-         LEFT JOIN cards cd   ON cd.id = t.card_id
-         LEFT JOIN members m  ON m.id = t.owner_member_id
-        WHERE t.account_id = ? AND t.deleted_at IS NULL
-          ${cardFilter ? "AND t.card_id = ?" : ""}
-        ORDER BY t.date DESC, t.created_at DESC
-        LIMIT 300`,
-      ...registerHidden.params,
-      ...(cardFilter ? [account.id, cardFilter] : [account.id]),
-    );
+      /*
+       * 15 · Rows filed to an envelope the reader cannot see are left out, the
+       * same transactions memberScope hides from the transaction page, the
+       * activity log and the export. They are still read, so every running
+       * balance shown is the account's real balance after that row: the account
+       * is visible and so is its balance; the envelope, payee and memo are not.
+       */
+      const registerHidden = hiddenTransactionSql("t", viewer(ctx));
+      const raws = queryAll<{
+        id: string; date: string; amount: number; cleared: number; memo: string | null;
+        payee: string | null; category: string | null; transfer_pair_id: string | null;
+        card_label: string | null; owner_name: string | null; hidden: number; is_split: number;
+        pair_kind: string | null; ledger_amount: number; fx_rate: number | null;
+      }>(
+        db,
+        `SELECT t.id, t.date, ${fx ? "COALESCE(t.native_amount, t.amount)" : "t.amount"} AS amount,
+                t.amount AS ledger_amount, ${fx ? "t.fx_rate" : "NULL"} AS fx_rate,
+                t.cleared, t.memo, t.transfer_pair_id, t.is_split,
+                p.name AS payee, c.name AS category, cd.label AS card_label, m.name AS owner_name,
+                (SELECT pa.kind FROM transactions pt JOIN accounts pa ON pa.id = pt.account_id
+                  WHERE t.transfer_pair_id IS NOT NULL AND pt.transfer_pair_id = t.transfer_pair_id
+                    AND pt.id <> t.id LIMIT 1) AS pair_kind,
+                ${registerHidden.sql} AS hidden
+           FROM transactions t
+           LEFT JOIN payees p   ON p.id = t.payee_id
+           LEFT JOIN categories c ON c.id = t.category_id
+           LEFT JOIN cards cd   ON cd.id = t.card_id
+           LEFT JOIN members m  ON m.id = t.owner_member_id
+          WHERE t.account_id = ? AND t.deleted_at IS NULL
+            ${cardFilter ? "AND t.card_id = ?" : ""}
+          ORDER BY t.date DESC, t.created_at DESC
+          LIMIT 300`,
+        ...registerHidden.params,
+        ...(cardFilter ? [account.id, cardFilter] : [account.id]),
+      );
 
-    // Running balance is computed from the oldest row forward, then reversed
-    // back into newest-first display order.
-    let running = balances.working;
-    const rows: RegisterRow[] = raws.map((r) => {
-      const row: RegisterRow = {
-        id: r.id,
-        date: r.date,
-        payee: r.payee,
-        category: r.category,
-        memo: r.memo,
-        tags: tagsFor(db, r.id),
-        amount: r.amount,
-        cleared: r.cleared === 1,
-        isTransfer: r.transfer_pair_id !== null,
-        /*
-         * UI-10 · Money going into a card from another account, seen from
-         * either side, is a card payment; any other transfer is a transfer.
-         */
-        transferLabel: r.transfer_pair_id === null ? null
-          : (account.kind === "credit" && r.amount > 0) || (r.pair_kind === "credit" && r.amount < 0)
-            ? "Card payment"
-            : "Transfer",
-        isSplit: r.is_split === 1,
-        /*
-         * UI-2 · Review's own rule for "needs a category" (see /review): money
-         * out of a budget or credit account, not a transfer, not split, with no
-         * envelope. Income lands in Ready to Assign, a split's lines carry the
-         * envelopes, and a tracking account has none to give.
-         */
-        needsCategory:
-          r.category === null && r.is_split === 0 && r.transfer_pair_id === null
-          && account.kind !== "tracking" && r.amount < 0,
-        cardLabel: r.card_label,
-        ownerName: r.owner_name,
-        // R6 · The cycle this charge bills in, derived from the card's statement
-        // day. Cycles are not calendar months, so the register says which.
-        statementPeriod:
-          account.kind === "credit" && account.statement_day
-            ? statementPeriodOf(r.date, account.statement_day).label
+      // Running balance is computed from the oldest row forward, then reversed
+      // back into newest-first display order.
+      let running = balances.working;
+      const rows: RegisterRow[] = raws.map((r) => {
+        const row: RegisterRow = {
+          id: r.id,
+          date: r.date,
+          payee: r.payee,
+          category: r.category,
+          memo: r.memo,
+          tags: tagsFor(db, r.id),
+          amount: r.amount,
+          cleared: r.cleared === 1,
+          isTransfer: r.transfer_pair_id !== null,
+          /*
+           * UI-10 · Money going into a card from another account, seen from
+           * either side, is a card payment; any other transfer is a transfer.
+           */
+          transferLabel: r.transfer_pair_id === null ? null
+            : (account.kind === "credit" && r.amount > 0) || (r.pair_kind === "credit" && r.amount < 0)
+              ? "Card payment"
+              : "Transfer",
+          isSplit: r.is_split === 1,
+          /*
+           * UI-2 · Review's own rule for "needs a category" (see /review): money
+           * out of a budget or credit account, not a transfer, not split, with no
+           * envelope. Income lands in Ready to Assign, a split's lines carry the
+           * envelopes, and a tracking account has none to give.
+           */
+          needsCategory:
+            r.category === null && r.is_split === 0 && r.transfer_pair_id === null
+            && account.kind !== "tracking" && r.amount < 0,
+          cardLabel: r.card_label,
+          ownerName: r.owner_name,
+          // R6 · The cycle this charge bills in, derived from the card's statement
+          // day. Cycles are not calendar months, so the register says which.
+          statementPeriod:
+            account.kind === "credit" && account.statement_day
+              ? statementPeriodOf(r.date, account.statement_day).label
+              : null,
+          runningBalance: running,
+          ledger: fx ? { amount: r.ledger_amount, currency: fx.ledgerCurrency, rate: r.fx_rate } : null,
+        };
+        running -= r.amount;
+        return r.hidden ? null : row;
+      }).filter((row): row is RegisterRow => row !== null);
+
+      const paymentCategory = account.kind === "credit" ? paymentCategoryFor(db, account.id) : null;
+      const view = paymentCategory ? buildBudgetView(db, undefined, undefined, viewer(ctx)) : null;
+      const funded = paymentCategory ? view?.categories.get(paymentCategory.id)?.state.balance ?? 0 : 0;
+
+      const recon = queryOne<{ as_of: string; broken_at: string | null }>(
+        db,
+        `SELECT as_of, broken_at FROM reconciliations WHERE account_id = ? ORDER BY as_of DESC LIMIT 1`,
+        account.id,
+      );
+
+      return render(
+        ctx,
+        account.nickname || account.name,
+        renderAccountDetail({
+          features: config.features,
+          account,
+          cardNumberOnFile: account.kind === "credit" ? maskedCardNumber(db, account.id) : null,
+          derived: derivedWorth(db, account, viewer(ctx)),
+          // A hand-valued asset has no transactions and never will, so its
+          // register shows the valuations instead of staying empty forever.
+          assetEvents: REVALUABLE_SUBTYPES.has(account.subtype)
+            ? assetHistory(db, account.id)
             : null,
-        runningBalance: running,
-        ledger: fx ? { amount: r.ledger_amount, currency: fx.ledgerCurrency, rate: r.fx_rate } : null,
-      };
-      running -= r.amount;
-      return r.hidden ? null : row;
-    }).filter((row): row is RegisterRow => row !== null);
-
-    const paymentCategory = account.kind === "credit" ? paymentCategoryFor(db, account.id) : null;
-    const view = paymentCategory ? buildBudgetView(db, undefined, undefined, viewer(ctx)) : null;
-    const funded = paymentCategory ? view?.categories.get(paymentCategory.id)?.state.balance ?? 0 : 0;
-
-    const recon = queryOne<{ as_of: string; broken_at: string | null }>(
-      db,
-      `SELECT as_of, broken_at FROM reconciliations WHERE account_id = ? ORDER BY as_of DESC LIMIT 1`,
-      account.id,
-    );
-
-    return render(
-      ctx,
-      account.nickname || account.name,
-      renderAccountDetail({
-        features: config.features,
-        account,
-        cardNumberOnFile: account.kind === "credit" ? maskedCardNumber(db, account.id) : null,
-        derived: derivedWorth(db, account, viewer(ctx)),
-        // A hand-valued asset has no transactions and never will, so its
-        // register shows the valuations instead of staying empty forever.
-        assetEvents: REVALUABLE_SUBTYPES.has(account.subtype)
-          ? assetHistory(db, account.id)
-          : null,
-        members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
-        budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
-        balances,
-        fx,
-        // FX2 · Whether its currency can still change, with the module on.
-        currencyLock: config.features.multiCurrency
-          ? { currency: account.currency, lock: accountCurrencyLock(db, account) }
-          : null,
-        rows,
-        cards: listCards(db, account.id),
-        funding:
-          account.kind === "credit"
-            ? cardFunding(
-                account.id,
-                balances.working,
-                funded,
-                view?.monthState.unfundedByAccount[account.id] ?? 0,
-                account.opening_balance,
-                // UI-7 · Payments since clear the opening balance first.
-                cardPaymentsSinceOpening(db, todayIST()).get(account.id) ?? 0,
-              )
+          members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
+          budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
+          balances,
+          fx,
+          // FX2 · Whether its currency can still change, with the module on.
+          currencyLock: config.features.multiCurrency
+            ? { currency: account.currency, lock: accountCurrencyLock(db, account) }
             : null,
-        paymentCategoryName: paymentCategory?.name ?? null,
-        paymentCategoryId: paymentCategory?.id ?? null,
-        lastStatement: (() => {
-          if (account.kind !== "credit") return null;
-          const st = lastCardStatement(db, account.id);
-          return st ? { amount: st.amount, date: st.statement_date, due: st.due_date } : null;
-        })(),
-        // UI-9 · With no statement, the next due date by the card's due day.
-        dueByDay: account.kind === "credit" && account.due_day && balances.working < 0
-          && !lastCardStatement(db, account.id)
-          ? nextDueByDay(account.due_day)
-          : null,
-        lastReconciled: recon?.as_of ?? null,
-        checkpointBroken: Boolean(recon?.broken_at),
-        deposit: config.features.deposits && account.kind === "tracking" && DEPOSIT_SUBTYPES.has(account.subtype)
-          ? (() => {
-              const computed = computedDepositValue(db, account.id);
-              const standing = standingValuation(db, account.id);
-              return {
-                terms: computed?.terms ?? null,
-                description: computed ? describeTerms(computed.terms) : null,
-                computed: computed?.value ?? null,
-                basisDate: computed?.basisDate ?? null,
-                maturity: computed?.maturity ?? null,
-                standing: standing && computed
-                  ? { value: standing.value, asOf: standing.asOf, source: standing.source }
-                  : null,
-                today: todayIST(),
-              };
-            })()
-          : null,
-      }),
-    );
+          rows,
+          cards: listCards(db, account.id),
+          funding:
+            account.kind === "credit"
+              ? cardFunding(
+                  account.id,
+                  balances.working,
+                  funded,
+                  view?.monthState.unfundedByAccount[account.id] ?? 0,
+                  account.opening_balance,
+                  // UI-7 · Payments since clear the opening balance first.
+                  cardPaymentsSinceOpening(db, todayIST()).get(account.id) ?? 0,
+                )
+              : null,
+          paymentCategoryName: paymentCategory?.name ?? null,
+          paymentCategoryId: paymentCategory?.id ?? null,
+          lastStatement: (() => {
+            if (account.kind !== "credit") return null;
+            const st = lastCardStatement(db, account.id);
+            return st ? { amount: st.amount, date: st.statement_date, due: st.due_date } : null;
+          })(),
+          // UI-9 · With no statement, the next due date by the card's due day.
+          dueByDay: account.kind === "credit" && account.due_day && balances.working < 0
+            && !lastCardStatement(db, account.id)
+            ? nextDueByDay(account.due_day)
+            : null,
+          lastReconciled: recon?.as_of ?? null,
+          checkpointBroken: Boolean(recon?.broken_at),
+          deposit: config.features.deposits && account.kind === "tracking" && DEPOSIT_SUBTYPES.has(account.subtype)
+            ? (() => {
+                const computed = computedDepositValue(db, account.id);
+                const standing = standingValuation(db, account.id);
+                return {
+                  terms: computed?.terms ?? null,
+                  description: computed ? describeTerms(computed.terms) : null,
+                  computed: computed?.value ?? null,
+                  basisDate: computed?.basisDate ?? null,
+                  maturity: computed?.maturity ?? null,
+                  standing: standing && computed
+                    ? { value: standing.value, asOf: standing.asOf, source: standing.source }
+                    : null,
+                  today: todayIST(),
+                };
+              })()
+            : null,
+        }),
+      );
+    });
   });
 
   // -------------------------------------------------------------------------
