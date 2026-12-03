@@ -76,6 +76,26 @@ export function schemeRateOn(scheme: Scheme, on: IsoDate): number | null {
   return quarterOn(on)?.rates[scheme] ?? null;
 }
 
+/** "October to December 2026", from a quarter's first and last day. */
+function quarterSpan(from: IsoDate, to: IsoDate): string {
+  const month = (d: IsoDate) =>
+    ["January", "February", "March", "April", "May", "June", "July", "August", "September",
+      "October", "November", "December"][Number(d.slice(5, 7)) - 1];
+  return `${month(from)} to ${month(to)} ${to.slice(0, 4)}`;
+}
+
+/**
+ * Always shown beside the published rates: how far the table reaches. A
+ * quarter is added only once its order is out, so the next one is never
+ * guessed; this says where the known rates stop.
+ */
+export function ratesKnownNote(): string {
+  const last = SMALL_SAVINGS_QUARTERS.at(-1)!;
+  const epf = EPF_YEARS.at(-1)!;
+  return `Small-savings rates are known up to ${quarterSpan(last.from, last.to)} (${last.quarter}), ` +
+    `and the EPF rate up to ${epf.fy}. Later rates are added once the government announces them.`;
+}
+
 /**
  * The note a page shows once the small-savings table's last quarter has
  * passed: the next quarter's rates are due and nobody has added them. Null
