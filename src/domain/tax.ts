@@ -138,6 +138,20 @@ function roundPayable(amount: Paise): Paise {
   return (Math.round(amount / ROUND_TO) * ROUND_TO) as Paise;
 }
 
+/**
+ * ENGINE-1 · s288A (1961 Act) and s516 (Income-tax Act, 2025): total income
+ * to the nearest multiple of ₹10, any paise being ignored first, a last digit
+ * of five or more going up [verified 02-12-2026, incometaxindia.gov.in "How
+ * to round off total income before computing tax liability?" and "Section
+ * 516"]. ₹2,52,845 and ₹2,52,846.01 are ₹2,52,850; ₹2,52,844.99 is ₹2,52,840.
+ */
+function roundTotalIncome(amount: number): number {
+  if (amount <= 0) return amount;
+  const wholeRupees = Math.floor(amount / RUPEE);
+  const last = wholeRupees % 10;
+  return (wholeRupees - last + (last >= 5 ? 10 : 0)) * RUPEE;
+}
+
 const OLD_SLABS: Slab[] = [
   { from: R(0),      to: L(2.5), rateBp: 0 },
   { from: L(2.5),    to: L(5),   rateBp: 500 },
@@ -582,6 +596,7 @@ export function estimateUnder(
    * and that includes them.
    */
   const grossWithGains = (gross + (gains?.addToSlabIncome ?? 0)) as Paise;
+  const sp = gains?.special ?? null;
 
   /*
    * WEALTH-8 · The standard deduction (s16(ia)) is a deduction from salary, up
@@ -624,10 +639,22 @@ export function estimateUnder(
     }
   }
 
-  const taxable = Math.max(
+  const slabIncome = Math.max(
     0, grossWithGains - standardDeduction - hraExempt - homeLoanInterest - chapterViA - employerNps
       - interestDeduction,
-  ) as Paise;
+  );
+  /*
+   * ENGINE-1 · s288A (s516 of the Income-tax Act, 2025): total income is
+   * rounded to the nearest ₹10 — paise dropped, then 5 and up goes up — and
+   * tax is worked out on that. The difference is taken off (or added to) the
+   * slab income, which is where it sits on a return. Without it ₹5,00,004 of
+   * total income under the old regime missed the 87A ceiling and showed
+   * ₹13,000 of tax where the Act asks none.
+   */
+  const unroundedTotal = slabIncome + (sp
+    ? Math.max(0, sp.s111a) + Math.max(0, sp.s112) + Math.max(0, sp.s112a)
+    : 0);
+  const taxable = Math.max(0, slabIncome + roundTotalIncome(unroundedTotal) - unroundedTotal) as Paise;
 
   /*
    * ENGINE-P2 · The old regime's age tables. Without them a 61-year-old with
@@ -641,7 +668,6 @@ export function estimateUnder(
     : ageBand === "senior" ? rules.ageSlabs!.senior
     : rules.slabs;
   const taxBeforeRebate = taxOnSlabs(taxable, slabs);
-  const sp = gains?.special ?? null;
 
   /*
    * Special-rate gains, with the unused basic exemption set against them.
@@ -685,7 +711,9 @@ export function estimateUnder(
    * all) take the new regime's rebate as if it were under ₹12,00,000, showing
    * ₹65,000 against ₹1,17,000 actually payable.
    */
-  const totalIncome = (taxable + gainsIncome) as Paise;
+  // ENGINE-1 · Already a multiple of ₹10 unless the slab income was too
+  // small to take the rounding (deductions above gross, gains in paise).
+  const totalIncome = roundTotalIncome(taxable + gainsIncome) as Paise;
 
   /*
    * What 87A may relieve. Never 112A tax, under either regime. Under the new

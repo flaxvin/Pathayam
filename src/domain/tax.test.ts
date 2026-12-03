@@ -100,16 +100,18 @@ describe("TAX-4 · new-regime marginal relief on the 87A ceiling", () => {
   });
 
   test("the relief runs out where slab tax meets the income over 12L, about ₹12,70,588", () => {
-    // Taxable 12,70,588: slab tax 70,588.20 against 70,588 over: 20 paise.
-    const at = salary(1_345_588);
-    assert.equal(at.taxable, rupees(1_270_588));
-    assert.equal(at.marginalRelief, 20);
+    // ENGINE-1 · Total income is a multiple of ₹10 (s288A), so the last one
+    // with relief is 12,70,580: slab tax 70,587 against 70,580 over: ₹7.
+    const at = salary(1_345_580);
+    assert.equal(at.taxable, rupees(1_270_580));
+    assert.equal(at.marginalRelief, rupees(7));
+    assert.equal(at.total, rupees(73_400));
+    // 12,70,588 is 12,70,590 by s288A: slab tax 70,588.50, under 70,590 over: none.
+    assert.equal(salary(1_345_588).marginalRelief, 0);
     // Taxable 12,70,600: slab tax 70,590 is under the 70,600 over: none.
     const past = salary(1_345_600);
     assert.equal(past.marginalRelief, 0);
     assert.equal(past.taxBeforeRebate, rupees(70_590));
-    // Both round to the same payable, so there is no step at the crossover.
-    assert.equal(at.total, past.total);
     assert.equal(past.total, rupees(73_410));
   });
 

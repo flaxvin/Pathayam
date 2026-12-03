@@ -23,6 +23,8 @@ import { openDatabase, ensureHousehold, type DB } from "../db/db.ts";
 import { householdBudgetId } from "../domain/budgets.ts";
 import { cardPaymentsSinceOpening } from "../domain/card-shortfall.ts";
 import { loadEngineInput, averageDailySpend } from "./repository.ts";
+import { incomeAndSpending } from "../domain/reports.ts";
+import { monthCloseView } from "../domain/month-close.ts";
 
 interface PlanRow { id: number; parent: number; detail: string }
 
@@ -105,6 +107,22 @@ test("PERF-2 · the spending average never scans lots or loan payments once per 
     assert.equal(scansPerRow(rows, "l"), false, text);
     // The instalment sum is still correlated, but only reached for a row the
     // list (built once) says is a converted instalment.
+    if (scansPerRow(rows, "lp")) assert.ok(guardedByList(rows, "lp"), text);
+  }
+});
+
+test("ENGINE-2..4 · Reports' and the close's spending never scan lots, loan payments or splits once per row", () => {
+  const db = fresh();
+  const sqls = statementsRunBy(db, () => {
+    incomeAndSpending(db, "2026-01-01", "2026-06-30");
+    monthCloseView(db, "2026-06", "2026-07-15");
+  });
+  assert.ok(sqls.length >= 2);
+  for (const sql of sqls) {
+    const rows = plan(db, sql);
+    const text = rows.map((r) => r.detail).join("\n");
+    assert.equal(scansPerRow(rows, "l"), false, text);
+    assert.equal(scansPerRow(rows, "s"), false, text);
     if (scansPerRow(rows, "lp")) assert.ok(guardedByList(rows, "lp"), text);
   }
 });
