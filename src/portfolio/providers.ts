@@ -38,7 +38,7 @@ import type { IsoDate } from "../core/dates.ts";
 import { todayIST, isIsoDate } from "../core/dates.ts";
 import { price as toMicroRupees, type MicroRupees } from "./holdings.ts";
 import { bhavcopy } from "./bhavcopy.ts";
-import { USD_PEGS, currencyInfo, isCurrency } from "../core/currency.ts";
+import { EUR_PEGS, USD_PEGS, currencyInfo, isCurrency } from "../core/currency.ts";
 
 export type ProviderName = "mfapi" | "amfi" | "frankfurter" | "alphavantage" | "bhavcopy" | "manual" | "peg" | "currency-api";
 
@@ -241,12 +241,17 @@ export async function fetchFxRate(
   // FX-PEG · A currency the ECB does not publish: through the dollar where it
   // has a fixed peg, otherwise from the community daily rates.
   if (isCurrency(base) && !currencyInfo(base).published) {
-    const peg = USD_PEGS[base];
+    // TD3-DOCS-1 · The lev is fixed to the euro, the Gulf currencies to the dollar.
+    const anchor = EUR_PEGS[base] !== undefined ? "EUR" : "USD";
+    const peg = anchor === "EUR" ? EUR_PEGS[base] : USD_PEGS[base];
     if (peg !== undefined) {
-      const usd = quote === "USD"
+      const usd = quote === anchor
         ? { ok: true as const, price: toMicroRupees(1), asOf: opts.on ?? todayIST() }
-        : await fetchFxRate("USD", quote, opts);
-      if (!usd.ok) return { ...usd, message: `${base} is priced through its US dollar peg. ${usd.message}` };
+        : await fetchFxRate(anchor, quote, opts);
+      if (!usd.ok) {
+        const name = anchor === "EUR" ? "euro" : "US dollar";
+        return { ...usd, message: `${base} is priced through its ${name} peg. ${usd.message}` };
+      }
       return {
         ok: true, price: toMicroRupees(Number(((usd.price / 1_000_000) * peg).toPrecision(10))),
         currency: quote, asOf: usd.asOf, source: "peg",

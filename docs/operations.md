@@ -532,7 +532,10 @@ later that morning changes it.
   pegged to an undisclosed basket, so it is read from the community
   exchange-api (github.com/fawazahmed0/exchange-api, CC0, keyless, updated
   daily), from jsDelivr with Cloudflare Pages as the fallback, stored with
-  `source = 'currency-api'`.
+  `source = 'currency-api'`. The ECB stopped publishing BGN when Bulgaria
+  took the euro (01-01-2026); the lev is fixed at 1.95583 to the euro
+  (`EUR_PEGS`), so it is the morning's EUR rate divided by that, also stored
+  with `source = 'peg'`.
 - **The demo** asks for every ECB currency in a single request, with no
   retries, and each of the others once.
 - **Catching up.** If the process was not running at 04:00, it runs a minute
