@@ -194,6 +194,22 @@ describe("FX-PEG · currencies the ECB does not publish", () => {
     assert.equal(Number(row!.rate.toFixed(4)), Number((88.14 / 3.6725).toFixed(4)));
   });
 
+  test("TD3-DOCS-1 · the Bulgarian lev, which the ECB stopped publishing when Bulgaria took the euro, is priced through the euro at 1.95583", async () => {
+    execute(db, `UPDATE budgets SET currency = 'BGN'`);
+    // Frankfurter answers 404 for BGN since 01-01-2026; only EUR/INR exists.
+    const { impl, calls } = stub((url) => url.includes("EUR/INR")
+      ? { ok: true, body: rateBody(100.4) }
+      : { ok: false });
+    const out = await dailyFxRefresh(db, on, { fetchImpl: impl, attempts: 1, sleep: noSleep });
+    assert.deepEqual(out?.updated, ["BGN"]);
+    assert.equal(calls.length, 1);
+    assert.match(calls[0]!, /frankfurter\.dev\/v2\/rate\/EUR\/INR/, "only the euro is asked for");
+    const [row] = queryAll<{ base: string; rate: number; source: string }>(db, `SELECT base, rate, source FROM fx_rates`);
+    assert.equal(row!.base, "BGN");
+    assert.equal(row!.source, "peg");
+    assert.equal(Number(row!.rate.toFixed(4)), Number((100.4 / 1.95583).toFixed(4)));
+  });
+
   test("the Kuwaiti dinar, pegged to a basket, comes from the community rates, with Cloudflare as the fallback", async () => {
     execute(db, `UPDATE budgets SET currency = 'KWD'`);
     const { impl, calls } = stub((url) => url.includes("jsdelivr")

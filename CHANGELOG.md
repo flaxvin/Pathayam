@@ -7,6 +7,10 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **A Bulgarian lev account gets its rate again.** Bulgaria took the euro on
+  01-01-2026 and the ECB stopped publishing the lev, so the morning run failed
+  for it every day and every entry needed a rate typed. The lev is now worked
+  out from its fixed 1.95583 to the euro and that morning's euro rate.
 - **Guides and the website cover the new features.** A new part of the
   guides, *Money in other currencies*, walks through switching the module on,
   an account in another currency day to day, and transfers, revaluing and
