@@ -120,3 +120,34 @@ Fictional Bank       XXXXXXXX4321       Fixed Deposit     1,00,000.00     1,03,5
     }
   });
 });
+
+describe("CASJAN-2 · a renamed NPS scheme on the review", () => {
+  test("says which scheme it was", async () => {
+    const OLD = `
+NPS-SP : KFIN                PRAN ID : 110099887766
+HOLDING STATEMENT AS ON 30-11-2026
+ALPHA PENSION FUND SCHEME E - TIER I      10,000.0000     50.0000
+`;
+    const NEW = `
+NPS-SP : KFIN                PRAN ID : 110099887766
+HOLDING STATEMENT AS ON 31-12-2026
+ALPHA NPS Bold Equity                     10,100.0000     51.0000
+`;
+    const first = await review(OLD);
+    try {
+      const token = /name="token" value="([^"]+)"/.exec(first.page)![1]!;
+      await first.app.post("/portfolio/cas/confirm", {}, {
+        body: new URLSearchParams([["token", token], ["nps", "0"], ["nps_target_0", "new"]]).toString(),
+      });
+      const form = new FormData();
+      form.set("statement", new Blob([safeGoldPdf(NEW)], { type: "application/pdf" }), "cas.pdf");
+      const page = await (await first.app.get("/portfolio/cas", {
+        method: "POST", body: form, headers: { Origin: first.app.baseUrl },
+      })).text();
+      assert.match(page, /Was ALPHA PENSION FUND SCHEME E - TIER I: the same scheme under its new name\./);
+      assert.deepEqual(first.app.failures, []);
+    } finally {
+      await first.app.close();
+    }
+  });
+});

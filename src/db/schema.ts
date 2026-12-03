@@ -3587,4 +3587,25 @@ CREATE TABLE security_log (
 CREATE INDEX idx_security_log_at ON security_log (at);
 `,
   },
+  {
+    name: "0093-an-nps-scheme-keeps-its-identity-when-renamed",
+    sql: `
+--------------------------------------------------------------------------------
+-- CASJAN-2 · PFRDA renamed NPS schemes from 01-12-2026: "<pension fund> NPS
+-- <name>", "Tier II" at the end for Tier II, and the A to E category codes out
+-- of the name (Circular PFRDA/2026/47/REG-PF/10 of 28-08-2026, amended by
+-- PFRDA/2026/52/REG-PF/12 of 02-11-2026; read 03-12-2026 as reproduced on
+-- staffnews.in). nps_scheme_balances kept a scheme only by its printed name,
+-- so a statement after the change read every scheme as a different one.
+--
+-- scheme_key is the scheme's identity across statements: the scheme ID the
+-- statement prints, when it prints one; else the key of the scheme it
+-- continues from the statement before (the same name, or the one scheme in
+-- that tier renamed); else one made from its first name. Rows recorded before
+-- this have none, and the next import gives the scheme one.
+--------------------------------------------------------------------------------
+ALTER TABLE nps_scheme_balances ADD COLUMN scheme_key TEXT;
+CREATE INDEX idx_nps_scheme_balances_key ON nps_scheme_balances (account_id, scheme_key);
+`,
+  },
 ];
