@@ -1082,6 +1082,8 @@ export interface Declaration extends Deductions {
   s24bOverride?: Paise | null;
   /** TAX-2 · Tax deducted at source for the year, from Form 16 or 26AS. */
   tds?: Paise;
+  /** TAX-5 · The day the return was or will be filed, for 234A and 234B; null not known. */
+  filingDate?: IsoDate | null;
 }
 
 const EMPTY: Declaration = {
@@ -1097,12 +1099,13 @@ export function getDeclaration(db: DB, memberId: string, fy: number): Declaratio
     s80d_parents: number; s80d_parents_senior: number; s80d_checkup: number; s80d_parents_checkup: number;
     hra_received: number; hra_rent_paid: number; hra_basic: number; hra_metro: number;
     s24b_override: number | null; tds: number; s80ccd2: number; s80ccd2_government: number;
+    filing_date: string | null;
   }>(
     db,
     `SELECT gross, s80c, s80d, s80d_senior, other,
             s80d_parents, s80d_parents_senior, s80d_checkup, s80d_parents_checkup,
             hra_received, hra_rent_paid, hra_basic, hra_metro, s24b_override, tds,
-            s80ccd2, s80ccd2_government
+            s80ccd2, s80ccd2_government, filing_date
        FROM tax_declarations WHERE member_id = ? AND fy = ?`,
     memberId, fy,
   );
@@ -1121,6 +1124,7 @@ export function getDeclaration(db: DB, memberId: string, fy: number): Declaratio
     tds: row.tds as Paise,
     s80ccd2: row.s80ccd2 as Paise,
     s80ccd2Government: row.s80ccd2_government === 1,
+    filingDate: row.filing_date,
     hra: (row.hra_received || row.hra_rent_paid || row.hra_basic)
       ? {
           received: row.hra_received as Paise,
@@ -1187,6 +1191,23 @@ export function saveDeclaration(db: DB, memberId: string, fy: number, d: Declara
     d.s80ccd2 ?? 0, d.s80ccd2Government ? 1 : 0,
     nowIST(),
   );
+}
+
+/**
+ * TAX-5 · The day the return was or will be filed. Kept on the declaration,
+ * so it needs one: saving it alone would make a saved ₹0 gross out of
+ * nothing (WEALTH-6), so with none saved yet it is refused.
+ */
+export function setFilingDate(db: DB, memberId: string, fy: number, date: IsoDate | null): void {
+  assertKnownYear(fy);
+  if (date !== null && !isIsoDate(date)) throw new Refusal("That is not a date.");
+  if (date !== null && date <= fiscalYearRange(fy).to) {
+    throw new Refusal("A return is filed after the year ends, on or after 1 April.");
+  }
+  if (!hasDeclaration(db, memberId, fy)) {
+    throw new Refusal("Save the figures above first; the filing date is kept with them.");
+  }
+  execute(db, `UPDATE tax_declarations SET filing_date = ? WHERE member_id = ? AND fy = ?`, date, memberId, fy);
 }
 
 /**
