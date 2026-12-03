@@ -525,7 +525,16 @@ later that morning changes it.
   Each request is given ten seconds, and a failed one is tried twice more with
   the same exponential backoff as prices. A rate that still fails keeps the
   last one stored, shown with its date and marked stale after five days.
-- **The demo** asks for every currency in a single request, with no retries.
+- **Where the ECB stops.** The ECB does not publish AED, SAR, QAR, BHD, OMR or
+  KWD. The first five are fixed to the US dollar (3.6725, 3.75, 3.64, 0.376 and
+  0.3845 to the dollar, `USD_PEGS` in `src/core/currency.ts`), so each is the
+  morning's USD rate divided by its peg, stored with `source = 'peg'`. KWD is
+  pegged to an undisclosed basket, so it is read from the community
+  exchange-api (github.com/fawazahmed0/exchange-api, CC0, keyless, updated
+  daily), from jsDelivr with Cloudflare Pages as the fallback, stored with
+  `source = 'currency-api'`.
+- **The demo** asks for every ECB currency in a single request, with no
+  retries, and each of the others once.
 - **Catching up.** If the process was not running at 04:00, it runs a minute
   after it starts instead of waiting for the next day.
 
