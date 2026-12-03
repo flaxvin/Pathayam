@@ -19,7 +19,7 @@ configured, and two price feeds.
 ```
 src/
   main.ts          entry point: config, database, server
-  app.ts           route table (214 paths, 255 handlers) and middleware
+  app.ts           route table (214 paths, 256 handlers) and middleware
   config.ts        environment parsing and startup safety checks
   restore.ts       backup restore CLI
 

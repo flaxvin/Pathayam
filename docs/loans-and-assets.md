@@ -529,6 +529,11 @@ purchase is never ₹1,000.
 XIRR is computed from the dated cash flows of a holding or the portfolio: each
 open lot's cost out, each cash dividend back on its date, and today's value back.
 A reinvested dividend is not new money: its units are return, not a purchase.
+XIRR is shown only once the money has been in for a year, counted from the
+first purchase still held. Before that the screen shows the return since that
+date instead ("Return since 28-11-2026: -1.50%"), because annualising a few
+days of movement turns a 1.5% dip into "-85%". The AI connection's `portfolio`
+answer follows the same rule, with `held_since` beside each figure.
 Realised gains are reported by financial year and split by holding period, which
 is what Indian capital gains treatment requires. The holding period is counted in
 calendar months ("more than 12 months"), not days, by the same test the tax

@@ -84,9 +84,8 @@ not a substitute for an accountant.
 on surcharge, so a figure just over ₹50 lakh, ₹1 crore, ₹2 crore or ₹5 crore
 is overstated; losses set off between heads or carried forward, and a let-out
 house's loss and rent; clubbing; foreign income and treaty relief; presumptive
-schemes under 44AD and 44ADA; interest under 234A, 234B and 234C, which the
-screen names and does not compute; and the resident senior citizen's exemption
-from advance tax (s207).
+schemes under 44AD and 44ADA; and interest under 234A, 234B and 234C, which
+the screen names and does not compute.
 
 **Marginal relief on the new regime's 87A limit is worked out (TAX-4).** Just
 over ₹12,00,000 of total income the full rebate is gone, and the tax on slab
@@ -99,6 +98,23 @@ the ₹12,00,000 but their tax is never relieved; where the Act leaves the
 comparison open, the estimate compares only the slab tax with the income over
 the limit, which never understates. The old regime has no such relief: its
 ₹5,00,000 limit is a cliff.
+
+**The old regime's slabs follow age (ENGINE-P2).** The date of birth saved
+under statement passwords in Settings picks the table: under 60, nothing on
+the first ₹2,50,000; 60 to 79 at any time in the year, nothing on the first
+₹3,00,000; 80 or over, nothing on the first ₹5,00,000 and no 5% slab. A
+61-year-old with ₹8,00,000 taxable is shown ₹72,800 rather than ₹75,400, and
+the change can tip which regime is lower. Somebody born on 1 April counts as
+60 or 80 on the 31 March before (CBDT Circular 28/2016). The old regime's card
+names the table it used. Limits of this:
+
+- **With no date of birth saved** the under-60 table is used and the card says
+  so, which can only overstate a senior's tax.
+- **Residence is assumed**: the higher tables are for a resident.
+- **The new regime** has one table for every age, so nothing changes there.
+- **Checked** on 02-12-2026 against the department's "Tax Rates" page for
+  FY 2025-26 (AY 2026-27). FY 2026-27 carries the same tables, as the Finance
+  Bill 2026 left the rates alone; that was read on 01-12-2026.
 
 **Home loan interest under 24(b) is carried from the ledger (TAX-1).** A loan
 marked as for a house its owner lives in contributes the interest accrued in
@@ -203,7 +219,13 @@ tax under the lower regime, less TDS, is ₹10,000 or more, the four instalments
 (15%, 45%, 75% and 100% by 15 June, 15 September, 15 December and 15 March)
 are shown with what was paid by each date and any shortfall. The threshold and
 dates are keyed by year; they are unchanged under the Income-tax Act, 2025.
-Nothing is scheduled or reminded.
+Nothing is scheduled or reminded. Where the date of birth in Settings makes the
+member 60 or over at any time in the year, the instalments give way to one
+sentence: a resident senior citizen with no business income pays no advance
+tax (section 207; section 403 of the Income-tax Act, 2025 from FY 2026-27).
+The app models no business income, so it does not ask; somebody 60 or over
+who does have business income still owes advance tax, and the page does not
+show it.
 
 **Section 80D is modelled as the Act has it** (old regime only): premiums for
 yourself, spouse and children up to ₹25,000 (₹50,000 where one of them is a
@@ -272,6 +294,10 @@ holder of; unlisted shares, hybrid funds, international holdings, anything
 without a price, and a lot bought before 01-02-2018 with no 31-01-2018 price
 are listed as left out. Whether a fund is "equity-oriented" under s112A is
 taken from the asset class the household set, not from the fund's portfolio.
+A fund chosen from the scheme search starts with the class AMFI's category
+settles: an "Equity Scheme" as equity, a "Debt Scheme" as debt. Hybrid, index
+and fund-of-fund schemes start unclassified, because their treatment turns on
+what they actually hold.
 Buying back after selling is the person's choice; the card says nothing about
 it.
 
@@ -283,8 +309,8 @@ the basic exemption, the unused part is set against 111A, then 112, then 112A
 gains (the order most favourable to the person; the Act fixes none); 87A never
 relieves 112A tax, and under the new regime relieves no special-rate tax at
 all; and the surcharge on special-rate tax stops at 15%. The basic-exemption
-adjustment assumes a resident under 60. The old regime's ₹3,00,000 and
-₹5,00,000 senior limits are not modelled, so a senior's figure is overstated.
+adjustment assumes a resident, and under the old regime it uses the age table
+the date of birth chooses (₹2,50,000, ₹3,00,000 or ₹5,00,000).
 
 **Income is not derived from the ledger, only prefilled.** Income is
 prefilled from money that arrived in visible budget accounts, which is not
@@ -333,16 +359,58 @@ stays.
 ## Currency
 
 **Rupee by default.** `FEATURE_MULTI_CURRENCY` is off unless set. With it off,
-accounts are assumed to be in the base currency.
+every budget and every budget account is in the base currency, and the screens,
+files and AI answers are exactly as they were before the module existed.
 
-**Conversion applies to valuation, not to budgeting.** A foreign-currency asset
-account or holding is converted for net worth and allocation at the `fx_rates`
-entry for the date requested. Budget accounts, envelopes and Ready to Assign are
-single-currency.
+**One currency per budget.** With the module on, a budget has a currency, picked
+when it is opened (rupees unless you choose otherwise). Every envelope, Ready to
+Assign, target and report in that budget is in it. An envelope cannot hold a
+different currency from its budget. The currency can be changed in Settings only
+while the budget has no transactions, opening balances or assignments.
 
-**Missing rate.** Where no rate exists for a pair, the value is carried at 1 and
-marked stale rather than dropped. A purchase or sale of a foreign instrument is the
-exception: with no rate given and none stored for the trade date, it is refused.
+**An account may differ from its budget.** A dollar account can fund a rupee
+budget. Each transaction keeps the bank's figure, the rate on its date and the
+budget's figure, and the budget's figure never moves afterwards, so a rate that
+changes later does not quietly change last month. The register shows the bank's
+balance with the budget's beside it, and reconciliation is in the bank's
+currency. The gap between the two (what the dollars were worth when they came
+in against what they are worth now) stays out of the budget until you choose
+**Revalue**, which posts it to Ready to Assign as one dated line.
+
+**Moving money between currencies.** A transfer or card payment between two
+currencies takes both amounts, what left and what arrived, and shows the rate
+they imply. Approving one line of such a transfer from an imported statement is
+refused, because the statement has only one of the two figures.
+
+**Across budgets.** A commitment envelope, filing a purchase into another
+budget and paying its card only work between budgets in the same currency. Net worth adds
+everything up in the household's base currency at today's rate, with the
+difference against what the foreign balances were booked at shown on a line of
+its own, marked not yet realised.
+
+**Totals across budgets.** Net worth, the Overview's net-worth figure, the
+allocation view and the AI connector's spending and cashflow totals add every
+budget up in the base currency at today's rate. Each names the rates it used
+with their dates; a rate older than five days is marked stale, and a missing
+one is counted at 1 and marked too, as net worth does. One budget's own figures
+(its Ready to Assign, its spending, its cashflow) stay in that budget's
+currency. The household and reports screens are one budget each and are not
+converted.
+
+**Changing an account's currency.** It can change while the account is empty:
+no opening balance and nothing recorded in it (transactions, deleted ones
+included since undo can bring them back, schedules, statements,
+reconciliations, valuations, imported rows). After that it is fixed. Schedules
+in a foreign account post at the rate on the day they post.
+
+**Minor units.** Amounts are whole minor units of their currency: yen and won
+have none, the Gulf dinars three. A conversion rounds half to even, once, when
+the amount is entered.
+
+**Missing rate.** Where no rate exists for a pair, a valuation is carried at 1
+and marked stale rather than dropped. Entering a foreign transaction with no
+rate stored on or before its date is refused until you type one. A purchase or sale of a
+foreign instrument is refused the same way.
 
 ## Import
 

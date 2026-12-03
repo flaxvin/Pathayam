@@ -54,6 +54,13 @@ message and breaks it**, which is why the guide on Settings asks for a filter.
 SPF is not consulted: on a forwarded message it describes the forwarder, not
 the bank.
 
+Each forwarded message is told from another by what the bank's signature
+covers (its signed header fields and its body), not by its Message-ID, which
+a bank need not sign. The same alert arriving twice, even under a new
+Message-ID, is skipped as already imported. Two real spends of the same amount
+on the same day are still two rows, since their alerts differ in what the
+bank signed.
+
 The one message read from outside the sender list is Gmail's own *Forwarding
 Confirmation* (from `forwarding-noreply@google.com`, signed by `google.com`).
 Its code, and its link, are shown on Settings for a week, because Gmail
@@ -102,6 +109,12 @@ missing it says *Forwarding is not set up on this server* instead, and
 A receive-only SMTP server with no dependencies: `EHLO`, `STARTTLS` when given a
 certificate, `SIZE` (25 MiB by default), pipelining, at most 20 recipients. It
 writes no mail to disk (only its own certificate, when it gets one from Let's Encrypt) and logs envelope facts only, never a body or subject.
+
+Lines of a message may end in a bare LF, and are stored with CRLF. The end of
+the data is the one exception: only `<CR><LF>.<CR><LF>` ends it. A dot line
+with a bare LF on either side stays in the message as text, the way a relay in
+front would read it, so it cannot be used to slip a second message in behind
+the first (the "SMTP smuggling" trick).
 
 | Variable | Default | Notes |
 |---|---|---|

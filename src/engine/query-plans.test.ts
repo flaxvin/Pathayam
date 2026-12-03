@@ -126,3 +126,22 @@ test("ENGINE-2..4 · Reports' and the close's spending never scan lots, loan pay
     if (scansPerRow(rows, "lp")) assert.ok(guardedByList(rows, "lp"), text);
   }
 });
+
+test("P-B (0078) · an instalment and a lot are found by their transaction through an index", () => {
+  const db = fresh();
+  const sqls = statementsRunBy(db, () => { averageDailySpend(db, "2026-06-30"); });
+  for (const sql of sqls) {
+    const rows = plan(db, sql);
+    const text = rows.map((r) => r.detail).join("\n");
+    // Not even behind the list: the instalment sum searches the new index.
+    assert.equal(scansPerRow(rows, "lp"), false, text);
+  }
+  const lookups = [
+    "SELECT SUM(principal) FROM loan_payments WHERE transaction_id = ?",
+    "SELECT 1 FROM lots WHERE transaction_id = ?",
+  ];
+  for (const sql of lookups) {
+    const details = plan(db, sql).map((r) => r.detail).join("\n");
+    assert.match(details, /USING (COVERING )?INDEX idx_(loan_payments|lots)_transaction\b/, details);
+  }
+});

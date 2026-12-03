@@ -35,7 +35,9 @@ import { execute, newId } from "../db/db.ts";
 import type { Actor } from "../core/events.ts";
 import { nowIST, todayIST } from "../core/dates.ts";
 import { parseMail, type ParsedMail } from "../mail/mime.ts";
-import { verifyDkim, alignedPass, alignedTempError, type TxtResolver } from "../mail/dkim.ts";
+import {
+  verifyDkim, alignedPass, alignedTempError, alignedSignedContent, type TxtResolver,
+} from "../mail/dkim.ts";
 import { emptyFetchResult, knownBankSender, startMailIngest, type FetchResult } from "../gmail/fetch.ts";
 import { memberForToken, markReceived } from "./address.ts";
 import { holdStatement } from "./held.ts";
@@ -115,8 +117,11 @@ export async function receiveForwarded(
     subject: mail.subject,
     received: todayIST(mail.date ?? deps.now ?? new Date()),
     body: () => mail.text,
-    // IMPORT-3 · Each forwarded message is ingested on its own.
-    messageKey: mail.messageId ?? createHash("sha256").update(raw).digest("hex"),
+    // IMPORT-3 · Each forwarded message is ingested on its own, told apart
+    // (import P5) by what the bank signed rather than by its Message-ID,
+    // which a bank need not sign: the same alert re-sent under a new one is
+    // skipped as already imported, not asked about as a possible duplicate.
+    messageKey: alignedSignedContent(dkim, mail.from) ?? createHash("sha256").update(raw).digest("hex"),
     pdfs: mail.attachments
       .filter((a) => a.contentType.toLowerCase() === "application/pdf" || /\.pdf$/i.test(a.filename))
       .map((a) => ({ filename: a.filename, load: async () => a.bytes })),

@@ -26,6 +26,9 @@ const KIND_LABELS: Record<AccountKind, string> = {
 import { sparkline } from "../charts.ts";
 import type { AccountBalances } from "../../engine/repository.ts";
 import type { CardFunding } from "../../engine/engine.ts";
+import type { FxPosition } from "../../domain/revalue.ts";
+import { formatIn, speakForeign } from "../../core/currency.ts";
+import { currencyField, currencyOptions } from "./currency.ts";
 
 export interface AccountRow {
   account: Account;
@@ -55,6 +58,8 @@ export interface AccountRow {
    * figure came from. Its register balance is not its worth any more.
    */
   deposit?: { value: Paise; source: "hand" | "terms" } | null;
+  /** FX · Set on an account in another currency than its budget's. */
+  fx?: FxPosition | null;
 }
 
 /**
@@ -184,17 +189,32 @@ function renderAccountRow(row: AccountRow): SafeHtml {
             its transaction balance. The balance on a loan or a demat account
             is usually zero, so the row read "₹0" for eighteen lakh of debt.
           -->
+          ${row.fx ? renderFxFigure(row.fx) : html`
           <strong class="amount ${(row.derived?.value ?? row.deposit?.value ?? balances.working) < 0 ? "amount-negative" : ""}">
             <span aria-hidden="true">${formatPaise(row.derived?.value ?? row.deposit?.value ?? balances.working)}</span>
             <span class="sr-only">${speakPaise(row.derived?.value ?? row.deposit?.value ?? balances.working)}</span>
           </strong>
           ${when(balances.uncleared !== 0, () => html`
             <div class="faint">${formatPaise(balances.uncleared)} uncleared</div>
-          `)}
+          `)}`}
         </div>
       </div>
     </div>
   `;
+}
+
+/**
+ * FX · A foreign account's figure: the bank's, in its own currency, and under
+ * it what the budget holds for it. The budget's figure is what the totals and
+ * Ready to Assign add up, so it is never left out.
+ */
+function renderFxFigure(fx: FxPosition): SafeHtml {
+  return html`
+    <strong class="amount ${fx.native < 0 ? "amount-negative" : ""}">
+      <span aria-hidden="true">${formatIn(fx.native, fx.currency)}</span>
+      <span class="sr-only">${speakForeign(fx.native, fx.currency)}</span>
+    </strong>
+    <div class="faint">${formatIn(fx.book, fx.ledgerCurrency)} in the budget</div>`;
 }
 
 function renderStateChip(row: AccountRow): SafeHtml {
@@ -242,6 +262,8 @@ export interface RegisterRow {
   cardLabel: string | null;
   ownerName: string | null;
   runningBalance: Paise;
+  /** FX · On a foreign account: the budget's figure for this row, and its rate. */
+  ledger?: { amount: Paise; currency: string; rate: number | null } | null;
   /**
    * R6 · Which statement cycle this charge falls in, derived from the card's
    * statement day. Null for anything that is not on a card with one set.
@@ -300,8 +322,20 @@ export function renderAccountDetail(opts: {
     standing: { value: Paise; asOf: IsoDate; source: "hand" | "terms" } | null;
     today: IsoDate;
   } | null;
+  /**
+   * FX · On a foreign account: the balances in its own currency (`balances`
+   * are then the bank's), and its position against the budget's figure.
+   */
+  fx?: FxPosition | null;
+  /**
+   * FX2 · With multi-currency on: the account's currency and why it can no
+   * longer change (null while it is empty and still can). Omitted with the
+   * module off, and nothing is shown.
+   */
+  currencyLock?: { currency: string; lock: string | null } | null;
 }): SafeHtml {
   const { account, balances, rows, cards, funding } = opts;
+  const money = (v: Paise): string => opts.fx ? formatIn(v, opts.fx.currency) : formatPaise(v);
 
   return html`
     <div class="row-between" style="margin-bottom:1rem">
@@ -352,11 +386,12 @@ export function renderAccountDetail(opts: {
 
     <div class="card">
       <div class="row" style="gap:2rem;flex-wrap:wrap">
-        ${balanceFigure("Cleared", balances.cleared)}
-        ${balanceFigure("Uncleared", balances.uncleared)}
-        ${balanceFigure("Working", balances.working)}
+        ${balanceFigure("Cleared", balances.cleared, money)}
+        ${balanceFigure("Uncleared", balances.uncleared, money)}
+        ${balanceFigure("Working", balances.working, money)}
       </div>
     </div>
+    ${when(opts.fx, () => renderFxPanel(account.id, opts.fx!, account.nickname || account.name))}
 
     <!--
       B70 · F2.7 has said an account is "closeable without deletion" from the
@@ -506,6 +541,7 @@ export function renderAccountDetail(opts: {
             `}
       </form>
     </details>
+    ${when(opts.currencyLock, () => renderAccountCurrency(account.id, opts.currencyLock!))}
 
     ${when(opts.deposit, () => renderDepositPanel(account, opts.deposit!))}
     ${when(account.kind === "credit", () => renderCardPanel(opts))}
@@ -612,9 +648,10 @@ export function renderAccountDetail(opts: {
                           <td class="faint">${r.statementPeriod ?? "—"}</td>
                         `)}
                         <td class="num amount ${r.amount < 0 ? "amount-negative" : "amount-positive"}">
-                          ${formatPaise(r.amount)}
+                          ${money(r.amount)}
+                          ${when(r.ledger, () => html`<div class="faint">${formatIn(r.ledger!.amount, r.ledger!.currency)}${r.ledger!.rate ? html` · ${r.ledger!.rate}` : ""}</div>`)}
                         </td>
-                        <td class="num amount">${formatPaise(r.runningBalance)}</td>
+                        <td class="num amount">${money(r.runningBalance)}</td>
                         <td>${r.cleared ? "✓" : "—"}</td>
                       </tr>
                     `,
@@ -790,15 +827,53 @@ function renderDepositPanel(
   `;
 }
 
-function balanceFigure(label: string, amount: Paise): SafeHtml {
+function balanceFigure(label: string, amount: Paise, money: (v: Paise) => string = formatPaise): SafeHtml {
   return html`
     <div>
       <div class="faint">${label}</div>
       <strong class="amount ${amount < 0 ? "amount-negative" : ""}" style="font-size:1.15rem">
-        ${formatPaise(amount)}
+        ${money(amount)}
       </strong>
     </div>
   `;
+}
+
+/**
+ * FX · The two balances of a foreign account and the difference between them,
+ * with the one action that settles it. Nothing about the difference is left
+ * to be worked out.
+ */
+function renderFxPanel(accountId: string, fx: FxPosition, name: string): SafeHtml {
+  const diff = fx.difference;
+  return html`
+    <section class="card" id="exchange-rate">
+      <h2>In the budget</h2>
+      <div class="row" style="gap:2rem;flex-wrap:wrap">
+        ${balanceFigure(`Held for it in ${fx.ledgerCurrency}`, fx.book, (v) => formatIn(v, fx.ledgerCurrency))}
+        ${fx.value === null
+          ? html`<div><div class="faint">At today's rate</div><strong>no rate stored</strong></div>`
+          : balanceFigure(`At ${fx.rate} (${fx.rateDate ? formatDate(fx.rateDate) : ""})`, fx.value, (v) => formatIn(v, fx.ledgerCurrency))}
+        ${diff === null ? "" : balanceFigure("Exchange-rate difference", diff, (v) => formatIn(v, fx.ledgerCurrency))}
+      </div>
+      <p class="faint">
+        Each transaction here is kept in ${fx.currency}, as the bank shows it, and in
+        ${fx.ledgerCurrency} at the rate on its date. The budget uses only the ${fx.ledgerCurrency}
+        figures, so rates moving never changes an envelope or Ready to Assign.
+        ${fx.stale ? html`<strong>The rate is more than five days old.</strong>` : ""}
+      </p>
+      ${when(diff !== null && diff !== 0, () => html`
+        <form method="post" action="/accounts/${accountId}/revalue" class="row" style="gap:.5rem;align-items:flex-end">
+          <div class="field">
+            <label for="revalue-rate">Rate (${fx.ledgerCurrency} for one ${fx.currency})</label>
+            <input id="revalue-rate" name="rate" inputmode="decimal" placeholder="${fx.rate ?? ""}">
+          </div>
+          <button type="submit">Revalue ${name} at this rate</button>
+        </form>
+        <p class="faint">
+          Revaluing adds one transaction with nothing in ${fx.currency} and the difference in
+          ${fx.ledgerCurrency}, which lands in Ready to Assign (a gain) or comes out of it (a loss).
+        </p>`)}
+    </section>`;
 }
 
 /** S2b. The shortfall is stated in words, per 03 §7. */
@@ -912,6 +987,8 @@ export function renderNewAccountForm(opts: {
   error?: string | null;
   members?: { id: string; name: string }[];
   budgets?: { id: string; name: string; kind: string }[];
+  /** FX · With multi-currency on: the currency to preselect (the budget's). */
+  currency?: { budget: string } | null;
 } = {}): SafeHtml {
   return html`
     <h1>Add an account</h1>
@@ -951,6 +1028,16 @@ export function renderNewAccountForm(opts: {
         <label for="name">Name</label>
         <input id="name" name="name" required autocomplete="off" placeholder="HDFC Savings">
       </div>
+      ${when(opts.currency, () => html`
+        <div class="grid-2">
+          ${currencyField("new-currency", "Its currency", opts.currency!.budget,
+            "The currency the bank keeps it in. If it is not its budget's, each transaction keeps both figures, at the rate on its date.")}
+          <div class="field">
+            <label for="new-opening-rate">Rate for the opening balance (optional)</label>
+            <input id="new-opening-rate" name="opening_rate" inputmode="decimal" autocomplete="off">
+            <p class="faint field-hint">The budget's currency for one unit of the account's. Blank uses the stored rate for the opening date.</p>
+          </div>
+        </div>`)}
 
       <fieldset>
         <legend>What kind of account is this?</legend>
@@ -1249,3 +1336,26 @@ function dayOfMonthField(
   `;
 }
 
+/** FX2 · The account's currency: a picker while it is empty, a sentence after. */
+function renderAccountCurrency(accountId: string, c: { currency: string; lock: string | null }): SafeHtml {
+  return html`
+    <section class="card" id="account-currency">
+      <h2>Currency</h2>
+      ${c.lock
+        ? html`<p><strong>${c.currency}</strong>
+            <span class="faint">· fixed, because ${c.lock}. An account's currency is chosen
+            while it is empty.</span></p>`
+        : html`
+          <p class="faint" style="margin-top:-.25rem">
+            The currency the bank keeps this account in. It can change until the
+            first transaction or opening balance goes in.
+          </p>
+          <form method="post" action="/accounts/${accountId}/currency" class="row-between" style="gap:.6rem;flex-wrap:wrap">
+            <div class="field">
+              <label for="account-currency-pick">Its currency</label>
+              <select id="account-currency-pick" name="currency">${currencyOptions(c.currency)}</select>
+            </div>
+            <button type="submit">Save</button>
+          </form>`}
+    </section>`;
+}
