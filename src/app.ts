@@ -973,7 +973,8 @@ export function buildApp(deps: AppDeps): {
        * for the same reason as impersonation below: no route can be the one
        * that forgets. Viewing as a viewer shows what they see.
        */
-      if (isViewOnly(auth.member) || isViewOnly(auth.viewingAs)) {
+      const viewOnly = isViewOnly(auth.member) || isViewOnly(auth.viewingAs);
+      if (viewOnly) {
         const realViewer = isViewOnly(auth.member);
         const allowed = ctx.method === "GET" || ctx.method === "HEAD"
           ? viewOnlyMayRead(path)
@@ -990,7 +991,7 @@ export function buildApp(deps: AppDeps): {
       // Signing out is the same kind of door: refusing it left a read-only
       // viewer unable to end their own session on a shared device.
       const IMPERSONATION_CONTROLS = new Set(["/impersonate/exit", "/impersonate/writes", "/signout"]);
-      if (ctx.method !== "GET" && !auth.canWrite && !IMPERSONATION_CONTROLS.has(path) && !(isMcpPath(path) && ctx.locals.token)) {
+      if (ctx.method !== "GET" && !auth.canWrite && !viewOnly && !IMPERSONATION_CONTROLS.has(path) && !(isMcpPath(path) && ctx.locals.token)) {
         throw new HttpError(
           403,
           `You're viewing as ${auth.viewingAs.name} in read-only mode. Enable writes first, or exit.`,
