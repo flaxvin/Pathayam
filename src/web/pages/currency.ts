@@ -77,6 +77,7 @@ export function renderRateNotes(notes: RateNote[], opts: { lead?: string } = {})
     </p>`;
 }
 
-function formatRate(rate: number): string {
+/** A rate as a person reads it: two places from 100 up, four from 1, four significant figures below. */
+export function formatRate(rate: number): string {
   return rate >= 100 ? rate.toFixed(2) : rate >= 1 ? String(Number(rate.toFixed(4))) : String(Number(rate.toPrecision(4)));
 }

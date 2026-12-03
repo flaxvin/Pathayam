@@ -7,6 +7,20 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Guides and the website cover the new features.** A new part of the
+  guides, *Money in other currencies*, walks through switching the module on,
+  an account in another currency day to day, and transfers, revaluing and
+  totals across budgets. New guides cover a billing cycle the bank moves and
+  the interest-free period, UPI Lite and money from EPFO, NPS and deposits
+  from a CAS, tax year 2026-27 with its new section numbers, gold bonds and
+  buybacks, and privacy on a hosted plan. The financial-independence and
+  deposit guides explain the NPS exit rules and the government's PPF and EPF
+  rates. The features page, home page, roadmap, API guide and README say what
+  shipped, and the module count reads twenty.
+- **Exchange rates read as rates.** A foreign account's page showed its rate as
+  the stored figure, such as 84.0714585203; it now reads 84.0715, as Settings
+  already did, on the account's figures, each row and the Revalue field. The
+  stored rate is unchanged.
 - **Tax year 2026-27, Sovereign Gold Bonds and buybacks.** The Tax page, the AI
   tool and the gains report now call the year from 01-04-2026 "Tax year
   2026-27", as the Income-tax Act, 2025 does, and keep "FY 2025-26 (AY
