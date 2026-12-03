@@ -31,7 +31,8 @@ export interface CurrencyInfo {
 /*
  * The currencies a household can pick. Frankfurter's set, which is what the
  * daily rate job can fetch, plus the Gulf currencies an Indian household most
- * often earns in: their rates are not published there, so they are typed.
+ * often earns in: their rates are not published there, so they are worked
+ * out from a peg or read from the community daily rates (fetchFxRate).
  */
 const TABLE: CurrencyInfo[] = [
   ["INR", "Indian rupee", 2, true],
@@ -59,7 +60,9 @@ const TABLE: CurrencyInfo[] = [
   ["CZK", "Czech koruna", 2, true],
   ["HUF", "Hungarian forint", 2, true],
   ["RON", "Romanian leu", 2, true],
-  ["BGN", "Bulgarian lev", 2, true],
+  // Bulgaria joined the euro on 01-01-2026 and the ECB stopped publishing the
+  // lev; it stays pickable for older accounts and is priced through the euro.
+  ["BGN", "Bulgarian lev", 2, false],
   ["TRY", "Turkish lira", 2, true],
   ["ILS", "Israeli new shekel", 2, true],
   ["ZAR", "South African rand", 2, true],
@@ -84,8 +87,17 @@ export const CURRENCIES: readonly CurrencyInfo[] = TABLE;
  * the US dollar: US dollars for one unit, from each central bank's own peg
  * (AED 3.6725, SAR 3.75, QAR 3.64, BHD 0.376 and OMR 0.3845 to the dollar).
  * The Kuwaiti dinar is pegged to an undisclosed basket, not to the dollar, so
- * it has no entry and its rate is still typed.
+ * it has no entry and its rate comes from the community daily rates.
  */
+/**
+ * TD3-DOCS-1 · Currencies fixed to the euro, in euros for one unit: the lev at
+ * its irrevocable conversion rate of 1.95583 to the euro. The ECB no longer
+ * publishes it, so without this a lev account never had a rate.
+ */
+export const EUR_PEGS: Readonly<Record<string, number>> = {
+  BGN: 1 / 1.95583,
+};
+
 export const USD_PEGS: Readonly<Record<string, number>> = {
   AED: 1 / 3.6725,
   SAR: 1 / 3.75,
