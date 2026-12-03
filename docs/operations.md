@@ -470,7 +470,7 @@ running process:
 
 - **The six-hourly housekeeping tick**, which fetches each class only once it
   is due: once a day each, funds after 23:00 IST, shares after 18:00 and
-  currencies after 18:30.
+  currencies after 19:00.
 - **A run at 00:00 IST every night**, on every instance including the demo,
   which refreshes every held price. It keeps the same ceilings as any other
   refresh: twelve downloads per exchange per day and each provider's daily
