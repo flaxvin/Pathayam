@@ -1101,6 +1101,24 @@ export function accountBalancesThrough(db: DB, asOf: IsoDate): Map<string, Accou
 }
 
 /**
+ * The transactions in a window that paid for a portfolio lot (recordPurchase).
+ * A SIP filed to an "Investments" envelope leaves the envelope like any other
+ * payment, but it is money saved, not money spent: FIRE, the buffer, Reports,
+ * the Overview and the month close all leave these out of spending.
+ */
+export const PORTFOLIO_PURCHASE_IDS_SQL =
+  `SELECT l.transaction_id FROM lots l WHERE l.transaction_id IS NOT NULL`;
+
+export function portfolioPurchaseTransactionIds(db: DB, from: IsoDate, to: IsoDate): Set<string> {
+  return new Set(queryAll<{ id: string }>(
+    db,
+    `SELECT t.id AS id FROM transactions t
+      WHERE t.date >= ? AND t.date <= ? AND t.id IN (${PORTFOLIO_PURCHASE_IDS_SQL})`,
+    from, to,
+  ).map((r) => r.id));
+}
+
+/**
  * R12's denominator: average daily spend over the trailing 90 days.
  *
  * Counts money leaving categories, so transfers, card payments and income are
@@ -1184,15 +1202,6 @@ export const SPENT_AMOUNT_SQL = `(t.amount + CASE WHEN t.id IN (
      WHERE lp.transaction_id = t.id AND l.converted_from_transaction_id IS NOT NULL), 0) ELSE 0 END)`;
 
 /**
- * ENGINE-4 · The transactions that paid for a lot: a purchase recorded through
- * the portfolio, which is saving, not spending (see envelopeSpendBetween).
- * PERF-2 · Used as `NOT IN (…)`, a list built once per statement, not a scan of
- * every lot per row: lots has no index on transaction_id.
- */
-export const INVESTMENT_PURCHASE_IDS_SQL =
-  `SELECT l.transaction_id FROM lots l WHERE l.transaction_id IS NOT NULL`;
-
-/**
  * REV-21 · The same principal, by transaction, for callers that add up rows
  * themselves (the month close): what SPENT_AMOUNT_SQL takes off each one.
  */
@@ -1259,7 +1268,7 @@ export function envelopeSpendBetween(
         WHERE cat.payment_account_id IS NULL
           -- PERF-2 · A list built once, not a scan of every lot per row: lots has
           -- no index on transaction_id either.
-          AND c.transaction_id NOT IN (${INVESTMENT_PURCHASE_IDS_SQL})${scoped.sql}
+          AND c.transaction_id NOT IN (${PORTFOLIO_PURCHASE_IDS_SQL})${scoped.sql}
         GROUP BY c.category_id
      ) WHERE net > 0`,
     // Each leg of the union is bounded to the window, so a long history
