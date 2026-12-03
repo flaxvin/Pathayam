@@ -527,6 +527,7 @@ is its own fiduciary, and nothing here runs unless its operator sets
 | Fly.io | Running the app, its volume (encrypted at rest) and the forwarding mail receiver (`pathayam-mx`) | Everything stored. Singapore by default for an instance; the receiver runs in `iad`. |
 | Cloudflare | DNS and the proxy in front of our domains; DNS-01 for the receiver's certificate | Requests to the domains. |
 | Razorpay | Payment | Name, email and the payment instrument. |
+| Flaxvin Technologies (flaxvin.tech) | The privacy and grievance mailbox (`privacy@pathayam.app`) | What a member writes to it. Run by us, not a third party. |
 | Google | Sign-in with Google, and Gmail when a household connects it with its own keys | Only when used. |
 | The AI app a member connects | Answering that member | What its questions return. A recipient the member chooses, not our processor. |
 
@@ -564,7 +565,7 @@ been erased". After that, delete the instance:
    `sqlite3 /data/pathayam.sqlite ".dump erasure_requests security_log" > /tmp/evidence.sql`, `fly ssh sftp get` it, and store it with the customer record.
    Check: the file opens and lists the request.
 3. Destroy: `fly apps destroy <app>`. This removes the volume and the backups on it. Check: `fly apps list` no longer shows it.
-4. Fly's daily volume snapshots are kept for the volume's retention (5 days by default, 1 to 60) and can outlive the volume ([docs.fly.io/volumes/snapshots](https://docs.fly.io/volumes/snapshots), read 02-12-2026). Set `fly volumes update <id> --snapshot-retention 5` on hosted volumes so this matches the published five days.
+4. Fly's daily volume snapshots are kept for the volume's retention (5 days by default, 1 to 60) and can outlive the volume ([docs.fly.io/volumes/snapshots](https://docs.fly.io/volumes/snapshots), read 02-12-2026). Every hosted volume keeps snapshots for exactly five days, to match the published five days: create it with `fly volumes create ... --snapshot-retention 5`, or set `fly volumes update <id> --snapshot-retention 5` on an existing one. Check: `fly volumes show <id>` reports a snapshot retention of 5. Do this when the instance is set up, not at deletion, so nothing older than five days exists to outlive it.
 
 A member erasure keeps the household's ledger and renames them "Former
 member" ([privacy.md](privacy.md#hosted-instances)). Backups are never
