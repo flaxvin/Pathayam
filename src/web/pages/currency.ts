@@ -71,7 +71,9 @@ export function renderRateNotes(notes: RateNote[], opts: { lead?: string } = {})
     <p class="faint rate-notes" style="margin:.35rem 0 0">
       ${opts.lead ?? `In ${base} at today's rates:`}
       ${notes.map((n, i) => html`${i > 0 ? "; " : " "}${n.missing
-        ? html`no ${n.currency} rate stored, counted at 1 <span class="chip chip-warning">stale</span>`
+        ? n.atBook
+          ? html`no ${n.currency} rate stored, so it is carried at what it was worth in ${base} when recorded <span class="chip chip-warning">stale</span>`
+          : html`no ${n.currency} rate stored, counted at 1 <span class="chip chip-warning">stale</span>`
         : html`1 ${n.currency} = ${formatRate(n.rate!)} ${base} <span class="faint">(${formatDate(n.rateDate!)})</span>${
           n.stale ? html` <span class="chip chip-warning">stale</span>` : ""}`}`)}.
     </p>`;
