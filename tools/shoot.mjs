@@ -71,6 +71,13 @@ const SHOTS = [
   { name: "tax", path: "/tax" },
   { name: "insurance", path: "/insurance" },
   { name: "deposit", path: "/accounts", pick: "deposit" },
+  /*
+   * Multi-currency is off on every plan, the demo included, so this one is
+   * taken only when the run switches it on, and on its own, because the flag
+   * also puts currency pickers on other screens:
+   *   FEATURE_MULTI_CURRENCY=true npm run shots -- foreign-account
+   */
+  { name: "foreign-account", path: "/accounts", pick: "foreign" },
   { name: "fire", path: "/fire" },
   { name: "health", path: "/health" },
   { name: "settings", path: "/settings" },
@@ -168,7 +175,8 @@ try {
 } finally {
   browser?.kill();
   server?.kill();
-  rmSync(work, { recursive: true, force: true });
+  // Chromium can still be writing its profile as it exits; a retry or two lets it finish.
+  rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 });
 }
 
 // ---------------------------------------------------------------------------
@@ -203,12 +211,51 @@ async function resolvePaths(base, cookie) {
     if (/Matures\s+on\s*<strong>/.test(page)) break;
   }
 
+  const foreign = process.env.FEATURE_MULTI_CURRENCY === "true"
+    ? await makeForeignAccount(base, cookie)
+    : null;
+
   return {
     deposit,
+    foreign,
     loan: loan ? `/loans/${loan}` : null,
     departure: departure ? `/members/${departure}/remove` : null,
     "card-charge": charge ? `/transaction/${charge}` : null,
   };
+}
+
+/**
+ * A dollar account in the household's rupee budget, with an opening balance
+ * and two salaries, so its page shows both figures and a difference to
+ * revalue. The demo's own monthly USD rates price each entry.
+ */
+async function makeForeignAccount(base, cookie) {
+  const post = async (p, fields) => {
+    const res = await fetch(base + p, {
+      method: "POST", redirect: "manual",
+      headers: { Cookie: cookie, Origin: base, "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(fields).toString(),
+    });
+    if (res.status >= 400) throw new Error(`${p} refused: ${res.status} ${(await res.text()).slice(0, 300)}`);
+    return res.headers.get("location") ?? "";
+  };
+  const istToday = new Date(Date.now() + 5.5 * 3600_000);
+  const monthStart = (back) => {
+    const d = new Date(Date.UTC(istToday.getUTCFullYear(), istToday.getUTCMonth() - back, 1));
+    return d.toISOString().slice(0, 10);
+  };
+  const where = await post("/accounts/new", {
+    name: "US salary account", subtype: "budget:savings", currency: "USD",
+    opening_balance: "1250.00", opening_date: monthStart(2),
+  });
+  const id = where.match(/\/accounts\/([0-9a-f-]{36})/)?.[1];
+  if (!id) throw new Error(`no account id in the redirect to ${where}`);
+  for (const back of [1, 0]) {
+    await post("/add", {
+      account_id: id, direction: "in", amount: "2000.00", date: monthStart(back), payee: "Salary",
+    });
+  }
+  return `/accounts/${id}`;
 }
 
 async function capture(cdp, url, shot) {

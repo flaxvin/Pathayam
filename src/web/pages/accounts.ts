@@ -30,7 +30,7 @@ import type { AccountBalances } from "../../engine/repository.ts";
 import type { CardFunding } from "../../engine/engine.ts";
 import type { FxPosition } from "../../domain/revalue.ts";
 import { formatIn, speakForeign } from "../../core/currency.ts";
-import { currencyField, currencyOptions } from "./currency.ts";
+import { currencyField, currencyOptions, formatRate } from "./currency.ts";
 
 export interface AccountRow {
   account: Account;
@@ -655,7 +655,7 @@ export function renderAccountDetail(opts: {
                         `)}
                         <td class="num amount ${r.amount < 0 ? "amount-negative" : "amount-positive"}">
                           ${money(r.amount)}
-                          ${when(r.ledger, () => html`<div class="faint">${formatIn(r.ledger!.amount, r.ledger!.currency)}${r.ledger!.rate ? html` · ${r.ledger!.rate}` : ""}</div>`)}
+                          ${when(r.ledger, () => html`<div class="faint">${formatIn(r.ledger!.amount, r.ledger!.currency)}${r.ledger!.rate ? html` · ${formatRate(r.ledger!.rate)}` : ""}</div>`)}
                         </td>
                         <td class="num amount">${money(r.runningBalance)}</td>
                         <td>${r.cleared ? "✓" : "—"}</td>
@@ -883,7 +883,7 @@ function renderFxPanel(accountId: string, fx: FxPosition, name: string): SafeHtm
         ${balanceFigure(`Held for it in ${fx.ledgerCurrency}`, fx.book, (v) => formatIn(v, fx.ledgerCurrency))}
         ${fx.value === null
           ? html`<div><div class="faint">At today's rate</div><strong>no rate stored</strong></div>`
-          : balanceFigure(`At ${fx.rate} (${fx.rateDate ? formatDate(fx.rateDate) : ""})`, fx.value, (v) => formatIn(v, fx.ledgerCurrency))}
+          : balanceFigure(`At ${fx.rate == null ? "" : formatRate(fx.rate)} (${fx.rateDate ? formatDate(fx.rateDate) : ""})`, fx.value, (v) => formatIn(v, fx.ledgerCurrency))}
         ${diff === null ? "" : balanceFigure("Exchange-rate difference", diff, (v) => formatIn(v, fx.ledgerCurrency))}
       </div>
       <p class="faint">
@@ -896,7 +896,7 @@ function renderFxPanel(accountId: string, fx: FxPosition, name: string): SafeHtm
         <form method="post" action="/accounts/${accountId}/revalue" class="row" style="gap:.5rem;align-items:flex-end">
           <div class="field">
             <label for="revalue-rate">Rate (${fx.ledgerCurrency} for one ${fx.currency})</label>
-            <input id="revalue-rate" name="rate" inputmode="decimal" placeholder="${fx.rate ?? ""}">
+            <input id="revalue-rate" name="rate" inputmode="decimal" placeholder="${fx.rate == null ? "" : formatRate(fx.rate)}">
           </div>
           <button type="submit">Revalue ${name} at this rate</button>
         </form>
