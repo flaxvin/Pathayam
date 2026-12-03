@@ -778,6 +778,20 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
    series, so they keep the light theme's colours, which were chosen to hold AA
    against white, and are told to print them.
    --------------------------------------------------------------------------- */
+/* FAMILY-1 · The family handbook: one entry per thing held, its facts in a
+   grid that folds to one column on a phone. */
+.handbook-entry { padding: .7rem 0; border-top: 1px solid var(--border); }
+.handbook-section h2 + .handbook-entry { border-top: 0; padding-top: .25rem; }
+.handbook-facts {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+  gap: .3rem .9rem; margin: .45rem 0 0;
+}
+.handbook-facts dt { font-size: .78rem; color: var(--text-faint); }
+.handbook-facts dd { margin: 0; overflow-wrap: anywhere; }
+.handbook-holdings { margin: .45rem 0 0; padding-left: 1.1rem; }
+.handbook-holdings li { display: flex; flex-wrap: wrap; gap: .25rem .6rem; justify-content: space-between; }
+.handbook-holding { border: 1px solid var(--border); border-radius: 8px; padding: .5rem .75rem; margin: 0 0 .6rem; }
+
 .print-footer { display: none; }
 .print-bar { float: right; margin: 0 0 .5rem .75rem; }
 .print-button[hidden] { display: none; }
@@ -864,8 +878,8 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
      run on — a 240-row schedule cannot fit a page — and breaks between rows;
      the tax inputs run on too, between fields, rather than leave most of the
      first sheet blank. */
-  .card:not(:has(table)):not(.print-keep), .notice, .chart-donut, .chart-wide, svg,
-  tr, li, .row-between, .field, .print-footer {
+  .card:not(:has(table)):not(.print-keep):not(.handbook-section), .notice, .chart-donut, .chart-wide, svg,
+  tr, li, .row-between, .field, .print-footer, .handbook-entry {
     break-inside: avoid; page-break-inside: avoid;
   }
   h1, h2, h3, summary { break-after: avoid; page-break-after: avoid; }

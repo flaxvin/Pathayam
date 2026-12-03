@@ -1105,6 +1105,7 @@ export const CLIENT_SCRIPT = String.raw`
     { label: "Go to Loans", href: "/loans", group: "Go to", feature: "loans" },
     { label: "Go to Portfolio", href: "/portfolio", group: "Go to", feature: "assets" },
     { label: "Go to Net worth", href: "/net-worth", group: "Go to", feature: "assets" },
+    { label: "Go to Family handbook", href: "/handbook", group: "Go to" },
     { label: "Go to Allocation", href: "/portfolio/allocation", group: "Go to", feature: "assets" },
     { label: "Go to Lending in the family", href: "/family", group: "Go to", feature: "familyLoans" },
     { label: "Go to Payees", href: "/payees", group: "Go to" },
