@@ -427,6 +427,8 @@ export function applyMapping(rows: string[][], mapping: ColumnMapping): ParseRes
   let rowsRead = 0;
   const bare = bareSign(rows, mapping);
   const fromBalance = balanceSigns(rows, mapping);
+  // td 03-12 · The header's width; a row wider than it was split somewhere.
+  const width = (rows[mapping.headerRow] ?? []).length;
 
   for (let r = mapping.headerRow + 1; r < rows.length; r++) {
     const cells = rows[r] ?? [];
@@ -447,6 +449,22 @@ export function applyMapping(rows: string[][], mapping: ColumnMapping): ParseRes
     }
 
     rowsRead++;
+    /*
+     * td 03-12 · A row with more filled cells than its header has had a cell
+     * split: an amount written "-1,23,456.78" without quotes is four cells,
+     * and the amount column read "-1" — ₹1 for ₹1,23,456.78, no error. Which
+     * column moved cannot be known, so the row is listed, not guessed at.
+     * Empty cells past the header (a trailing comma) are not a split.
+     */
+    if (width > 0 && cells.slice(width).some((c) => c.trim() !== "")) {
+      errors.push({
+        rowNumber: r + 1, cells,
+        reason: `This row has more columns than the header (${cells.length}, not ${width}), so a figure ` +
+          `written with unquoted commas, such as 1,23,456.78, may have been split. Re-save the file with ` +
+          `amounts in quotes or without thousands separators.`,
+      });
+      continue;
+    }
     const { amount, rawAmount, reason } = readAmount(cells, mapping, bare);
     if (amount === null) {
       errors.push({ rowNumber: r + 1, cells, reason: reason ?? "No amount on this row." });
