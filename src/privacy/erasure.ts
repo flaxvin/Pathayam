@@ -288,6 +288,16 @@ function pseudonymise(db: DB, memberId: string, email: string, name: string): vo
     FORMER_MEMBER_NAME, placeholder, memberId,
   );
   /*
+   * SEC-2 (td 03-12) · A personal budget is made under its member's name, and
+   * every other member reads that name on the household screen and from the
+   * AI. Still called by it, it is renamed with them; a name somebody chose
+   * for it is left as it is.
+   */
+  execute(
+    db, `UPDATE budgets SET name = ? WHERE member_id = ? AND name = ?`,
+    FORMER_MEMBER_NAME, memberId, name,
+  );
+  /*
    * The address is distinctive enough to replace wherever it appears. The name
    * is not ("Ravi" is inside "Ravindra"), so it is replaced only in the
    * member's own events, where it is certainly theirs.
