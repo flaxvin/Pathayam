@@ -292,7 +292,30 @@ it would mis-state every foreign spend by a few percent, with no indication.
 
 ### 7b · Multi-currency envelopes: 15–25 days
 
+**Built 02-12-2026 behind `FEATURE_MULTI_CURRENCY`, in a shape that keeps the
+identity without a new term.** What was decided:
 
+- **One currency per budget**, picked when it is opened (rupees by default),
+  changeable only while the budget is empty. Envelopes, Ready to Assign, targets
+  and reports are in it. No envelope holds a second currency.
+- **An account may differ from its budget.** Each transaction keeps the bank's
+  figure, the rate on its date and the budget's figure, converted once and then
+  frozen (R33). The engine reads only the budget's figure. Registers show the
+  bank's balance with the budget's beside it; reconciliation is in the bank's
+  currency.
+- **The exchange-rate difference is explicit.** It stays out of the budget until
+  **Revalue** posts it to Ready to Assign, and net worth shows it on a line of
+  its own, marked not yet realised.
+- **Transfers and card payments between currencies take both amounts** and
+  record the rate they imply. Claims between budgets of different currencies are
+  refused.
+- **Integer minor units per currency** (yen 0, dinar 3), rounded half to even
+  once, at entry. Round trips are tested.
+- **Rates** come from `fx_rates`, refreshed daily at 04:00 IST
+  (operations.md, Exchange rates), or are typed.
+
+The arithmetic is in `01-engine-derivation.md` §9. The rest of this section is
+the analysis that led there, kept as it was written.
 
 A genuinely multi-currency budget (an envelope that *holds* dollars) is a
 different proposition, and **the only item here that threatens the invariant.**
@@ -344,7 +367,7 @@ multi-currency implementation whose identity term nobody can explain.
 | 5b | WhatsApp | +8–12 d | Needs a privacy answer first. |
 | 6 | Account Aggregator | 20–30 d + onboarding | Blocked on FIU registration. |
 | 7a | Foreign-currency entry | 4–6 d | **Build.** Estimate until the statement lands. |
-| 7b | Multi-currency envelopes | 15–25 d | **Defer.** Threatens the identity. |
+| 7b | Multi-currency envelopes | ~~15–25 d~~ | **Built** 02 Dec 2026, behind `FEATURE_MULTI_CURRENCY`. Converted once at entry, so the identity needs no new term. |
 
 **Suggested order: ~~3~~ → 1 → 2a+2b → 7a → 4a → 5a.** Recurrence is done;
 the rest is roughly **21–32 days**, all

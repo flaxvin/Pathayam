@@ -199,6 +199,27 @@ budgets.
 `identityResidual(state)` must be exactly `0` for every month in every budget.
 Derivation: [dev/01-engine-derivation.md](dev/01-engine-derivation.md) §1.
 
+## A budget's currency
+
+With `FEATURE_MULTI_CURRENCY` on, each budget has one currency, rupees unless
+another was picked when it was opened. Everything on the budget screen is in it:
+envelopes, assignments, targets, Ready to Assign and the reports. An envelope
+never holds a second currency. Settings › Currencies changes a budget's
+currency while it has no transactions, opening balances or assignments; after
+that it is fixed.
+
+An account in another currency still funds the budget. Each of its transactions
+is converted once, at the rate on its date, and the budget only ever sees that
+converted figure. So the identity above holds exactly with foreign accounts in
+it, and a rate that moves later does not rewrite a month already lived. When the
+gap between what a foreign balance was booked at and what it is worth today is
+worth bringing in, **Revalue** on the account posts it to Ready to Assign
+(accounts.md, Accounts in another currency).
+
+Commitments, filing into another budget's envelope and paying another budget's
+card are refused between budgets in different currencies: the claim would have
+no single currency to be counted in.
+
 ## Viewing past months
 
 A past month's figures are computed with the data as it is now. Assignments made
@@ -246,7 +267,9 @@ envelope while the envelope's own budget decides whose money it is. Moved
 across, it vanished from its own grid while its money still counted there.
 
 Compare `deleteCategory`, which insists the balance is already zero and only
-remaps transactions. Use Merge when the balance needs to be kept.
+remaps transactions. Use Merge when the balance needs to be kept. On the
+Categories page, **Merge…** on an envelope's row opens a short page with the
+envelopes of the same budget it can go into.
 
 **Deleting an envelope with history needs somewhere for that history to go.**
 Delete removes the envelope's assignments, and the engine stops reading a
@@ -394,6 +417,10 @@ The fee needs a category, because it is spending. Money leaving the budget
 accounts with no envelope against it would come out of Ready to Assign instead,
 and the household would find its unassigned money shrinking with no line item to
 explain it.
+The form's envelope for the charge starts on *Choose…* rather than on the
+first envelope in the list, so a fee typed in a hurry never lands in Rent. A
+charge with no envelope picked is refused, and a transfer with no charge needs
+none.
 
 It is recorded as a **third transaction, deliberately outside the transfer
 pair**. Inside the pair the two legs would no longer cancel, and every report

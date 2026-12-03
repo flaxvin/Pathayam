@@ -15,11 +15,13 @@
  * for the app's screenshots, tables, notes, code, the request form and the
  * docs rail. Each page then has one small stylesheet of its own.
  *
+ * Every page links tokens.css and base.css itself, ahead of this file, rather
+ * than this file importing them: an import is a second round trip the page
+ * waits on before it can draw.
+ *
  * Money is always set in tabular mono: an app that counts in integer paise
  * should line its digits up.
  */
-@import url("./tokens.css");
-@import url("./base.css");
 
 /* ------------------------------------------------------------------ base -- */
 html { -webkit-text-size-adjust: 100%; scroll-behavior: smooth; scroll-padding-top: calc(var(--space-3xl) + var(--space-md)); }

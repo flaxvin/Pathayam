@@ -12,6 +12,7 @@ import type { MonthKey, IsoDate } from "../core/dates.ts";
 import { todayIST, monthOf, formatMonth, lastDayOfMonth } from "../core/dates.ts";
 import { cardPaymentsSinceOpening } from "../domain/card-shortfall.ts";
 import { Refusal } from "../core/refusal.ts";
+import { memo, memoActive, dataVersion } from "../core/request-memo.ts";
 import { budgetsFor } from "../domain/budgets.ts";
 import { listCategories, firstBudgetMonth } from "../domain/budget.ts";
 import { hiddenTransactionSql, hiddenAccountSql } from "../domain/member-scope.ts";
@@ -21,7 +22,7 @@ import {
   computeBudget, targetProgress, totalUnderfunded, computeBuffer, isFullyFunded,
   cardFunding, futureMonthCaveat, type CardFunding, type Buffer,
 } from "../engine/engine.ts";
-import type { CategoryState, MonthState, TargetProgress, Target } from "../engine/types.ts";
+import type { CategoryState, MonthState, TargetProgress, Target, EngineInput, BudgetState } from "../engine/types.ts";
 import {
   loadEngineInput, loadCategoryGroups, loadTargets, averageDailySpend,
   creditOutstanding, householdSettings,
@@ -92,7 +93,51 @@ export interface BudgetView {
   overspentCategories: CategoryView[];
 }
 
+/**
+ * td-12-01 P-C · One budget computed once, through its latest month.
+ *
+ * The engine folds month by month from the first, so the state it returns for
+ * every month up to `through` is the same state a narrower run would stop at
+ * (assignments are read in every month either way, BUDGET-1). A caller that
+ * needs many months of one budget computes it here once and hands the result to
+ * buildBudgetView for each, instead of folding the whole history again per month.
+ */
+export interface ComputedBudget {
+  through: MonthKey;
+  budgetId: string | undefined;
+  input: EngineInput;
+  budget: BudgetState;
+}
+
+export function computeBudgetThrough(db: DB, through: MonthKey, budgetId?: string): ComputedBudget {
+  const input = loadEngineInput(db, { through, budgetId });
+  return { through, budgetId, input, budget: computeBudget(input) };
+}
+
+/**
+ * td-12-01 P-A · The budget view, built once per request for the same month,
+ * budget and viewer.
+ *
+ * Every page's nav badge needs the current month's view, and the page itself
+ * has usually just built the same one; the Overview built nine. Within one
+ * request (see core/request-memo.ts) a second ask with the same arguments, and
+ * no write in between, gets the view already built. The view is read-only to
+ * every caller, which is what makes sharing it safe.
+ */
 export function buildBudgetView(
+  db: DB, month?: MonthKey, budgetId?: string, viewerMemberId?: string | null, computed?: ComputedBudget,
+): BudgetView {
+  if (computed || !memoActive()) return buildBudgetViewNow(db, month, budgetId, viewerMemberId, computed);
+  const today = todayIST();
+  const target = month ?? monthOf(today);
+  const viewer = viewerMemberId === undefined ? "*" : viewerMemberId === null ? "-" : `m:${viewerMemberId}`;
+  return memo(
+    `budget-view|${dataVersion(db)}|${today}|${target}|${budgetId ?? "*"}|${viewer}`,
+    () => buildBudgetViewNow(db, target, budgetId, viewerMemberId),
+  );
+}
+
+function buildBudgetViewNow(
   db: DB, month?: MonthKey, budgetId?: string,
   /**
    * 15 · Who is looking, so a picker never offers somebody else's envelopes.
@@ -108,18 +153,22 @@ export function buildBudgetView(
    * want; a screen passes the authenticated member.
    */
   viewerMemberId?: string | null,
+  /** P-C · The same budget already computed through this month or later. */
+  computed?: ComputedBudget,
 ): BudgetView {
   const today = todayIST();
   const currentMonth = monthOf(today);
   const target = month ?? currentMonth;
+  if (computed && (computed.budgetId !== budgetId || computed.through < target)) {
+    throw new Error("buildBudgetView: the computed budget does not cover this month of this budget.");
+  }
 
   /*
    * 15 · Which budget's grid this is. Omitted means every budget at once, which
    * is what a household with only the shared one has always seen — and what the
    * month-close ritual and the digest still ask for until P5 scopes them.
    */
-  const input = loadEngineInput(db, { through: target, budgetId });
-  const budget = computeBudget(input);
+  const { input, budget } = computed ?? computeBudgetThrough(db, target, budgetId);
   /*
    * BUDGET-13 · Never another month's figures under this month's name. The
    * fallback to the last month walked showed December 2099 as "June 2150";

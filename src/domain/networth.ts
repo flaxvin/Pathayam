@@ -17,6 +17,9 @@
  * does not import this module, and `assets.test.ts` asserts that.
  */
 
+import { nativeBalances, ledgerCurrency, rateOn, BaseConverter, type RateNote } from "./fx.ts";
+import { getAccount } from "./accounts.ts";
+import { convertMinor, isCurrency } from "../core/currency.ts";
 import type { DB } from "../db/db.ts";
 import { queryAll, queryOne, execute } from "../db/db.ts";
 import { appendEvent, type Actor } from "../core/events.ts";
@@ -74,6 +77,11 @@ export interface NetWorthStatement {
    * both a recurring deposit being paid into and a flat being revalued.
    */
   drifts: AccountDrift[];
+  /**
+   * FX2 · The rates the cash and card lines were converted at, when any
+   * budget account is in another currency than the base. Absent otherwise.
+   */
+  fxRates?: RateNote[];
 }
 
 export function netWorthStatement(
@@ -129,16 +137,56 @@ export function netWorthStatement(
    * when it has one, and by the bank's name otherwise; so does this one.
    */
   const shown = (a: { name: string; nickname?: string | null }) => a.nickname || a.name;
+  /*
+   * FX · A budget account's balance is kept in its budget's currency. In a
+   * budget kept in the base currency that figure is its book value, and a
+   * foreign account's current value (its own balance at the rate for `asOf`)
+   * differs from it by an exchange-rate difference that is collected below
+   * into one line of its own, so it is seen rather than folded in. In a
+   * budget kept in another currency there is no base-currency book value: the
+   * account is carried at the rate for the date, and at 1 and marked stale
+   * when there is none (as a foreign asset is). With every account in rupees,
+   * as with the module off, nothing here changes a figure.
+   */
+  const base = baseCurrency;
+  const natives = nativeBalances(db, dated ? asOf : undefined);
+  let fxDifference = 0;
+  let fxStale = false;
+  const rates = new BaseConverter(db, { base, asOf });
+  const inBase = (accountId: string, ledgerBalance: number): { value: number; stale: boolean } => {
+    const account = getAccount(db, accountId);
+    if (!account) return { value: ledgerBalance, stale: false };
+    if (account.currency !== base && isCurrency(account.currency)) rates.note(account.currency);
+    const ledger = ledgerCurrency(db, account);
+    const native = natives.get(accountId)?.working ?? ledgerBalance;
+    if (ledger === base) {
+      if (account.currency !== base) {
+        const rate = rateOn(db, account.currency, base, asOf);
+        if (rate) {
+          fxDifference += convertMinor(native, account.currency, base, rate.rate) - ledgerBalance;
+          if (rate.stale) fxStale = true;
+        } else fxStale = true;
+      }
+      return { value: ledgerBalance, stale: false };
+    }
+    const rate = rateOn(db, account.currency, base, asOf);
+    if (!rate) return { value: convertMinor(native, account.currency, base, 1), stale: true };
+    return { value: convertMinor(native, account.currency, base, rate.rate), stale: rate.stale };
+  };
+
   const cashLines: NetWorthLine[] = queryAll<{ id: string; name: string; nickname: string | null }>(
     db, `SELECT id, name, nickname FROM accounts WHERE kind = 'budget' ${stillOpen} ORDER BY name`,
-  ).filter((a) => counts(a.id)).map((a) => ({
-    label: shown(a),
-    accountId: a.id,
-    value: balances.get(a.id)?.working ?? 0,
-    asOf,
-    stale: false,
-    href: `/accounts/${a.id}`,
-  }));
+  ).filter((a) => counts(a.id)).map((a) => {
+    const figure = inBase(a.id, balances.get(a.id)?.working ?? 0);
+    return {
+      label: shown(a),
+      accountId: a.id,
+      value: figure.value,
+      asOf,
+      stale: figure.stale,
+      href: `/accounts/${a.id}`,
+    };
+  });
 
   const investmentLines: NetWorthLine[] = [];
   const otherAssetLines: NetWorthLine[] = [];
@@ -227,7 +275,7 @@ export function netWorthStatement(
     db, `SELECT id, name, nickname FROM accounts WHERE kind = 'credit' ${stillOpen} ORDER BY name`,
   )) {
     if (!counts(a.id)) continue;
-    const balance = balances.get(a.id)?.working ?? 0;
+    const balance = inBase(a.id, balances.get(a.id)?.working ?? 0).value;
     if (balance < 0) {
       cardLines.push({
         label: shown(a), accountId: a.id, value: -balance, asOf, stale: false, href: `/accounts/${a.id}`,
@@ -377,6 +425,15 @@ export function netWorthStatement(
     total: lines.reduce((sum, l) => sum + l.value, 0),
   });
 
+  // FX · Book value against value at the date's rate, for every foreign
+  // balance in a base-currency budget: one line, never hidden in the others.
+  if (fxDifference !== 0) {
+    cashLines.push({
+      label: "Exchange-rate difference on foreign balances (not yet realised)",
+      accountId: null, value: fxDifference, asOf, stale: fxStale,
+    });
+  }
+
   const assetGroups = [
     group("Cash", cashLines),
     group("Investments", investmentLines),
@@ -404,6 +461,7 @@ export function netWorthStatement(
     hasStaleInputs: anyStale,
     untrackedAssetWarnings,
     drifts: accountDrifts(db, { viewerMemberId: opts.viewerMemberId, asOf }),
+    ...(rates.notes().length > 0 ? { fxRates: rates.notes() } : {}),
   };
 }
 
@@ -813,6 +871,8 @@ export interface AssetAllocation {
    * implies a precision it does not have.
    */
   unclassified: { value: Paise; holdings: { instrumentId: string; name: string; value: Paise }[] };
+  /** FX2 · The rates balances in other currencies were converted at; absent when none were. */
+  fxRates?: RateNote[];
 }
 
 /**
@@ -831,8 +891,17 @@ export function assetAllocation(
    * private demat, and the unclassified list named the fund outright. The
    * same rule as the net worth statement: omitted counts everything.
    */
-  opts: { viewerMemberId?: string | null } = {},
+  opts: {
+    viewerMemberId?: string | null;
+    /**
+     * FX2 · With multi-currency on, a balance kept in another currency is
+     * converted at the date's rate, as net worth converts it. Off, it is
+     * counted as it always was.
+     */
+    multiCurrency?: boolean;
+  } = {},
 ): AssetAllocation {
+  const toBase = new BaseConverter(db, { base: baseCurrency, asOf });
   const hidden = opts.viewerMemberId === undefined
     ? new Set<string>()
     : hiddenAccountIds(db, opts.viewerMemberId ?? null);
@@ -911,7 +980,11 @@ export function assetAllocation(
   )) {
     if (hidden.has(account.id) || account.subtype === "liability") continue;
     const stated = valuationInBase(db, account, asOf, baseCurrency);
-    const value = stated ? stated.value : balances.get(account.id)?.working ?? 0;
+    const balance = balances.get(account.id)?.working ?? 0;
+    const value = stated ? stated.value
+      : opts.multiCurrency && account.currency !== baseCurrency && isCurrency(account.currency)
+        ? toBase.convert(balance, account.currency)
+        : balance;
     if (value <= 0) continue;
     // DEPOSITS · A deposit's terms say what it is: a PPF or EPF on an "other
     // asset" account is debt, an FD or RD cash, whatever subtype holds it.
@@ -945,5 +1018,6 @@ export function assetAllocation(
       value: unclassifiedValue as Paise,
       holdings: unclassifiedHoldings.sort((a, b) => b.value - a.value),
     },
+    ...(toBase.notes().length > 0 ? { fxRates: toBase.notes() } : {}),
   };
 }

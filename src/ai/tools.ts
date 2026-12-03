@@ -43,6 +43,14 @@ export const MCP_INSTRUCTIONS =
   "limit and next_cursor rather than asking for everything. Figures are the household's own records, not advice.";
 
 /**
+ * FX-8 · Added to the instructions when multi-currency is on: a budget, an
+ * account or a transaction in another currency carries its own currency field.
+ */
+export const MCP_CURRENCY_NOTE =
+  " A budget kept in another currency has a currency field and its figures are in that currency; an account " +
+  "kept in another currency than its budget's adds in_own_currency (the bank's figure) beside the budget's.";
+
+/**
  * AIW · Said instead, to a connection that may make changes. What it may do,
  * what it may never do, and that the member reads every change afterwards.
  */

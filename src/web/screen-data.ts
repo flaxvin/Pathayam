@@ -35,7 +35,7 @@ import { getDepositTerms, listMaturities } from "../domain/deposits.ts";
 import { netWorthStatement, netWorthHistory } from "../domain/networth.ts";
 import { listSchedules, projectCashflow, describeCashflow } from "../domain/schedules.ts";
 import { policiesDueBy, policyTaxSuggestion, applyPolicySuggestion } from "../domain/insurance.ts";
-import { aisSummary, applyAisSuggestion, aisIncomeSplit, seniorInYear } from "../domain/ais.ts";
+import { aisSummary, applyAisSuggestion, aisIncomeSplit, seniorInYear, ageBandInYear } from "../domain/ais.ts";
 import { getIdentity } from "../import/identity.ts";
 import { envelopeSpendByMonth } from "../domain/reports.ts";
 import { spendingInsights } from "../domain/insights.ts";
@@ -50,8 +50,9 @@ import { homeLoanInterestFor } from "../domain/home-loan-interest.ts";
 import { capitalGainsTaxFor, type GainsTax } from "../domain/capital-gains-tax.ts";
 import { ltcgHarvestHint, type HarvestHint } from "../domain/ltcg-harvest.ts";
 import { accountBalances, creditOutstanding } from "../engine/repository.ts";
+import { fxPosition } from "../domain/revalue.ts";
 import { cardFunding } from "../engine/engine.ts";
-import { xirr } from "../portfolio/holdings.ts";
+import { xirr, heldSince, oldEnoughForXirr } from "../portfolio/holdings.ts";
 import { buildBudgetView } from "./viewmodel.ts";
 import type { AccountRow } from "./pages/accounts.ts";
 import type { CardDue } from "./pages/cards.ts";
@@ -140,6 +141,8 @@ export function accountRows(
         holderName: account.holder_member_id ? memberNames.get(account.holder_member_id) ?? null : null,
         balances: balances.get(account.id)!,
         derived: derivedWorth(db, account, viewerMemberId),
+        // FX · A foreign account shows the bank's figure, with the budget's beside it.
+        fx: fxPosition(db, account),
         // DEPOSITS · A deposit with terms is worth what they say, as on net worth.
         deposit: getDepositTerms(db, account.id)
           ? (() => {
@@ -396,9 +399,13 @@ export function overviewData(
      * here and ₹28.6L on the page behind it, and the difference was the
      * private money they could not see, published by subtraction.
      */
-    netWorth: opts.assets
-      ? netWorthStatement(db, undefined, "INR", { viewerMemberId }).netWorth
-      : (0 as Paise),
+    ...(() => {
+      if (!opts.assets) return { netWorth: 0 as Paise };
+      const statement = netWorthStatement(db, undefined, "INR", { viewerMemberId });
+      // FX2 · The one figure here across budgets: in the base currency, with
+      // the rates it rests on when any account is in another.
+      return { netWorth: statement.netWorth, netWorthCurrency: "INR", netWorthRates: statement.fxRates ?? [] };
+    })(),
     netWorthHistory: opts.assets ? netWorthHistory(db) : [],
     cashflow,
     cashflowReading: describeCashflow(cashflow),
@@ -411,7 +418,13 @@ export function overviewData(
     // DEPOSITS · Maturities in the same fortnight, from accounts this
     // member can see. Shown, never posted.
     maturing: (opts.deposits === false ? [] : listMaturities(db, { from: todayIST(), to: soon, viewerMemberId }))
-      .map((m) => ({ accountId: m.accountId, name: m.name, amount: m.amount, date: m.date })),
+      .map((m) => {
+        // FX2 · A deposit's figure is in its own account's currency.
+        const currency = accountCurrency(db, m.accountId);
+        return currency === "INR"
+          ? { accountId: m.accountId, name: m.name, amount: m.amount, date: m.date }
+          : { accountId: m.accountId, name: m.name, amount: m.amount, date: m.date, currency };
+      }),
   };
 }
 
@@ -425,6 +438,8 @@ export function portfolioData(
     asOf: string | null; stale: boolean; valued: boolean;
   }[];
   portfolioXirr: number | null;
+  /** UI-6 · The first purchase still held; under a year old there is no XIRR. */
+  portfolioSince: string | null;
 } {
   const { viewerMemberId, scope } = opts;
   const balances = accountBalances(db);
@@ -500,7 +515,11 @@ export function portfolioData(
       };
     });
 
-  return { rows, manualAssets, portfolioXirr: flows.length >= 2 ? xirr(flows) : null };
+  const since = heldSince(flows);
+  return {
+    rows, manualAssets, portfolioSince: since,
+    portfolioXirr: flows.length >= 2 && oldEnoughForXirr(since, todayIST()) ? xirr(flows) : null,
+  };
 }
 
 /**
@@ -592,20 +611,33 @@ export function taxPageModel(
       }
     : {};
 
+  // ENGINE-P2 · The old regime's age table, from the date of birth in Settings.
+  const ageBand = ageBandInYear(getIdentity(db, memberId)?.dob, fy);
+
   let estimate = null;
   let advance: AdvanceInstalment[] = [];
+  let advanceSeniorExempt: string | null = null;
   let settlement = null;
   // WEALTH-9 · Slab-rated gains are income too: a member whose only income
   // is a debt-fund gain was told to "enter a gross income" and shown nothing.
   if ((gross > 0 || (gains?.addToSlabIncome ?? 0) > 0 || (gains?.specialRateTax ?? 0) > 0)
       && !staleRatesWarning(fy) && !gainsRefusal && !slabsRefusal) {
-    estimate = estimateTax(fy, gross, { ...stored, s24b, ...fromAisDeductions }, gains);
+    estimate = estimateTax(fy, gross, { ...stored, s24b, ...fromAisDeductions, ageBand }, gains);
     settlement = { old: settle(estimate.old, paid), new: settle(estimate.new, paid) };
     // TAX-3 · Section 208 tests the year's tax after TDS, not before.
     const liability = Math.max(
       0, (estimate.better === "old" ? estimate.old.total : estimate.new.total) - paid.tds,
     ) as Paise;
     advance = advanceTaxSchedule(fy, liability, payments.filter((p) => p.kind === "advance"));
+    /*
+     * ENGINE-P3 · A resident senior citizen with no business income pays no
+     * advance tax. The app knows the age (Settings) and models no business
+     * income, so the instalments and their "short by" give way to one sentence.
+     */
+    if (advance.length > 0 && (ageBand === "senior" || ageBand === "very-senior")) {
+      advance = [];
+      advanceSeniorExempt = (ADVANCE_TAX_RULES[fy] ?? ADVANCE_TAX_RULES[2025]!).seniorExemptSection;
+    }
   }
 
   // TAX-AIS · Offered into the form only when asked, and saved only when the form is.
@@ -613,7 +645,7 @@ export function taxPageModel(
   const offered = aisApplied ? applyAisSuggestion({ gross, tds: paid.tds }, fromAis) : null;
 
   return {
-    fy, gross, ledgerIncome, ledgerIncomeAccounts, estimate, advance, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
+    fy, gross, ledgerIncome, ledgerIncomeAccounts, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
     applyPolicies: apply,
     fromAis, applyAis: aisApplied,
     aisSplit: aisSplit ? { salary: aisSplit.salary, other: aisSplit.other, senior } : null,
@@ -627,4 +659,9 @@ export function taxPageModel(
     ratesSource: RATES_SOURCE,
     availableYears: Object.keys(RULES).map(Number).sort((x, y) => y - x),
   };
+}
+
+/** FX2 · An account's own currency. */
+function accountCurrency(db: DB, accountId: string): string {
+  return queryOne<{ currency: string }>(db, `SELECT currency FROM accounts WHERE id = ?`, accountId)?.currency ?? "INR";
 }

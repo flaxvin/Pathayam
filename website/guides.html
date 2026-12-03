@@ -3,12 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Guides</title>
+<title>Guides · Pathayam</title>
 <meta name="description" content="43 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, statements, credit cards, loans, deposits, insurance, tax, investments, backups and troubleshooting.">
+<link rel="canonical" href="https://pathayam.app/guides.html">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Pathayam">
+<meta property="og:title" content="Guides · Pathayam">
+<meta property="og:description" content="43 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, statements, credit cards, loans, deposits, insurance, tax, investments, backups and troubleshooting.">
+<meta property="og:url" content="https://pathayam.app/guides.html">
+<meta property="og:image" content="https://pathayam.app/img/og.png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="Pathayam: know where every rupee goes, before you spend it. Beside it, the budget screen.">
+<meta property="og:locale" content="en_IN">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="Guides · Pathayam">
+<meta name="twitter:description" content="43 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, statements, credit cards, loans, deposits, insurance, tax, investments, backups and troubleshooting.">
+<meta name="twitter:image" content="https://pathayam.app/img/og.png">
+<meta name="twitter:image:alt" content="Pathayam: know where every rupee goes, before you spend it. Beside it, the budget screen.">
 <link rel="stylesheet" href="fonts.css">
 <link rel="icon" href="img/icon.svg" type="image/svg+xml">
 <link rel="icon" href="favicon.png" sizes="32x32" type="image/png">
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="stylesheet" href="tokens.css">
+<link rel="stylesheet" href="base.css">
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="guides.css">
 </head>
@@ -93,6 +111,7 @@
             <li><a href="#shared-spending">Paying for shared things</a></li>
             <li><a href="#squaring-up">Squaring up a month</a></li>
             <li><a href="#leaving">When somebody leaves</a></li>
+            <li><a href="#currencies">Money in another currency</a></li>
           <li class="rail-part">Money coming in</li>
             <li><a href="#import">Import statements and CSVs</a></li>
             <li><a href="#review">The review queue</a></li>
@@ -631,6 +650,48 @@ balance doesn’t disappear when somebody leaves, and it is never left without
 an owner.</div>
           </article>
 
+          <article class="guide" id="currencies">
+            <h3>Money in another currency</h3>
+<p>A dollar salary account, a euro card from a year abroad, a yen wallet for a
+trip: with the multi-currency module switched on, each of these can sit in your
+budget as it is. The module is off unless your server turns it on
+(<a href="#plans">Plans and modules</a>).</p>
+<h4>A budget has one currency</h4>
+<p>Every budget is in one currency, rupees unless you pick another when you open
+it. Its envelopes, Ready to Assign and reports are all in that currency. You can
+change it in Settings under <strong>Currencies</strong> until the first
+transaction or assignment goes in; after that it stays.</p>
+<h4>An account can be in another</h4>
+<p>When you add an account, pick its currency. Picked the wrong one? Change it
+on the account’s page until the first transaction or opening balance goes in. A dollar account in a rupee
+budget is entered in dollars, exactly as the bank shows it. Each transaction
+keeps three things: the dollars, the rate on its date and the rupees the budget
+counts. The rupees never change afterwards, so last month stays as it was when
+the rate moves. If no rate is stored for that day, type one, or type the rupee
+figure from your bank’s advice and the rate is worked out for you.</p>
+<p>The account’s page shows the bank’s balance in dollars with the budget’s
+figure beside it, and you reconcile against the dollar statement. Imported
+statements are read in the account’s own currency too.</p>
+<h4>When the rate moves</h4>
+<p>Dollars that came in at ₹84 are worth more at ₹85. The account’s page shows
+that difference, and <strong>Revalue</strong> adds it to Ready to Assign (or takes
+it out, if the rate fell) on the day you choose. Until then it stays out of your
+budget. Net worth always counts today’s value, with the difference on a line of
+its own.</p>
+<h4>Totals across budgets</h4>
+<p>A budget’s own screens stay in its currency. Anything that adds budgets
+together (net worth, the net-worth figure on the Overview, Allocation, and an
+AI’s spending and cashflow totals) is in rupees at today’s rate, and says which
+rate and from which day. A rate more than five days old is marked stale; with
+no rate at all the figure is counted at 1 and marked, so it is never quietly
+left out.</p>
+<h4>Moving money across</h4>
+<p>A transfer from the dollar account to a rupee account asks for both amounts:
+what left and what arrived. The rate they imply is shown with it, so the bank’s
+spread is plain to see. Commitments, filing a purchase into another budget and
+paying its card work only between budgets in the same currency.</p>
+          </article>
+
           <h2 class="guide-part" id="part-money-coming-in">Money coming in</h2>
           <article class="guide" id="import">
             <h3>Import statements and CSVs</h3>
@@ -752,7 +813,9 @@ refused when you save or try the rule, with the reason and a safer way to write 
 So is a pattern with so many optional parts (<code>?</code> or <code>{0,20}</code>, many
 times over) that together they would do the same.
 A pattern can be up to 200 characters, and is tested against the first 500 characters
-of a description.</p>
+of a description. Patterns also have a time limit while an import runs: one that turns
+out slow is left out for the rest of that import rather than holding it up, and the
+import tells you how many rows went to Review without it, so you can look at the rule.</p>
 <h4>Why it learns from filing rather than importing</h4>
 <p>Filing counts wherever it happens: the review queue, the transaction screen or
 anywhere else. If you file the same delivery service by hand many times, the app
@@ -1425,7 +1488,9 @@ balance. This is what makes cost basis, the realised-versus-unrealised split and
 true return figure possible.</p>
 <ul>
   <li><strong>XIRR is the headline return</strong>, rather than a simple percentage.
-    It accounts for money going in at different times and dividends coming back.</li>
+    It accounts for money going in at different times and dividends coming back.
+    Until the money has been in for a year you see the return since the first
+    purchase instead, since a yearly rate made from a few weeks says very little.</li>
   <li><strong>Buying more joins the holding you have.</strong> A second purchase of
     the same instrument (from <em>Buy more</em>, the search, or typed by the same
     name) adds a lot to it rather than starting another.</li>
@@ -1513,6 +1578,11 @@ ticker you would search for on NSE, such as <code>RELIANCE</code> or
     when the day’s fund NAVs and both exchanges’ files are out. <em>Refresh prices</em>
     fetches at most once every five minutes; on the demo it fetches nothing and shows
     what the midnight run fetched.</li>
+  <li><strong>Exchange rates at four.</strong> Rates for every currency you hold
+    something in are fetched once a day at 04:00 IST, from the European Central
+    Bank’s daily reference rates. If your server was off at four, it fetches them
+    a minute after it starts. A rate that could not be fetched keeps its last value,
+    with its date.</li>
 </ul>
 <div class="note"><b>Foreign shares are different.</b> The exchanges’ files cover
 Indian listings only, so a share bought in dollars still needs an Alpha Vantage key
@@ -1552,7 +1622,10 @@ arithmetic. See <a href="#deposits">Give a deposit its terms</a>.</p>
 <p>Where your money actually sits, by asset class, by geography and by currency,
 in three donut charts drawn on the server. Deposits and hand-valued assets count
 alongside what the portfolio holds.</p>
-<p>Instruments are classified once and remembered. The screen shows the gap
+<p>Instruments are classified once and remembered. A fund you pick from the
+scheme search arrives already classed when AMFI's category settles it (an equity
+scheme as equity, a debt scheme as debt); hybrids and index funds wait for you.
+The screen shows the gap
 between the allocation you believe you have and the real one. It is usually larger
 than expected, and the real allocation usually holds more equity than people think.</p>
             <div class="shots cols2">
@@ -1696,13 +1769,21 @@ four <b>advance tax</b> instalments are shown (15%, 45%, 75% and 100% of it by
 15 June, 15 September, 15 December and 15 March), with what you had paid by each
 date and any shortfall. Paying late or short costs interest under 234B and 234C;
 the screen names them and does not work them out. Nothing is scheduled or
-reminded.</p>
+reminded. If the date of birth saved in Settings makes you 60 or over this year,
+the page says instead that a resident senior citizen with no business income pays
+no advance tax. If you do have business income, advance tax is still due.</p>
 <div class="note"><b>An estimate, not a return, and not advice.</b> It is arithmetic
 on figures you enter. It files nothing and it is not a substitute for an
 accountant. Marginal relief just over the new regime’s ₹12 lakh rebate limit is worked
 out and shown as its own line. The screen lists what it leaves out (marginal relief on surcharge, losses
 set off or carried forward, interest under 234A, 234B and 234C, TDS line by line,
 foreign income, presumptive schemes), so you know its limits.</div>
+<p>Under the old regime the slabs depend on your age. If the date of birth saved in
+Settings (with your statement passwords) makes you 60 to 79 at any time in the
+year, nothing is due on the first ₹3,00,000; at 80 or over, nothing on the first
+₹5,00,000. The old regime’s card says which table it used. With no date of birth
+saved it uses the table for under 60, which can only overstate a senior’s tax, so
+save it if you are 60 or over. The new regime is the same at every age.</p>
 <p>Slabs are carried as data for each financial year, not baked into the code. A
 year the app does not have rates for is <b>refused</b> rather than computed with
 the previous year’s, since applying the previous year’s rules to this year would

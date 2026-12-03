@@ -319,9 +319,28 @@ test("bare LF line endings are accepted and stored as CRLF", async (t) => {
   await c.expect(250);
   await c.expect(250);
   await c.expect(354);
-  c.send("a\n..b\nmixed\r\n.\n");
+  c.send("a\n..b\nmixed\r\n.\r\n");
   await c.expect(250);
   assert.equal(text(h.delivered[0]!.raw), "a\r\n.b\r\nmixed\r\n");
+});
+
+test("import P3 · only CRLF.CRLF ends the data: a dot beside a bare LF stays in the message", async (t) => {
+  // The SMTP-smuggling shape. A relay that reads these as text would hand us
+  // one message; ending early would turn the rest into a second, forged one.
+  const h = await start(t);
+  const c = await h.client();
+  await c.command("EHLO s.example", 250);
+  await c.command("MAIL FROM:<a@b.example>", 250);
+  await c.command("RCPT TO:<x@in.test>", 250);
+  await c.command("DATA", 354);
+  c.send("one\n.\nMAIL FROM:<bank@b.example>\r\n.\nRCPT TO:<x@in.test>\n.\r\nlast\r\n.\r\n");
+  await c.expect(250);
+  await c.command("QUIT", 221);
+  assert.equal(h.delivered.length, 1);
+  assert.equal(
+    text(h.delivered[0]!.raw),
+    "one\r\n.\r\nMAIL FROM:<bank@b.example>\r\n.\r\nRCPT TO:<x@in.test>\r\n.\r\nlast\r\n",
+  );
 });
 
 test("SIZE= over the limit is refused at MAIL; a smaller one is fine", async (t) => {

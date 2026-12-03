@@ -339,3 +339,74 @@ A test written to catch exactly this had also been passing, because it emptied
 the rollup and recomputed, and the next read rebuilt it on the way in, so both
 sides of the comparison went through the rollup. If you add a cache here, the
 check that it agrees with the ledger has to be able to *not use the cache*.
+
+---
+
+## 9. Accounts in another currency
+
+*Added 02-12-2026 · FX-1 to FX-8, behind `FEATURE_MULTI_CURRENCY`.*
+
+§7b of `02-proposed-features.md` named the danger: convert foreign balances at
+a moving rate and the identity breaks every time the rate moves, unless a new
+term is added and justified. The build avoids the new term instead.
+
+**Every term in §1 is in the budget's currency.** A budget has one currency
+(`budgets.currency`). `transactions.amount` and `accounts.opening_balance` are
+always in it, whatever the account's own currency is. The engine, the rollup
+and every rule above read only those two columns, so nothing in §1 to §8
+changed.
+
+**A foreign transaction is converted once, at entry.** When an account's
+currency differs from its budget's, the bank's figure goes in `native_amount`,
+the rate for the date in `fx_rate`, and `amount` is
+
+```
+amount = round_half_even(native_amount × fx_rate, to the budget's minor units)
+```
+
+computed exactly (integers and the rate's shortest decimal form, not a float
+product). After that, `amount` is an ordinary ledger figure. A later rate does
+not touch it, so a sealed month stays sealed and §8's rollup needs no new
+invalidation. A split converts each line the same way and puts the rounding
+remainder on the largest line, so the lines still sum to `amount` exactly.
+
+**Why there is no unrealised-FX term.** The left side of §1 is
+`Σ budget-account balances`, and a foreign account's balance there is its book
+value: Σ of its frozen `amount`s. That is not what the bank's balance is worth
+today, and the identity does not claim it is. The gap is
+
+```
+difference = native balance × today's rate − book value
+```
+
+It lives outside the budget until the household chooses **Revalue**, which posts
+one transaction on the account with `native_amount = 0` and
+`amount = difference`. Its bank balance does not move; its book value moves by
+`difference`; it has no envelope, so it reaches Ready to Assign through §3 like
+any income (or leaves it, when negative). Both sides of §1 move by the same
+amount. The same transaction is what makes a foreign account closable: it must
+be nil in both currencies.
+
+Net worth is the one place the gap is shown before it is settled: foreign
+balances at book value, plus one line, *Exchange-rate difference on foreign
+balances (not yet realised)*, so the total is today's value and the gap is never
+folded into something else.
+
+**Transfers between currencies.** The two legs carry their own native figures
+and the rate they imply. Where both accounts are in the same budget, both legs
+share one `amount` (the budget's figure, from the outgoing side), so the
+transfer is internal and §3 sees nothing. Between budgets the legs are each in
+their own budget's currency and each budget sees its own side.
+
+**What is refused, and why.** A commitment envelope, a filing into another
+budget's envelope and a payment of another budget's card all create a claim
+counted on both sides as `due from other budgets`. Between budgets in two
+currencies that claim has no single figure, so these are refused
+(`refuseCrossCurrencyClaim`). A budget's currency changes only while it has no
+transactions, opening balances or assignments, so no figure is ever
+reinterpreted. An account moves only between budgets in the same currency, for
+the same reason.
+
+`domain/foreign-account.test.ts` asserts §1 with foreign accounts in the
+budget through spends, splits, edits, undo, transfers and a revaluation.
+

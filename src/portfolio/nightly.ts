@@ -26,9 +26,20 @@ const IST_OFFSET_MS = (5 * 60 + 30) * 60 * 1000;
 
 /** The next 00:00 Asia/Kolkata strictly after `now`. India keeps no daylight saving. */
 export function nextIstMidnight(now: Date): Date {
-  const istMs = now.getTime() + IST_OFFSET_MS;
+  return nextIstAt(now, 0);
+}
+
+/** FX · The next `hour`:00 Asia/Kolkata strictly after `now`. */
+export function nextIstAt(now: Date, hour: number): Date {
+  const offset = hour * 60 * 60 * 1000;
+  const istMs = now.getTime() + IST_OFFSET_MS - offset;
   const nextIstDay = (Math.floor(istMs / DAY_MS) + 1) * DAY_MS;
-  return new Date(nextIstDay - IST_OFFSET_MS);
+  return new Date(nextIstDay - IST_OFFSET_MS + offset);
+}
+
+/** FX · The most recent `hour`:00 Asia/Kolkata at or before `now`. */
+export function lastIstAt(now: Date, hour: number): Date {
+  return new Date(nextIstAt(now, hour).getTime() - DAY_MS);
 }
 
 export interface DailyTimer {
@@ -48,6 +59,11 @@ export interface ScheduleOptions {
  * that was suspended past midnight, never runs twice in one night nor drifts.
  */
 export function everyIstMidnight(run: () => void, opts: ScheduleOptions = {}): DailyTimer {
+  return everyIstAt(0, run, opts);
+}
+
+/** FX · The same timer, at `hour`:00 IST rather than midnight. */
+export function everyIstAt(hour: number, run: () => void, opts: ScheduleOptions = {}): DailyTimer {
   const now = opts.now ?? (() => new Date());
   const setTimer = opts.setTimer ?? ((fn: () => void, ms: number) => {
     const t = setTimeout(fn, ms);
@@ -58,7 +74,7 @@ export function everyIstMidnight(run: () => void, opts: ScheduleOptions = {}): D
 
   let handle: unknown = null;
   let stopped = false;
-  let target = nextIstMidnight(now());
+  let target = nextIstAt(now(), hour);
 
   const arm = () => {
     handle = setTimer(fire, Math.max(0, target.getTime() - now().getTime()));
@@ -70,7 +86,7 @@ export function everyIstMidnight(run: () => void, opts: ScheduleOptions = {}): D
     try {
       run();
     } finally {
-      target = nextIstMidnight(now());
+      target = nextIstAt(now(), hour);
       if (!stopped) arm();
     }
   };
