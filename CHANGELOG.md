@@ -15,7 +15,7 @@ public surface: a change that breaks one of them is a major version.
   26AS read "Form 130 (was Form 16)" and "Form 168 (was 26AS)"; every number was
   checked on the department's own pages, and the few that could not be are shown
   as before. A gold holding can be marked as a Sovereign Gold Bond bought at
-  issue or on the exchange (migration 0078): only one bought at issue and
+  issue or on the exchange (migration 0081): only one bought at issue and
   redeemed at maturity is exempt, as Budget 2026 has it, and anything else is
   taxed as a listed security. A share's sale can be marked a buyback, and is
   taxed by its date: a capital gain from 01-04-2026, a dividend with the cost as
@@ -30,7 +30,7 @@ public surface: a change that breaks one of them is a major version.
   page says which months are assumed, and when the table needs its next
   quarter. A rate typed in works exactly as before, and every existing deposit
   keeps its own rate. The rate field lists this quarter's post-office rates.
-  Migration 0080 adds `deposit_terms.rate_source`. How to add a quarter is in
+  Migration 0083 adds `deposit_terms.rate_source`. How to add a quarter is in
   docs/operations.md.
 
 - **Money from EPFO is a transfer out of your EPF.** A bank credit that says
@@ -49,7 +49,7 @@ public surface: a change that breaks one of them is a major version.
   cardholder do at least once: charges before the date keep the cycle they
   billed in, and the cashflow projection pays them by it. The account edit
   form's statement day stays a correction for a day entered wrong. Migration
-  0081 adds `card_cycle_changes`. When a card's last statement is still unpaid
+  0084 adds `card_cycle_changes`. When a card's last statement is still unpaid
   after its due date, Cards and the digest say that new purchases may attract
   interest from the date of purchase, because the interest-free period is
   suspended while a previous bill is outstanding; before the due date they say
@@ -68,7 +68,7 @@ public surface: a change that breaks one of them is a major version.
   added. No sample of the new layout exists yet, so anything the import cannot
   read with confidence is listed on the review as not read, with the reason,
   rather than guessed. A statement with only NPS and deposits no longer needs
-  an investment account. Migration 0079.
+  an investment account. Migration 0082.
 
 - **FIRE follows the NPS exit rules.** It used to count the whole NPS at
   sixty. Tier II now counts as available now, and of Tier I only the lump-sum
@@ -85,6 +85,172 @@ public surface: a change that breaks one of them is a major version.
   security log kept a year (`SECURITY_LOG_DAYS`), and the grievance contact is
   `GRIEVANCE_NAME` and `GRIEVANCE_EMAIL`. docs/operations.md has the processors
   and a breach runbook. Self-hosted installs are unchanged.
+
+- **Cookie disclosure.** The privacy policy and terms now say that Cloudflare's
+  bot detection, which is on for the website and demo, may set the
+  `cf_clearance` security cookie. It is not used for analytics, and Pathayam
+  never reads it.
+- **Totals across budgets in one currency.** With multi-currency on, the
+  Overview shows a budget's own figures in its currency and net worth in rupees,
+  with the rate and its date. Net worth, Allocation and the AI connector's
+  spending and cashflow totals add budgets in different currencies up at
+  today's rate and name the rates, marking a stale one and counting a missing
+  one at 1, as net worth always has. Spending insights are written in each
+  envelope's own currency.
+
+- **An account's currency can be changed while it is empty.** With
+  multi-currency on, the account's page offers it until the first transaction,
+  opening balance, schedule, statement or imported row goes in, and says why
+  once it can't. The server refuses it too, and the change can be undone.
+
+- **Refunds are not spending, and not income.** A refund filed to an envelope
+  takes back that envelope's spending in its month (never below nothing), on
+  Reports' "Income and spending" and the Overview's "Spent this month" and
+  runway, as FIRE and the buffer already did. ₹50,000 bought on a card and
+  refunded to it showed ₹50,000 spent; a refund into the bank was counted as
+  income. The month close counts them the same way: a card refund was
+  "came in", which overstated income and the savings rate.
+
+- **Investing is not spending, everywhere.** Units bought through the
+  portfolio and filed to an envelope were left out of FIRE and the buffer but
+  counted as spending on Reports, the Overview (and its runway) and the month
+  close. ₹1,00,000 in, ₹30,000 of groceries and a ₹50,000 SIP now reads Out
+  ₹30,000 and net saved ₹70,000, and the runway is measured on ₹30,000 a month.
+
+- **A very long import no longer takes Review down.** One import brings in at
+  most 20,000 rows (2,000 on the demo); a longer file is turned away before
+  anything is added, with the limit and a suggestion to split it by date
+  range. Review shows imported rows 200 at a time with previous and next
+  links, and approving or dismissing a row returns to the same page. A
+  98,000-row CSV had held the server for about 9 s and made a 257 MB Review
+  page for every member.
+
+- **No advance-tax instalments for seniors.** When the date of birth in
+  Settings makes you 60 or over in the year, the Tax page no longer lists four
+  instalments and what you are "short" of each. It says, in one sentence, that
+  a resident senior citizen with no business income pays no advance tax.
+
+- **Senior citizens' slabs under the old regime.** With a date of birth saved
+  in Settings, the old regime's estimate uses the table for 60 to 79 (nothing
+  on the first ₹3,00,000) or for 80 and over (nothing on the first ₹5,00,000),
+  and the card says which one it used. A 61-year-old with ₹8,00,000 taxable is
+  now shown ₹72,800 rather than ₹75,400, and the lower regime is chosen on the
+  right figures.
+
+- **A quote mark inside a CSV narration no longer swallows rows.** A
+  narration such as `12" PIZZA` opened a quoted field mid-cell, and a later
+  quoted cell such as `"CAFE, KOCHI"` closed it, so every row in between was
+  imported as one long narration without a word. Each row now stays its own.
+
+- **pathayam.app shows a preview when shared.** Every page has a title that
+  names it ("Pricing · Pathayam"), a canonical address, and Open Graph and
+  Twitter card tags with one preview image, so a link pasted into a chat or
+  Product Hunt shows a card instead of a bare address.
+
+- **The terms say how to cancel.** They said to cancel from within the app,
+  which has no billing screen. Cancelling a hosted plan is done by writing to
+  support@pathayam.app.
+
+- **Annual plans save at least four months, as the pricing page says.** Four
+  annual prices sat a few rupees above eight months at the monthly price, so
+  "4+ months free" was not quite true. Solo on demand is now ₹1,989 a year,
+  Household ₹3,989 on demand and ₹5,429 always on, and Power ₹8,789 on
+  demand. The terms said annual was charged at ten months' price, which
+  matched no plan; they now say what the pricing page does.
+
+- **Fixes from the 1 December review.** Settings no longer lists a device
+  whose session has already run out; it used to stay there until the nightly
+  tidy-up, a day or two later. The forwarding receiver ends a message only at
+  `<CR><LF>.<CR><LF>`; a dot line beside a bare line feed stays part of the
+  message, so it cannot be used to tuck a second message in behind the first.
+  A protected PDF that was edited after it was made (a part saved again under
+  a new generation number) now opens cleanly instead of reading as noise. An
+  AES-256 statement whose bank gave you the owner password opens with it, as
+  older kinds of protected statement already did, rather than saying the
+  password is wrong. Settings names the Gmail mailbox you actually connected,
+  even when you picked a different Google account from your sign-in one on
+  Google's consent screen. A forwarded bank alert that arrives a second time
+  under a new Message-ID is skipped as already imported, instead of waiting in
+  Review as a possible duplicate. A rule pattern that turns out slow can no
+  longer hold up an import: patterns now run on a time budget for each row and
+  each import, a slow one is left out for the rest of that import, and the
+  import says how many rows went to Review without it.
+
+- **The demo keeps up with the calendar.** The public demo restored the
+  database baked into it at its last deploy, so a month later it opened on an
+  empty month with a negative Ready to Assign and the previous month asking to
+  be closed. On the first start in a new month it now seeds itself again and
+  keeps that copy for the rest of the month.
+
+- **Spending from another member's private account adds up.** When a member
+  pays for the household from their own private account and files it to a
+  household envelope, the budget counted it but Explain, Reports, Query and the
+  Overview's "Spent this month" did not, so Personal read ₹6,010 spent on the
+  budget and ₹2,400 everywhere else. Each now shows one unnamed line per source,
+  such as "₹3,610 spent from another member's private account", with no payee,
+  account or day, so the figures reconcile and the account stays private.
+
+- **No XIRR on a portfolio under a year old.** A portfolio four days old
+  showed "XIRR -85.13%" for a dip of 1.5%, because XIRR stretches a few days'
+  movement into a year's. Until the money has been in for a year, Portfolio and
+  each holding show the return since the first purchase instead, and XIRR takes
+  over from the anniversary.
+
+- **Smaller fixes from the 01-12 review.** An account saved without a name
+  now says "Give the account a name." rather than naming the form field. One
+  transaction above ₹100 crore, on Add, the edit form or a transfer, is
+  refused as the slip it almost certainly is, rather than filed and shown as
+  an envelope over by lakhs of crores.
+  "Private to me" on a new loan, asset, family arrangement or policy, with
+  "Whose is it" left at jointly, makes it yours instead of asking "Private to
+  whom?".
+  A transfer's bank charge starts on "Choose…" for its envelope instead of
+  the first one in the list, so an ATM fee no longer lands in Rent.
+  A fund chosen from the scheme search is classed equity or debt from AMFI's
+  scheme category, so the Tax page's harvest card counts it straight away;
+  hybrid and index funds still wait to be classified.
+  Review no longer offers a bank's ATM withdrawal as the twin of a transfer
+  you typed to a deposit, and a transfer it does offer is named as one.
+
+- **A large household's data reads without holding up the server.** The
+  analysis snapshot (the AI connection's snapshot and
+  `/export/analysis.json`) worked out each budget's whole history again for
+  every month it covered. It now works it out once per budget and reads each
+  month from that, with the same figures as before: on a synthetic household of
+  55,000 transactions a 36-month snapshot fell from about 13.5 s to 7 s, and
+  13 months of the budget grid inside it from 3.1 s to 0.7 s. Every page also
+  works out the month's budget once per visit, where the sidebar's review count
+  used to work it out a second time: the budget page fell from about 1.0 s to
+  0.5 s on the same household, and Add, Reports and Cards by a third.
+  Migration 0078 adds two indexes, so a card EMI instalment and an investment
+  purchase are found from their transaction without reading every one: five
+  years of the spending average fell from 266 ms to 174 ms. Your own data
+  download (`/export.json`) is now written out a row at a time instead of being
+  built as one long piece of text first. The file is the same, byte for byte,
+  and the server needs about 200 MB less to send a 65 MB export. The
+  Categories page no longer lists every envelope inside each envelope's row
+  for merging; **Merge…** opens a page with the one list instead. With 158
+  envelopes the page was 2 MB, and is now about 630 KB.
+
+- **Accounts and budgets in other currencies (off unless switched on).** With
+  `FEATURE_MULTI_CURRENCY` on, each budget has a currency, picked when it is
+  opened, and an account can be in a different one from its budget: a dollar
+  salary account in a rupee budget, say. Each of its transactions keeps the
+  bank's figure, the rate on its date and the budget's figure, and the budget's
+  figure never moves afterwards. The account shows the bank's balance with the
+  budget's beside it and is reconciled in its own currency. **Revalue** brings
+  an exchange-rate gain or loss into Ready to Assign when you choose; until then
+  net worth shows it on a line of its own. Transfers between currencies take
+  both amounts. Statements are imported in the account's currency, and the AI
+  tools, analysis.json and the CSV download say which currency each figure is
+  in. Yen are whole and the Gulf dinars have three decimals. With the module
+  off, nothing you see changes. Migrations 0079 and 0080.
+
+- **Exchange rates every morning.** Rates for every currency in use are fetched
+  at 04:00 IST, one request at a time with retries, and caught up a minute after
+  start if the server was off at four. Foreign holdings get them whether or not
+  multi-currency is on; a household with nothing foreign makes no request.
+
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
   ledger than they needed: the payments made to each card, the claim raised by

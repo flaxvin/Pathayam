@@ -26,6 +26,13 @@ export interface DkimResult {
    * not signed, and anybody holding the message may have added it.
    */
   partialBody?: true;
+  /**
+   * Import P5 · On a pass: a digest of exactly what the signature covers (the
+   * signed header fields, canonicalised, and the body hash), and nothing it
+   * does not. The same signed message re-sent with fresh unsigned fields, a
+   * new Message-ID included, keeps it.
+   */
+  signedContent?: string;
 }
 
 export type Canon = "simple" | "relaxed";
@@ -275,7 +282,12 @@ async function verifyOne(
       // RFC 8463 §3: Ed25519 signs the SHA-256 hash of the header data, not the data itself.
       : verify(null, createHash("sha256").update(data).digest(), key.key, signature);
     if (!ok) return res("fail", "signature did not verify");
-    return partialBody ? { ...res("pass"), partialBody: true } : res("pass");
+    const content = createHash("sha256").update(`${domain}\0${h.join(":")}\0`);
+    for (const f of selected) content.update(canonHeader(f, hc as Canon), "latin1");
+    const signedContent = content.update("\0").update(bh).digest("hex");
+    return partialBody
+      ? { ...res("pass"), partialBody: true, signedContent }
+      : { ...res("pass"), signedContent };
   } catch (e) {
     return res("permerror", e instanceof Error ? e.message : "verification error");
   }
@@ -351,10 +363,25 @@ export function alignedTempError(results: DkimResult[], fromAddress: string): bo
   return aligned(results, fromAddress, "temperror");
 }
 
+/**
+ * Import P5 · What the first aligned, whole-body pass signed (`signedContent`),
+ * or null when nothing aligned passed. A forwarded message is told from
+ * another by this rather than by its Message-ID, which a bank need not sign.
+ */
+export function alignedSignedContent(results: DkimResult[], fromAddress: string): string | null {
+  return alignedResult(results, fromAddress, "pass")?.signedContent ?? null;
+}
+
 function aligned(results: DkimResult[], fromAddress: string, want: DkimResult["result"]): boolean {
+  return alignedResult(results, fromAddress, want) !== undefined;
+}
+
+function alignedResult(
+  results: DkimResult[], fromAddress: string, want: DkimResult["result"],
+): DkimResult | undefined {
   const from = fromAddress.slice(fromAddress.lastIndexOf("@") + 1).trim().toLowerCase().replace(/\.$/, "");
-  if (!from) return false;
-  return results.some((r) => {
+  if (!from) return undefined;
+  return results.find((r) => {
     const d = r.domain.toLowerCase().replace(/\.$/, "");
     return r.result === want && !r.partialBody && d !== "" && (from === d || from.endsWith("." + d));
   });

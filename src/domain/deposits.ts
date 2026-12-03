@@ -51,7 +51,7 @@ interface TermsRow {
   account_id: string; kind: string; principal: number; instalment: number | null; rate_bp: number;
   compounding: string; start_date: string; maturity_date: string | null; payout: string;
   basis_date: string; created_at: string; created_by: string | null; updated_at: string;
-  /** RATES-1 · Absent in an event recorded before migration 0080. */
+  /** RATES-1 · Absent in an event recorded before migration 0083. */
   rate_source?: string;
 }
 

@@ -40,6 +40,15 @@ sign-in page.
 
 The seeder refuses to run against a database that already contains accounts.
 
+The demo image (`docker build --target demo`) bakes a seeded copy and restores
+it on every boot, so nothing a visitor types outlives the machine. The seed's
+dates end on the day it ran, so on the first boot in a new IST month the
+container seeds again before it starts (about twenty seconds, once) and keeps
+that copy for the rest of the month. This step, `src/demo-boot.ts`, refuses to
+run unless `DEMO_MODE` is on and the database has its pristine copy beside it
+(`demo.sqlite` and `demo.seed.sqlite`), so it can never reach a household's own
+database.
+
 The hosted demo at demo.pathayam.app bakes this seed into its image and copies
 it back over the database on every boot, so it resets whenever it wakes from
 idle. The deploy workflow also rebuilds it every Wednesday at 04:00 IST, so the
@@ -294,7 +303,7 @@ Everything the app reads, and nothing it does not:
 | `HOST` | `0.0.0.0` | |
 | `DATA_DIR` | `./data` | Where the database, backups and attachments live. |
 | `DATABASE_PATH` | `$DATA_DIR/pathayam.sqlite` | |
-| `BACKUP_DIR` | `$DATA_DIR/backups` | |
+| `BACKUP_DIR` | `$DATA_DIR/backups` | A folder of its own: the app refuses to start if it is the folder that holds the database (or one above it). Only the `budget-*.sqlite` files the app writes count as backups; anything else there is left alone. |
 | `ATTACHMENT_DIR` | `$DATA_DIR/attachments` | |
 | `SESSION_DAYS` | `30` | How long a session lasts from sign-in (absolute, not extended by use). 1 to 3650; anything else stops startup. |
 | `LOG_LEVEL` | `info` in production | `debug`, `info`, `warn` or `error` (any case); anything else refuses to start. No financial value is ever logged. |
@@ -360,7 +369,7 @@ any case.
 | `FEATURE_API_TOKENS` | on | off | on | on | `/tokens`. A token minted earlier gets 403 everywhere except `/mcp`, and works again when the flag comes back on. |
 | `FEATURE_AI` | on | off | on | on | AI connections: `/mcp`, signing in from an AI app (`/oauth/*`, the `.well-known` metadata), Connect an AI (`/tokens/ai`) and `/export/analysis.json`. Existing connections stop answering. `/export.json` stays. |
 | `FEATURE_FORWARDING` | on | off | off | off | The forwarding address (Settings → Forwarding address) and the receiver's hand-off, `/inbound/email`. A paid add-on on every hosted tier: set it to `true` for a household that bought it. Needs `INBOUND_*` and a receiver ([forwarding.md](forwarding.md)). |
-| `FEATURE_MULTI_CURRENCY` | off | off | off | off | Q18 settled on ₹-only accounts. |
+| `FEATURE_MULTI_CURRENCY` | off | off | off | off | A currency per budget, and accounts in another currency than their budget's ([accounts.md](accounts.md), Accounts in another currency). Off on every preset. Off, the currency pickers, Settings › Currencies, `/budgets/:id/currency`, `/accounts/:id/currency` and `/accounts/:id/revalue` go, a non-base currency is refused on every form, and pages and files are as they were. Turning it off after use leaves foreign accounts' frozen figures in the budget untouched. |
 
 A module that is off **disappears**, as F28.2 requires. Its pages answer 404,
 and nothing on any page links to them: the nav, the More page, the command
@@ -499,6 +508,29 @@ To add a quarter:
 
 Until a quarter is added, months after the table use the last known rate and
 the account page says so; a PPF's page also says the table has run out.
+
+## Exchange rates
+
+Exchange rates are fetched from Frankfurter (the European Central Bank's daily
+reference rates) **once a day at 04:00 IST**, by a timer inside the running
+process. By then the previous working day's rate is published, and nothing
+later that morning changes it.
+
+- **What it fetches.** Every currency the household uses, against the base
+  currency: foreign holdings and hand-valued foreign assets whenever
+  `FEATURE_ASSETS` is on, and budgets and their accounts as well when
+  `FEATURE_MULTI_CURRENCY` is on. If nothing is in another currency it does
+  nothing and makes no request.
+- **One at a time.** A run that starts while another is still going joins it.
+  Each request is given ten seconds, and a failed one is tried twice more with
+  the same exponential backoff as prices. A rate that still fails keeps the
+  last one stored, shown with its date and marked stale after five days.
+- **The demo** asks for every currency in a single request, with no retries.
+- **Catching up.** If the process was not running at 04:00, it runs a minute
+  after it starts instead of waiting for the next day.
+
+Each run is recorded in `job_runs` as `fx-rates` and logged. A rate can also
+be typed on any entry that needs one; the job only fills `fx_rates`.
 
 ## Health
 

@@ -174,13 +174,13 @@ describe("PLAN-1 · BACKUP_RETENTION_DAYS", () => {
       const HOUR = 60 * 60 * 1000;
       // Every six hours for 40 days.
       for (let h = 0; h < 40 * 24; h += 6) {
-        const path = join(dir, `b-${String(h).padStart(4, "0")}.sqlite`);
+        const path = join(dir, `budget-${String(h).padStart(4, "0")}.sqlite`);
         writeFileSync(path, "x");
         const t = new Date(now.getTime() - h * HOUR);
         utimesSync(path, t, t);
       }
       pruneBackupsByAge(dir, 30, now);
-      const left = readdirSync(dir).map((f) => Number(f.slice(2, 6))).sort((a, b) => a - b);
+      const left = readdirSync(dir).map((f) => Number(f.slice(7, 11))).sort((a, b) => a - b);
       assert.ok(left.every((h) => h < 30 * 24), "nothing older than 30 days");
       assert.equal(left.filter((h) => h < 48).length, 8, "all four a day for two days");
       // From two days back to thirty, one a day: 28 or 29 depending on where the IST days fall.
@@ -189,7 +189,7 @@ describe("PLAN-1 · BACKUP_RETENTION_DAYS", () => {
 
       // A box that has been down past the window still keeps its last backup.
       const lone = mkdtempSync(join(tmpdir(), "pathayam-retention-"));
-      const old = join(lone, "only.sqlite");
+      const old = join(lone, "budget-only.sqlite");
       writeFileSync(old, "x");
       const t = new Date(now.getTime() - 100 * 24 * HOUR);
       utimesSync(old, t, t);

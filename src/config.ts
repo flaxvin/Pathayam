@@ -7,7 +7,7 @@
  */
 
 import { existsSync } from "node:fs";
-import { resolve, dirname, join } from "node:path";
+import { resolve, dirname, join, relative, isAbsolute } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   FEATURE_ENV, FEATURE_NAMES, PLANS, PLAN_PRESETS,
@@ -338,9 +338,30 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tls: tlsSettings(env),
   };
 
+  assertBackupDirIsNotLive(config);
   assertDevLoginIsSafe(config);
   assertDemoModeIsSafe(config);
   return config;
+}
+
+/**
+ * OPS-1 · BACKUP_DIR must not be the folder that holds the live database, nor
+ * any folder above it. Pointed at DATA_DIR (an easy slip: the default is
+ * $DATA_DIR/backups), the live file was taken for the newest backup and
+ * `restore --latest` replaced the database with itself, leaving none.
+ */
+function assertBackupDirIsNotLive(config: Config): void {
+  if (config.databasePath === ":memory:") return;
+  const backups = resolve(config.backupDir);
+  const database = resolve(config.databasePath);
+  const fromBackups = relative(backups, dirname(database));
+  if (fromBackups === "" || (!fromBackups.startsWith("..") && !isAbsolute(fromBackups))) {
+    throw new InvalidConfiguration(
+      `BACKUP_DIR (${backups}) holds the live database (${database}). Backups would be mistaken for it ` +
+        `and a restore could replace it with itself. Use a folder of its own, e.g. the default ` +
+        `${join(dirname(database), "backups")}.`,
+    );
+  }
 }
 
 /**

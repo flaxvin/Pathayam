@@ -97,6 +97,16 @@ export function hiddenTransactionSql(
   };
 }
 
+/**
+ * UI-12 · True when the envelope id in `column` is one the viewer may not see.
+ * The column must not be NULL; a caller asks about a filed line.
+ */
+export function hiddenCategorySql(
+  column: string, viewerMemberId: string | null,
+): { sql: string; params: (string | null)[] } {
+  return { sql: `(${column} IN ${HIDDEN_CATEGORIES})`, params: Array<string | null>(3).fill(viewerMemberId) };
+}
+
 /** True when account `a` (an `accounts` alias) is one the viewer may not see. */
 export function hiddenAccountSql(
   a: string, viewerMemberId: string | null,

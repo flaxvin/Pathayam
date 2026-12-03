@@ -17,6 +17,19 @@ text as printed (`03/08/26`, `1,450.50 Dr`, `INR 600.00`,
 `28-08-26, 00:01:28 IST`), never the parsed date or the signed rupees. An alert
 dated only by the message's received date has no raw date, and stores NULL.
 
+## How much one import takes
+
+One import stages at most 20,000 rows (2,000 with `DEMO_MODE`), counting rows
+that could not be read. A larger file is refused before anything is staged,
+with the limit and a suggestion to split it by date range. The check is in
+`ingest()`, so CSV, PDF, the mapping step and Gmail share it; a YNAB or Actual
+export is held to it over the whole file, not per account. The Import screen
+states the limit.
+
+Review shows imported rows 200 at a time (`/review?page=N`), with previous and
+next links. The counts and the badge are the whole queue. Every Approve,
+Dismiss and Merge acts on its own row, and returns to the page it was on.
+
 ## CSV
 
 `POST /import` with a pasted or uploaded delimited file.
@@ -67,6 +80,10 @@ statement-shaped figure (grouped, or four or more rupee digits: `1200Cr`),
 crore on one or two rupee digits written against it (`3Cr`, `1.25Cr`), and
 refused in between (`450Cr`, `3 Cr`), because reading either way wrongly is
 an error of 10^7.
+
+One transaction typed on Add, the edit form or a transfer can be at most ₹100
+crore. Anything above that is refused as a slip of the finger rather than
+filed.
 
 ### Reading a date
 
@@ -185,6 +202,11 @@ tried first.
 | The customer ID alone | HDFC account |
 | First three of the name in capitals + last four of the mobile | ESAF |
 
+Each candidate is tried both as the password a reader opens the file with and
+as the file's owner password, since several banks tell their customers the
+owner password and keep the other one to themselves. That holds for every kind
+of protection a statement arrives in, AES-256 included.
+
 The interface reports which candidate opened the file, described rather than
 quoted. The password itself is never stored or logged. Customer IDs and the
 HSBC six are shown masked, and like the rest of the identity are never
@@ -258,7 +280,9 @@ again. A mapping that reads no transaction at all is not remembered.
 ## Gmail
 
 Opt-in, separate from sign-in, scope `gmail.readonly`. Granted from Settings and
-revocable there.
+revocable there. Settings names the mailbox Google actually granted, which
+can be a different Google account from the one you sign in with; only if Gmail
+will not say does it show your sign-in address instead.
 
 `STATEMENT_SENDERS` maps sender addresses to banks; only recognised senders are
 read. Attachments are passed to the PDF path; alert bodies to the email-alert
@@ -313,9 +337,15 @@ account** and against rows already pending in that account.
 |---|---|---|
 | `exact` | Same `source_id`: in the ledger, pending in Review, or dismissed from it. | Skipped. Re-importing a file adds nothing, and a dismissed row stays dismissed. |
 | `strong` | Same amount and the same bank reference, dated within 5 days of each other. | Upgrades the existing transaction automatically, with a note. A reference repeated a month later (a loan or employee number on a standing instruction) is a new transaction, not this. |
-| `manual-vs-imported` | Same amount as a transaction typed by hand, dated within 5 days of it (the counter dates it today; the bank posts it days later). | Queued for a decision, "merge" suggested. The typed side keeps its envelope, the imported side brings the bank's payee and reference. |
+| `manual-vs-imported` | Same amount as a transaction typed by hand, dated within 5 days of it (the counter dates it today; the bank posts it days later). A transfer typed by hand says so in the note ("a ₹5,000 transfer to SBI RD"). | Queued for a decision, "merge" suggested. The typed side keeps its envelope, the imported side brings the bank's payee and reference. |
 | `probable` | Same amount and the same payee (normalised: `SWIGGY*ORDER123` is Swiggy), dated within 3 days. | Queued for a decision, "merge" suggested. |
 | `weak` | Same amount within 1 day, but a different payee. | Queued at low prominence, "keep both" suggested, since two people often pay the same bill at one restaurant. |
+
+A cash withdrawal (`ATM WDL`, `NWD`, `CASH WITHDRAWAL`) is never offered as
+the twin of a transfer typed by hand unless that transfer went into a cash
+account. Without the bank's own reference, a withdrawal and a transfer to a
+deposit or another bank are two different events, and merging them would drop
+one.
 
 Tiers are checked in that order and the first that fits wins, so a reference
 match is never demoted to a fuzzy one. Same date, amount and narration without
@@ -379,7 +409,13 @@ A rule has a stage, conditions, and actions.
   optional and bounded parts that together they could backtrack for minutes
   (`\w{0,20}` eight times, `\w?` twenty times) is refused with the reason. At match time only the first 500
   characters of a narration are tested, and a bad pattern stored earlier is
-  skipped with a logged warning.
+  skipped with a logged warning. Patterns also run on a time budget, whatever
+  the check above let through: one that takes over 100 ms on a row is not run
+  again in that import, a row stops running patterns once they have taken
+  100 ms between them, and an import (a file, a mail fetch, a rule test or
+  apply) stops running them after 2 s in all. A pattern left out does not
+  match, so the row lands in Review as if that rule were not there; the
+  import's message counts those rows, and the warning names the pattern.
 - **Actions:** `setCategory`, `setPayee`, `setMemo` (set, prepend or append),
   `addTag`, `removeTag`, `setOwner`, `setCleared`, `setAccount`, `setDate`,
   `splitFixed`, plus flags to mark for review or ignore.

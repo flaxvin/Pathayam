@@ -474,10 +474,14 @@ export function renderCategories(
    * categories are left out because the domain refuses them anyway, and an
    * option that always fails is worse than no option.
    */
-  const mergeTargets = (self: { id: string }) =>
-    groups
-      .flatMap((g) => g.categories)
-      .filter((o) => o.id !== self.id && !o.isPayment);
+  /*
+   * td-12-01 nit · Each row used to carry its own select of every other
+   * envelope, so the page held N² options: 2 MB of HTML at 158 envelopes.
+   * The row now links to a page with the one list (renderCategoryMerge), shown
+   * when there is anything to merge into.
+   */
+  const mergeable = groups.flatMap((g) => g.categories).filter((o) => !o.isPayment).length;
+  const hasMergeTarget = (self: { isPayment: boolean }) => mergeable - (self.isPayment ? 0 : 1) > 0;
 
   // F3.6 · Up/down nudges. Reordering is positional, so it is offered on every
   // row and group — including app-managed ones, which carry no other controls.
@@ -606,15 +610,10 @@ export function renderCategories(
                       <input type="hidden" name="hidden" value="${c.hidden ? "0" : "1"}">
                       <button class="button-small button-quiet" type="submit">${c.hidden ? "Unhide" : "Hide"}</button>
                     </form>
-                    <form method="post" action="/categories/${c.id}/merge" class="row" style="gap:.4rem"
-                          data-confirm="Merge this category into the one chosen? Its balance, history and target move across, and this one goes away.">
-                      <label class="sr-only" for="merge-${c.id}">Merge into</label>
-                      <select id="merge-${c.id}" name="winner_id" required style="max-width:11rem">
-                        <option value="">Merge into…</option>
-                        ${mergeTargets(c).map((o) => html`<option value="${o.id}">${o.name}</option>`)}
-                      </select>
-                      <button class="button-small button-quiet" type="submit">Merge</button>
-                    </form>
+                    ${when(hasMergeTarget(c), () => html`
+                      <a class="button button-small button-quiet" href="/categories/${c.id}/merge"
+                         aria-label="Merge ${c.name} into another category">Merge…</a>
+                    `)}
                     <form method="post" action="/categories/${c.id}/delete"
                           data-confirm="Delete this category? It must be empty and have no spending filed to it — merge it into another otherwise.">
                       <button class="button-small button-danger" type="submit"
@@ -664,6 +663,45 @@ export function renderCategories(
         </div>
         <button type="submit">Add category</button>
       </form>
+    </section>
+  `;
+}
+
+/**
+ * Merging one envelope into another, from its row on Categories. Where it may
+ * go: every other ordinary envelope in the same grid, which is already scoped to
+ * one budget and one viewer, so the list cannot name an envelope the reader is
+ * not allowed to know about. Payment envelopes are left out because the domain
+ * refuses them anyway, and an option that always fails is worse than none.
+ */
+export function renderCategoryMerge(opts: {
+  category: { id: string; name: string; balance: Paise };
+  targets: { id: string; name: string; group: string }[];
+}): SafeHtml {
+  const { category, targets } = opts;
+  return html`
+    <p><a href="/categories">← Categories</a></p>
+    <h1>Merge ${category.name}</h1>
+    <section class="card">
+      <p class="muted">
+        Its balance (${formatPaise(category.balance)}), its history and its target
+        move to the category you choose, and ${category.name} goes away.
+      </p>
+      ${targets.length === 0
+        ? html`<p>There is no other category in this budget to merge it into.</p>`
+        : html`
+          <form method="post" action="/categories/${category.id}/merge" class="row" style="gap:.5rem;align-items:flex-end"
+                data-confirm="Merge this category into the one chosen? Its balance, history and target move across, and this one goes away.">
+            <div class="field" style="margin:0">
+              <label for="merge-into">Merge into</label>
+              <select id="merge-into" name="winner_id" required>
+                <option value="">Choose a category…</option>
+                ${targets.map((o) => html`<option value="${o.id}">${o.name} (${o.group})</option>`)}
+              </select>
+            </div>
+            <button class="button-quiet" type="submit">Merge</button>
+          </form>
+        `}
     </section>
   `;
 }

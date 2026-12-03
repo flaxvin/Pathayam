@@ -14,7 +14,7 @@
 
 import { isUpiLiteNarration, upiLiteWallet } from "./upi-lite.ts";
 import type { DB } from "../db/db.ts";
-import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
+import { newId, transact, queryAll, queryOne, execute, type SqlParam } from "../db/db.ts";
 import { appendEvent, historyFor, registerUndoHandler, type Actor } from "../core/events.ts";
 import { nowIST, addDays, type IsoDate } from "../core/dates.ts";
 import type { Paise } from "../core/money.ts";
@@ -26,10 +26,11 @@ import { hiddenAccountSql } from "../domain/member-scope.ts";
 import { findDuplicate, STRONG_WINDOW_DAYS, type Candidate, type DuplicateMatch } from "./dedupe.ts";
 import {
   applyRules, extractNarrationFields, mayAutoApprove,
-  type Rule, type RuleSubject,
+  PatternBudget, type Rule, type RuleSubject,
 } from "./rules.ts";
 import type { RawRecord, ParseError, ProposedSplit } from "./csv.ts";
 import { createHash } from "node:crypto";
+import { exponentOf, divideHalfEven, isCurrency } from "../core/currency.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 
 /**
@@ -107,6 +108,49 @@ export interface IngestOptions {
   records: RawRecord[];
   errors?: ParseError[];
   rowsRead?: number;
+  /**
+   * IMPORT-2 · The most rows this import may stage: `importRowLimit(config)`.
+   * Left out, the self-hosted limit still applies, so no importer is unlimited.
+   */
+  maxRows?: number;
+  /**
+   * Decision 12 · A pattern budget shared with other ingests of the same run
+   * (every account of one mail fetch). A fresh one per call when absent.
+   */
+  patternBudget?: PatternBudget;
+}
+
+/**
+ * IMPORT-2 · The most rows one import may bring in.
+ *
+ * Nothing limited a file but the 12 MB body cap. A 98,120-row CSV held the
+ * request thread for about 9 s while it was staged, and Review then rendered
+ * all of it: a 257 MB page, for every member, and on the demo for every
+ * visitor. 20,000 is years of a busy account's statements; the demo, shared by
+ * everybody who visits, gets a tenth of that.
+ */
+export const IMPORT_ROW_LIMIT = 20_000;
+export const DEMO_IMPORT_ROW_LIMIT = 2_000;
+
+export function importRowLimit(config: { demoMode: boolean }): number {
+  return config.demoMode ? DEMO_IMPORT_ROW_LIMIT : IMPORT_ROW_LIMIT;
+}
+
+/** IMPORT-2 · A file with more rows than one import may take. Nothing was written. */
+export class ImportTooLarge extends Refusal {}
+
+/**
+ * IMPORT-2 · Refuse a file over the limit, before anything is staged. Rows that
+ * could not be read count too: they are kept with the batch and listed.
+ */
+export function checkImportSize(rows: number, limit: number = IMPORT_ROW_LIMIT): void {
+  if (rows <= limit) return;
+  const n = (v: number) => v.toLocaleString("en-IN");
+  throw new ImportTooLarge(
+    `That file has ${n(rows)} rows, and one import takes at most ${n(limit)} rows. ` +
+    `Nothing was imported. Split the file by date range (for example, a few months ` +
+    `at a time) and import each part.`,
+  );
 }
 
 export interface IngestResult {
@@ -116,6 +160,35 @@ export interface IngestResult {
   duplicates: number;
   skipped: number;
   errors: number;
+  /**
+   * Decision 12 · Rows on which a slow "matches a pattern" rule was left out
+   * to keep the import moving (rules.ts PatternBudget). They are staged as
+   * if that rule were not there.
+   */
+  rulesCutShort: number;
+}
+
+/**
+ * FX-8 · The statement readers give hundredths, as every rupee statement is
+ * written. An account in a currency with other minor units (yen has none, the
+ * Kuwaiti dinar three) takes its rows in its own: rounded half to even once,
+ * here, so the review queue, the dedupe and the ledger all see the same figure.
+ */
+function inAccountMinorUnits(db: DB, accountId: string, records: RawRecord[]): RawRecord[] {
+  const account = queryOne<{ currency: string }>(db, `SELECT currency FROM accounts WHERE id = ?`, accountId);
+  const exponent = account && isCurrency(account.currency) ? exponentOf(account.currency) : 2;
+  if (exponent === 2) return records;
+  const scale = (amount: number) => exponent > 2
+    ? amount * 10 ** (exponent - 2)
+    : Number(divideHalfEven(BigInt(amount), 10n ** BigInt(2 - exponent)));
+  return records.map((record) => ({
+    ...record,
+    amount: scale(record.amount),
+    proposed: record.proposed && {
+      ...record.proposed,
+      splits: record.proposed.splits?.map((line) => ({ ...line, amount: scale(line.amount) })) ?? null,
+    },
+  }));
 }
 
 /**
@@ -125,9 +198,10 @@ export interface IngestResult {
  * source id, and an exact match is skipped rather than staged again.
  */
 export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult {
+  checkImportSize(opts.records.length + (opts.errors?.length ?? 0), opts.maxRows);
   return transact(db, () => {
     const batchId = newId();
-    const rows = opts.records;
+    const rows = inAccountMinorUnits(db, opts.accountId, opts.records);
 
     execute(
       db,
@@ -179,6 +253,9 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
     /** RATES-4 · Looked up once, the first time a row is from EPFO. */
     let epfAccount: { id: string | null } | undefined;
 
+    // Decision 12 · One time budget for every pattern in this file.
+    const patternBudget = opts.patternBudget ?? new PatternBudget();
+    const cutBefore = patternBudget.cutShort;
     let staged = 0;
     let autoApproved = 0;
     let duplicates = 0;
@@ -219,7 +296,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
         merchant: proposed ? importedPayee : extracted.merchant,
       };
 
-      const outcome = applyRules(subject, rules);
+      const outcome = applyRules(subject, rules, patternBudget);
       if (outcome.ignored) {
         skipped++;
         continue;
@@ -234,6 +311,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
           reference: record.reference ?? extracted.reference,
           source: opts.source,
           sourceId,
+          narration: record.narration,
         },
         // Ledger rows first, so a transaction wins a tie with a queued row.
         [...existing, ...pending],
@@ -356,19 +434,23 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
     );
 
     const batch = queryOne<ImportBatch>(db, `SELECT * FROM import_batches WHERE id = ?`, batchId)!;
+    const rulesCutShort = patternBudget.cutShort - cutBefore;
 
     appendEvent(db, actor, {
       entity: "import-batch",
       entityId: batchId,
       action: "create",
-      after: { staged, autoApproved, duplicates, skipped },
+      after: { staged, autoApproved, duplicates, skipped, ...(rulesCutShort ? { rulesCutShort } : {}) },
       summary:
         `Imported ${opts.fileName ?? "a file"}: ${staged} rows to review` +
         (duplicates ? `, ${duplicates} possible duplicates` : "") +
-        (skipped ? `, ${skipped} already present` : ""),
+        (skipped ? `, ${skipped} already present` : "") +
+        (rulesCutShort ? `, a slow rule pattern left out on ${rulesCutShort} rows` : ""),
     });
 
-    return { batch, staged, autoApproved, duplicates, skipped, errors: opts.errors?.length ?? 0 };
+    return {
+      batch, staged, autoApproved, duplicates, skipped, errors: opts.errors?.length ?? 0, rulesCutShort,
+    };
   });
 }
 
@@ -448,22 +530,38 @@ function loadCandidates(
   const dates = rows.map((r) => r.date).sort();
   const from = addDays(dates[0]!, -STRONG_WINDOW_DAYS);
   const to = addDays(dates[dates.length - 1]!, STRONG_WINDOW_DAYS);
+  // UI-8 · The account on a transfer leg's other side, named only when the
+  // whole household can see it.
+  const peer = `
+    LEFT JOIN transactions pt ON t.transfer_pair_id IS NOT NULL
+      AND pt.transfer_pair_id = t.transfer_pair_id AND pt.id <> t.id
+    LEFT JOIN accounts pa ON pa.id = pt.account_id`;
+  const peerColumns = `pa.id AS peer_id,
+            CASE WHEN pa.visibility = 'private' THEN NULL ELSE COALESCE(pa.nickname, pa.name) END AS peer_name,
+            pa.subtype AS peer_subtype`;
   return queryAll<{
     id: string; date: string; amount: number; payee: string | null;
     memo: string | null; source: string; source_id: string | null; raw_narration: string | null;
+    peer_id: string | null; peer_name: string | null; peer_subtype: string | null;
   }>(
     db,
-    `SELECT t.id, t.date, t.amount, p.name AS payee, t.memo, t.source, t.source_id, t.raw_narration
-       FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id
+    // FX · A statement line is in the account's own currency, so it is
+    // matched against each row's bank figure (native_amount, NULL unless the
+    // account is in another currency than its budget's).
+    `SELECT t.id, t.date, COALESCE(t.native_amount, t.amount) AS amount, p.name AS payee, t.memo, t.source, t.source_id, t.raw_narration,
+            ${peerColumns}
+       FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id ${peer}
       WHERE t.account_id = ? AND t.deleted_at IS NULL AND t.date BETWEEN ? AND ?
      UNION
-     SELECT t.id, t.date, t.amount, p.name AS payee, t.memo, t.source, t.source_id, t.raw_narration
-       FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id
+     SELECT t.id, t.date, COALESCE(t.native_amount, t.amount) AS amount, p.name AS payee, t.memo, t.source, t.source_id, t.raw_narration,
+            ${peerColumns}
+       FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id ${peer}
       WHERE t.account_id = ? AND t.deleted_at IS NULL
         AND t.source_id IN (SELECT value FROM json_each(?))
       ORDER BY 2 DESC`,
     accountId, from, to, accountId, JSON.stringify(sourceIds),
   ).map((r) => ({
+    transferPeer: r.peer_id ? { name: r.peer_name, cash: r.peer_subtype === "cash" } : null,
     id: r.id,
     accountId,
     date: r.date,
@@ -538,9 +636,11 @@ export function loadRules(db: DB): Rule[] {
 // The review queue (S4)
 // ---------------------------------------------------------------------------
 
-export function listStaged(
-  db: DB, opts: { batchId?: string; viewerMemberId?: string | null } = {},
-): StagedRow[] {
+/** IMPORT-3 · How many imported rows Review shows at a time. */
+export const REVIEW_PAGE_SIZE = 200;
+
+/** 15 · The pending rows this viewer may see, as SQL. */
+function stagedScope(opts: { batchId?: string; viewerMemberId?: string | null }): { sql: string; params: SqlParam[] } {
   /*
    * 15 · A statement line is as private as the account it came from. The queue
    * listed every member's pending rows to everybody — raw narration, amount and
@@ -549,15 +649,46 @@ export function listStaged(
    */
   const hidden = opts.viewerMemberId === undefined
     ? null : hiddenAccountSql("a", opts.viewerMemberId);
+  return {
+    sql: `FROM staged_transactions s JOIN accounts a ON a.id = s.account_id
+      WHERE s.status = 'pending' ${opts.batchId ? "AND s.batch_id = ?" : ""}
+        ${hidden ? `AND NOT ${hidden.sql}` : ""}`,
+    params: [...(opts.batchId ? [opts.batchId] : []), ...(hidden?.params ?? [])],
+  };
+}
+
+export function listStaged(
+  db: DB,
+  opts: {
+    batchId?: string; viewerMemberId?: string | null;
+    /** IMPORT-3 · One page of the queue; left out, all of it. */
+    limit?: number; offset?: number;
+  } = {},
+): StagedRow[] {
+  const scope = stagedScope(opts);
+  const page = opts.limit !== undefined;
+  // The id breaks ties, so a page boundary between rows of one date is stable.
   return queryAll<StagedRow>(
     db,
-    `SELECT s.* FROM staged_transactions s JOIN accounts a ON a.id = s.account_id
-      WHERE s.status = 'pending' ${opts.batchId ? "AND s.batch_id = ?" : ""}
-        ${hidden ? `AND NOT ${hidden.sql}` : ""}
-      ORDER BY s.duplicate_tier IS NULL, s.date DESC`,
-    ...(opts.batchId ? [opts.batchId] : []),
-    ...(hidden?.params ?? []),
+    `SELECT s.* ${scope.sql}
+      ORDER BY s.duplicate_tier IS NULL, s.date DESC, s.id
+      ${page ? "LIMIT ? OFFSET ?" : ""}`,
+    ...scope.params,
+    ...(page ? [opts.limit!, opts.offset ?? 0] : []),
   );
+}
+
+/** IMPORT-3 · How many rows are waiting, without loading them. */
+export function countStaged(
+  db: DB, opts: { batchId?: string; viewerMemberId?: string | null } = {},
+): { total: number; duplicates: number } {
+  const scope = stagedScope(opts);
+  const row = queryOne<{ total: number; duplicates: number | null }>(
+    db,
+    `SELECT COUNT(*) AS total, SUM(s.duplicate_of_id IS NOT NULL) AS duplicates ${scope.sql}`,
+    ...scope.params,
+  );
+  return { total: row?.total ?? 0, duplicates: row?.duplicates ?? 0 };
 }
 
 /** B99 · Thrown when an expense would enter the ledger with no envelope. */
@@ -754,6 +885,16 @@ export function approveStagedAsTransfer(
       throw new Refusal("That is the account this row came from. Pick the other side of the transfer.");
     }
     if (row.amount === 0) throw new Refusal("A transfer of nothing is not a transfer.");
+    // FX · One statement line is one of the two figures; the other bank's is
+    // needed too, and only the transfer form takes both.
+    const here = queryOne<{ currency: string }>(db, `SELECT currency FROM accounts WHERE id = ?`, row.account_id);
+    const there = queryOne<{ currency: string }>(db, `SELECT currency FROM accounts WHERE id = ?`, otherAccountId);
+    if (here && there && here.currency !== there.currency) {
+      throw new Refusal(
+        `The two accounts keep different currencies (${here.currency} and ${there.currency}), so this ` +
+        "line is only one of the two amounts. Record it with Transfer, giving both, and reject this row.",
+      );
+    }
 
     const counterpart = queryOne<StagedRow>(
       db,

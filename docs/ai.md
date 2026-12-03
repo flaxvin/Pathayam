@@ -57,6 +57,19 @@ an hour and renews itself; a token made on the page expires after 30, 90 or
 Money is rupees as decimal numbers, dates are `YYYY-MM-DD` in IST, and a
 financial year is named by its first year (`2026` is FY 2026-27).
 
+With `FEATURE_MULTI_CURRENCY` on, a budget kept in another currency carries a
+`currency` field and its figures are in that currency. An account or
+transaction in another currency than its budget's adds `amounts_in` (the
+budget's currency) and `in_own_currency`: the bank's figure and, for a
+transaction, the rate fixed on its date. Account totals are given per currency.
+The transactions CSV gains `currency`, `account_currency`, `account_amount` and
+`fx_rate` columns once anything is in another currency. The spending tool adds
+every budget up in rupees at today's rate and says so in `converted`: the rate
+for each currency, its date, and whether it is `stale` or `missing` (then counted
+at 1). The cashflow tool keeps each budget in its own currency and adds an
+`all_budgets` block in rupees, with the same `converted` note, when the budgets
+are not all in rupees. A rupee-only household sees none of these.
+
 | Tool | Answers |
 |---|---|
 | `overview` | Ready to Assign, overspent envelopes, card payments no envelope funds, account totals, net worth, the next 14 days. Start here. |

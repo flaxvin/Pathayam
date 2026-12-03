@@ -329,6 +329,53 @@ says Lite. With none (or two), Review says what the row is and suggests adding
 one. Spends made from Lite are then recorded on that wallet by hand, if you
 want that detail.
 
+## Accounts in another currency
+
+With `FEATURE_MULTI_CURRENCY` on, an account has its own currency, picked when
+it is created. It defaults to its budget's. The account's page lets you change
+it while the account is empty: no opening balance, and no transactions (deleted
+ones included), schedules, statements, reconciliations, valuations or imported
+rows. Once anything is in it the currency is fixed, and the page says why. When the two
+differ the account is **foreign** to its budget, and three figures travel with
+each of its transactions:
+
+| Column | What it holds |
+|---|---|
+| `native_amount` | The bank's figure, in the account's currency. |
+| `fx_rate` | Budget units for one unit of the account's currency, on the transaction's date. |
+| `amount` | The budget's figure: the bank's at that rate, rounded half to even once. |
+
+`fx_rate_source` says where the rate came from: `market` (the stored rate for
+the day), `manual` (typed) or `implied` (both amounts typed). The opening
+balance is kept the same way, in `opening_balance_native` and
+`opening_fx_rate`. An account in its budget's own currency leaves all of these
+empty, so nothing about it changes.
+
+- **Entering.** Amounts on the Add form are in the account's currency. The
+  rate for the date is used unless you type one, or type the budget's figure
+  instead. With no rate stored on or before the date, the form asks for one.
+- **Splits** are converted line by line and add up to the budget's figure
+  exactly; any rounding remainder sits on the largest line.
+- **Editing** a foreign transaction's amount converts the new figure at the rate
+  already on it. Changing the rate is a separate, deliberate edit.
+- **Transfers and card payments** between two currencies take what left and
+  what arrived, and record the rate they imply. Their amounts are not edited
+  afterwards: delete and record the transfer again.
+- **Register.** The balance is the bank's, with the budget's figure beside it.
+  Each row shows its bank figure, and the budget's where it differs.
+- **Reconciliation** compares the bank's statement balance in the account's
+  currency, so the figures match what the bank prints.
+- **Revalue.** The account's page shows what its balance was booked at and what
+  it is worth at today's rate. **Revalue** posts the difference to Ready to
+  Assign as one dated transaction of zero in the account's currency, so the bank
+  balance does not move and the budget catches up.
+- **Moving and closing.** An account moves only between budgets in the same
+  currency. It closes at nil in both currencies; revalue it first if the bank
+  balance is nil but the budget's is not.
+- **Imports.** A statement is read in the account's currency (whole yen, three
+  places for a dinar), matched against the bank figures already entered, and
+  converted once when a row is approved.
+
 ## Account lifecycle
 
 - **Closing** an account keeps its history and removes it from pickers. Closed
