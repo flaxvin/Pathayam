@@ -53,6 +53,8 @@ interface TermsRow {
   basis_date: string; created_at: string; created_by: string | null; updated_at: string;
   /** RATES-1 · Absent in an event recorded before migration 0083. */
   rate_source?: string;
+  /** FORM121-1 · Absent in an event recorded before migration 0087. */
+  form121_fy?: number | null;
 }
 
 function hydrate(row: TermsRow): StoredTerms {
@@ -182,11 +184,11 @@ function restoreRow(db: DB, row: TermsRow): void {
     db,
     `INSERT INTO deposit_terms
        (account_id,kind,principal,instalment,rate_bp,compounding,start_date,maturity_date,payout,
-        basis_date,created_at,created_by,updated_at,rate_source)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        basis_date,created_at,created_by,updated_at,rate_source,form121_fy)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     row.account_id, row.kind, row.principal, row.instalment, row.rate_bp, row.compounding,
     row.start_date, row.maturity_date, row.payout, row.basis_date, row.created_at, row.created_by,
-    row.updated_at, row.rate_source ?? "own",
+    row.updated_at, row.rate_source ?? "own", row.form121_fy ?? null,
   );
 }
 

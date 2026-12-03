@@ -95,6 +95,8 @@ export const COUNTED_TABLES = [
   // Q10 · receipts. The bytes live in this table, so backup covers them.
   "attachments",
   "tax_declarations", "tax_payments",
+  // LOSSES-1 · Capital losses brought forward, entered by hand.
+  "tax_loss_carry_forward",
   // TAX-AIS · What the member's AIS said, as figures. Parent before lines.
   "ais_imports", "ais_lines",
   "schedule_splits",
