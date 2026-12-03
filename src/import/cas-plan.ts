@@ -24,7 +24,7 @@ import type { DB } from "../db/db.ts";
 import { transact, queryAll } from "../db/db.ts";
 import { createHash } from "node:crypto";
 import { appendEvent, type Actor } from "../core/events.ts";
-import type { IsoDate } from "../core/dates.ts";
+import { formatDate, type IsoDate } from "../core/dates.ts";
 import { formatPaise, type Paise } from "../core/money.ts";
 import {
   findOrCreateInstrument, recordPurchase, recordSale, recordDividend,
@@ -35,7 +35,7 @@ import { Refusal } from "../core/refusal.ts";
 import { memberScope } from "../domain/member-scope.ts";
 import type { CasRow, CasScheme, CasStatement, CasNpsAccount, CasDeposit, CasNotRead } from "./cas.ts";
 import { unitsDisagreement, readCasRowAs, CAS_READING } from "./cas.ts";
-import { createAccount } from "../domain/accounts.ts";
+import { createAccount, updateAccount } from "../domain/accounts.ts";
 import { createAssetAccount, recordValuation, latestValuation } from "../domain/assets.ts";
 import { getDepositTerms } from "../domain/deposits.ts";
 import {
@@ -218,12 +218,20 @@ export interface PlannedNps {
  *
  *   create   · a fixed or recurring deposit not tracked here: a tracking account is made
  *   revalue  · tracked here, valued by hand: a valuation at the statement's balance
+ *   link     · CASJAN-1 · probably a deposit already here that was entered without
+ *              its account number (typed in, or booked from a bank statement):
+ *              the same bank, and the same principal, maturity date or amount.
+ *              Ticked, the account is given the last four digits, and valued
+ *              at the balance if it is valued by hand. The person may add it
+ *              as a new deposit instead.
  *   none     · nothing to write, and `note` says why
  */
 export interface PlannedDeposit {
   deposit: CasDeposit;
   asOn: IsoDate | null;
-  action: "create" | "revalue" | "none";
+  action: "create" | "revalue" | "link" | "none";
+  /** CASJAN-1 · For a link: whether the account it links to is valued by hand, and so takes the balance. */
+  revalue?: boolean;
   accountId: string | null;
   accountName: string | null;
   note: string;
@@ -502,9 +510,75 @@ function planDeposits(db: DB, deposits: CasDeposit[], periodEnd: IsoDate | null,
           "and the next statement will recognise it.",
       };
     }
+
+    // CASJAN-1 · Not by its number: perhaps by what it is.
+    const likely = likelySameDeposit(db, deposit, key, accounts, scope);
+    if (likely.length > 1) {
+      return {
+        ...base, action: "none",
+        note: `Could be ${likely.map((l) => `"${l.name}"`).join(" or ")}: same bank, and ${likely[0]!.why}. ` +
+          `Add the last four digits ${deposit.last4} to the right one under Accounts, and read the statement again.`,
+      };
+    }
+    if (likely.length === 1) {
+      const [l] = likely as [LikelyDeposit];
+      const revalue = l.handValued && asOn !== null &&
+        !((latestValuation(db, l.id, asOn)?.asOf ?? "") >= asOn);
+      return {
+        ...base, action: "link", accountId: l.id, accountName: l.name, revalue,
+        note: `Looks like your "${l.name}": same bank, and ${l.why}. It will be given the last four digits ` +
+          `${deposit.last4}${revalue ? " and valued at this balance" : ""}, not added a second time.`,
+      };
+    }
+
     if (!asOn) return { ...base, action: "none", note: "The statement gives no date for this balance." };
     return { ...base, action: "create", note: `A new ${DEPOSIT_WORD[deposit.type]} account will be added.` };
   });
+}
+
+interface LikelyDeposit { id: string; name: string; why: string; handValued: boolean }
+
+/**
+ * CASJAN-1 · Fixed and recurring deposits here, at the same bank, without
+ * these last four digits, that agree with the statement on the principal,
+ * the maturity date, or the amount. A deposit with some other last four is a
+ * different deposit and is never offered; one whose figures agree on nothing
+ * is not offered either, because two FDs at one bank are common.
+ */
+function likelySameDeposit(
+  db: DB, deposit: CasDeposit, key: string | null, withLast4: { id: string }[], scope: Scope,
+): LikelyDeposit[] {
+  if (key === null || (deposit.type !== "fd" && deposit.type !== "rd")) return [];
+  const numbered = new Set(withLast4.map((a) => a.id));
+  const rows = queryAll<{
+    id: string; name: string; nickname: string | null; subtype: string; institution: string | null;
+    last4: string | null; opening_balance: number;
+  }>(
+    db,
+    `SELECT id, name, nickname, subtype, institution, last4, opening_balance FROM accounts
+      WHERE closed_at IS NULL AND kind = 'tracking' AND subtype IN ('fixed-deposit', 'recurring-deposit')`,
+  );
+  const wanted = deposit.type === "fd" ? "fixed-deposit" : "recurring-deposit";
+  const out: LikelyDeposit[] = [];
+  for (const a of rows) {
+    if (a.subtype !== wanted || scope?.hides(a.id)) continue;
+    if (numbered.has(a.id) && a.last4 && !a.last4.replace(/\D/g, "").endsWith(deposit.last4)) continue;
+    if (bankKey(a.institution) !== key && bankKey(a.name) !== key) continue;
+    const terms = getDepositTerms(db, a.id);
+    const reasons: string[] = [];
+    if (deposit.maturity && terms?.maturityDate === deposit.maturity) reasons.push(`it matures on ${formatDate(deposit.maturity)}`);
+    if (deposit.principal !== null && terms?.principal === deposit.principal) {
+      reasons.push(`it was opened with ${formatPaise(deposit.principal)}`);
+    } else if (deposit.principal !== null && a.opening_balance === deposit.principal) {
+      reasons.push(`it was opened with ${formatPaise(deposit.principal)}`);
+    }
+    if (reasons.length === 0 && a.opening_balance === deposit.balance) {
+      reasons.push(`it holds ${formatPaise(deposit.balance)}`);
+    }
+    if (reasons.length === 0) continue;
+    out.push({ id: a.id, name: accountLabel(a), why: reasons.join(" and "), handValued: !terms });
+  }
+  return out;
 }
 
 export interface CasApplyResult {
@@ -518,6 +592,8 @@ export interface CasApplyResult {
   /** CAS-DEP · Deposit accounts added, and hand-valued ones revalued. */
   depositsAdded?: number;
   depositsRevalued?: number;
+  /** CASJAN-1 · Deposits already here, given their last four digits. */
+  depositsLinked?: number;
 }
 
 /** CAS-NPS / CAS-DEP · Which of a plan's NPS and deposit lines the person ticked, and their choices. */
@@ -527,6 +603,8 @@ export interface CasSectionChoices {
   npsTarget?: Record<number, string>;
   npsSector?: Record<number, NpsSector>;
   deposits?: number[];
+  /** CASJAN-1 · Deposits offered as a link that the person would rather add as new. */
+  depositsAsNew?: number[];
 }
 
 /**
@@ -695,7 +773,8 @@ export function applyCasPlan(
         `, ${formatPaise(plan.totals.invested)} invested` +
         (result.npsSchemes ? `, ${result.npsSchemes} NPS ${result.npsSchemes === 1 ? "scheme" : "schemes"}` : "") +
         (result.depositsAdded ? `, ${result.depositsAdded} ${result.depositsAdded === 1 ? "deposit" : "deposits"} added` : "") +
-        (result.depositsRevalued ? `, ${result.depositsRevalued} revalued` : ""),
+        (result.depositsRevalued ? `, ${result.depositsRevalued} revalued` : "") +
+        (result.depositsLinked ? `, ${result.depositsLinked} linked` : ""),
     });
 
     return result;
@@ -741,12 +820,22 @@ function applySections(
     const planned = plan.deposits?.[index];
     if (!planned || !planned.asOn) continue;
     const d = planned.deposit;
-    if (planned.action === "revalue" && planned.accountId) {
+    const asNew = (choices.depositsAsNew ?? []).includes(index);
+    if (planned.action === "link" && planned.accountId && !asNew) {
+      // A second review of the same CAS, confirmed after the first, links nothing new and values once.
+      updateAccount(db, actor, planned.accountId, { last4: d.last4 });
+      if (planned.revalue && !((latestValuation(db, planned.accountId, planned.asOn)?.asOf ?? "") >= planned.asOn)) {
+        recordValuation(db, actor, {
+          accountId: planned.accountId, value: d.balance, asOf: planned.asOn, note: "From a CAS",
+        });
+      }
+      result.depositsLinked = (result.depositsLinked ?? 0) + 1;
+    } else if (planned.action === "revalue" && planned.accountId) {
       recordValuation(db, actor, {
         accountId: planned.accountId, value: d.balance, asOf: planned.asOn, note: "From a CAS",
       });
       result.depositsRevalued = (result.depositsRevalued ?? 0) + 1;
-    } else if (planned.action === "create" && (d.type === "fd" || d.type === "rd")) {
+    } else if ((planned.action === "create" || (planned.action === "link" && asNew)) && (d.type === "fd" || d.type === "rd")) {
       createAccount(db, actor, {
         name: `${d.bank} ${DEPOSIT_WORD[d.type]} ${d.last4}`,
         kind: "tracking", subtype: DEPOSIT_SUBTYPE[d.type],

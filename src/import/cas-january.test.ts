@@ -8,10 +8,15 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import type { Actor } from "../core/events.ts";
-import { freshHousehold, RAVI } from "../engine/identity.test-data.ts";
-import { createAssetAccount } from "../domain/assets.ts";
+import { freshHousehold, RAVI, PRIYA } from "../engine/identity.test-data.ts";
+import { createAssetAccount, latestValuation } from "../domain/assets.ts";
+import { createAccount, getAccount } from "../domain/accounts.ts";
+import { setDepositTerms } from "../domain/deposits.ts";
+import { netWorthStatement } from "../domain/networth.ts";
+import { rupees } from "../core/money.ts";
+import { queryAll } from "../db/db.ts";
 import { parseCasText } from "./cas.ts";
-import { planCasImport } from "./cas-plan.ts";
+import { planCasImport, applyCasPlan } from "./cas-plan.ts";
 
 const ravi: Actor = { memberId: RAVI, source: "ui" };
 
@@ -123,5 +128,99 @@ describe("CASJAN-3 · the deposits reader, for a layout nobody has published", (
     assert.deepEqual(s.deposits!.map((d) => [d.bank, d.type, d.last4, d.balance, d.maturity]), [
       ["Fictional Bank", "fd", "6666", 2_00_000_00, "2027-04-01"],
     ]);
+  });
+});
+
+describe("CASJAN-1 · a deposit already here without its number is linked, not added", () => {
+  const CAS = [
+    "BANK DEPOSITS AS ON 31-01-2027",
+    "Bank                 Account No.        Type              Principal       Maturity       Balance",
+    "Fictional Bank Ltd   XXXXXXXX4321       Fixed Deposit     1,00,000.00     15-06-2028     1,03,512.40",
+  ].join("\n");
+
+  function withFd(opts: { terms?: boolean; last4?: string; bank?: string; principal?: number } = {}) {
+    const { db } = household();
+    const fd = createAccount(db, ravi, {
+      name: "Big FD", kind: "tracking", subtype: "fixed-deposit", institution: opts.bank ?? "Fictional Bank",
+      last4: opts.last4 ?? null, openingDate: "2026-06-15", openingBalance: rupees(opts.principal ?? 1_00_000),
+    }).id;
+    if (opts.terms) {
+      setDepositTerms(db, ravi, fd, {
+        kind: "fd", principal: rupees(opts.principal ?? 1_00_000), rateBp: 710,
+        startDate: "2026-06-15", maturityDate: "2028-06-15",
+      }, "2026-06-15");
+    }
+    return { db, fd };
+  }
+
+  test("same bank and principal, valued by hand: offered as a link that takes the number and the balance", () => {
+    const { db, fd } = withFd();
+    const before = netWorthStatement(db, "2027-01-31").netWorth;
+    const plan = planCasImport(db, parseCasText(CAS), null, RAVI);
+    const [d] = plan.deposits!;
+    assert.equal(d!.action, "link");
+    assert.equal(d!.accountId, fd);
+    assert.equal(d!.revalue, true);
+    assert.match(d!.note, /Looks like your "Big FD": same bank, and it was opened with ₹1,00,000\. It will be given the last four digits 4321 and valued at this balance/);
+
+    const result = applyCasPlan(db, ravi, plan, [], { deposits: [0] });
+    assert.equal(result.depositsLinked, 1);
+    assert.equal(result.depositsAdded, undefined);
+    assert.equal(getAccount(db, fd)!.last4, "4321");
+    assert.equal(latestValuation(db, fd, "2027-01-31")!.value, 1_03_512_40);
+    assert.equal(queryAll(db, `SELECT 1 FROM accounts WHERE subtype = 'fixed-deposit'`).length, 1, "no second FD");
+    assert.equal(netWorthStatement(db, "2027-01-31").netWorth - before, 3_512_40, "only the interest it has grown by");
+
+    // The next statement finds it by its number.
+    assert.equal(planCasImport(db, parseCasText(CAS), null, RAVI).deposits![0]!.action, "none");
+  });
+
+  test("an FD with terms: matched on maturity too, linked without a valuation (its terms value it)", () => {
+    const { db, fd } = withFd({ terms: true });
+    const [d] = planCasImport(db, parseCasText(CAS), null, RAVI).deposits!;
+    assert.equal(d!.action, "link");
+    assert.equal(d!.revalue, false);
+    assert.match(d!.note, /it matures on 15-06-2028 and it was opened with/);
+    assert.equal(d!.accountId, fd);
+  });
+
+  test("the person may say it is a different deposit, and it is added", () => {
+    const { db, fd } = withFd();
+    const plan = planCasImport(db, parseCasText(CAS), null, RAVI);
+    const result = applyCasPlan(db, ravi, plan, [], { deposits: [0], depositsAsNew: [0] });
+    assert.equal(result.depositsAdded, 1);
+    assert.equal(getAccount(db, fd)!.last4, null);
+    assert.equal(queryAll(db, `SELECT 1 FROM accounts WHERE subtype = 'fixed-deposit'`).length, 2);
+  });
+
+  test("not offered: another bank, another last four, or figures that agree on nothing", () => {
+    for (const opts of [{ bank: "Other Bank" }, { last4: "9999" }, { principal: 50_000 }]) {
+      const { db } = withFd(opts);
+      const [d] = planCasImport(db, parseCasText(CAS), null, RAVI).deposits!;
+      assert.equal(d!.action, "create", JSON.stringify(opts));
+    }
+  });
+
+  test("two that both fit: neither is guessed, and the note names both", () => {
+    const { db } = withFd();
+    createAccount(db, ravi, {
+      name: "Second FD", kind: "tracking", subtype: "fixed-deposit", institution: "Fictional Bank",
+      openingDate: "2026-07-01", openingBalance: rupees(1_00_000),
+    });
+    const [d] = planCasImport(db, parseCasText(CAS), null, RAVI).deposits!;
+    assert.equal(d!.action, "none");
+    assert.match(d!.note, /Could be "Big FD" or "Second FD"/);
+  });
+
+  test("somebody else's private FD is never offered, nor named", () => {
+    const { db } = household();
+    createAccount(db, { memberId: PRIYA, source: "ui" }, {
+      name: "Priya's FD", kind: "tracking", subtype: "fixed-deposit", institution: "Fictional Bank",
+      openingDate: "2026-06-15", openingBalance: rupees(1_00_000), holderMemberId: PRIYA, visibility: "private",
+    });
+    const [d] = planCasImport(db, parseCasText(CAS), null, RAVI).deposits!;
+    assert.notEqual(d!.action, "link");
+    assert.equal(d!.accountId, null);
+    assert.ok(!d!.note.includes("Priya"));
   });
 });
