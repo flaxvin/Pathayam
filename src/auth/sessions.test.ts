@@ -33,8 +33,10 @@ describe("members and the allow-list", () => {
   test("all members are peers — there is no owner (P5)", () => {
     const db = setup();
     const { ravi, priya } = seedTwo(db);
-    // Nothing in the schema or the API distinguishes them.
-    assert.equal(Object.hasOwn(ravi, "role"), false);
+    // Nothing in the schema or the API ranks one above the other. FAMILY-2's
+    // role says only whether somebody is view-only, and both are full members.
+    assert.equal(ravi.role, "member");
+    assert.equal(ravi.role, priya.role);
     assert.equal(ravi.allowed, priya.allowed);
     db.close();
   });
