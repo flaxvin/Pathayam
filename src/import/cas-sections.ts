@@ -105,7 +105,12 @@ const MONTHS: Record<string, number> = {
 
 const DATE = /\b(\d{1,2})[-/ ]([A-Za-z]{3,9}|\d{1,2})[-/ ](\d{4})\b/;
 
+/** "2028-06-15": how Account Aggregator data writes a date, and so perhaps a CAS built from it. */
+const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
+
 function readDate(text: string): IsoDate | null {
+  const iso = ISO_DATE.exec(text);
+  if (iso) return calendarDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   const m = DATE.exec(text);
   if (!m) return null;
   const month = /^\d+$/.test(m[2]!) ? Number(m[2]) : MONTHS[m[2]!.slice(0, 3).toLowerCase()];
@@ -162,9 +167,23 @@ const NPS_CLASS = /\bSCHEME\s+([ECGA])\b/i;
 /**
  * A deposits heading: the whole line, and nothing else, says so. "SBI Fixed
  * Deposit Fund" in a folio is not one.
+ *
+ * CASJAN-3 · No depository has published the section's layout (searched
+ * 03-12-2026: NSDL, CDSL, and the news of RBI's statement of 07-10-2026 say
+ * only that deposits come through Account Aggregators from about 01-01-2027).
+ * So the heading may be any of the plain ways of saying it: "Bank Deposits",
+ * "Deposit Accounts", "Fixed Deposits", "Term Deposits", "Bank Deposit
+ * Accounts", "Deposits held with banks", with "as on <date>" or a note of
+ * where it came from ("(through Account Aggregator)") after it.
  */
-const DEPOSIT_START =
-  /^\s*(?:details\s+of\s+)?(?:your\s+)?(?:bank\s+)?deposit(?:s|\s+accounts?)(?:\s+(?:held|details|summary|holdings?|statement))?(?:\s+(?:as\s+on|as\s+of)\s+\S+)?\s*$/i;
+const DEPOSIT_START = new RegExp(
+  String.raw`^\s*(?:summary\s+of\s+|details\s+of\s+)?(?:your\s+)?` +
+  String.raw`(?:(?:bank\s+)?deposit(?:s|\s+accounts?)|(?:fixed|term|recurring)\s+deposits|bank\s+deposit\s+accounts?|deposits\s+(?:held\s+)?with\s+banks?)` +
+  String.raw`(?:\s+(?:held|details|summary|holdings?|statement))?` +
+  // Where it came from, and its date, in either order.
+  String.raw`(?:\s*(?:[-–(]?\s*(?:through|via|from)\s+(?:the\s+)?account\s+aggregators?\s*\)?|(?:as\s+on|as\s+of)\s+\S+)){0,2}\s*$`,
+  "i",
+);
 
 /** The start of something else: a demat account, a folio, an AMC, an ISIN row. */
 const OTHER_SECTION = /^\s*(?:DP\s*Name|BO\s*ID|DP\s*ID|folio\s*(?:no\.?|number)?\s*:)|asset\s+management|mutual\s+fund\s*$|^\s*IN[EF][A-Z0-9]{9}\b/i;
@@ -371,16 +390,20 @@ function buildScheme(row: RowBuffer): CasNpsScheme | string {
 // Bank deposits
 // ---------------------------------------------------------------------------
 
-type DepositField = "bank" | "account" | "type" | "balance" | "principal" | "rate" | "maturity";
+type DepositField = "bank" | "account" | "type" | "balance" | "principal" | "rate" | "maturity" | "ignore";
 
 /** Header words for each column, and the labels a "Label : value" block uses. */
 const FIELD_WORDS: [DepositField, RegExp][] = [
+  // CASJAN-3 · Columns that are not read, kept so their cells are not taken
+  // for the nearest column that is: what the deposit pays at maturity is not
+  // its balance, and a holder's name is not the bank's.
+  ["ignore", /^(?:maturity\s+(?:amount|value)|(?:opening|open|start)\s+date|date\s+of\s+(?:opening|deposit)|(?:account\s+)?holders?(?:\s+name)?|holding|nominee|ifsc|branch|tenure|period|ckyc|status)/i],
   ["principal", /^(?:principal|deposit\s+amount|amount\s+deposited)/i],
   ["balance", /^(?:balance|current\s+(?:balance|value)|closing\s+balance|value|outstanding|market\s+value|amount)/i],
   ["rate", /^(?:(?:interest\s+)?rate|roi|rate\s+of\s+interest)/i],
   ["maturity", /^maturity/i],
   ["type", /^(?:(?:deposit|account)\s+type|type|product)/i],
-  ["account", /^(?:account\s*(?:no\.?|number)?|a\/c\s*(?:no\.?)?)/i],
+  ["account", /^(?:(?:masked\s+)?account\s*(?:no\.?|number)?|(?:masked\s+)?a\/c\s*(?:no\.?)?)/i],
   ["bank", /^(?:bank(?:\s+name)?|institution|fip)/i],
 ];
 
@@ -390,7 +413,9 @@ function fieldOf(label: string): DepositField | null {
   return null;
 }
 
-function depositType(text: string): CasDepositType | null {
+function depositType(raw: string): CasDepositType | null {
+  // Account Aggregator names its kinds TERM_DEPOSIT, RECURRING_DEPOSIT, SAVINGS, CURRENT.
+  const text = raw.replace(/_/g, " ");
   if (/\b(?:fixed|term)\s+deposit|\bFD\b|\bTD\b|\bTDR\b|\bSTDR\b/i.test(text)) return "fd";
   if (/\brecurring|\bRD\b/i.test(text)) return "rd";
   if (/\bsavings?\b|\bSB\b|\bSA\b/i.test(text)) return "savings";
@@ -437,11 +462,11 @@ function readDeposits(lines: string[], start: number, out: CasDeposit[], notRead
     const parts = cells(line);
 
     // "Label : value" pairs, one or several to a line.
-    const pairs = parts.map((c) => /^([A-Za-z/ .]+?)\s*:\s*(.+)$/.exec(c.text)).filter((m): m is RegExpExecArray => m !== null);
+    const pairs = parts.map((c) => /^([A-Za-z/ .()₹%]+?)\s*:\s*(.+)$/.exec(c.text)).filter((m): m is RegExpExecArray => m !== null);
     if (pairs.length > 0 && pairs.length === parts.length) {
       for (const pair of pairs) {
         const field = fieldOf(pair[1]!);
-        if (!field) continue;
+        if (!field || field === "ignore") continue;
         if (field === "bank") closeBlock();
         block ??= { line: "" };
         block[field] = pair[2]!.trim();
@@ -453,8 +478,11 @@ function readDeposits(lines: string[], start: number, out: CasDeposit[], notRead
 
     // A header row: column words, no figures.
     const fields = parts.map((c) => ({ field: fieldOf(c.text), at: c.at }));
-    if (parts.every((c) => readFigure(c.text) === null) && fields.filter((f) => f.field).length >= 2) {
-      header = fields.filter((f): f is { field: DepositField; at: number } => f.field !== null);
+    if (parts.every((c) => readFigure(c.text) === null) &&
+        fields.filter((f) => f.field && f.field !== "ignore").length >= 2) {
+      // A heading this reader does not know is a column too, kept so its cells
+      // are not handed to the nearest one it does.
+      header = fields.map((f) => ({ field: f.field ?? "ignore", at: f.at }));
       continue;
     }
 
@@ -471,7 +499,7 @@ function readDeposits(lines: string[], start: number, out: CasDeposit[], notRead
         // The nearest column heading to where the cell starts.
         let best: { field: DepositField; at: number } | null = null;
         for (const h of header) if (!best || Math.abs(h.at - c.at) < Math.abs(best.at - c.at)) best = h;
-        if (!best) continue;
+        if (!best || best.field === "ignore") continue;
         draft[best.field] = draft[best.field] ? `${draft[best.field]} ${c.text}` : c.text;
       }
     } else {
