@@ -40,6 +40,7 @@ const NOT_FROM_A_FORM: Record<string, string> = {
    * variable, or the path has two parameters. Each was checked by hand.
    */
   "/transaction/:id": "review.ts posts to /transaction/${t.id}/categorise; the bare :id is the edit form.",
+  "/handbook/account/:id": "handbook.ts posts to /handbook/account/${a.id}, whose bare :id this scan cannot match.",
   "/accounts/:id/cards/:cardId/close": "accounts.ts:893 — two parameters, which the prefix match cannot follow.",
   "/categories/:id/reorder": "manage.ts builds the action through the reorder() helper, from a variable.",
   "/groups/:id/reorder": "manage.ts, the same reorder() helper.",
