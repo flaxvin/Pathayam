@@ -4,6 +4,8 @@
 
 import { html, raw, type SafeHtml } from "../../http/html.ts";
 import { CURRENCIES } from "../../core/currency.ts";
+import { formatDate } from "../../core/dates.ts";
+import type { RateNote } from "../../domain/fx.ts";
 
 /** `<option>`s for every currency the app knows, the given one selected. */
 export function currencyOptions(selected: string): SafeHtml {
@@ -54,4 +56,27 @@ export function renderBudgetCurrencies(rows: BudgetCurrencyRow[], base: string):
             <button type="submit">Save</button>
           </form>`)}
     </section>`;
+}
+
+/**
+ * FX2 · What a total across budgets was converted at: one line naming each
+ * rate and its date, with the same "stale" mark net worth puts on a line. A
+ * missing rate says the figure was counted at 1. Nothing when nothing was
+ * converted.
+ */
+export function renderRateNotes(notes: RateNote[], opts: { lead?: string } = {}): SafeHtml {
+  if (notes.length === 0) return html``;
+  const base = notes[0]!.base;
+  return html`
+    <p class="faint rate-notes" style="margin:.35rem 0 0">
+      ${opts.lead ?? `In ${base} at today's rates:`}
+      ${notes.map((n, i) => html`${i > 0 ? "; " : " "}${n.missing
+        ? html`no ${n.currency} rate stored, counted at 1 <span class="chip chip-warning">stale</span>`
+        : html`1 ${n.currency} = ${formatRate(n.rate!)} ${base} <span class="faint">(${formatDate(n.rateDate!)})</span>${
+          n.stale ? html` <span class="chip chip-warning">stale</span>` : ""}`}`)}.
+    </p>`;
+}
+
+function formatRate(rate: number): string {
+  return rate >= 100 ? rate.toFixed(2) : rate >= 1 ? String(Number(rate.toFixed(4))) : String(Number(rate.toPrecision(4)));
 }

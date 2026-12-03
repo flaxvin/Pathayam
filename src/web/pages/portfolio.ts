@@ -8,6 +8,8 @@
  * Deliberately absent from the budget screen. FW3 forbids it there.
  */
 
+import { renderRateNotes } from "./currency.ts";
+import type { RateNote } from "../../domain/fx.ts";
 import { offers } from "../offers.ts";
 import type { Features } from "../../features.ts";
 import { html, raw, when, type SafeHtml } from "../../http/html.ts";
@@ -1205,6 +1207,7 @@ export function renderNetWorth(opts: {
           it is just as of those dates.
         </p>
       `)}
+      ${renderRateNotes(s.fxRates ?? [], { lead: `Accounts in other currencies are counted in ${s.fxRates?.[0]?.base ?? ""} at the rate for ${formatDate(s.asOf)}:` })}
     </div>
 
     ${s.untrackedAssetWarnings.map(
@@ -1864,12 +1867,16 @@ export function renderAllocation(opts: {
   unclassified: { value: Paise; holdings: { instrumentId: string; name: string; value: Paise }[] };
   classes: { key: string; label: string }[];
   hasForeign: boolean;
+  /** FX2 · The rates balances in other currencies were counted at. */
+  fxRates?: RateNote[];
 }): SafeHtml {
   return html`
     <div class="row-between" style="margin-bottom:1rem">
       <h1>Allocation</h1>
       <a class="button" href="/portfolio">Back to portfolio</a>
     </div>
+    ${when((opts.fxRates ?? []).length > 0, () => html`
+      <div class="card">${renderRateNotes(opts.fxRates!, { lead: `Balances in other currencies are counted in ${opts.fxRates![0]!.base} at today's rates:` })}</div>`)}
 
     ${when(opts.total === 0 && opts.unclassified.value === 0, () => html`
       <div class="card empty-state">

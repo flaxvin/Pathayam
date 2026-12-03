@@ -399,9 +399,13 @@ export function overviewData(
      * here and ₹28.6L on the page behind it, and the difference was the
      * private money they could not see, published by subtraction.
      */
-    netWorth: opts.assets
-      ? netWorthStatement(db, undefined, "INR", { viewerMemberId }).netWorth
-      : (0 as Paise),
+    ...(() => {
+      if (!opts.assets) return { netWorth: 0 as Paise };
+      const statement = netWorthStatement(db, undefined, "INR", { viewerMemberId });
+      // FX2 · The one figure here across budgets: in the base currency, with
+      // the rates it rests on when any account is in another.
+      return { netWorth: statement.netWorth, netWorthCurrency: "INR", netWorthRates: statement.fxRates ?? [] };
+    })(),
     netWorthHistory: opts.assets ? netWorthHistory(db) : [],
     cashflow,
     cashflowReading: describeCashflow(cashflow),
@@ -414,7 +418,13 @@ export function overviewData(
     // DEPOSITS · Maturities in the same fortnight, from accounts this
     // member can see. Shown, never posted.
     maturing: (opts.deposits === false ? [] : listMaturities(db, { from: todayIST(), to: soon, viewerMemberId }))
-      .map((m) => ({ accountId: m.accountId, name: m.name, amount: m.amount, date: m.date })),
+      .map((m) => {
+        // FX2 · A deposit's figure is in its own account's currency.
+        const currency = accountCurrency(db, m.accountId);
+        return currency === "INR"
+          ? { accountId: m.accountId, name: m.name, amount: m.amount, date: m.date }
+          : { accountId: m.accountId, name: m.name, amount: m.amount, date: m.date, currency };
+      }),
   };
 }
 
@@ -649,4 +659,9 @@ export function taxPageModel(
     ratesSource: RATES_SOURCE,
     availableYears: Object.keys(RULES).map(Number).sort((x, y) => y - x),
   };
+}
+
+/** FX2 · An account's own currency. */
+function accountCurrency(db: DB, accountId: string): string {
+  return queryOne<{ currency: string }>(db, `SELECT currency FROM accounts WHERE id = ?`, accountId)?.currency ?? "INR";
 }
