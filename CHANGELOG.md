@@ -7,6 +7,10 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Cookie disclosure.** The privacy policy and terms now say that Cloudflare's
+  bot detection, which is on for the website and demo, may set the
+  `cf_clearance` security cookie. It is not used for analytics, and Pathayam
+  never reads it.
 - **Totals across budgets in one currency.** With multi-currency on, the
   Overview shows a budget's own figures in its currency and net worth in rupees,
   with the rate and its date. Net worth, Allocation and the AI connector's

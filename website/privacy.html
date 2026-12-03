@@ -78,7 +78,7 @@
         or have it deleted.
       </p>
       <ul class="banner__meta">
-        <li>Last updated <time datetime="2026-11-07">7 November 2026</time></li>
+        <li>Last updated <time datetime="2026-12-03">3 December 2026</time></li>
         <li>Applies to <strong>pathayam.app</strong>, <strong>demo.pathayam.app</strong>,
         and the hosted service.</li>
       </ul>
@@ -90,7 +90,7 @@
       <div class="note legal__short">
         <p><strong>The short version.</strong></p>
         <ul class="checks">
-          <li>This website counts visits with Cloudflare Web Analytics, which sets no cookies and does not follow you anywhere. The app itself has none.</li>
+          <li>This website counts visits with Cloudflare Web Analytics, which sets no cookies and does not follow you anywhere. Cloudflare's bot protection may set one security cookie, <code>cf_clearance</code>, which we never read. The app itself has none.</li>
           <li>A request for an instance stores an email address and nothing that identifies a device.</li>
           <li>The demo holds invented data. Do not put anything real into it.</li>
           <li>If you self-host, none of this applies: no data reaches us at all.</li>
@@ -125,9 +125,17 @@
 
       <h2 id="website">The website</h2>
       <p>
-        <strong>pathayam.app</strong> is static. It sets no cookies, embeds no
-        social widgets, and serves its fonts and images from this origin rather
-        than a CDN.
+        <strong>pathayam.app</strong> is static. Pathayam sets no cookies on it,
+        embeds no social widgets, and serves its fonts and images from this
+        origin rather than a CDN.
+      </p>
+      <p>
+        Cloudflare, the network in front of the site and the demo, runs a
+        bot-detection check that adds a small script to pages and may set one
+        cookie, <code>cf_clearance</code>, to remember that your browser passed
+        it. It is a security cookie that Cloudflare sets and reads to keep
+        automated abuse out. It is not used for analytics or advertising, and we
+        never read it.
       </p>
       <p>
         It does count visits, with <strong>Cloudflare Web Analytics</strong>.
@@ -409,7 +417,7 @@
           <tbody>
             <tr><td data-label="Processor">Fly.io (Singapore by default)</td><td data-label="What for">Running the service</td><td data-label="What they see">Everything stored, as our infrastructure provider. Another region on request.</td></tr>
             <tr><td data-label="Processor">Razorpay</td><td data-label="What for">Taking payment</td><td data-label="What they see">Your name, email, and the payment instrument. They hold the card details; we do not.</td></tr>
-            <tr><td data-label="Processor">Cloudflare</td><td data-label="What for">Serving the website, and counting visits to it</td><td data-label="What they see">The request itself as the network in front of us, and, on pathayam.app only, the page, referrer, browser, country and load time. No cookie, no identifier that outlives the visit.</td></tr>
+            <tr><td data-label="Processor">Cloudflare</td><td data-label="What for">Serving the website, and counting visits to it</td><td data-label="What they see">The request itself as the network in front of us, and, on pathayam.app only, the page, referrer, browser, country and load time. Analytics uses no cookie and no identifier that outlives the visit. Bot detection may set the <code>cf_clearance</code> security cookie.</td></tr>
             <tr><td data-label="Processor">Google <em>(only if you choose it)</em></td><td data-label="What for">Sign-in</td><td data-label="What they see">That you signed in to Pathayam. Not used at all if you sign in with a password or your own identity provider.</td></tr>
             <tr><td data-label="Processor">The AI app you connect <em>(only if you connect one)</em></td><td data-label="What for">Answering the questions you ask it</td><td data-label="What they see">What its questions return, masked by default. Not our processor: a recipient you choose, under its own terms.</td></tr>
             <tr><td data-label="Processor">Google</td><td data-label="What for">The sheet that holds instance requests</td><td data-label="What they see">The email address you sent, and the plan and page it came from</td></tr>
