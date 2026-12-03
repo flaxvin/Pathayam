@@ -2019,9 +2019,15 @@ function renderCasNps(p: PlannedNps, index: number): SafeHtml {
               </tr>
             </thead>
             <tbody>
-              ${p.account.schemes.map((s) => html`
+              ${p.account.schemes.map((s, i) => html`
                 <tr>
-                  <td>${s.name}${when(s.pfm, () => html`<div class="faint">${s.pfm}</div>`)}</td>
+                  <td>
+                    ${s.name}${when(s.pfm, () => html`<div class="faint">${s.pfm}</div>`)}
+                    ${when(p.renamedFrom?.[i], () => html`
+                      <!-- CASJAN-2 · PFRDA's renaming: the same scheme, not a new one. -->
+                      <div class="faint">Was ${p.renamedFrom![i]}: the same scheme under its new name.</div>
+                    `)}
+                  </td>
                   <td>${s.tier}</td>
                   <td class="numeric">${formatNpsUnits(s.units)}</td>
                   <td class="numeric">${formatPrice(s.nav)}</td>
