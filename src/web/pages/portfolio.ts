@@ -2078,7 +2078,9 @@ function renderCasDeposits(deposits: PlannedDeposit[]): SafeHtml {
       <h2>Bank deposits</h2>
       <p class="faint" style="margin-top:-.25rem">
         A deposit already here, with the same bank and last four digits, is
-        never added again, so your net worth does not count it twice.
+        never added again, so your net worth does not count it twice. One
+        entered without its account number is offered as a link when the bank
+        and its amount or maturity date agree.
       </p>
       <div class="table-scroll">
         <table>
@@ -2104,7 +2106,17 @@ function renderCasDeposits(deposits: PlannedDeposit[]): SafeHtml {
                   ${p.deposit.rateBp !== null ? `${(p.deposit.rateBp / 100).toFixed(2)}%` : "—"}
                   ${when(p.deposit.maturity, () => html` · ${formatDate(p.deposit.maturity!)}`)}
                 </td>
-                <td>${p.note}</td>
+                <td>
+                  ${p.note}
+                  ${when(p.action === "link", () => html`
+                    <!-- CASJAN-1 · A link, not a duplicate; the person can still say it is another deposit. -->
+                    <label class="sr-only" for="deposit-as-${index}">What to do with it</label>
+                    <select id="deposit-as-${index}" name="deposit_as_${index}">
+                      <option value="link" selected>Link to ${p.accountName}</option>
+                      <option value="new">It is a different deposit: add it</option>
+                    </select>
+                  `)}
+                </td>
                 <td>
                   ${when(p.action !== "none", () => html`
                     <label class="row">

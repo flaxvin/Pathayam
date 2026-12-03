@@ -7,6 +7,9 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import type { Actor } from "../core/events.ts";
 import { createAssetAccount } from "../domain/assets.ts";
+import { createAccount } from "../domain/accounts.ts";
+import { rupees } from "../core/money.ts";
+import { queryAll } from "../db/db.ts";
 import { safeGoldPdf } from "../import/safegold.test-data.ts";
 import { freshDb, seedMember, startTestApp } from "./harness.test-data.ts";
 
@@ -63,6 +66,55 @@ Closing Unit Balance: 100.000
 `);
     try {
       assert.doesNotMatch(page, /cas-empty-folios/);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe("CASJAN-1 · a deposit offered as a link", () => {
+  const CAS = `
+BANK DEPOSITS AS ON 31-01-2027
+Bank                 Account No.        Type              Principal       Balance
+Fictional Bank       XXXXXXXX4321       Fixed Deposit     1,00,000.00     1,03,512.40
+`;
+  const fd = (db: ReturnType<typeof freshDb>) => {
+    createAccount(db, actor, {
+      name: "Big FD", kind: "tracking", subtype: "fixed-deposit", institution: "Fictional Bank",
+      openingDate: "2026-06-15", openingBalance: rupees(1_00_000),
+    });
+  };
+
+  test("shows the link with a way to say it is a different deposit, and linking adds no account", async () => {
+    const { db, app, page } = await review(CAS, fd);
+    try {
+      assert.match(page, /Looks like your &quot;Big FD&quot;|Looks like your "Big FD"/);
+      assert.match(page, /<option value="link" selected>Link to Big FD<\/option>/);
+      assert.match(page, /It is a different deposit: add it/);
+      const token = /name="token" value="([^"]+)"/.exec(page)![1]!;
+      const ok = await app.post("/portfolio/cas/confirm", {}, {
+        body: new URLSearchParams([["token", token], ["deposit", "0"], ["deposit_as_0", "link"]]).toString(),
+      });
+      assert.equal(ok.status, 303);
+      assert.deepEqual(
+        queryAll<{ name: string; last4: string }>(db, `SELECT name, last4 FROM accounts WHERE subtype = 'fixed-deposit'`)
+          .map((r) => [r.name, r.last4]),
+        [["Big FD", "4321"]],
+      );
+      assert.deepEqual(app.failures, []);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test("choosing 'a different deposit' adds it", async () => {
+    const { db, app, page } = await review(CAS, fd);
+    try {
+      const token = /name="token" value="([^"]+)"/.exec(page)![1]!;
+      await app.post("/portfolio/cas/confirm", {}, {
+        body: new URLSearchParams([["token", token], ["deposit", "0"], ["deposit_as_0", "new"]]).toString(),
+      });
+      assert.equal(queryAll(db, `SELECT 1 FROM accounts WHERE subtype = 'fixed-deposit'`).length, 2);
     } finally {
       await app.close();
     }
