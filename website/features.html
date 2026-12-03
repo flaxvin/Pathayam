@@ -74,7 +74,7 @@
       <div class="fhero__grid">
         <h1 id="h-top">Everything Pathayam does</h1>
         <div class="fhero__side">
-          <p class="fhero__sub">We’ll start with the newest feature: <a href="#ai">ask an AI about your own figures</a>. Then the budgeting engine at the heart of Pathayam, and how your transactions get in.</p>
+          <p class="fhero__sub">We’ll start with <a href="#ai">asking an AI about your own figures</a>, then the budgeting engine at the heart of Pathayam and how your transactions get in. Recently added: <a href="#currencies">money in more than one currency</a>, and <a href="#tax">tax year 2026-27</a>.</p>
           <div class="actions">
             <a class="btn btn--primary" href="demo.html">Try the live demo</a>
             <a class="btn btn--ghost" href="#plans">What each plan includes</a>
@@ -87,6 +87,7 @@
           <li><a href="#engine">Budget</a></li>
           <li><a href="#cards">Cards</a></li>
           <li><a href="#separate">Separate money</a></li>
+          <li><a href="#currencies">Currencies</a></li>
           <li><a href="#ingestion">Imports</a></li>
           <li><a href="#analyse">Query and reports</a></li>
           <li><a href="#debt">Loans</a></li>
@@ -242,10 +243,12 @@
           <li>Statement amount, date, due date and minimum</li>
           <li>A shortfall is never reported larger than the card owes</li>
           <li>Every charge tagged with the statement cycle it bills in</li>
+          <li>When the bank moves the billing cycle, record it from the date it applies, and earlier charges keep their cycle</li>
+          <li>A clear warning when an unpaid bill means new purchases may attract interest from the day you make them</li>
           <li>Convert a purchase to EMI, name it after what you bought, and the card stops asking for it twice</li>
           <li>Each instalment’s interest carries the 18% GST the issuer adds, as its own card charge</li>
         </ul>
-        <div class="guide-link"><span>Guides</span><ul><li><a href="guides.html#cards">Credit cards</a></li></ul></div>
+        <div class="guide-link"><span>Guides</span><ul><li><a href="guides.html#cards">Credit cards</a></li><li><a href="guides.html#card-cycle">Billing cycle</a></li></ul></div>
       </div>
       <figure class="shot">
         <div class="frame">
@@ -313,6 +316,40 @@
     </div>
   </section>
 
+  <section class="sec" id="currencies">
+    <div class="wrap">
+      <div class="fhead">
+        <h2 class="h-sec">Money in more than one currency</h2>
+        <div class="fhead__side">
+        <p class="lede">A dollar salary account, savings in Singapore, a euro card from a year abroad. Each keeps its own currency, entered exactly as the bank shows it, and the budget still adds up in one. Off unless your server switches it on.</p>
+        <div class="guide-link"><span>Guides</span><ul><li><a href="guides.html#currencies">Money in another currency</a></li><li><a href="guides.html#currency-accounts">An account in another currency</a></li><li><a href="guides.html#currency-moves">Transfers and revaluing</a></li></ul></div>
+        </div>
+      </div>
+      <div class="rules">
+        <div class="rule"><h3>One currency per budget</h3>
+          <p>Envelopes, Ready to Assign, targets and reports are all in the budget’s currency, picked when it is opened. A household can run a rupee budget and a member a dollar one.</p></div>
+        <div class="rule"><h3>Last month stays put</h3>
+          <p>Each foreign transaction keeps the bank’s figure, the rate on its date and the budget’s figure. The budget’s figure never moves afterwards, so a rate that changes next month cannot rewrite this one.</p></div>
+        <div class="rule"><h3>Gains when you choose</h3>
+          <p>The account shows what its balance was booked at and what it is worth today. <em>Revalue</em> brings the difference into Ready to Assign on the day you pick; net worth shows it straight away, on a line of its own.</p></div>
+        <div class="rule"><h3>The bank’s spread, in plain sight</h3>
+          <p>A transfer between currencies takes what left and what arrived, and shows the rate they imply, so the bank’s spread is plain to see.</p></div>
+      </div>
+      <div class="table-scroll">
+        <table class="ftable">
+          <thead><tr><th>Feature</th><th>What it does</th></tr></thead>
+          <tbody>
+          <tr><td>Thirty-seven currencies</td><td>Each in its own smallest unit: yen, won and króna whole, the Kuwaiti and Bahraini dinars and the Omani rial to three places.</td></tr>
+          <tr><td>Rates every morning</td><td>The European Central Bank’s daily reference rates, fetched at 04:00 IST for every currency in use, and caught up a minute after start if the server was off. A household with nothing foreign makes no request.</td></tr>
+          <tr><td>Reconcile in the bank’s currency</td><td>The register shows the bank’s balance with the budget’s beside it, and reconciliation compares the figure the bank prints.</td></tr>
+          <tr><td>Statements in their own currency</td><td>An imported statement is read in the account’s currency and converted once, when each row is approved.</td></tr>
+          <tr><td>Totals across budgets</td><td>Net worth, Allocation and an AI’s spending and cashflow totals add budgets up in rupees at today’s rate, naming each rate and its date, and marking one more than five days old.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
   <section class="sec sec--band" id="ingestion">
     <div class="wrap">
     <div class="split">
@@ -346,7 +383,8 @@
           <tr><td>Reconciliation check</td><td>Every parse is verified against the statement’s own closing balance. On a real 848-row statement it reconciles to the paisa.</td></tr>
           <tr><td>CSV import</td><td>Header detection, Indian amount formats, a Dr / Cr column beside an unsigned amount, UPI narration extraction, saved per-bank column mappings. When the dates could be day or month first, it asks how they are written.</td></tr>
           <tr><td>Coming from YNAB or Actual</td><td>Their CSV exports are recognised on the Import screen. Match their accounts to yours once, and the history lands in Review with transfers and splits intact. Transactions only: budgets and targets are set up here.</td></tr>
-          <tr><td>Consolidated statement</td><td>The monthly CAS is the primary way holdings get in. Rows reconcile against existing lots rather than duplicating.</td></tr>
+          <tr><td>Consolidated statement</td><td>The monthly CAS is the primary way holdings get in. Rows reconcile against existing lots rather than duplicating. It brings in your NPS too, one balance per PRAN with every scheme in Tier I and Tier II, and is ready for the bank deposits the CAS is due to carry from January 2027, matched against accounts you already have so nothing counts twice. <a href="guides.html#cas-nps">How</a>.</td></tr>
+          <tr><td>UPI Lite and EPFO</td><td>A UPI Lite top-up is proposed as a transfer to your Lite wallet rather than as spending, and money from EPFO as a withdrawal from your EPF rather than as income. Neither is approved without you. <a href="guides.html#upi-epfo">How</a>.</td></tr>
           <tr><td>SafeGold statements</td><td>Digital gold, read from SafeGold&rsquo;s monthly PDF, whether uploaded, dropped on Import or fetched from Gmail. Buys become lots with GST in the cost, sells realise gains, and the rows are checked against the closing gold balance. A re-import adds nothing.</td></tr>
           <tr><td>Five dedupe tiers</td><td>Exact, strong by reference, probable, weak, and manual-versus-imported, so one purchase never lands twice from an alert, an email and a statement.</td></tr>
           <tr><td>Gmail ingestion</td><td>Opt-in, read-only. Reads only the banks’ own addresses; an alert becomes a review row in seconds. Works on every plan with your own Google keys: one set for the household, or one per member. When a statement arrives locked and the bank wants card digits you have not saved, each such card is listed with a box to enter them.</td></tr>
@@ -474,11 +512,12 @@
         <ul class="checks">
           <li>Principal or monthly instalment, rate, compounding, start, maturity and payout</li>
           <li>PPF and EPF interest worked out month by month and credited each 31 March</li>
+          <li>Leave the rate empty and a PPF or EPF follows the government&rsquo;s published rate, quarter by quarter, without re-pricing the past</li>
           <li>The maturity shows on the account page, the cashflow calendar and the Overview</li>
           <li>A passbook figure dated on or after the terms still wins, until the next contribution</li>
           <li>Nothing is posted at maturity: you record the money where it lands</li>
         </ul>
-        <div class="guide-link"><span>Guides</span><ul><li><a href="guides.html#valuations">Hand-valued assets</a></li><li><a href="guides.html#assets-life">An asset&rsquo;s life</a></li></ul></div>
+        <div class="guide-link"><span>Guides</span><ul><li><a href="guides.html#valuations">Hand-valued assets</a></li><li><a href="guides.html#assets-life">An asset&rsquo;s life</a></li><li><a href="guides.html#deposits">Deposit terms</a></li></ul></div>
       </div>
       <figure class="shot">
         <div class="frame">
@@ -499,6 +538,7 @@
           <li>Spending is money leaving your envelopes, not a figure you guess</li>
           <li>A home counts towards net worth, not here</li>
           <li>Provident funds locked until 58 to 60 are counted apart, with the gap they leave</li>
+          <li>NPS counted by PFRDA&rsquo;s exit rules: Tier II now, and of Tier I only the share that can come out as a lump sum</li>
           <li>Everything it left out is listed, with the reason</li>
         </ul>
         <div class="guide-link"><span>Guides</span><ul><li><a href="guides.html#fire">Independence</a></li></ul></div>
@@ -525,7 +565,8 @@
           <tr><td>Transfers that cost something</td><td>An IMPS fee, a demat charge, a conversion markup. It leaves the sending account on top of the amount so the balance still matches the statement, and it lands in an envelope because it is spending.</td></tr>
           <tr><td>Schedules that split</td><td>A salary into provident fund, tax and what actually landed; rent into rent and maintenance. The remainder is worked out for you, so a recurring split cannot be quietly wrong every month. On a salary, you can name only the pieces that have a home and let the rest land in Ready to Assign.</td></tr>
           <tr><td>Financial independence</td><td>A target from a trailing year of real spending, divided by a withdrawal rate you set. Counts only assets that can actually be drawn down (a home is on the net-worth statement, not here) and lists what it left out, with the reason.</td></tr>
-          <tr><td>The provident-fund bridge</td><td>EPF and NPS cannot be touched before 58 to 60. They are counted apart, and the years between stopping and that date are reported as a gap the drawable corpus has to cover alone.</td></tr>
+          <tr><td>The provident-fund bridge</td><td>EPF and NPS cannot be touched before 58 to 60. They are counted apart, and the years between stopping and that date are reported as a gap the drawable corpus has to cover alone. NPS Tier II counts as available now, and the share of Tier I that must buy a pension is listed as not counted.</td></tr>
+          <tr><td>Digital gold, gold ETFs and EGRs</td><td>SafeGold is tracked as before, with a short note that SEBI does not regulate digital gold. A gold ETF is priced each evening from the exchanges&rsquo; files; an Electronic Gold Receipt is added as a commodity and priced by hand.</td></tr>
           <tr><td>Units and lots</td><td>Holdings as units with FIFO lots, so cost basis, the realised split and XIRR are derived rather than estimated.</td></tr>
           <tr><td>Price feeds</td><td>Mutual funds and currency refresh from keyless public sources. Indian shares and ETFs, given an ISIN or NSE symbol, take each evening&rsquo;s close from NSE&rsquo;s and BSE&rsquo;s published end-of-day files: no key, and nothing about your holdings is sent. Foreign shares use a free-tier Alpha Vantage key. Every price is refreshed again at midnight IST, and every price carries its date. A share that has moved to a new ISIN, usually after a split, is flagged for you to check rather than priced against the wrong units.</td></tr>
           <tr><td>Hand-valued pots</td><td>Gold, retirement, anything outside the consolidated statement, all updated in one sitting. A deposit given its terms values itself: the same screen shows its computed figure, and a figure typed there still wins until the next contribution.</td></tr>
@@ -549,11 +590,13 @@
           <li>TDS, advance and self-assessment tax netted to a balance due or a refund</li>
           <li>Each advance-tax instalment checked against what was paid by its date</li>
           <li>Capital gains at their own rates, in the period they were sold in</li>
+          <li>Tax year 2026-27 named as the new Act names it, with each new section number beside the old: &ldquo;80C (s123)&rdquo;</li>
+          <li>Sovereign Gold Bonds and buybacks taxed by Budget 2026&rsquo;s rules</li>
           <li>Employer NPS under 80CCD(2), in both regimes</li>
           <li>How much of the ₹1.25 lakh tax-free equity gain is left before 31 March</li>
           <li>Prints as a document, caveat included</li>
         </ul>
-        <div class="guide-link"><span>Guides</span><ul><li><a href="guides.html#tax">Tax</a></li><li><a href="guides.html#ais">Your AIS</a></li><li><a href="guides.html#tax-free-gains">Tax-free gains</a></li></ul></div>
+        <div class="guide-link"><span>Guides</span><ul><li><a href="guides.html#tax">Tax</a></li><li><a href="guides.html#ais">Your AIS</a></li><li><a href="guides.html#tax-free-gains">Tax-free gains</a></li><li><a href="guides.html#tax-year">Tax year 2026-27</a></li><li><a href="guides.html#sgb-buyback">Gold bonds and buybacks</a></li></ul></div>
       </div>
       <figure class="shot">
         <div class="frame">
@@ -600,6 +643,9 @@
           <tr><td>Advance tax dates</td><td>The four instalments (15%, 45%, 75% and 100% by 15 June, September, December and March) when the year&rsquo;s tax after TDS is ₹10,000 or more. Each is checked against what was paid by its date, with the shortfall. Interest under 234B and 234C is named, not worked out.</td></tr>
           <tr><td>Capital gains, taxed properly</td><td>Sorted by asset class and holding period, then taxed at their own rates: 12.5% above the ₹1,25,000 exemption on long-held equity listed in India, 20% short, 12.5% on a listed bond held over a year, slab rates on debt and foreign shares held under two years. 2024-25 is split at 23-07-2024: a sale before it is taxed at the old rates. A year it has no rates for is refused, and anything it cannot place it refuses to place, and says why.</td></tr>
           <tr><td>80C and 80D from your policies</td><td>The premiums falling due in the year, grouped as 80C, 80D for the family and 80D for parents, are shown beside the figures you typed. Applying them fills the form; it is yours to save.</td></tr>
+          <tr><td>Tax year 2026-27</td><td>The year from 01-04-2026 is called Tax year 2026-27, as the Income-tax Act, 2025 does, and the year before keeps FY 2025-26 (AY 2026-27). Sections show the new number beside the old, and Form 16 and 26AS read Form 130 and Form 168. For FY 2025-26, one careful line says when ITR-1 may be the form.</td></tr>
+          <tr><td>Gold bonds and buybacks</td><td>Mark a gold bond as bought at issue or on the exchange: only one bought at issue and redeemed at maturity is exempt. Mark a sale as a buyback and it is taxed by its date: a capital gain from 01-04-2026, a dividend with the cost as a loss from 01-10-2024 to 31-03-2026.</td></tr>
+          <tr><td>Senior citizens</td><td>With a date of birth saved, the old regime uses the table for 60 to 79 or for 80 and over, and a resident senior with no business income is told there is no advance tax to pay rather than shown four instalments.</td></tr>
           <tr><td>Insurance register</td><td>Each policy&rsquo;s insurer, kind, cover, premium and frequency, who it belongs to, and whether it is in force, lapsed or ended. A private policy is its holder&rsquo;s alone.</td></tr>
           </tbody>
         </table>
@@ -638,7 +684,7 @@
           <tr><td>AI connections</td><td>Read-only unless the operator allows changes and you tick &ldquo;allow changes&rdquo; for one, every change logged and undoable; reading as the member who approved them, masked by default and logged question by question. Disconnect one and its token stops working. <a href="#ai">How it works</a>.</td></tr>
           <tr><td>Universal undo</td><td>Thirty days, from an append-only log. The undo is itself an entry, so nothing is edited or deleted.</td></tr>
           <tr><td>Verified restore</td><td>A scheduled job restores the latest backup into a scratch database and compares control totals. Failure fires a webhook.</td></tr>
-          <tr><td>Modules you can switch off</td><td>Nineteen of them, one environment variable each: loans, investments and net worth, insurance, goals, tax, reports, schedules, rules, receipts, each import path, Gmail, API tokens, AI connections and more. A module that is off disappears from every screen and keeps its data. <a href="#plans">What each plan includes</a>.</td></tr>
+          <tr><td>Modules you can switch off</td><td>Twenty of them, one environment variable each: loans, investments and net worth, insurance, goals, tax, reports, schedules, rules, receipts, each import path, Gmail, API tokens, AI connections, the forwarding address and multi-currency. A module that is off disappears from every screen and keeps its data. <a href="#plans">What each plan includes</a>.</td></tr>
           <tr><td>Goals</td><td>Long-horizon savings with their own envelopes, a target amount and an optional date, shown as progress against both.</td></tr>
           <tr><td>Schedules</td><td>Recurring bills and income, with a sixty-day cashflow calendar showing what lands when and where the balance dips.</td></tr>
           <tr><td>Month close</td><td>A monthly ritual that records income, spending and what was assigned, takes a net-worth snapshot, prints, and can be reopened.</td></tr>
@@ -647,6 +693,7 @@
           <tr><td>Tags</td><td>Free labels on transactions, and a tag can carry its own budget over a date range, useful for a trip or a project.</td></tr>
           <tr><td>Search and query</td><td>One box for everything, and a filterable table whose totals cover every matching row rather than the page you can see.</td></tr>
           <tr><td>Reports</td><td>Income against spending, category trends, a spending calendar, where the month&rsquo;s money went, loan interest and realised gains by financial year.</td></tr>
+          <tr><td>Your privacy, on a hosted plan</td><td>Under India&rsquo;s DPDP Rules, 2025, each member reads and accepts a plain privacy notice first, Gmail and AI apps ask for their own consent, and Settings → Your privacy withdraws any of it with one button. A member can ask to be erased, or the whole household, with 48 hours to cancel; the ledger stays whole. <a href="guides.html#your-privacy">How</a>.</td></tr>
           <tr><td>Privacy</td><td>Private accounts, envelopes and loans stay out of other members&rsquo; lists, reports, exports, activity log and totals. Three automated checks hold it.</td></tr>
           <tr><td>Themes</td><td>Light, dark or follow the system, applied in the first response so the wrong one never flashes.</td></tr>
           <tr><td>Installable</td><td>Add it to a phone&rsquo;s home screen or a desktop dock. It needs the server for everything but the Add form: with no signal, an entry is kept on the device and sent when the connection is back, with a count on every page and a Send now button. The entry sits unencrypted on the device until it is sent, and signing out clears it. Nothing else works offline.</td></tr>
