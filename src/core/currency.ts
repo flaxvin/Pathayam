@@ -79,6 +79,21 @@ const BY_CODE = new Map(TABLE.map((c) => [c.code, c]));
 
 export const CURRENCIES: readonly CurrencyInfo[] = TABLE;
 
+/**
+ * FX-PEG · The Gulf currencies the ECB does not publish, by their fixed peg to
+ * the US dollar: US dollars for one unit, from each central bank's own peg
+ * (AED 3.6725, SAR 3.75, QAR 3.64, BHD 0.376 and OMR 0.3845 to the dollar).
+ * The Kuwaiti dinar is pegged to an undisclosed basket, not to the dollar, so
+ * it has no entry and its rate is still typed.
+ */
+export const USD_PEGS: Readonly<Record<string, number>> = {
+  AED: 1 / 3.6725,
+  SAR: 1 / 3.75,
+  QAR: 1 / 3.64,
+  BHD: 1 / 0.376,
+  OMR: 1 / 0.3845,
+};
+
 export function isCurrency(code: unknown): code is CurrencyCode {
   return typeof code === "string" && BY_CODE.has(code);
 }

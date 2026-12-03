@@ -37,7 +37,9 @@ v1.0.0 · 0 runtime dependencies · 85 migrations · 267 routes
   never moves afterwards. Revalue brings an exchange gain into Ready to Assign
   when you choose; net worth shows it at once, on a line of its own. Transfers
   between currencies take both amounts. Rates come from the European Central
-  Bank's daily reference rates at 04:00 IST. Thirty-seven currencies, each in
+  Bank's daily reference rates at 04:00 IST; the Gulf currencies the ECB does
+  not publish are worked out from their US dollar pegs, and the Kuwaiti dinar
+  comes from a community daily source. Thirty-seven currencies, each in
   its own minor unit.
 - **Ask an AI about your money.** A built-in MCP server at `/mcp` lets Claude
   (claude.ai, the Claude apps, Claude Code, Claude Desktop), ChatGPT, Gemini

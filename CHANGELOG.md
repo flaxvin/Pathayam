@@ -17,6 +17,13 @@ public surface: a change that breaks one of them is a major version.
   deposit guides explain the NPS exit rules and the government's PPF and EPF
   rates. The features page, home page, roadmap, API guide and README say what
   shipped, and the module count reads twenty.
+- **Rates for the Gulf currencies.** The ECB does not publish them, so an
+  account in dirhams or riyals needed a rate typed on every entry, and net
+  worth counted its balance at 1. The UAE dirham, the Saudi and Qatari riyals,
+  the Bahraini dinar and the Omani rial are now priced each morning from their
+  fixed US dollar pegs and that morning's dollar rate. The Kuwaiti dinar,
+  pegged to a basket, comes from the community exchange-api's daily rates, with
+  a second address if the first does not answer.
 - **Exchange rates read as rates.** A foreign account's page showed its rate as
   the stored figure, such as 84.0714585203; it now reads 84.0715, as Settings
   already did, on the account's figures, each row and the Revalue field. The

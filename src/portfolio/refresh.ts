@@ -415,7 +415,7 @@ async function refreshFx(
         // The provider interface speaks micro-rupees; fx_rates stores a plain
         // multiplier.
         rate: rate.price / 1_000_000,
-        asOf: rate.asOf, source: "frankfurter",
+        asOf: rate.asOf, source: rate.source,
       });
       outcome.updated++;
     } else {
