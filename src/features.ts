@@ -187,6 +187,7 @@ const RULES: Rule[] = [
   // core routes and is refused field by field with the module off.
   { test: under("budgets", ":id", "currency"), available: (f) => f.multiCurrency },
   { test: under("accounts", ":id", "revalue"), available: (f) => f.multiCurrency },
+  { test: under("accounts", ":id", "currency"), available: (f) => f.multiCurrency },
 ];
 
 /** Is this path served under these features? Core paths always are. */

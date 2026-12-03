@@ -962,6 +962,61 @@ function accountDependants(db: DB, id: string): string[] {
  * route's own comment calls moving an account between budgets "one undoable
  * step" — stayed as the edit had left them.
  */
+/**
+ * FX2 · Why an account's currency can no longer change, or null while it can.
+ *
+ * Every figure kept for an account in its own currency (a transaction's bank
+ * figure, a schedule's amount, a statement, a valuation, a reconciliation's
+ * balance) would be read in the new currency afterwards, so the currency is
+ * chosen while there are none. Deleted transactions count too: undoing the
+ * delete brings their bank figures back. Saved import settings and payees
+ * that default to the account hold no money and do not lock it.
+ */
+export function accountCurrencyLock(db: DB, account: Account): string | null {
+  if (account.opening_balance !== 0 || (account.opening_balance_native ?? 0) !== 0) {
+    return "it has an opening balance";
+  }
+  const harmless = new Set(["payees", "imports", "saved import settings"]);
+  const held = accountDependants(db, account.id).filter((d) => !harmless.has(d));
+  if (held.length > 0) return `it already has ${held.join(", ")}`;
+  return null;
+}
+
+/**
+ * FX2 · Change an empty account's currency, as a budget's can be changed
+ * while it is empty. Refused once anything is recorded in it.
+ */
+export function setAccountCurrency(db: DB, actor: Actor, accountId: string, currency: string): Account {
+  if (!isCurrency(currency)) throw new Refusal("Pick a currency from the list.");
+  return transact(db, () => {
+    const account = getAccount(db, accountId);
+    if (!account) throw new Missing("That account does not exist.");
+    if (account.currency === currency) return account;
+    const lock = accountCurrencyLock(db, account);
+    if (lock) {
+      throw new Refusal(
+        `${account.nickname || account.name}'s currency can't change now: ${lock}. An account's ` +
+        "currency is chosen while it is empty, because what it holds is kept in that currency.",
+      );
+    }
+    execute(
+      db,
+      `UPDATE accounts SET currency = ? WHERE id = ?`,
+      currency, accountId,
+    );
+    // Nothing in it, so no bank figure or rate is left behind.
+    if ((account.opening_balance_native ?? null) !== null || (account.opening_fx_rate ?? null) !== null) {
+      execute(db, `UPDATE accounts SET opening_balance_native = NULL, opening_fx_rate = NULL WHERE id = ?`, accountId);
+    }
+    appendEvent(db, actor, {
+      entity: "account", entityId: accountId, action: "currency",
+      before: { currency: account.currency }, after: { currency },
+      summary: `Set ${account.nickname || account.name}'s currency to ${currency}`,
+    });
+    return getAccount(db, accountId)!;
+  });
+}
+
 const RESTORABLE_ACCOUNT_COLUMNS = [
   "name", "nickname", "institution", "last4", "statement_day", "due_day",
   "credit_limit", "sort", "holder_member_id", "visibility", "budget_id", "closed_at",
@@ -970,6 +1025,17 @@ const RESTORABLE_ACCOUNT_COLUMNS = [
 registerUndoHandler("account", (db, event) => {
   const before = event.before as Partial<Account> | undefined;
   const id = event.entityId!;
+  // FX2 · Undoing a currency change is a currency change, under the same rule.
+  if (event.action === "currency" && before?.currency) {
+    const current = getAccount(db, id);
+    if (!current) throw new Missing("That account no longer exists.");
+    const lock = accountCurrencyLock(db, current);
+    if (lock && current.currency !== before.currency) {
+      throw new Refusal(`The currency can't go back to ${before.currency} now: ${lock}.`);
+    }
+    execute(db, `UPDATE accounts SET currency = ? WHERE id = ?`, before.currency, id);
+    return `Set the currency back to ${before.currency}`;
+  }
   if (!before) {
     const dependants = accountDependants(db, id);
     if (dependants.length > 0) {

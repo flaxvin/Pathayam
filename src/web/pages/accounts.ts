@@ -28,7 +28,7 @@ import type { AccountBalances } from "../../engine/repository.ts";
 import type { CardFunding } from "../../engine/engine.ts";
 import type { FxPosition } from "../../domain/revalue.ts";
 import { formatIn, speakForeign } from "../../core/currency.ts";
-import { currencyField } from "./currency.ts";
+import { currencyField, currencyOptions } from "./currency.ts";
 
 export interface AccountRow {
   account: Account;
@@ -327,6 +327,12 @@ export function renderAccountDetail(opts: {
    * are then the bank's), and its position against the budget's figure.
    */
   fx?: FxPosition | null;
+  /**
+   * FX2 · With multi-currency on: the account's currency and why it can no
+   * longer change (null while it is empty and still can). Omitted with the
+   * module off, and nothing is shown.
+   */
+  currencyLock?: { currency: string; lock: string | null } | null;
 }): SafeHtml {
   const { account, balances, rows, cards, funding } = opts;
   const money = (v: Paise): string => opts.fx ? formatIn(v, opts.fx.currency) : formatPaise(v);
@@ -535,6 +541,7 @@ export function renderAccountDetail(opts: {
             `}
       </form>
     </details>
+    ${when(opts.currencyLock, () => renderAccountCurrency(account.id, opts.currencyLock!))}
 
     ${when(opts.deposit, () => renderDepositPanel(account, opts.deposit!))}
     ${when(account.kind === "credit", () => renderCardPanel(opts))}
@@ -1329,3 +1336,26 @@ function dayOfMonthField(
   `;
 }
 
+/** FX2 · The account's currency: a picker while it is empty, a sentence after. */
+function renderAccountCurrency(accountId: string, c: { currency: string; lock: string | null }): SafeHtml {
+  return html`
+    <section class="card" id="account-currency">
+      <h2>Currency</h2>
+      ${c.lock
+        ? html`<p><strong>${c.currency}</strong>
+            <span class="faint">· fixed, because ${c.lock}. An account's currency is chosen
+            while it is empty.</span></p>`
+        : html`
+          <p class="faint" style="margin-top:-.25rem">
+            The currency the bank keeps this account in. It can change until the
+            first transaction or opening balance goes in.
+          </p>
+          <form method="post" action="/accounts/${accountId}/currency" class="row-between" style="gap:.6rem;flex-wrap:wrap">
+            <div class="field">
+              <label for="account-currency-pick">Its currency</label>
+              <select id="account-currency-pick" name="currency">${currencyOptions(c.currency)}</select>
+            </div>
+            <button type="submit">Save</button>
+          </form>`}
+    </section>`;
+}
