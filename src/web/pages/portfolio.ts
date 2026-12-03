@@ -218,7 +218,8 @@ export function renderPortfolio(opts: {
             <div class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border)">
               <div>
                 <strong>${a.name}</strong>
-                <span class="chip">${ASSET_LABELS[a.subtype as AssetSubtype] ?? a.subtype}</span>
+                <!-- UI-2 (td 03-12) · A deposit read "fixed-deposit", the stored slug. -->
+                <span class="chip">${ASSET_LABELS[a.subtype as AssetSubtype] ?? SUBTYPE_LABELS[a.subtype] ?? a.subtype}</span>
                 <div class="faint">
                   ${!REVALUABLE_SUBTYPES.has(a.subtype)
                     ? html`
