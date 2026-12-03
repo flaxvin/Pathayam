@@ -1754,6 +1754,8 @@ export interface CasReviewScheme {
   newLots: number;
   invested: Paise;
   unitsDisagreement: number | null;
+  /** CASJAN-4 · No units left and nothing new: folded away by default. */
+  zeroBalance?: boolean;
 }
 
 /**
@@ -1785,6 +1787,75 @@ export function renderCasReview(opts: {
         : status === "check"
           ? html`<span class="chip chip-warning">Check</span>`
           : html`<span class="chip chip-warning">Skipped</span>`;
+
+  const renderScheme = (scheme: CasReviewScheme): SafeHtml => html`
+          <section class="card">
+            <div class="row-between">
+              <div>
+                <strong>${scheme.name}</strong>
+                ${when(scheme.newInstrument, () => html`<span class="chip chip-positive">New scheme</span>`)}
+                <div class="faint">
+                  ${scheme.amc} · Folio ${scheme.folio}
+                  ${when(scheme.isin, () => html` · ISIN ${scheme.isin}`)}
+                </div>
+              </div>
+              <label class="row">
+                <input type="checkbox" name="scheme" value="${scheme.index}"
+                       ${raw(scheme.newLots > 0 && scheme.unitsDisagreement === null ? "checked" : "")}>
+                Import this one
+              </label>
+            </div>
+
+            ${when(scheme.unitsDisagreement !== null, () => html`
+              <!-- N9: a discrepancy is stated, never absorbed. -->
+              <p class="notice notice-warning">
+                This statement closes at a different number of units than its own
+                rows add up to — off by
+                ${formatUnits(Math.abs(scheme.unitsDisagreement!))}.
+                A row is probably missing. Importing it would leave this holding
+                disagreeing with your statement, so it is unticked by default.
+              </p>
+            `)}
+
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Date</th>
+                    <th scope="col">What</th>
+                    <th scope="col" class="numeric">Amount</th>
+                    <th scope="col" class="numeric">Units</th>
+                    <th scope="col" class="numeric">NAV</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${scheme.rows.map(
+                    (row) => html`
+                      <tr class="${row.status === "new" ? "" : "faint"}">
+                        <td>${formatDate(row.date)}</td>
+                        <td>
+                          ${row.description}
+                          ${when(row.note, () => html`<div class="faint">${row.note}</div>`)}
+                        </td>
+                        <td class="numeric">${formatPaise(row.amount)}</td>
+                        <td class="numeric">${formatUnits(row.units)}</td>
+                        <td class="numeric">${formatPrice(row.nav)}</td>
+                        <td>${statusChip(row.status)}</td>
+                      </tr>
+                    `,
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            ${when(scheme.destination, () => html`
+              <p class="field-hint">Lands in ${scheme.destination}.</p>
+            `)}
+          </section>
+        `;
+  const shown = opts.schemes.filter((s) => !s.zeroBalance);
+  const emptied = opts.schemes.filter((s) => s.zeroBalance);
 
   return html`
     <h1>What this statement says</h1>
@@ -1860,74 +1931,22 @@ export function renderCasReview(opts: {
       ${nps.map((p, index) => renderCasNps(p, index))}
       ${when(deposits.length > 0, () => renderCasDeposits(deposits))}
 
-      ${opts.schemes.map(
-        (scheme) => html`
-          <section class="card">
-            <div class="row-between">
-              <div>
-                <strong>${scheme.name}</strong>
-                ${when(scheme.newInstrument, () => html`<span class="chip chip-positive">New scheme</span>`)}
-                <div class="faint">
-                  ${scheme.amc} · Folio ${scheme.folio}
-                  ${when(scheme.isin, () => html` · ISIN ${scheme.isin}`)}
-                </div>
-              </div>
-              <label class="row">
-                <input type="checkbox" name="scheme" value="${scheme.index}"
-                       ${raw(scheme.newLots > 0 && scheme.unitsDisagreement === null ? "checked" : "")}>
-                Import this one
-              </label>
-            </div>
+      ${shown.map(renderScheme)}
 
-            ${when(scheme.unitsDisagreement !== null, () => html`
-              <!-- N9: a discrepancy is stated, never absorbed. -->
-              <p class="notice notice-warning">
-                This statement closes at a different number of units than its own
-                rows add up to — off by
-                ${formatUnits(Math.abs(scheme.unitsDisagreement!))}.
-                A row is probably missing. Importing it would leave this holding
-                disagreeing with your statement, so it is unticked by default.
-              </p>
-            `)}
-
-            <div class="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Date</th>
-                    <th scope="col">What</th>
-                    <th scope="col" class="numeric">Amount</th>
-                    <th scope="col" class="numeric">Units</th>
-                    <th scope="col" class="numeric">NAV</th>
-                    <th scope="col">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${scheme.rows.map(
-                    (row) => html`
-                      <tr class="${row.status === "new" ? "" : "faint"}">
-                        <td>${formatDate(row.date)}</td>
-                        <td>
-                          ${row.description}
-                          ${when(row.note, () => html`<div class="faint">${row.note}</div>`)}
-                        </td>
-                        <td class="numeric">${formatPaise(row.amount)}</td>
-                        <td class="numeric">${formatUnits(row.units)}</td>
-                        <td class="numeric">${formatPrice(row.nav)}</td>
-                        <td>${statusChip(row.status)}</td>
-                      </tr>
-                    `,
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            ${when(scheme.destination, () => html`
-              <p class="field-hint">Lands in ${scheme.destination}.</p>
-            `)}
-          </section>
-        `,
-      )}
+      ${when(emptied.length > 0, () => html`
+        <!-- CASJAN-4 · Folios with no units left and nothing new: there, but out of the way. -->
+        <details class="card cas-empty-folios">
+          <summary>
+            ${emptied.length} ${emptied.length === 1 ? "folio has" : "folios have"} no units left
+            and nothing new, so ${emptied.length === 1 ? "it is" : "they are"} hidden
+          </summary>
+          <p class="faint">
+            A fund you have sold out of keeps appearing on the statement. Nothing
+            from ${emptied.length === 1 ? "it" : "these"} is recorded unless you tick it.
+          </p>
+          ${emptied.map(renderScheme)}
+        </details>
+      `)}
 
       <div class="card">
         <button class="button-primary" type="submit">

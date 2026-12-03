@@ -10285,6 +10285,7 @@ export function buildApp(deps: AppDeps): {
         newLots: scheme.newLots,
         invested: scheme.invested,
         unitsDisagreement: scheme.unitsDisagreement,
+        zeroBalance: scheme.zeroBalance,
         rows: scheme.rows.map((r) => ({
           date: r.row.date,
           kind: r.row.kind,

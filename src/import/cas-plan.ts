@@ -163,6 +163,13 @@ export interface PlannedScheme {
   /** What this scheme contributes if confirmed. */
   newLots: number;
   invested: Paise;
+  /**
+   * CASJAN-4 · The folio closes at no units and this statement adds nothing to
+   * it: a fund sold out long ago, still printed every month. The review folds
+   * these away by default. A folio emptied by this statement's own rows is not
+   * one of them, because those rows are new.
+   */
+  zeroBalance: boolean;
 }
 
 export interface CasPlan {
@@ -344,6 +351,7 @@ export function planCasImport(
       unitsDisagreement: unitsDisagreement(scheme),
       newLots: schemeNew,
       invested: schemeInvested as Paise,
+      zeroBalance: scheme.closingUnits === 0 && rows.every((r) => r.status === "already-held" || r.status === "skipped"),
     });
 
     totalNew += schemeNew;
