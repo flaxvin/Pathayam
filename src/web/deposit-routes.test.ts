@@ -195,3 +195,49 @@ describe("DEPOSITS · routes", () => {
     }
   });
 });
+
+describe("RATES-1 · a PPF that follows the government's rate", () => {
+  test("an empty rate on a PPF follows the government; the page says which months are assumed", async () => {
+    const db = freshHousehold();
+    const ppf = createAccount(db, ravi, {
+      name: "Fictional PPF", kind: "tracking", subtype: "asset",
+      openingDate: "2023-04-01", openingBalance: rupees(2_00_000),
+    }).id;
+    const app = await startTestApp(db, { memberId: RAVI });
+    try {
+      const form = await (await app.get(`/accounts/${ppf}`)).text();
+      assert.match(form, /leave it empty to follow the government&#39;s rate|leave it empty to follow the government's rate/);
+
+      const r = await app.post(`/accounts/${ppf}/deposit`, {
+        deposit_kind: "ppf", deposit_principal: "200000", deposit_rate: "",
+        deposit_start_date: "2023-04-01", deposit_compounding: "", deposit_payout: "cumulative",
+      });
+      assert.equal(r.status, 303);
+      const saved = getDepositTerms(db, ppf)!;
+      assert.equal(saved.rateSource, "government");
+      assert.equal(saved.rateBp, 710, "today's rate, kept for the description");
+
+      const page = await (await app.get(`/accounts/${ppf}`)).text();
+      assert.match(page, /the government&#39;s rate|the government's rate/);
+      // April to September 2023 are before the table reaches.
+      assert.match(page, /April 2023 to September 2023: earlier than the rate table reaches/);
+      assert.match(page, /id="dep-edit-rate"[^>]*value=""/, "the edit form keeps the rate empty");
+
+      // A rate typed in is the deposit's own rate again.
+      await app.post(`/accounts/${ppf}/deposit`, {
+        deposit_kind: "ppf", deposit_principal: "200000", deposit_rate: "7.1",
+        deposit_start_date: "2023-04-01", deposit_compounding: "", deposit_payout: "cumulative",
+      });
+      assert.equal(getDepositTerms(db, ppf)!.rateSource, "own");
+      assert.doesNotMatch(await (await app.get(`/accounts/${ppf}`)).text(), /rate table reaches/);
+
+      // An FD with an empty rate is refused with a sentence, not followed.
+      const fd = await app.post(`/accounts/${ppf}/deposit`, { ...terms, deposit_rate: "" });
+      assert.notEqual(fd.status, 303);
+      assert.equal(getDepositTerms(db, ppf)!.kind, "ppf");
+      assert.deepEqual(app.failures, []);
+    } finally {
+      await app.close();
+    }
+  });
+});

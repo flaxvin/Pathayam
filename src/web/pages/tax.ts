@@ -17,6 +17,7 @@ import type {
   TaxEstimate, RegimeEstimate, Deductions, AdvanceInstalment, TaxPayment, TaxPaid, Settlement,
 } from "../../domain/tax.ts";
 import { hraFiftyPercentCities } from "../../domain/tax.ts";
+import { formatTaxYear, sectionLabel as sec, formLabel, itrFormHint } from "../../domain/tax-year.ts";
 import type { GainsTax } from "../../domain/capital-gains-tax.ts";
 import type { HarvestHint } from "../../domain/ltcg-harvest.ts";
 import { formatPrice, UNIT_SCALE } from "../../portfolio/holdings.ts";
@@ -137,7 +138,7 @@ function ageBandNote(e: RegimeEstimate): SafeHtml {
   return html`<p class="field-hint" data-testid="age-band">${text}</p>`;
 }
 
-function regimeCard(e: RegimeEstimate, isBetter: boolean): SafeHtml {
+function regimeCard(fy: number, e: RegimeEstimate, isBetter: boolean): SafeHtml {
   return html`
     <div class="card" style="${isBetter ? "border-color:var(--good)" : ""}">
       <h2>
@@ -154,14 +155,14 @@ function regimeCard(e: RegimeEstimate, isBetter: boolean): SafeHtml {
             ${row("Gross income", e.gross)}
             ${e.standardDeduction > 0 ? row("Standard deduction", -e.standardDeduction as Paise, { muted: true }) : html``}
             ${e.hraExempt > 0 ? row("HRA exempt", -e.hraExempt as Paise, { muted: true }) : html``}
-            ${e.homeLoanInterest > 0 ? row("Home loan interest, s24(b)", -e.homeLoanInterest as Paise, { muted: true }) : html``}
-            ${e.chapterViA > 0 ? row("80C, 80D and other", -e.chapterViA as Paise, { muted: true }) : html``}
-            ${e.employerNps > 0 ? row("Employer NPS, 80CCD(2)", -e.employerNps as Paise, { muted: true }) : html``}
-            ${e.interestDeduction > 0 ? row(e.interestSection === "80TTB" ? "Deposit interest, 80TTB" : "Savings interest, 80TTA", -e.interestDeduction as Paise, { muted: true }) : html``}
+            ${e.homeLoanInterest > 0 ? row(`Home loan interest, s${sec(fy, "24(b)")}`, -e.homeLoanInterest as Paise, { muted: true }) : html``}
+            ${e.chapterViA > 0 ? row(`${sec(fy, "80C")}, ${sec(fy, "80D")} and other`, -e.chapterViA as Paise, { muted: true }) : html``}
+            ${e.employerNps > 0 ? row(`Employer NPS, ${sec(fy, "80CCD(2)")}`, -e.employerNps as Paise, { muted: true }) : html``}
+            ${e.interestDeduction > 0 ? row(e.interestSection === "80TTB" ? `Deposit interest, ${sec(fy, "80TTB")}` : `Savings interest, ${sec(fy, "80TTA")}`, -e.interestDeduction as Paise, { muted: true }) : html``}
             ${row("Taxable income", e.taxable, { strong: true })}
             ${row("Tax on slabs", e.taxBeforeRebate)}
-            ${e.rebate > 0 ? row("Section 87A rebate", -e.rebate as Paise, { muted: true }) : html``}
-            ${e.marginalRelief > 0 ? row("Marginal relief, 87A", -e.marginalRelief as Paise, { muted: true }) : html``}
+            ${e.rebate > 0 ? row(`Section ${sec(fy, "87A")} rebate`, -e.rebate as Paise, { muted: true }) : html``}
+            ${e.marginalRelief > 0 ? row(`Marginal relief, ${sec(fy, "87A")}`, -e.marginalRelief as Paise, { muted: true }) : html``}
             ${e.specialRateTax > 0 ? row("Capital gains, at their own rates", e.specialRateTax) : html``}
             ${e.surcharge > 0 ? row("Surcharge", e.surcharge) : html``}
             ${row("Health and education cess", e.cess)}
@@ -226,7 +227,7 @@ export const TAX_PRINT_CAVEAT =
 export function renderTax(p: TaxPageProps): SafeHtml {
   const d = p.deductions;
   return html`
-    <h1>Tax estimate · ${formatFiscalYear(p.fy)}</h1>
+    <h1>Tax estimate · ${formatTaxYear(p.fy)}</h1>
 
     <div class="notice notice-warning">
       <strong>${TAX_CAVEAT}</strong>
@@ -250,10 +251,10 @@ export function renderTax(p: TaxPageProps): SafeHtml {
     <form class="card" method="get" action="/tax">
       <div class="row" style="gap:1rem;align-items:flex-end;flex-wrap:wrap">
         <div class="field" style="margin:0">
-          <label for="fy">Financial year</label>
+          <label for="fy">Year</label>
           <select id="fy" name="fy">
             ${p.availableYears.map((y) => html`
-              <option value="${y}" ${y === p.fy ? "selected" : ""}>${formatFiscalYear(y)}</option>
+              <option value="${y}" ${y === p.fy ? "selected" : ""}>${formatTaxYear(y)}</option>
             `)}
           </select>
         </div>
@@ -264,8 +265,8 @@ export function renderTax(p: TaxPageProps): SafeHtml {
     ${p.estimate
       ? html`
           <div class="cards-2">
-            ${regimeCard(p.estimate.old, p.estimate.better === "old")}
-            ${regimeCard(p.estimate.new, p.estimate.better === "new")}
+            ${regimeCard(p.fy, p.estimate.old, p.estimate.better === "old")}
+            ${regimeCard(p.fy, p.estimate.new, p.estimate.better === "new")}
           </div>
           <p class="lede">
             ${p.estimate.better === null
@@ -277,6 +278,10 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                 `}
           </p>
           ${p.aisSplit ? aisSplitNote(p.aisSplit, p.estimate.old) : html``}
+          ${(() => {
+            const hint = itrFormHint(p.fy, p.estimate, p.gains);
+            return hint ? html`<p class="field-hint" data-testid="itr-hint">${hint}</p>` : html``;
+          })()}
         `
       : html`<p class="muted">Enter a gross income to see an estimate.</p>`}
 
@@ -327,13 +332,13 @@ export function renderTax(p: TaxPageProps): SafeHtml {
       ${p.fromPolicies ? renderPolicySuggestion({ fy: p.fy, suggestion: p.fromPolicies, applied: p.applyPolicies ?? false }) : html``}
 
       <div class="field">
-        <label for="s80c">Section 80C</label>
+        <label for="s80c">Section ${sec(p.fy, "80C")}</label>
         <input id="s80c" name="s80c" inputmode="decimal" value="${(d.s80c / 100).toFixed(2)}">
         <p class="field-hint">PF, ELSS, life premium, home loan principal, tuition. Capped at ₹1,50,000.</p>
       </div>
 
       <div class="field">
-        <label for="s80d">Section 80D — yourself, spouse and children</label>
+        <label for="s80d">Section ${sec(p.fy, "80D")} — yourself, spouse and children</label>
         <input id="s80d" name="s80d" inputmode="decimal" value="${(d.s80d / 100).toFixed(2)}">
         <label for="s80d_checkup" class="faint">Preventive health check-ups for them</label>
         <input id="s80d_checkup" name="s80d_checkup" inputmode="decimal" value="${((d.s80dCheckup ?? 0) / 100).toFixed(2)}">
@@ -348,7 +353,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
       </div>
 
       <div class="field">
-        <label for="s80d_parents">Section 80D — parents</label>
+        <label for="s80d_parents">Section ${sec(p.fy, "80D")} — parents</label>
         <input id="s80d_parents" name="s80d_parents" inputmode="decimal" value="${((d.s80dParents ?? 0) / 100).toFixed(2)}">
         <label for="s80d_parents_checkup" class="faint">Preventive health check-ups for them</label>
         <input id="s80d_parents_checkup" name="s80d_parents_checkup" inputmode="decimal" value="${((d.s80dParentsCheckup ?? 0) / 100).toFixed(2)}">
@@ -367,7 +372,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
         <label for="other">Other deductions</label>
         <input id="other" name="other" inputmode="decimal" value="${(d.other / 100).toFixed(2)}">
         <p class="field-hint">
-          Anything else you claim — 80CCD(1B), 80G, and 80TTA or 80TTB if you
+          Anything else you claim — ${sec(p.fy, "80CCD(1B)")}, 80G, and ${sec(p.fy, "80TTA")} or ${sec(p.fy, "80TTB")} if you
           have not imported your AIS (with one, they are worked out from its
           interest: do not add them here too). Entered as one figure
           because this app does not know which is which. Home loan interest is
@@ -376,21 +381,21 @@ export function renderTax(p: TaxPageProps): SafeHtml {
       </div>
 
       <div class="field">
-        <label for="s80ccd2">Employer NPS · section 80CCD(2)</label>
+        <label for="s80ccd2">Employer NPS · section ${sec(p.fy, "80CCD(2)")}</label>
         <input id="s80ccd2" name="s80ccd2" inputmode="decimal" value="${((d.s80ccd2 ?? 0) / 100).toFixed(2)}">
         <label class="row" style="gap:.5rem;margin-top:.5rem">
           <input type="checkbox" name="s80ccd2_government" value="1" ${d.s80ccd2Government ? "checked" : ""}>
           My employer is a central or state government
         </label>
         <p class="field-hint">
-          What your employer paid into your NPS account, from Form 16. Allowed under
+          What your employer paid into your NPS account, from your ${formLabel(p.fy, "16")}. Allowed under
           both regimes: up to 14% of basic + DA under the new, 10% under the old
           (14% for a government employer). Enter Basic + DA under house rent
-          allowance below, even with no HRA. Your own NPS, 80CCD(1B), goes in other deductions.
+          allowance below, even with no HRA. Your own NPS, ${sec(p.fy, "80CCD(1B)")}, goes in other deductions.
         </p>
       </div>
 
-      <h3>Home loan interest · section 24(b)</h3>
+      <h3>Home loan interest · section ${sec(p.fy, "24(b)")}</h3>
       ${homeLoanFields(p)}
 
       <h3>Tax deducted at source</h3>
@@ -401,7 +406,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
           ? html`<p class="field-hint"><strong>Raised from ${formatPaise(p.paid.tds)} to the TDS in your AIS.</strong> Not saved until you press Save.</p>`
           : html``}
         <p class="field-hint">
-          The total from your Form 16, or from 26AS where more than one employer
+          The total from your ${formLabel(p.fy, "16")}, or from ${formLabel(p.fy, "26AS")} where more than one employer
           or bank deducted — or read from your Annual Information Statement,
           above. It is netted against the estimate below, and comes off before
           the advance-tax threshold is tested.
@@ -440,7 +445,8 @@ export function renderTax(p: TaxPageProps): SafeHtml {
     </form>
 
     ${p.gains && (p.gains.buckets.equityLong || p.gains.buckets.equityShort || p.gains.buckets.otherLong
-       || p.gains.buckets.slabRated || p.gains.buckets.unclassified)
+       || p.gains.buckets.slabRated || p.gains.buckets.unclassified || p.gains.buckets.exempt
+       || p.gains.buckets.buybackDividend || (p.gains.buckets.buybacks?.length ?? 0) > 0)
       ? html`
           <section class="card">
             <h2>Capital gains</h2>
@@ -458,7 +464,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                   ${p.gains.buckets.equityLong !== 0 ? html`
                     <tr>
                       <td>
-                        Listed equity, over 12 months <span class="faint">· s112A, ${rateOf(p.gains, "equityLong", "equityLongBp")}</span>
+                        Listed equity, over 12 months <span class="faint">· s${sec(p.fy, "112A")}, ${rateOf(p.gains, "equityLong", "equityLongBp")}</span>
                         ${p.gains.exemptionUsed > 0
                           ? html`<br><span class="faint">less ${formatPaise(p.gains.exemptionUsed)} exempt</span>`
                           : html``}
@@ -468,13 +474,13 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                     </tr>` : html``}
                   ${p.gains.buckets.equityShort !== 0 ? html`
                     <tr>
-                      <td>Listed equity, 12 months or less <span class="faint">· s111A, ${rateOf(p.gains, "equityShort", "equityShortBp")}</span></td>
+                      <td>Listed equity, 12 months or less <span class="faint">· s${sec(p.fy, "111A")}, ${rateOf(p.gains, "equityShort", "equityShortBp")}</span></td>
                       <td class="amount">${formatPaise(p.gains.buckets.equityShort)}</td>
                       <td class="amount">${formatPaise(p.gains.equityShortTax)}</td>
                     </tr>` : html``}
                   ${p.gains.buckets.otherLong !== 0 ? html`
                     <tr>
-                      <td>Gold, property, foreign shares and older debt funds, held long <span class="faint">· s112, ${rateOf(p.gains, "otherLong", "otherLongBp")}</span></td>
+                      <td>Gold, property, foreign shares, older debt funds and gold bonds, held long <span class="faint">· s${sec(p.fy, "112")}, ${rateOf(p.gains, "otherLong", "otherLongBp")}</span></td>
                       <td class="amount">${formatPaise(p.gains.buckets.otherLong)}</td>
                       <td class="amount">${formatPaise(p.gains.otherLongTax)}</td>
                     </tr>` : html``}
@@ -483,6 +489,20 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                       <td>Debt, and short-held gold, property or foreign shares <span class="faint">· at your slab rate</span></td>
                       <td class="amount">${formatPaise(p.gains.buckets.slabRated)}</td>
                       <td class="amount faint">added to income above</td>
+                    </tr>` : html``}
+                  ${(p.gains.buckets.buybackDividend ?? 0) !== 0 ? html`
+                    <tr>
+                      <td>Buybacks from 01-10-2024 to 31-03-2026, received as a dividend <span class="faint">· at your slab rate</span></td>
+                      <td class="amount">${formatPaise(p.gains.buckets.buybackDividend!)}</td>
+                      <td class="amount faint">added to income above</td>
+                    </tr>` : html``}
+                  ${(p.gains.buckets.exempt ?? 0) !== 0 ? html`
+                    <tr>
+                      <td>Exempt <span class="faint">· not taxed</span>
+                        ${p.gains.buckets.exemptReasons!.map((r) => html`<br><span class="faint">${r.instrument} — ${formatPaise(r.gain)}: ${r.reason}</span>`)}
+                      </td>
+                      <td class="amount">${formatPaise(p.gains.buckets.exempt!)}</td>
+                      <td class="amount faint">none</td>
                     </tr>` : html``}
                 </tbody>
               </table>
@@ -503,6 +523,16 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                   </div>
                 `
               : html``}
+            ${(p.gains.buckets.buybacks?.length ?? 0) > 0 ? html`
+              <p class="field-hint" data-testid="buyback-note">
+                Buybacks this year:
+                ${p.gains.buckets.buybacks!.map((b, i) => html`${i > 0 ? "; " : ""}${b.instrument} on ${formatDate(b.date)}, ${b.treatment === "capital-gain"
+                  ? "a capital gain like a sale (from 01-04-2026)"
+                  : b.treatment === "dividend-and-loss"
+                    ? "the amount received a dividend, the shares' cost a capital loss"
+                    : "exempt in your hands"}`)}.
+                A promoter pays an additional tax on a buyback, which is not worked out here.
+              </p>` : html``}
             <p class="field-hint">
               Listed equity bought before 1 February 2018 is taxed only on its
               gain since 31 January 2018, using the price recorded for that day.
@@ -573,7 +603,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
               </table>
             </div>
             <p class="field-hint">
-              Paying late or short costs interest — under section 234C on each
+              Paying late or short costs interest — under section ${sec(p.fy, "234C")} on each
               instalment, and under 234B if less than 90% is paid by the year's end.
               This app names them and does not work them out. Income under 44AD
               or 44ADA is paid in one instalment by 15 March, which is not
@@ -583,7 +613,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
               The table spreads the year's whole tax, capital gains included. Tax on a
               capital gain that arose after an instalment's due date is not owed in that
               instalment, so long as it is paid in the ones that remain (the proviso to
-              section 234C); a "short" before the gain arose may be that tax alone.
+              section ${sec(p.fy, "234C")}); a "short" before the gain arose may be that tax alone.
             </p>
           </section>
         `
@@ -602,7 +632,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
         <li><strong>Losses</strong> set off or carried forward, and clubbing. A let-out house's loss, and its rent, are not here at all.</li>
         <li><strong>Home loan interest beyond the plain case.</strong> Interest before a house is finished (claimed in five parts afterwards), the ₹30,000 limit on a loan taken before April 1999 or for repairs, and a joint loan's split between borrowers — each needs the figure entered by hand.</li>
         <li><strong>Interest for paying late or short</strong> — 234A, 234B and 234C.</li>
-        <li><strong>TDS line by line.</strong> It is one figure, as entered or offered from your AIS; nothing is read from Form 16 or 26AS, and the AIS's TCS, its tax payments and its demands and refunds are not read.</li>
+        <li><strong>TDS line by line.</strong> It is one figure, as entered or offered from your AIS; nothing is read from ${formLabel(p.fy, "16")} or ${formLabel(p.fy, "26AS")}, and the AIS's TCS, its tax payments and its demands and refunds are not read.</li>
         <li><strong>Anything foreign</strong> beyond the gain on a sale — foreign income, dividends, Schedule FA, or relief under a treaty. A foreign share's gain is taxed as the Act taxes an unlisted one: slab rates up to 24 months, s112 after.</li>
         <li><strong>Presumptive schemes</strong> under 44AD or 44ADA.</li>
       </ul>
@@ -620,7 +650,7 @@ function homeLoanFields(p: TaxPageProps): SafeHtml {
   return html`
     <p class="faint">
       Carried from your loans, now, rather than typed into "other deductions":
-      interest accrued in ${formatFiscalYear(p.fy)} on a loan for a house you live
+      interest accrued in ${formatTaxYear(p.fy)} on a loan for a house you live
       in, old regime only, capped at ₹2,00,000 across every such house. Mark a loan
       as for a house on its own page.
     </p>
@@ -792,8 +822,8 @@ export function harvestCard(h: HarvestHint): SafeHtml {
       <h2>Tax-free long-term gains left this year</h2>
       <p>
         Long-term gains on listed shares and equity funds are exempt up to
-        <strong>${formatPaise(h.exemption)}</strong> a year (s112A). So far in
-        ${formatFiscalYear(h.fy)} you have realised <strong>${formatPaise(h.realised)}</strong> of them,
+        <strong>${formatPaise(h.exemption)}</strong> a year (s${sec(h.fy, "112A")}). So far in
+        ${formatTaxYear(h.fy)} you have realised <strong>${formatPaise(h.realised)}</strong> of them,
         which leaves <strong>${formatPaise(h.unused)}</strong> unused.
         ${h.daysLeft >= 0
           ? html`<strong>${h.daysLeft}</strong> ${h.daysLeft === 1 ? "day" : "days"} to ${formatDate(h.fyEnd)}; what is unused then does not carry over.`

@@ -75,6 +75,7 @@ export function testConfig(overrides: TestConfigOverrides = {}): Config {
     inbound: { domain: null, route: "", secret: null },
     tls: null,
     aiWrite: "off",
+    hosted: null,
     oidc: { issuer: null, clientId: null, clientSecret: null, label: "single sign-on" },
     ...rest,
     features: { ...PLAN_PRESETS.selfhost.features, ...features },

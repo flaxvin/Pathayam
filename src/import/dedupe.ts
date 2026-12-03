@@ -181,6 +181,11 @@ export function findDuplicate(incoming: Incoming, candidates: Candidate[]): Dupl
 
   // Manual-vs-imported: a wider window, because someone typing at the counter
   // dates it today while the bank posts it days later.
+  // CARDS-REG-4 · It is also how a schedule marked paid meets the bank's own
+  // row for it, and UPI AutoPay mandates now run outside peak hours (NPCI, from
+  // 01-08-2025; Business Standard 29-07-2025, read 02-12-2026), so a debit due
+  // late on the 5th can post on the 6th or a retry later still. Keep this at
+  // two days or more (schedule-autopay-late.test.ts).
   const manual = fuzzy.find(
     (c) => c.source === "manual" && Math.abs(daysBetween(c.date, incoming.date)) <= 5,
   );

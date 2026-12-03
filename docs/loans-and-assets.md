@@ -383,6 +383,20 @@ exemption, slab rates before that. A share whose listing was never recorded
 A `holding` is one instrument in one asset account. Its units and cost come from
 `lots`, which are FIFO.
 
+A holding of a bond or gold (not a fund or an ETF) can be marked as a
+**Sovereign Gold Bond** (`holdings.sgb_origin`, migration 0081), from its
+holding page: bought at issue from the RBI, or bought on the exchange. It is on
+the holding, not the instrument, because one series can be bought both ways.
+From 01-04-2026 a redemption is exempt only for a bond bought at issue and
+redeemed at maturity, eight years after the lot's date; anything else is taxed
+as a listed security (see [limitations](limitations.md#tax)). Unmarked, a gold
+bond is taxed as before and is never treated as exempt. The mark can be undone
+from the activity log.
+
+A sale of a share can be marked a **buyback** on the sale form. The mark is kept
+in the sale's own record (`detail_json.buyback`) and decides how the Tax page
+treats it, by the sale date.
+
 ### Events
 
 `holding_events` records:
@@ -560,6 +574,49 @@ redemption, and a systematic transfer as a switch: "STP Out" a redemption,
 "STP In" a purchase, and a "Systematic Transfer" that names no direction by the
 sign of its units. A reversed row of any kind is shown and not imported.
 
+### CAS: NPS and bank deposits
+
+A depository CAS (CDSL or NSDL) can also carry the household's NPS, when the
+subscriber has asked their CRA to include it, and, from about January 2027,
+bank deposit accounts. Both are read, shown on the review screen, and recorded
+only when ticked.
+
+**NPS.** Each PRAN becomes one retirement balance, and each scheme in it (any
+number, in Tier I and Tier II, under PFRDA's Multiple Scheme Framework) is
+recorded with its units, NAV and value as on the statement's date. The account
+is valued at their total, so net worth reads it like any other retirement
+balance. A later statement updates the same account, matched by the PRAN's
+last four digits; the same statement again is shown as already recorded. An
+NPS balance already typed in by hand (one retirement balance whose name says
+NPS) is filled in rather than doubled, and the review lets you pick another.
+The review also asks whose NPS it is, because the exit rules differ. NPS
+transactions are not imported: the holding they add up to is.
+
+**Bank deposits.** Each deposit is matched against every account already here
+by bank and last four digits, including accounts made by statement imports and
+accounts the importer cannot see. A match is never added again. A hand-valued
+FD or RD that matches is revalued at the statement's balance; an account kept
+from its own statements is left alone. An FD or RD not tracked yet is added as
+a tracking account. A savings or current account not tracked yet is only
+listed: add it under Accounts, as a budget account or one you only watch, and
+the next statement will recognise it.
+
+**Not read.** A line in either section that looks like data but cannot be read
+with confidence (a scheme with no tier, units × NAV that do not make the value
+printed, several figures with no column headings, a deposit with no type or
+account digits) is listed under "Not read" with the reason. Nothing is guessed
+from it. Long numbers in those lines are cut to their last four digits.
+
+**What the layouts rest on** (checked 02-12-2026):
+
+| Fact | Status | Source |
+|---|---|---|
+| NPS can be included in the depository CAS, with the subscriber's consent through the CRA | Verified | PFRDA circular PFRDA/2023/26/Sup-CRA/07, 10-08-2023 |
+| Depositories may include bank deposit accounts in the CAS through Account Aggregators, by 31-12-2026 | Verified | RBI, Statement on Developmental and Regulatory Policies, 07-10-2026 |
+| CDSL NPS section: "NPS-SP : CRA  PRAN ID : …", a transaction block, "HOLDING STATEMENT AS ON …", rows of scheme (wrapped over two lines, ending "SCHEME x - TIER y"), fund manager, units and NAV to four places, closed by "Portfolio Value … as on …" | Second-hand | The fixtures of an independent parser built on real CDSL statements (casparser, adityadhikale, MIT). No official sample is published. |
+| NSDL NPS section | Assumed | Not found. The same reader is used, and one-line rows (scheme, units, NAV, value) are also accepted. |
+| Deposits section: a heading line that says only "Bank Deposits" or "Deposit Accounts", then a table under a header row or "Label : value" blocks; columns bank, account (masked), type, balance, and optionally principal, rate and maturity | Assumed | No format has been published. Check this against the first real January 2027 statement. |
+
 ## Net worth
 
 ```
@@ -677,6 +734,17 @@ What you paid and what it is worth are never assumed to be the same number.
 Adding to a pot prefills the new value with the old one and lets you correct it:
 gold bought at a premium is worth the market rate the moment you own it.
 
+**Digital gold, gold ETFs and EGRs.** A SafeGold holding (imported from its
+statement) is digital gold. The import screen and the holding carry a short
+note: SEBI said on 08-11-2025 (press release 70/2025) that digital gold is
+neither a security nor a regulated commodity derivative, so the securities
+market's investor protections do not cover it, and that gold ETFs and
+Electronic Gold Receipts are the SEBI-regulated ways to hold gold. The holding
+is tracked exactly as before. A gold ETF is added as an ETF with its ISIN and
+priced each evening from the exchanges' files like any ETF; set its class to
+gold on the holding. An EGR is added as a commodity, which counts as gold, and
+priced by hand (see limitations.md).
+
 ## A deposit that values itself
 
 A fixed or recurring deposit, a PPF or an EPF can carry its **terms**: the
@@ -716,6 +784,23 @@ then. ₹1,00,000 at 7% compounded quarterly for a year is 1,00,000 × 1.0175⁴
 ₹1,07,185.90; ₹5,000 a month for a year at 7% quarterly matures at ₹62,315.00;
 ₹1,50,000 in a PPF on 1 April at 7.1% is ₹1,60,650 on 31 March.
 
+**Following the government's rate.** A PPF's rate is reset every quarter and an
+EPF's every financial year. Leave the rate empty on a PPF or EPF and it follows
+the government's published rate: each month earns the rate in force that month,
+from the table in `src/deposits/government-rates.ts`, so a change next quarter
+leaves the past alone. The rate saved with the terms is the one in force that
+day, for the description only. Months the table does not cover use the nearest
+rate in it and the account page names them as assumed: months after its last
+quarter (the next rate is not announced, or not yet added), the EPF year still
+running (EPFO declares a year's rate after it ends), and months before the
+table starts (October 2023 for the PPF, April 2023 for the EPF). Once the
+table's last quarter has passed, a PPF's page also says the table needs its
+next quarter. A rate typed in is the deposit's own, for its whole life, exactly
+as before; every deposit saved before this keeps its own rate. An FD, RD or
+other deposit always has its own rate, because a post-office TD, RD, NSC, KVP,
+SCSS or MIS keeps the rate it was opened at; the rate field lists this
+quarter's published rates to make that rate easy to find.
+
 **Computed, or valued by hand.** The computed figure has a **basis date**: the
 latest of the day the terms were last saved, the start date and, for a PPF, EPF
 or other deposit, the last contribution on or before the day asked about. A hand
@@ -733,6 +818,14 @@ money is in the deposit until it is moved), and in the Overview's due-soon list
 when inside its two weeks. Nothing is posted: record the money where it lands,
 then close the account or set new terms if it was renewed. For a PPF, EPF or
 other deposit the maturity amount counts only what has been paid in so far.
+
+**Money from EPFO.** A bank credit whose narration says EPFO, EPF WITHDRAWAL,
+EPF SETTLEMENT or the like (by NEFT or UPI) is a withdrawal from the EPF, not
+income. When the household has exactly one EPF account the importer can see
+(an account with EPF terms, or one named EPF or provident fund; not a PPF, and
+not a retirement account valued from holdings), the row waits in Review as a
+proposed transfer from it, with a note saying why. It is never approved on its
+own. With no such account, or more than one, the row is staged as before.
 
 **Privacy.** Terms are the account's: every route resolves the account through
 the visibility guard, a private deposit's maturity is listed only for its
@@ -830,6 +923,17 @@ figure multiplied by roughly thirty, so an error arrives multiplied too.
 | Counted | Held apart | Not counted |
 |---|---|---|
 | Budget accounts, investments, deposits, commodities | Retirement balances (EPF, NPS) | Physical assets, and anything with no asset class set |
+
+**NPS** follows PFRDA's exit rules of December 2025 (press release of
+19-12-2025): Tier II can be withdrawn at any time and is counted as available
+now. Of Tier I, only what can come out as a lump sum is counted at the unlock
+age: up to 80% for a non-government subscriber, 60% for a government employee,
+all of it for a corpus up to ₹8 lakh, and between ₹8 and ₹12 lakh the larger of
+₹6 lakh and that share. The rest buys a pension (an annuity) and is listed
+under Not counted. The rule is applied to today's Tier I balance, and the tiers
+are split as on the latest CAS. A retirement balance typed in by hand whose name
+says NPS is treated the same way, as a non-government NPS. Before this, the
+whole NPS was counted at sixty.
 
 A home is on the net-worth statement and not here, because you cannot sell a
 tenth of it each year. Everything excluded is listed on the screen with its reason, so

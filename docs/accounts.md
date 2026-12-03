@@ -292,6 +292,43 @@ calendar month, because statement cycles do not follow calendar months. The due
 date may not fall before the statement date, nor the minimum exceed the balance;
 a mistyped statement is undone from Activity.
 
+**Billing cycle.** A card's statement day (`accounts.statement_day`) labels each
+charge on the register with the cycle it bills in, and the cashflow projection
+pays a scheduled card charge at the due date after the statement that takes it
+in. When the bank moves the cycle (RBI's 2025 card Directions, para 29, let a
+cardholder ask for this at least once), record it under *Billing cycle* on the
+card: the new statement day, optionally a new due day, and the date it applies
+from. Each change is a row in `card_cycle_changes` (`effective_from`,
+`old_day`, `new_day`); statements dated on or after `effective_from` fall on
+the new day, and earlier ones on the old, so the month of the change may hold
+one short cycle or one long one, as it does at the bank. Only the latest change
+can be undone, and a new one must start after it. Changing the statement day
+on the edit form is a correction instead: it re-reads every past cycle.
+Recorded statements keep their own dates either way.
+
+**The interest-free period.** RBI's card Directions (para 23(3)) suspend the
+interest-free period while any of a previous bill is outstanding. When the last
+recorded statement is still not paid in full after its due date (credits to the
+card since the statement date are less than it asked), Cards and the
+`card-due` digest say that new purchases may attract interest from the date of
+purchase. Before the due date, they say so when the payment envelope holds less
+than what is left of the statement. A statement paid in full, on time or late,
+says nothing. It is a fact about the card, not advice.
+
+**UPI on a credit line.** A UPI payment funded by a credit line, a RuPay credit
+card on UPI or a bank's pre-approved credit line, is recorded on an account of
+kind `credit` (subtype `credit-card` serves for both). Import reads a UPI
+narration's payee and reference whatever account it is imported into, and the
+spend is budgeted like any card spend, with a payment envelope behind it.
+
+**UPI Lite.** Loading UPI Lite moves money from the bank into a small balance
+in the UPI app; the bank statement shows only the top-up. An imported row whose
+narration says UPI Lite (`UPI LITE`, `UPILITE`, `UPI-LITE`, …) is proposed in
+Review as a transfer to the one open `wallet` account whose name or nickname
+says Lite. With none (or two), Review says what the row is and suggests adding
+one. Spends made from Lite are then recorded on that wallet by hand, if you
+want that detail.
+
 ## Accounts in another currency
 
 With `FEATURE_MULTI_CURRENCY` on, an account has its own currency, picked when

@@ -52,12 +52,50 @@ the month close). An
 investment made any other way, such as a transfer to a tracking account filed
 to an envelope, still counts as spending.
 
+**The NPS pension is not counted.** The share of an NPS that must buy an
+annuity is left out of the corpus, and the pension it pays is not added as
+income either. The exit rule is judged on today's Tier I balance, not the
+balance at exit, and the projection does not assume continued contributions.
+
+**Loans against NPS are not modelled.** PFRDA's December 2025 rules let a
+regulated lender take a lien of up to 25% of the subscriber's own
+contribution. A loan like that can be tracked as an ordinary loan; nothing
+reduces the NPS balance or its exit split for it, and this app does not know
+how much of the balance was the subscriber's own contribution.
+
+## CAS: NPS and bank deposits
+
+**The deposits layout is a guess.** No depository had published how bank
+deposits will appear in the CAS when this was written. Anything the reader does
+not recognise is listed as not read rather than imported, so a different layout
+shows up as a list of unread lines, not as wrong figures.
+
+**NPS: holdings only, and no cost.** A CAS gives units and NAV, so NPS schemes
+are a dated snapshot, not lots: there is no gain, XIRR or tax figure for them.
+NPS transactions in the statement are not imported. The NSDL layout of the NPS
+section has not been seen.
+
+**A deposit's rate and maturity are not saved as terms.** The statement does
+not print a start date, which the deposit arithmetic needs. They are shown on
+the review; add the terms on the account to have its value worked out.
+
+**A savings or current account not already here is not added.** Add it under
+Accounts with its last four digits.
+
 ## Deposits
 
-**One rate for a deposit's whole life.** A PPF's or EPF's rate is reset by the
-government each quarter or year; a deposit's terms carry one rate, and changing
+**The government rate table is updated by release.** A PPF or EPF can follow
+the government's rate, quarter by quarter (see loans-and-assets.md), but the
+table is data in the code: a new quarter's rate counts only once a release adds
+it, and until then the last known rate is assumed and the page says so. A
+deposit with its own rate still has one rate for its whole life, and changing
 it re-prices every past day too. Net worth snapshots already written keep the
 figure they were taken with.
+
+**Electronic Gold Receipts are priced by hand.** Gold ETFs are priced each
+evening from the NSE and BSE closing files. EGRs trade in NSE's separate EGR
+segment, whose prices are in a file of their own that is not read; add an EGR
+as a commodity holding (it counts as gold) and enter its price.
 
 **No interest after maturity, and no renewal.** A matured deposit is held at
 its maturity value until somebody records what happened to the money. A bank
@@ -86,6 +124,37 @@ is overstated; losses set off between heads or carried forward, and a let-out
 house's loss and rent; clubbing; foreign income and treaty relief; presumptive
 schemes under 44AD and 44ADA; and interest under 234A, 234B and 234C, which
 the screen names and does not compute.
+
+**Tax year 2026-27 is labelled as the Income-tax Act, 2025 names it
+(TAXYEAR-1).** From the year that began on 01-04-2026 the page, the AI tool and
+the gains report say "Tax year 2026-27"; earlier years keep "FY 2025-26 (AY
+2026-27)", since that return is still filed under the 1961 Act. Section numbers
+keep the old one with the new beside it, "80C (s123)", and Form 16 and 26AS read
+"Form 130 (was Form 16)" and "Form 168 (was 26AS)". The map is data keyed by
+tax year (`src/domain/tax-year.ts`), and every number in it was checked on the
+section's own page on incometaxindia.gov.in on 02-12-2026. 80E, 80G and HRA's
+10(13A) were not, so they show the old number alone. The slabs, rebate and
+standard deduction for TY 2026-27 are the same table as FY 2025-26: the
+new-regime slabs in s202(1) were read on the same date.
+
+**Which return form, as a hint (TAXYEAR-2).** For FY 2025-26 (AY 2026-27) only,
+when the year's gains are long-term listed equity within ₹1,25,000 and nothing
+else, and total income under both regimes is within ₹50 lakh, one line says
+ITR-1 may be the form, as the Income-tax (Second Amendment) Rules, 2026 allow.
+Its other conditions (resident, at most two houses, no unlisted shares, not a
+company director) are named, not checked. No source was found for the forms of
+TY 2026-27, so none is suggested for it.
+
+**Sovereign Gold Bonds and buybacks follow Budget 2026 (BUDGET26-1, -2).** A
+gold bond marked as bought at issue and redeemed at maturity is exempt and shown
+as such; bought on the exchange or redeemed early, it is taxed as a listed
+security, 12.5% after 12 months and slab rates before. Before 01-04-2026 a
+redemption at maturity is exempt whoever bought the bond; a premature
+redemption before that date is taxed here, which may overstate. A sale marked a
+buyback is a capital gain like a sale from 01-04-2026; from 01-10-2024 to
+31-03-2026 the whole amount is taken as a dividend at slab rates and the shares'
+cost as a capital loss in the gain's own head; before 01-10-2024 it is exempt.
+The additional tax a promoter pays on a buyback is not worked out.
 
 **Marginal relief on the new regime's 87A limit is worked out (TAX-4).** Just
 over ₹12,00,000 of total income the full rebate is gone, and the tax on slab
@@ -458,6 +527,23 @@ bodies. iOS does not permit reading SMS at all.
 **Gmail ingestion is opt-in and read-only**, restricted to recognised sender
 addresses. The fetch loop is tested against a stubbed Gmail; against Google
 itself it cannot be tested automatically, because that requires a live grant.
+
+**UPI Lite spends are not on the bank statement.** A UPI Lite top-up is
+recognised from its narration and offered as a transfer to a wallet account
+named for Lite; what is then spent from Lite never reaches the bank statement,
+so it is recorded on the wallet by hand or not at all. Narrations are matched
+by the words UPI Lite only; a bank that writes it some other way is not
+recognised.
+
+**A schedule is not matched to an import by itself.** Marking a schedule paid
+posts its transaction; the bank's row for it is then caught by duplicate
+detection, which allows five days either side, enough for a UPI AutoPay debit
+run off-peak the day after it falls due. An unmarked schedule is not ticked off
+by an import.
+
+**UPI P2P collect requests are not singled out.** NPCI ended person-to-person
+collect requests from 01-10-2025; a narration that looks like one after that
+date is imported like any other row, not flagged.
 
 ## Offline and sync
 

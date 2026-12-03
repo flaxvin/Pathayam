@@ -233,6 +233,16 @@ describe("top-down · nothing in the domain went unexercised", () => {
    * the same rule `reachability.test.ts` uses.
    */
   const REACHED_INDIRECTLY: Record<string, string> = {
+    // 02-12-2026 regulatory changes: each is driven end to end in its own
+    // suite; the household scenario holds no NPS, SGB or cycle change yet.
+    changeBillingCycle: "A card's billing-cycle move is driven, with its undo, in " +
+      "billing-cycle.test.ts; the scenario's cards keep one cycle.",
+    recordNpsSnapshot: "Written by a CAS import's NPS section; cas-plan-sections " +
+      "and the CAS route tests drive it from a statement.",
+    setNpsAccount: "Written with recordNpsSnapshot by a CAS import, driven in " +
+      "the same tests.",
+    setHoldingSgbOrigin: "Set from a holding's SGB form; driven in tax-year-labels.test.ts " +
+      "and capital-gains-budget2026.test.ts, which check the exemption it decides.",
     ensureGoalEnvelope: "createGoal makes the envelope; calling it directly would " +
       "be testing the helper rather than the feature.",
     syncLoanPaymentTarget: "Every loan write calls it — createLoan, a disbursement, " +

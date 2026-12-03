@@ -146,6 +146,13 @@ While impersonating, the attribute is absent, so nothing is queued, sent or
 claimed. An unsent entry is readable by whoever holds the unlocked device; that
 is the trade `10` §3.7 accepts.
 
+### NPS and the CAS
+
+A CAS prints the full PRAN. Only its last four digits are kept (`nps_accounts`),
+shown and written to the event log; lines shown as not read on the review
+screen have any run of six or more digits cut to its last four. The plan
+between review and confirmation stays in memory, as for every CAS.
+
 ### Event visibility
 
 `eventVisibility(db, viewerMemberId)` returns a predicate over logged events.
@@ -208,6 +215,43 @@ name remains on it. Before removal the household settles any balance between
 budgets: the whole of their commitment, including what they had already
 assigned to later months. A removed member can be restored, and is found by the
 same identity.
+
+## Hosted instances
+
+On an instance Flaxvin Technologies runs (`HOSTED`, see
+[operations.md](operations.md#hosted-instances-and-the-dpdp-rules)) a few
+things are added for the members' own data, under the DPDP Rules, 2025. A
+self-hosted install has none of them unless its operator turns them on.
+
+- **The notice comes first.** A member who has not accepted the current
+  version of the privacy notice (`/privacy/notice`) is sent to it from every
+  page, and a write is refused until they do. It lists what this instance
+  holds for the modules its plan includes, why, who else handles it, how long
+  it is kept, the rights, and the grievance contact. Acceptance is recorded
+  with the version and the time (`privacy_consents`); changing `NOTICE_VERSION`
+  asks everyone again. A token (a script or an AI app) is not asked.
+- **Gmail and AI apps ask separately.** Connecting Gmail shows its own consent
+  before Google's; approving an AI app, or making an AI key, records consent
+  for that connection. Disconnecting withdraws it.
+- **One place to take it back.** Settings → Your privacy lists each consent
+  with its own button, and the erasure requests.
+- **Erasure.** A member can ask to be erased, or ask for the whole household
+  to be. Either waits 48 hours, cancellable by the member (or, for the
+  household, any member). A departure balance is settled the way the member
+  chose when asking, as Remove settles it ([Departure](#departure)); if it no
+  longer fits when due, the request waits and says why. Erasing a member
+  deletes their sessions, credentials, Gmail and AI connections and logs,
+  statement identity, tax figures and forwarding address, replaces their name
+  and address with "Former member" and a placeholder (in the event log too),
+  and keeps every ledger row, so the household's figures and every undo are
+  unchanged. Erasing the household empties the database except the request
+  and the security log, and the instance then lets nobody in.
+- **Backups are not edited.** What was erased stays in earlier backups until
+  they age out, and the page says so. A restore runs every completed erasure
+  again.
+- **The security log** records sign-ins, consents, exports, erasures and AI
+  connections for a year or more, then prunes. It does not record what a
+  member reads.
 
 ## AI connections
 

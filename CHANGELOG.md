@@ -7,6 +7,85 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Tax year 2026-27, Sovereign Gold Bonds and buybacks.** The Tax page, the AI
+  tool and the gains report now call the year from 01-04-2026 "Tax year
+  2026-27", as the Income-tax Act, 2025 does, and keep "FY 2025-26 (AY
+  2026-27)" for the year before. From TY 2026-27 each section shows its new
+  number beside the old, such as "80C (s123)" and "87A (s156)", and Form 16 and
+  26AS read "Form 130 (was Form 16)" and "Form 168 (was 26AS)"; every number was
+  checked on the department's own pages, and the few that could not be are shown
+  as before. A gold holding can be marked as a Sovereign Gold Bond bought at
+  issue or on the exchange (migration 0081): only one bought at issue and
+  redeemed at maturity is exempt, as Budget 2026 has it, and anything else is
+  taxed as a listed security. A share's sale can be marked a buyback, and is
+  taxed by its date: a capital gain from 01-04-2026, a dividend with the cost as
+  a loss from 01-10-2024 to 31-03-2026. For FY 2025-26 the page adds a careful
+  one-line hint when ITR-1 may fit.
+- **A PPF or EPF can follow the government's rate.** Leave the rate empty on a
+  PPF or EPF and each month earns the rate published for it: quarter by
+  quarter for the PPF, year by year for the EPF, from a dated table of the
+  small-savings and EPF rates (October 2023 to December 2026, each entry
+  naming the order it was read from). A new rate no longer re-prices the past.
+  Months the table does not cover use the last known rate, and the account
+  page says which months are assumed, and when the table needs its next
+  quarter. A rate typed in works exactly as before, and every existing deposit
+  keeps its own rate. The rate field lists this quarter's post-office rates.
+  Migration 0083 adds `deposit_terms.rate_source`. How to add a quarter is in
+  docs/operations.md.
+
+- **Money from EPFO is a transfer out of your EPF.** A bank credit that says
+  EPFO or EPF WITHDRAWAL waits in Review as a proposed transfer from your EPF
+  account, with the reason, instead of counting as income. It is proposed only
+  when there is exactly one EPF account, and never approved on its own.
+
+- **SafeGold says what digital gold is.** A short note on the SafeGold import
+  and holding: SEBI said on 08-11-2025 that digital gold is not regulated by
+  SEBI, and gold ETFs and Electronic Gold Receipts are. The add-holding form
+  says how to track a gold ETF (priced from the exchanges' files) and an EGR
+  (a commodity, priced by hand).
+- **Cards: billing-cycle changes, the interest-free period, UPI Lite and UPI
+  credit lines.** A card's billing cycle can be changed from a date on the
+  card's page (*Billing cycle*), as RBI's 2025 card Directions let every
+  cardholder do at least once: charges before the date keep the cycle they
+  billed in, and the cashflow projection pays them by it. The account edit
+  form's statement day stays a correction for a day entered wrong. Migration
+  0084 adds `card_cycle_changes`. When a card's last statement is still unpaid
+  after its due date, Cards and the digest say that new purchases may attract
+  interest from the date of purchase, because the interest-free period is
+  suspended while a previous bill is outstanding; before the due date they say
+  so when the payment envelope holds less than what is left. An imported UPI
+  Lite top-up is offered as a transfer to your UPI Lite wallet account, and
+  Review suggests adding one when there is none. A UPI payment made from a
+  credit line is recorded on a `credit` account, as it always could be; the
+  docs now say so.
+- **A CAS brings in your NPS, and is ready for bank deposits.** The NPS
+  section of a depository CAS is read: each PRAN becomes one retirement
+  balance holding all its schemes, in Tier I and Tier II, valued as on the
+  statement's date, and the next statement updates the same account. Bank
+  deposits, which the CAS is due to carry from January 2027, are matched by
+  bank and last four digits against every account already here, so nothing is
+  counted twice in net worth; a fixed or recurring deposit not tracked yet is
+  added. No sample of the new layout exists yet, so anything the import cannot
+  read with confidence is listed on the review as not read, with the reason,
+  rather than guessed. A statement with only NPS and deposits no longer needs
+  an investment account. Migration 0082.
+
+- **FIRE follows the NPS exit rules.** It used to count the whole NPS at
+  sixty. Tier II now counts as available now, and of Tier I only the lump-sum
+  share counts: up to 80% (60% for a government employee), all of it up to
+  ₹8 lakh. The share that buys a pension is listed as not counted, and the
+  page explains the change.
+- **Hosted instances meet the DPDP Rules, 2025.** With `HOSTED` (on by itself
+  for a hosted `PLAN`), each member reads and accepts a plain privacy notice
+  before anything else, and again when it changes. Gmail and AI apps ask for
+  their own consent, and Settings → Your privacy takes each one back with one
+  button. A member can ask to be erased, or ask for the whole household to be,
+  with 48 hours to cancel; the ledger stays whole and a restore does not bring
+  anyone back. Sign-ins, consents, exports, erasures and AI connections go to a
+  security log kept a year (`SECURITY_LOG_DAYS`), and the grievance contact is
+  `GRIEVANCE_NAME` and `GRIEVANCE_EMAIL`. docs/operations.md has the processors
+  and a breach runbook. Self-hosted installs are unchanged.
+
 - **Cookie disclosure.** The privacy policy and terms now say that Cloudflare's
   bot detection, which is on for the website and demo, may set the
   `cf_clearance` security cookie. It is not used for analytics, and Pathayam
