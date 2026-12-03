@@ -16,6 +16,8 @@ import {
 import { formatPaise, type Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { householdBudgetId } from "./budgets.ts";
+import { budgetCurrency, rateOn } from "./fx.ts";
+import { convertMinor, formatIn, isCurrency } from "../core/currency.ts";
 import { hiddenAccountSql } from "./member-scope.ts";
 import { prepareClaim, prepareTransferClaim } from "./commitments.ts";
 
@@ -131,6 +133,10 @@ export const MANAGED_SUBTYPES: Record<string, { where: string; label: string }> 
  */
 export const SIMPLE_TRACKING_SUBTYPES = [
   "asset", "liability", "fixed-deposit", "recurring-deposit",
+  // A savings or current account kept only to watch is a plain balance too.
+  // Left off this list, it was in no total: not net worth, not the
+  // allocation, and it could be closed with money still in it.
+  "savings", "current",
 ] as const;
 
 /** A tracking account whose worth is its ledger balance: a plain one, or a family loan. */
@@ -176,6 +182,13 @@ export interface Account {
   visibility: "household" | "private";
   /** 15 · Which budget's money this is. Null for a Tracking account (FW1). */
   budget_id: string | null;
+  /**
+   * FX · Set only on a foreign account (its currency is not its budget's):
+   * the opening balance as the bank shows it, and the rate that made
+   * `opening_balance` (the budget's figure) from it.
+   */
+  opening_balance_native?: Paise | null;
+  opening_fx_rate?: number | null;
 }
 
 export interface CreateAccountInput {
@@ -207,6 +220,13 @@ export interface CreateAccountInput {
    * Ignored for Tracking accounts, which belong to no budget (FW1).
    */
   budgetId?: string;
+  /**
+   * FX · The account's own currency. Defaults to its budget's. With a different
+   * one the opening balance is in this currency and is converted at
+   * `openingFxRate`, else at the stored rate for the opening date.
+   */
+  currency?: string;
+  openingFxRate?: number | null;
 }
 
 /**
@@ -283,6 +303,29 @@ export function createAccount(db: DB, actor: Actor, input: CreateAccountInput): 
   return transact(db, () => {
     const id = newId();
     const openingDate = input.openingDate ?? todayIST();
+    const budgetId = input.kind === "tracking" ? null : (input.budgetId ?? householdBudgetId(db));
+    const ledger = budgetId ? budgetCurrency(db, budgetId) : (input.currency ?? "INR");
+    const currency = input.currency ?? ledger;
+    if (!isCurrency(currency)) throw new Refusal("Pick a currency from the list.");
+    /*
+     * FX · A foreign account's opening balance arrives in Ready to Assign like
+     * any other (F2.5), so it is converted once, here, at the rate for its
+     * date, and both figures are kept.
+     */
+    let opening = input.openingBalance ?? 0;
+    let openingNative: number | null = null;
+    let openingRate: number | null = null;
+    if (currency !== ledger) {
+      openingNative = opening;
+      openingRate = input.openingFxRate ?? rateOn(db, currency, ledger, openingDate)?.rate ?? null;
+      if (opening !== 0 && openingRate === null) {
+        throw new Refusal(
+          `There is no ${currency} to ${ledger} rate stored for ${openingDate}. Type the rate ` +
+          "the opening balance was worth, and it will be kept with it.",
+        );
+      }
+      opening = openingRate === null ? 0 : convertMinor(opening, currency, ledger, openingRate);
+    }
     const sort =
       (queryOne<{ n: number }>(db, `SELECT COALESCE(MAX(sort), 0) + 1 AS n FROM accounts`)?.n) ?? 1;
 
@@ -292,7 +335,7 @@ export function createAccount(db: DB, actor: Actor, input: CreateAccountInput): 
          (id,name,nickname,kind,subtype,institution,last4,currency,opening_balance,
           opening_date,statement_day,due_day,credit_limit,sort,created_at,created_by,
           holder_member_id,visibility,budget_id)
-       VALUES (?,?,?,?,?,?,?,'INR',?,?,?,?,?,?,?,?,?,?,?)`,
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
       id,
       input.name,
       input.nickname ?? null,
@@ -300,7 +343,8 @@ export function createAccount(db: DB, actor: Actor, input: CreateAccountInput): 
       input.subtype,
       input.institution ?? null,
       input.last4 ?? null,
-      input.openingBalance ?? 0,
+      currency,
+      opening,
       openingDate,
       input.statementDay ?? null,
       input.dueDay ?? null,
@@ -310,8 +354,14 @@ export function createAccount(db: DB, actor: Actor, input: CreateAccountInput): 
       actor.memberId,
       input.holderMemberId ?? null,
       input.visibility ?? "household",
-      input.kind === "tracking" ? null : (input.budgetId ?? householdBudgetId(db)),
+      budgetId,
     );
+    if (openingNative !== null || openingRate !== null) {
+      execute(
+        db, `UPDATE accounts SET opening_balance_native = ?, opening_fx_rate = ? WHERE id = ?`,
+        openingNative, openingRate, id,
+      );
+    }
 
     if (input.kind === "credit") {
       // R6: the payment category is created with the account and cannot be
@@ -335,7 +385,7 @@ export function createAccount(db: DB, actor: Actor, input: CreateAccountInput): 
       entityId: id,
       action: "create",
       after: account,
-      summary: `Added ${input.name} with an opening balance of ${formatPaise(input.openingBalance ?? 0)}`,
+      summary: `Added ${input.name} with an opening balance of ${formatIn(input.openingBalance ?? 0, currency)}`,
     });
     return account;
   });
@@ -460,6 +510,21 @@ export function updateAccount(
       );
     }
     const nextBudget = patch.budget_id ?? before.budget_id ?? householdBudgetId(db);
+    /*
+     * FX · An account's figures are kept in its budget's currency, so it moves
+     * only to a budget that keeps the same one. Converting its history at
+     * today's rate would rewrite every month it ever funded.
+     */
+    if (
+      before.kind !== "tracking" && patch.budget_id && patch.budget_id !== before.budget_id &&
+      budgetCurrency(db, patch.budget_id) !== budgetCurrency(db, before.budget_id)
+    ) {
+      throw new Refusal(
+        `That budget is in ${budgetCurrency(db, patch.budget_id)} and this account's figures are ` +
+        `kept in ${budgetCurrency(db, before.budget_id)}. An account moves only between budgets ` +
+        "in the same currency. Open a new account there and transfer the money across.",
+      );
+    }
     if (nextVisibility === "private" && before.kind !== "tracking") {
       const budget = nextBudget;
       if (budget === householdBudgetId(db)) {
@@ -558,6 +623,34 @@ function refuseUnlessNil(db: DB, account: Account): void {
         WHERE account_id = ? AND deleted_at IS NULL`,
       account.id,
     )?.total ?? 0);
+    /*
+     * FX · A foreign account can reach nil in its own currency and still carry
+     * a budget figure: the money left at a different rate from the one it came
+     * in at. That remainder is an exchange-rate gain or loss, and Revalue puts
+     * it where it belongs before the account can close.
+     */
+    const native = account.opening_balance_native !== null && account.opening_balance_native !== undefined
+      || queryOne(db, `SELECT 1 FROM transactions WHERE account_id = ? AND native_amount IS NOT NULL LIMIT 1`, account.id)
+      ? (account.opening_balance_native ?? account.opening_balance) + (queryOne<{ total: number }>(
+        db,
+        `SELECT COALESCE(SUM(COALESCE(native_amount, amount)), 0) AS total FROM transactions
+          WHERE account_id = ? AND deleted_at IS NULL`,
+        account.id,
+      )?.total ?? 0)
+      : null;
+    if (native !== null && native !== 0) {
+      throw new Refusal(
+        `${account.name} still holds ${formatIn(native, account.currency)}. Move it to another ` +
+        "account first — then close this one.",
+      );
+    }
+    if (native === 0 && balance !== 0) {
+      throw new Refusal(
+        `${account.name} is at nil in ${account.currency}, but its budget figure is still ` +
+        `${formatIn(balance, budgetCurrency(db, account.budget_id))}: the exchange-rate difference on ` +
+        "the money that passed through it. Revalue it at today's rate first, then close it.",
+      );
+    }
     if (balance !== 0) {
       throw new Refusal(
         balance > 0
@@ -877,6 +970,61 @@ function accountDependants(db: DB, id: string): string[] {
  * route's own comment calls moving an account between budgets "one undoable
  * step" — stayed as the edit had left them.
  */
+/**
+ * FX2 · Why an account's currency can no longer change, or null while it can.
+ *
+ * Every figure kept for an account in its own currency (a transaction's bank
+ * figure, a schedule's amount, a statement, a valuation, a reconciliation's
+ * balance) would be read in the new currency afterwards, so the currency is
+ * chosen while there are none. Deleted transactions count too: undoing the
+ * delete brings their bank figures back. Saved import settings and payees
+ * that default to the account hold no money and do not lock it.
+ */
+export function accountCurrencyLock(db: DB, account: Account): string | null {
+  if (account.opening_balance !== 0 || (account.opening_balance_native ?? 0) !== 0) {
+    return "it has an opening balance";
+  }
+  const harmless = new Set(["payees", "imports", "saved import settings"]);
+  const held = accountDependants(db, account.id).filter((d) => !harmless.has(d));
+  if (held.length > 0) return `it already has ${held.join(", ")}`;
+  return null;
+}
+
+/**
+ * FX2 · Change an empty account's currency, as a budget's can be changed
+ * while it is empty. Refused once anything is recorded in it.
+ */
+export function setAccountCurrency(db: DB, actor: Actor, accountId: string, currency: string): Account {
+  if (!isCurrency(currency)) throw new Refusal("Pick a currency from the list.");
+  return transact(db, () => {
+    const account = getAccount(db, accountId);
+    if (!account) throw new Missing("That account does not exist.");
+    if (account.currency === currency) return account;
+    const lock = accountCurrencyLock(db, account);
+    if (lock) {
+      throw new Refusal(
+        `${account.nickname || account.name}'s currency can't change now: ${lock}. An account's ` +
+        "currency is chosen while it is empty, because what it holds is kept in that currency.",
+      );
+    }
+    execute(
+      db,
+      `UPDATE accounts SET currency = ? WHERE id = ?`,
+      currency, accountId,
+    );
+    // Nothing in it, so no bank figure or rate is left behind.
+    if ((account.opening_balance_native ?? null) !== null || (account.opening_fx_rate ?? null) !== null) {
+      execute(db, `UPDATE accounts SET opening_balance_native = NULL, opening_fx_rate = NULL WHERE id = ?`, accountId);
+    }
+    appendEvent(db, actor, {
+      entity: "account", entityId: accountId, action: "currency",
+      before: { currency: account.currency }, after: { currency },
+      summary: `Set ${account.nickname || account.name}'s currency to ${currency}`,
+    });
+    return getAccount(db, accountId)!;
+  });
+}
+
 const RESTORABLE_ACCOUNT_COLUMNS = [
   "name", "nickname", "institution", "last4", "statement_day", "due_day",
   "credit_limit", "sort", "holder_member_id", "visibility", "budget_id", "closed_at",
@@ -886,6 +1034,17 @@ registerUndoHandler("account", (db, event) => {
   const before = event.before as Partial<Account> | undefined;
   const id = event.entityId!;
   if (event.action === "billing-cycle") return undoBillingCycle(db, id, event.after as BillingCycleAfter);
+  // FX2 · Undoing a currency change is a currency change, under the same rule.
+  if (event.action === "currency" && before?.currency) {
+    const current = getAccount(db, id);
+    if (!current) throw new Missing("That account no longer exists.");
+    const lock = accountCurrencyLock(db, current);
+    if (lock && current.currency !== before.currency) {
+      throw new Refusal(`The currency can't go back to ${before.currency} now: ${lock}.`);
+    }
+    execute(db, `UPDATE accounts SET currency = ? WHERE id = ?`, before.currency, id);
+    return `Set the currency back to ${before.currency}`;
+  }
   if (!before) {
     const dependants = accountDependants(db, id);
     if (dependants.length > 0) {

@@ -13,7 +13,7 @@ import type { GainsYear } from "../../domain/reports.ts";
 import { renderCategoryLines } from "./category-lines.ts";
 import { renderRecurrence } from "./recurrence.ts";
 import { formatPaise, formatCompact, type Paise } from "../../core/money.ts";
-import { formatDate, formatMonth, type IsoDate, type MonthKey } from "../../core/dates.ts";
+import { formatDate, formatMonth, monthOf, type IsoDate, type MonthKey } from "../../core/dates.ts";
 import { renderScopeSwitch } from "../scope-switch.ts";
 import type { QueryRow, GroupedTotal, GroupBy, Period, TrendPoint } from "../../domain/reports.ts";
 import type { Schedule, DetectedSchedule, Cashflow, CalendarDay } from "../../domain/schedules.ts";
@@ -234,8 +234,14 @@ export function renderQuery(opts: QueryOptions): SafeHtml {
                   ${opts.rows.slice(0, QUERY_TABLE_ROWS).map(
                     (r) => html`
                       <tr>
-                        <td>${formatDate(r.date)}</td>
-                        <td><a href="/transaction/${r.id}">${r.payee ?? "—"}</a></td>
+                        ${r.hiddenSource
+                          ? html`
+                            <!-- UI-12 · A month's total from a source this viewer may not see: no day, payee or link. -->
+                            <td>${formatMonth(monthOf(r.date))}</td>
+                            <td class="faint">${r.hiddenSource}</td>`
+                          : html`
+                            <td>${formatDate(r.date)}</td>
+                            <td><a href="/transaction/${r.id}">${r.payee ?? "—"}</a></td>`}
                         <td>
                           ${r.category ?? html`<span class="chip chip-warning">Uncategorised</span>`}
                         </td>
@@ -402,9 +408,11 @@ export function renderReports(opts: {
       <h2>Income and spending</h2>
       <p class="faint" data-testid="income-spending-basis">
         Out is what left your envelopes, the same as "Spent this month" on the
-        overview: a card purchase counts on the day it was made, and paying the
-        card off is not counted again. In is money that arrived in your budget
-        accounts; a loan paid in and a sale's proceeds are left out.
+        overview: a card purchase counts on the day it was made, paying the
+        card off is not counted again, a refund takes back its envelope's
+        spending, and units bought through the portfolio are saving, not
+        spending. In is money that arrived in your budget accounts for no
+        envelope; a refund, a loan paid in and a sale's proceeds are left out.
       </p>
       ${opts.trend.length === 0
         ? html`<p class="faint">Not enough history yet.</p>`

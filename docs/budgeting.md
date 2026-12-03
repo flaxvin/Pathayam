@@ -71,9 +71,15 @@ the statement arrives.
 Spending is counted the same way wherever it is reported. The Overview's
 "Spent this month" and the Out line of Reports' "Income and spending" are both
 envelope spending (`envelopeSpendByMonth`): a card purchase counts on the day
-it was made, and paying the card off is a transfer, not counted again. In on
-that report is money arriving in budget accounts, with loans paid in and sale
-proceeds left out, and Net is In less Out.
+it was made, and paying the card off is a transfer, not counted again. A
+refund, to a card or to the bank, is filed to the envelope it came back to and
+nets against that envelope's spending in its month, floored at 0, so ₹50,000
+bought and refunded is nothing spent. In on that report is money arriving in
+budget accounts for no envelope (Ready to Assign), with refunds, loans paid in
+and sale proceeds left out, and Net is In less Out. FIRE and the buffer
+(`envelopeSpendBetween`) net refunds the same way. A purchase recorded through
+the portfolio (a transaction named on a lot) is saving, not spending, on every
+one of these, even when it is filed to an envelope.
 
 ### Funded and unfunded
 
@@ -147,6 +153,13 @@ filed to, as in the reports. The page is read as the member looking at it, so
 another member's private envelope never appears under "Where it went", and "Is
 next month funded?" is this budget's Ready to Assign alone.
 
+"Came in" and "spent" are counted as on Reports and the Overview
+(`spendingAndIncome`): came in is money arriving in a budget account for no
+envelope, less loans paid in and sale proceeds; a refund, to a card or the
+bank, nets against its envelope's spending, floored at 0, and is never income.
+Money that left filed to no envelope is still counted as spent; a purchase
+recorded through the portfolio is not spent.
+
 ## Commitments between budgets
 
 A personal budget can commit money to the household budget: an envelope in the
@@ -185,6 +198,27 @@ budgets.
 
 `identityResidual(state)` must be exactly `0` for every month in every budget.
 Derivation: [dev/01-engine-derivation.md](dev/01-engine-derivation.md) §1.
+
+## A budget's currency
+
+With `FEATURE_MULTI_CURRENCY` on, each budget has one currency, rupees unless
+another was picked when it was opened. Everything on the budget screen is in it:
+envelopes, assignments, targets, Ready to Assign and the reports. An envelope
+never holds a second currency. Settings › Currencies changes a budget's
+currency while it has no transactions, opening balances or assignments; after
+that it is fixed.
+
+An account in another currency still funds the budget. Each of its transactions
+is converted once, at the rate on its date, and the budget only ever sees that
+converted figure. So the identity above holds exactly with foreign accounts in
+it, and a rate that moves later does not rewrite a month already lived. When the
+gap between what a foreign balance was booked at and what it is worth today is
+worth bringing in, **Revalue** on the account posts it to Ready to Assign
+(accounts.md, Accounts in another currency).
+
+Commitments, filing into another budget's envelope and paying another budget's
+card are refused between budgets in different currencies: the claim would have
+no single currency to be counted in.
 
 ## Viewing past months
 
@@ -233,7 +267,9 @@ envelope while the envelope's own budget decides whose money it is. Moved
 across, it vanished from its own grid while its money still counted there.
 
 Compare `deleteCategory`, which insists the balance is already zero and only
-remaps transactions. Use Merge when the balance needs to be kept.
+remaps transactions. Use Merge when the balance needs to be kept. On the
+Categories page, **Merge…** on an envelope's row opens a short page with the
+envelopes of the same budget it can go into.
 
 **Deleting an envelope with history needs somewhere for that history to go.**
 Delete removes the envelope's assignments, and the engine stops reading a
@@ -381,6 +417,10 @@ The fee needs a category, because it is spending. Money leaving the budget
 accounts with no envelope against it would come out of Ready to Assign instead,
 and the household would find its unassigned money shrinking with no line item to
 explain it.
+The form's envelope for the charge starts on *Choose…* rather than on the
+first envelope in the list, so a fee typed in a hurry never lands in Rent. A
+charge with no envelope picked is refused, and a transfer with no charge needs
+none.
 
 It is recorded as a **third transaction, deliberately outside the transfer
 pair**. Inside the pair the two legs would no longer cancel, and every report

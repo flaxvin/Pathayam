@@ -139,6 +139,20 @@ describe("sessions", () => {
     db.close();
   });
 
+  test("sec N-1 · an expired session is not listed as a device before the nightly prune", () => {
+    const db = setup();
+    const { ravi } = seedTwo(db);
+    const live = createSession(db, ravi.id, { days: 30, userAgent: "Firefox" });
+    const old = createSession(db, ravi.id, { days: 30, userAgent: "iPhone" });
+    execute(db, `UPDATE sessions SET expires_at = ? WHERE id = ?`, addDays(todayIST(), -1), old.session.id);
+    assert.equal(authenticate(db, old.token), null);
+    assert.deepEqual(listSessions(db, ravi.id).map((s) => s.id), [live.session.id]);
+    // The last day of a session still counts, as it does for sign-in.
+    assert.equal(listSessions(db, ravi.id, addDays(todayIST(), 30)).length, 1);
+    assert.equal(listSessions(db, ravi.id, addDays(todayIST(), 31)).length, 0);
+    db.close();
+  });
+
   test("prunes long-expired sessions", () => {
     const db = setup();
     const { ravi } = seedTwo(db);

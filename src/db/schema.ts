@@ -3355,7 +3355,57 @@ CREATE INDEX idx_ais_lines_member_fy ON ais_lines (member_id, fy);
 `,
   },
   {
-    name: "0078-a-gold-bond-knows-how-it-was-bought",
+    name: "0078-instalments-and-lots-are-found-by-their-transaction",
+    sql: `
+--------------------------------------------------------------------------------
+-- td-12-01 P-B · What a transaction spent asks whether it was a card EMI
+-- instalment (loan_payments) or an investment purchase (lots), and neither
+-- table could be searched by the transaction: each question read every
+-- instalment or every lot. Indexes only; no row changes.
+--------------------------------------------------------------------------------
+CREATE INDEX IF NOT EXISTS idx_loan_payments_transaction ON loan_payments (transaction_id);
+CREATE INDEX IF NOT EXISTS idx_lots_transaction ON lots (transaction_id);
+`,
+  },
+  {
+    name: "0079-a-budget-has-a-currency",
+    sql: `
+--------------------------------------------------------------------------------
+-- FX · Every figure in a budget — envelopes, Ready to Assign, targets, its
+-- reports — is in one currency, the budget's. The rupee unless a household
+-- with FEATURE_MULTI_CURRENCY chose otherwise when the budget was opened, so
+-- every existing budget is what it always was.
+--------------------------------------------------------------------------------
+ALTER TABLE budgets ADD COLUMN currency TEXT NOT NULL DEFAULT 'INR';
+`,
+  },
+  {
+    name: "0080-a-foreign-account-keeps-the-bank-s-figure",
+    sql: `
+--------------------------------------------------------------------------------
+-- FX · An account in another currency than its budget's.
+--
+-- amount stays the budget's money, in the budget's currency, because that is
+-- what the engine adds up and the identity is stated in (01 §1). Beside it, a
+-- transaction in such an account keeps the figure the bank shows and the rate
+-- that turned one into the other, frozen at its date (R33): rates move, the
+-- budget does not. All three are NULL on every other transaction.
+--   native_amount  · signed minor units of the account's own currency
+--   fx_rate        · budget-currency units per one unit of the account's
+--   fx_rate_source · 'market' (fx_rates for the date), 'manual' (typed), or
+--                    'implied' (both sides of a transfer typed)
+-- The account's opening balance is kept both ways for the same reason.
+--------------------------------------------------------------------------------
+ALTER TABLE transactions ADD COLUMN native_amount INTEGER;
+ALTER TABLE transactions ADD COLUMN fx_rate REAL;
+ALTER TABLE transactions ADD COLUMN fx_rate_source TEXT
+  CHECK (fx_rate_source IS NULL OR fx_rate_source IN ('market','manual','implied'));
+ALTER TABLE accounts ADD COLUMN opening_balance_native INTEGER;
+ALTER TABLE accounts ADD COLUMN opening_fx_rate REAL;
+`,
+  },
+  {
+    name: "0081-a-gold-bond-knows-how-it-was-bought",
     sql: `
 --------------------------------------------------------------------------------
 -- BUDGET26-1 · Whether a holding is a Sovereign Gold Bond, and how it was
@@ -3373,7 +3423,7 @@ ALTER TABLE holdings ADD COLUMN sgb_origin TEXT
 `,
   },
   {
-    name: "0079-an-nps-account-holds-several-schemes",
+    name: "0082-an-nps-account-holds-several-schemes",
     sql: `
 --------------------------------------------------------------------------------
 -- CAS-NPS · An NPS account read from a depository CAS (src/import/cas.ts), and
@@ -3422,7 +3472,7 @@ CREATE UNIQUE INDEX idx_nps_scheme_balances ON nps_scheme_balances (account_id, 
 `,
   },
   {
-    name: "0080-a-provident-fund-can-follow-the-government-rate",
+    name: "0083-a-provident-fund-can-follow-the-government-rate",
     sql: `
 --------------------------------------------------------------------------------
 -- RATES-1 · A PPF's rate is reset every quarter and an EPF's every year, but a
@@ -3439,7 +3489,7 @@ ALTER TABLE deposit_terms ADD COLUMN rate_source TEXT NOT NULL DEFAULT 'own'
 `,
   },
   {
-    name: "0081-a-card-billing-cycle-can-change-and-keep-its-history",
+    name: "0084-a-card-billing-cycle-can-change-and-keep-its-history",
     sql: `
 --------------------------------------------------------------------------------
 -- CARDS-REG-1 · A card's billing cycle can move, and the cycles before the move
@@ -3471,7 +3521,7 @@ CREATE INDEX idx_card_cycle_changes ON card_cycle_changes(account_id, effective_
 `,
   },
   {
-    name: "0082-a-hosted-household-records-consent-erasure-and-sign-ins",
+    name: "0085-a-hosted-household-records-consent-erasure-and-sign-ins",
     sql: `
 --------------------------------------------------------------------------------
 -- DPDP · What a hosted instance owes the people whose data it holds, under the

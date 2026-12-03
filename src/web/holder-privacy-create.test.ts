@@ -37,7 +37,7 @@ const forms: { path: string; table: string; body: (bank: string) => Record<strin
     path: "/loans/new", table: "loans",
     body: (bank) => ({
       lender: "Fictional Lender", loan_type: "personal", sanctioned: "100000",
-      sanction_date: "2026-01-01", interest_model: "reducing", annual_rate: "12",
+      sanction_date: "2026-01-01", current_outstanding: "100000", interest_model: "reducing", annual_rate: "12",
       tenure_months: "12", repayment_account_id: bank,
     }),
   },

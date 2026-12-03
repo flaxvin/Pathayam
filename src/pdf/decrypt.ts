@@ -11,7 +11,8 @@
  *   R5, R6     — AESV3 (AES-256-CBC), the SHA-2 based scheme
  *
  * The password we compute against is the **user** password. If that fails we
- * try the owner password path, and then the empty password — some generators
+ * try the owner password path (every revision, AES-256 included), and then
+ * the empty password — some generators
  * encrypt with an owner password only, which means the file opens with no
  * password at all despite appearing protected.
  *
@@ -284,17 +285,31 @@ function fileKey(doc: PdfDocument, encrypt: PdfDict, password: string): Encrypti
   const candidates = [utf8(password), new Uint8Array(0)];
 
   if (r >= 5) {
-    // R5/R6: validation salt is bytes 32–40 of /U, key salt is 40–48.
-    for (const candidate of candidates) {
-      const validation = hash2B(candidate, u.subarray(32, 40), new Uint8Array(0), r);
-      if (!sameBytes(validation, u.subarray(0, 32))) continue;
-
-      const intermediate = hash2B(candidate, u.subarray(40, 48), new Uint8Array(0), r);
-      const ue = bytes(dictGet(doc, encrypt, "UE"));
+    // Algorithm 2.A. Each of /U and /O is a 32-byte hash, an 8-byte
+    // validation salt and an 8-byte key salt. The owner's hashes also take in
+    // the first 48 bytes of /U.
+    const noUser = new Uint8Array(0);
+    const u48 = u.subarray(0, 48);
+    const unwrap = (wrapped: Uint8Array, intermediate: Uint8Array): Uint8Array | null => {
+      if (wrapped.length < 32) return null;
       const d = createDecipheriv("aes-256-cbc", intermediate, new Uint8Array(16));
       d.setAutoPadding(false);
-      const key = new Uint8Array(Buffer.concat([d.update(Buffer.from(ue)), d.final()]));
-      return { key: key.subarray(0, 32), aes: true, perObjectKey: false };
+      const key = new Uint8Array(Buffer.concat([d.update(Buffer.from(wrapped.subarray(0, 32))), d.final()]));
+      return key.subarray(0, 32);
+    };
+    for (const candidate of candidates) {
+      // As the user password: the file key is wrapped in /UE.
+      if (u.length >= 48 && sameBytes(hash2B(candidate, u.subarray(32, 40), noUser, r), u.subarray(0, 32))) {
+        const key = unwrap(bytes(dictGet(doc, encrypt, "UE")), hash2B(candidate, u.subarray(40, 48), noUser, r));
+        if (key) return { key, aes: true, perObjectKey: false };
+      }
+      // As the owner password, as for the older revisions below: a bank that
+      // tells the customer the owner password. The key is wrapped in /OE.
+      if (o.length >= 48 && u.length >= 48 &&
+          sameBytes(hash2B(candidate, o.subarray(32, 40), u48, r), o.subarray(0, 32))) {
+        const key = unwrap(bytes(dictGet(doc, encrypt, "OE")), hash2B(candidate, o.subarray(40, 48), u48, r));
+        if (key) return { key, aes: true, perObjectKey: false };
+      }
     }
     throw new WrongPassword();
   }
@@ -382,9 +397,12 @@ export function decryptDocument(doc: PdfDocument, password: string): void {
   // identifier. Everything else is.
   const encryptNum = isRef(encryptRef ?? null) ? (encryptRef as { num: number }).num : -1;
 
+  // Objects are keyed by number and generation (Algorithm 1). Objects inside
+  // an object stream are never decrypted on their own, and those are only
+  // expanded after this, so every object here was read with its own "N G obj".
   for (const [num, value] of doc.objects) {
     if (num === encryptNum) continue;
-    doc.objects.set(num, decryptValue(doc, enc, value, num, 0));
+    doc.objects.set(num, decryptValue(doc, enc, value, num, doc.generations?.get(num) ?? 0));
   }
 }
 
