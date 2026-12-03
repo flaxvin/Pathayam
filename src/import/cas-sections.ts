@@ -42,8 +42,15 @@ export type CasNpsTier = "I" | "II";
 export type CasNpsClass = "E" | "C" | "G" | "A";
 
 export interface CasNpsScheme {
-  /** As printed, with its line breaks joined: the scheme's identity. */
+  /** As printed, with its line breaks joined. Not its identity: PFRDA renamed every scheme from 01-12-2026. */
   name: string;
+  /**
+   * CASJAN-2 · The scheme's ID, when the statement prints one. The CRAs give
+   * each scheme an ID of the form SM followed by six digits; whether a CAS
+   * prints it is not known (no sample is published), so it is taken only
+   * when it is there.
+   */
+  schemeId?: string | null;
   /** The pension fund manager, when printed. */
   pfm: string | null;
   schemeClass: CasNpsClass | null;
@@ -160,8 +167,19 @@ const PRAN = /\bPRAN\b\s*(?:ID|No\.?|Number)?\s*:?\s*([0-9Xx*•]{4,16})/i;
 const CRA = /NPS[-\s]*SP\s*:\s*([A-Za-z0-9]+)|\bCRA\s*:\s*([A-Za-z0-9]+)/i;
 
 /** Text that belongs to an NPS holding row, as opposed to page furniture. */
-const NPS_ROW_TEXT = /NPS\s+TRUST|PENSION\s+FUNDS?\b|MANAGEMENT\s+(?:CO(?:MPANY)?\.?\s+)?(?:PRIVATE\s+)?LIMITED|SCHEME\s+[A-Z0-9]\b|\bTIER\s*[-\s]*(?:I{1,2}|[12])\b/i;
+const NPS_ROW_TEXT = /NPS\s+TRUST|\b[A-Z][A-Za-z0-9&.'-]*\s+NPS\s+(?!TRUST\b)\S|\bSM\d{6}\b|PENSION\s+FUNDS?\b|MANAGEMENT\s+(?:CO(?:MPANY)?\.?\s+)?(?:PRIVATE\s+)?LIMITED|SCHEME\s+[A-Z0-9]\b|\bTIER\s*[-\s]*(?:I{1,2}|[12])\b/i;
 const NPS_TIER = /\bTIER\s*[-\s]*(II|I|2|1)\b/i;
+/** CASJAN-2 · A scheme ID: "SM008001". */
+const NPS_SCHEME_ID = /\b(SM\d{6})\b/;
+/**
+ * CASJAN-2 · A scheme name in PFRDA's form from 01-12-2026: the pension fund's
+ * short name, "NPS", then the scheme's own name ("ALPHA NPS Steady Growth",
+ * "ALPHA NPS Steady Growth Tier II"). Circular PFRDA/2026/47/REG-PF/10
+ * (28-08-2026), as amended by PFRDA/2026/52/REG-PF/12 (02-11-2026): "Tier II"
+ * ends a Tier II name and a Tier I name carries no tier at all; the A to E
+ * category code is no longer part of the name. Not "NPS TRUST", the old form.
+ */
+const NPS_NEW_NAME = /^(?!NPS\b)([A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})\s+NPS\s+(?!TRUST\b)\S/;
 const NPS_CLASS = /\bSCHEME\s+([ECGA])\b/i;
 
 /**
@@ -307,7 +325,11 @@ function readNps(lines: string[], start: number, out: CasNpsAccount[], notRead: 
 
     const parts = cells(line);
     const figures = parts.map((c) => readFigure(c.text)).filter((n): n is number => n !== null);
-    const words = parts.filter((c) => readFigure(c.text) === null).map((c) => c.text);
+    const allWords = parts.filter((c) => readFigure(c.text) === null).map((c) => c.text);
+    // CASJAN-2 · A scheme ID in a column of its own leads the row; it is read
+    // from the row's lines, and is neither the name nor the fund manager.
+    const idCell = /^SM\d{6}$/.test(allWords[0] ?? "");
+    const words = idCell ? allWords.slice(1) : allWords;
     const joined = words.join(" ");
 
     // Column headings, and nothing else on the line.
@@ -315,9 +337,11 @@ function readNps(lines: string[], start: number, out: CasNpsAccount[], notRead: 
       continue;
     }
 
-    const complete = row !== null && (row as RowBuffer).figures.length >= 2 && NPS_TIER.test((row as RowBuffer).name.join(" "));
+    const complete = row !== null && (row as RowBuffer).figures.length >= 2 &&
+      (NPS_TIER.test((row as RowBuffer).name.join(" ")) || NPS_NEW_NAME.test((row as RowBuffer).name.join(" ")));
     const startsRow =
       /^NPS\s*TRUST/i.test(words[0] ?? "") ||
+      idCell || ((row === null || complete) && NPS_NEW_NAME.test(words[0] ?? "")) ||
       (row === null && NPS_ROW_TEXT.test(joined) && /PENSION\s+FUND|SCHEME\s+[ECGA]\b/i.test(joined)) ||
       (complete && words.length > 0 && (NPS_CLASS.test(joined) || /PENSION\s+FUND/i.test(joined)));
 
@@ -354,7 +378,7 @@ function npsTableFollows(lines: string[], at: number): boolean {
   for (let j = at + 1; j < lines.length && j < at + 200; j++) {
     const text = lines[j]!;
     if (ISIN_ROW.test(text)) return false;
-    if (/NPS\s*TRUST|\bTIER\s*[-\s]*(?:I{1,2}|[12])\b/i.test(text)) return true;
+    if (/NPS\s*TRUST|\bTIER\s*[-\s]*(?:I{1,2}|[12])\b/i.test(text) || NPS_NEW_NAME.test(text.trim())) return true;
     if (/portfolio\s+value/i.test(text)) return false;
   }
   return false;
@@ -362,9 +386,14 @@ function npsTableFollows(lines: string[], at: number): boolean {
 
 /** A scheme from its row, or why it could not be read. */
 function buildScheme(row: RowBuffer): CasNpsScheme | string {
-  const name = row.name.join(" ").replace(/\s+/g, " ").trim();
+  const asPrinted = row.name.join(" ").replace(/\s+/g, " ").trim();
+  const schemeId = NPS_SCHEME_ID.exec(row.lines.join(" "))?.[1] ?? null;
+  // The ID, when it is a column of its own, is not part of the name.
+  const name = asPrinted.replace(NPS_SCHEME_ID, "").replace(/^[\s\-–:|]+|[\s\-–:|]+$/g, "").replace(/\s+/g, " ");
+  const newStyle = NPS_NEW_NAME.exec(name);
   const tierMatch = NPS_TIER.exec(name) ?? NPS_TIER.exec(row.lines.join(" "));
-  if (!tierMatch) return "No tier (I or II) is printed for this scheme.";
+  // A name in the new form with no tier is Tier I: the circular gives Tier I no suffix.
+  if (!tierMatch && !newStyle) return "No tier (I or II) is printed for this scheme.";
   if (row.figures.length < 2) return "The units or the NAV is missing.";
   const [units, nav, printed] = row.figures as [number, number, number | undefined];
   const computed = units * nav;
@@ -372,12 +401,13 @@ function buildScheme(row: RowBuffer): CasNpsScheme | string {
     return "Units × NAV does not come to the value printed beside them.";
   }
   if (row.figures.length > 3) return "More figures than units, NAV and value: the columns are not clear.";
-  const tier: CasNpsTier = /^(II|2)$/i.test(tierMatch[1]!) ? "II" : "I";
+  const tier: CasNpsTier = tierMatch && /^(II|2)$/i.test(tierMatch[1]!) ? "II" : "I";
   const pfmText = row.pfm.join(" ").replace(/\s+/g, " ").trim();
   const fromName = /A\/C\s+(.+?PENSION\s+FUNDS?(?:\s+MANAGEMENT)?(?:\s+(?:CO(?:MPANY)?\.?|PRIVATE))*(?:\s+(?:LIMITED|LTD\.?))?)/i.exec(name)?.[1];
   return {
     name,
-    pfm: pfmText !== "" ? pfmText : fromName?.trim() ?? null,
+    schemeId,
+    pfm: pfmText !== "" ? pfmText : fromName?.trim() ?? newStyle?.[1] ?? null,
     schemeClass: (NPS_CLASS.exec(name)?.[1]?.toUpperCase() ?? null) as CasNpsClass | null,
     tier,
     units: Math.round(units * 10_000),

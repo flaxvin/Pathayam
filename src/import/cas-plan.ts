@@ -40,6 +40,7 @@ import { createAssetAccount, recordValuation, latestValuation } from "../domain/
 import { getDepositTerms } from "../domain/deposits.ts";
 import {
   npsAccountsByPran, getNpsAccount, looksLikeNps, setNpsAccount, hasNpsSnapshot, recordNpsSnapshot,
+  latestNpsSnapshot, continueSchemes,
   type NpsSector,
 } from "../domain/nps.ts";
 import { bankForInstitution } from "./pdf-statements.ts";
@@ -207,6 +208,8 @@ export interface PlannedNps {
   /** The statement's own total minus the schemes', when they differ by more than a rupee. */
   disagreement: Paise | null;
   note: string | null;
+  /** CASJAN-2 · Per scheme, the name it had on the last statement recorded here, when PFRDA's renaming changed it. */
+  renamedFrom?: (string | null)[];
 }
 
 /**
@@ -435,9 +438,14 @@ function planNps(db: DB, account: CasNpsAccount, periodEnd: IsoDate | null, scop
       note: "This statement's NPS holding is already recorded.",
     };
   }
+  const previous = latestNpsSnapshot(db, target.id, asOn)?.schemes ?? [];
+  const renamedFrom = continueSchemes(
+    previous, account.schemes.map((s) => ({ tier: s.tier, scheme: s.name, pfm: s.pfm, schemeId: s.schemeId ?? null })),
+  ).map((c) => c.renamedFrom);
   return {
     ...base, status: "update", accountId: target.id, accountName: accountLabel(target), candidates, sector,
     note: mine ? null : `Your "${accountLabel(target)}" will be linked to this PRAN and valued from it.`,
+    ...(renamedFrom.some((r) => r !== null) ? { renamedFrom } : {}),
   };
 }
 
@@ -808,9 +816,14 @@ function applySections(
       ...(planned.account.cra ? { cra: planned.account.cra } : {}),
       sector: choices.npsSector?.[index] ?? planned.sector,
     });
-    recordNpsSnapshot(db, actor, accountId, planned.asOn, planned.account.schemes.map((s) => ({
+    // CASJAN-2 · Each scheme keeps the key of the one it continues, under a new name or not.
+    const keys = continueSchemes(
+      latestNpsSnapshot(db, accountId, planned.asOn)?.schemes ?? [],
+      planned.account.schemes.map((s) => ({ tier: s.tier, scheme: s.name, pfm: s.pfm, schemeId: s.schemeId ?? null })),
+    );
+    recordNpsSnapshot(db, actor, accountId, planned.asOn, planned.account.schemes.map((s, i) => ({
       tier: s.tier, scheme: s.name, pfm: s.pfm, schemeClass: s.schemeClass,
-      units: s.units, nav: s.nav, value: s.value,
+      units: s.units, nav: s.nav, value: s.value, schemeKey: keys[i]!.key,
     })));
     result.npsAccounts = (result.npsAccounts ?? 0) + 1;
     result.npsSchemes = (result.npsSchemes ?? 0) + planned.account.schemes.length;

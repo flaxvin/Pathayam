@@ -12,6 +12,7 @@ import { freshHousehold, RAVI, PRIYA } from "../engine/identity.test-data.ts";
 import { createAssetAccount, latestValuation } from "../domain/assets.ts";
 import { createAccount, getAccount } from "../domain/accounts.ts";
 import { setDepositTerms } from "../domain/deposits.ts";
+import { continueSchemes } from "../domain/nps.ts";
 import { netWorthStatement } from "../domain/networth.ts";
 import { rupees } from "../core/money.ts";
 import { queryAll } from "../db/db.ts";
@@ -222,5 +223,107 @@ describe("CASJAN-1 · a deposit already here without its number is linked, not a
     assert.notEqual(d!.action, "link");
     assert.equal(d!.accountId, null);
     assert.ok(!d!.note.includes("Priya"));
+  });
+});
+
+describe("CASJAN-2 · NPS schemes under PFRDA's names from 01-12-2026", () => {
+  const OLD = [
+    "NPS-SP : KFIN                PRAN ID : 110099887766",
+    "HOLDING STATEMENT AS ON 30-11-2026",
+    "ALPHA PENSION FUND SCHEME E - TIER I      10,000.0000     50.0000",
+    "ALPHA PENSION FUND SCHEME G - TIER I       5,000.0000     30.0000",
+    "BETA PENSION FUND SCHEME E - TIER II       1,000.0000     40.0000",
+  ].join("\n");
+  const RENAMED = [
+    "NPS-SP : KFIN                PRAN ID : 110099887766",
+    "HOLDING STATEMENT AS ON 31-12-2026",
+    "ALPHA NPS Bold Equity                     10,100.0000     51.0000",
+    "ALPHA PENSION FUND SCHEME G - TIER I       5,000.0000     30.1000",
+    "BETA NPS Steady Equity Tier II             1,000.0000     41.0000",
+  ].join("\n");
+
+  test("a name in the new form is read; with no tier printed it is Tier I, as the circular says", () => {
+    const s = parseCasText(RENAMED);
+    assert.deepEqual(s.nps![0]!.schemes.map((x) => [x.name, x.tier, x.pfm, x.schemeClass]), [
+      ["ALPHA NPS Bold Equity", "I", "ALPHA", null],
+      ["ALPHA PENSION FUND SCHEME G - TIER I", "I", null, "G"],
+      ["BETA NPS Steady Equity Tier II", "II", "BETA", null],
+    ]);
+    assert.deepEqual(s.notRead, []);
+  });
+
+  test("an old-form name with no tier is still not guessed", () => {
+    const s = parseCasText([
+      "PRAN : 110011112222",
+      "HOLDING STATEMENT AS ON 31-12-2026",
+      "NPS TRUST- A/C GAMMA PENSION FUND SCHEME C        100.0000     20.0000",
+    ].join("\n"));
+    assert.ok(s.notRead!.some((n) => /No tier/.test(n.reason)));
+  });
+
+  test("a printed scheme ID is taken, and kept out of the name", () => {
+    const s = parseCasText([
+      "PRAN : 110011112222",
+      "HOLDING STATEMENT AS ON 31-12-2026",
+      "SM001003   ALPHA NPS Bold Equity       100.0000     20.0000",
+    ].join("\n"));
+    const [x] = s.nps![0]!.schemes;
+    assert.equal(x!.schemeId, "SM001003");
+    assert.equal(x!.name, "ALPHA NPS Bold Equity");
+  });
+
+  test("the renamed statement lands in the same account, says which scheme each was, and keeps their keys", () => {
+    const { db } = household();
+    const first = planCasImport(db, parseCasText(OLD), null, RAVI);
+    applyCasPlan(db, ravi, first, [], { nps: [0] });
+    const accountsBefore = queryAll(db, `SELECT id FROM accounts`).length;
+    const keysBefore = queryAll<{ scheme: string; scheme_key: string }>(
+      db, `SELECT scheme, scheme_key FROM nps_scheme_balances ORDER BY scheme`,
+    );
+
+    const plan = planCasImport(db, parseCasText(RENAMED), null, RAVI);
+    const [p] = plan.nps!;
+    assert.equal(p!.status, "update");
+    assert.deepEqual(p!.renamedFrom, ["ALPHA PENSION FUND SCHEME E - TIER I", null, "BETA PENSION FUND SCHEME E - TIER II"]);
+    applyCasPlan(db, ravi, plan, [], { nps: [0] });
+
+    assert.equal(queryAll(db, `SELECT id FROM accounts`).length, accountsBefore, "no new account");
+    const after = queryAll<{ scheme: string; scheme_key: string }>(
+      db, `SELECT scheme, scheme_key FROM nps_scheme_balances WHERE as_of = '2026-12-31'`,
+    );
+    const keyOf = (name: string) => keysBefore.find((k) => k.scheme === name)!.scheme_key;
+    assert.equal(after.find((r) => r.scheme === "ALPHA NPS Bold Equity")!.scheme_key, keyOf("ALPHA PENSION FUND SCHEME E - TIER I"));
+    assert.equal(after.find((r) => r.scheme === "BETA NPS Steady Equity Tier II")!.scheme_key, keyOf("BETA PENSION FUND SCHEME E - TIER II"));
+    assert.equal(new Set(after.map((r) => r.scheme_key)).size, 3);
+  });
+});
+
+describe("CASJAN-2 · continueSchemes", () => {
+  const prev = (scheme: string, tier: "I" | "II", pfm: string | null, schemeKey: string | null = null) =>
+    ({ scheme, tier, pfm, schemeKey, schemeClass: null, units: 1, nav: 1, value: 1 }) as const;
+
+  test("an ID matches across any rename, and replaces a name-made key once printed", () => {
+    const c = continueSchemes(
+      [prev("OLD NAME", "I", "ALPHA", "SM001001"), prev("KEEP", "I", "BETA")],
+      [{ tier: "I", scheme: "ALPHA NPS New", pfm: "ALPHA", schemeId: "SM001001" }, { tier: "I", scheme: "KEEP", pfm: "BETA", schemeId: "SM002001" }],
+    );
+    assert.deepEqual(c, [{ key: "SM001001", renamedFrom: "OLD NAME" }, { key: "SM002001", renamedFrom: null }]);
+  });
+
+  test("two unmatched schemes of the same fund manager in a tier are not paired by guess", () => {
+    const c = continueSchemes(
+      [prev("ALPHA PENSION FUND SCHEME E - TIER I", "I", "ALPHA PENSION FUND"), prev("ALPHA PENSION FUND SCHEME C - TIER I", "I", "ALPHA PENSION FUND")],
+      [{ tier: "I", scheme: "ALPHA NPS One", pfm: "ALPHA" }, { tier: "I", scheme: "ALPHA NPS Two", pfm: "ALPHA" }],
+    );
+    assert.deepEqual(c.map((x) => x.renamedFrom), [null, null]);
+    assert.deepEqual(c.map((x) => x.key), ["name:I:ALPHA NPS ONE", "name:I:ALPHA NPS TWO"]);
+  });
+
+  test("a new scheme beside an unchanged one is new, not a rename", () => {
+    const c = continueSchemes(
+      [prev("ALPHA PENSION FUND SCHEME E - TIER I", "I", "ALPHA PENSION FUND")],
+      [{ tier: "I", scheme: "ALPHA PENSION FUND SCHEME E - TIER I", pfm: "ALPHA PENSION FUND" }, { tier: "I", scheme: "BETA NPS Fresh", pfm: "BETA" }],
+    );
+    assert.deepEqual(c.map((x) => x.renamedFrom), [null, null]);
   });
 });
