@@ -136,7 +136,7 @@ import { convertToEmi, convertedFrom, GST_PCT } from "./domain/card-emi.ts";
 import { renderDeparture } from "./web/pages/departure.ts";
 import { renderHousehold } from "./web/pages/household.ts";
 import {
-  createAccount, updateAccount, closeAccount, reopenAccount, listAccounts, getAccount, listCards, createCard, closeCard, recordCardStatement, lastCardStatement, nextDueByDay, paymentCategoryFor, MANAGED_SUBTYPES, SUBTYPE_LABELS, type AccountKind, hiddenAccountIds, type HolderScope,
+  createAccount, updateAccount, setAccountCurrency, accountCurrencyLock, closeAccount, reopenAccount, listAccounts, getAccount, listCards, createCard, closeCard, recordCardStatement, lastCardStatement, nextDueByDay, paymentCategoryFor, MANAGED_SUBTYPES, SUBTYPE_LABELS, type AccountKind, hiddenAccountIds, type HolderScope,
  creditedSinceStatement, type Account,  DERIVED_VALUE_SUBTYPES,
   REVALUABLE_SUBTYPES,
 } from "./domain/accounts.ts";
@@ -3692,6 +3692,23 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /*
+   * FX2 · An empty account's currency, changed as a budget's is. With the
+   * module off this route is not there (features.ts), so a hand-made POST
+   * is a 404 rather than a change.
+   */
+  router.post("/accounts/:id/currency", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      const currency = requiredField(ctx.body, "currency").trim().toUpperCase();
+      const after = setAccountCurrency(db, actorFor(a), account.id, currency);
+      return {
+        redirect: `/accounts/${account.id}#edit`,
+        message: `${after.nickname || after.name} is kept in ${after.currency}.`,
+      };
+    }),
+  );
+
   router.get("/accounts/:id", (ctx) => {
     auth(ctx);
     const account = requireVisibleAccount(ctx, ctx.params.id!);
@@ -3812,6 +3829,10 @@ export function buildApp(deps: AppDeps): {
         budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
         balances,
         fx,
+        // FX2 · Whether its currency can still change, with the module on.
+        currencyLock: config.features.multiCurrency
+          ? { currency: account.currency, lock: accountCurrencyLock(db, account) }
+          : null,
         rows,
         cards: listCards(db, account.id),
         funding:
