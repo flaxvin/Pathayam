@@ -327,3 +327,97 @@ describe("CASJAN-2 · continueSchemes", () => {
     assert.deepEqual(c.map((x) => x.renamedFrom), [null, null]);
   });
 });
+
+describe("CASJAN-6 · a solution-oriented scheme merged into another", () => {
+  const BOUGHT = `
+Alpha Mutual Fund
+Folio No: 7777
+Alpha Retirement Fund - Direct Plan - Growth
+ISIN: INF000A01RR1
+05/04/2025  Purchase  10,000.00  1,000.000  10.0000  1,000.000
+05/05/2025  Purchase  12,000.00  1,000.000  12.0000  2,000.000
+Closing Unit Balance: 2,000.000
+`;
+  const MERGED = `
+Alpha Mutual Fund
+Folio No: 7777
+Alpha Retirement Fund - Direct Plan - Growth
+ISIN: INF000A01RR1
+05/04/2025  Purchase  10,000.00  1,000.000  10.0000  1,000.000
+05/05/2025  Purchase  12,000.00  1,000.000  12.0000  2,000.000
+14/11/2026  Switch Out - Merger  40,000.00  2,000.000  20.0000  0.000
+Closing Unit Balance: 0.000
+Folio No: 7777
+Alpha Balanced Advantage Fund - Direct Plan - Growth
+ISIN: INF000A01BB2
+14/11/2026  Switch In - Merger  40,000.00  800.000  50.0000  800.000
+05/12/2026  Purchase  5,000.00  100.000  50.0000  900.000
+Closing Unit Balance: 900.000
+`;
+
+  test("merger rows are neither a sale nor a purchase", () => {
+    const s = parseCasText(MERGED);
+    const out = s.schemes[0]!.rows[2]!;
+    const into = s.schemes[1]!.rows[0]!;
+    assert.deepEqual([out.kind, out.merger, out.units], ["other", "out", -2_000_000]);
+    assert.deepEqual([into.kind, into.merger, into.units], ["other", "in", 800_000]);
+  });
+
+  test("the lots move across with their cost and dates; nothing is sold and no gain appears", () => {
+    const { db, funds } = household();
+    applyCasPlan(db, ravi, planCasImport(db, parseCasText(BOUGHT), funds, RAVI), [0]);
+
+    const plan = planCasImport(db, parseCasText(MERGED), funds, RAVI);
+    const [retirement, balanced] = plan.schemes;
+    assert.equal(retirement!.rows[2]!.status, "merge");
+    assert.match(retirement!.rows[2]!.note!, /Merged into Alpha Balanced Advantage Fund .*2,?000\.000 units become 800\.000.*Not a sale, so no gain/);
+    assert.equal(balanced!.rows[0]!.status, "merge");
+    assert.equal(balanced!.rows[1]!.status, "new");
+
+    const result = applyCasPlan(db, ravi, plan, [0, 1]);
+    assert.equal(result.mergers, 1);
+    assert.equal(result.sales, 0);
+    assert.equal(result.lots, 1, "only the December purchase");
+    assert.equal(queryAll(db, `SELECT 1 FROM holding_events WHERE kind = 'sale'`).length, 0);
+
+    const lots = queryAll<{ trade_date: string; units: number; cost: number; name: string }>(db,
+      `SELECT l.trade_date, l.units, l.cost, i.name FROM lots l JOIN holdings h ON h.id = l.holding_id
+         JOIN instruments i ON i.id = h.instrument_id ORDER BY l.trade_date`);
+    assert.deepEqual(lots.map((l) => [l.trade_date, l.units, l.cost]), [
+      ["2025-04-05", 400_000, 10_000_00],
+      ["2025-05-05", 400_000, 12_000_00],
+      ["2026-12-05", 100_000, 5_000_00],
+    ]);
+    assert.ok(lots.every((l) => l.name.startsWith("Alpha Balanced Advantage Fund")), "all in the new scheme, one holding");
+    assert.equal(queryAll(db, `SELECT 1 FROM holdings`).length, 1);
+
+    // The next statement restates it all, and nothing is offered again.
+    const again = planCasImport(db, parseCasText(MERGED), funds, RAVI);
+    assert.deepEqual(again.schemes.flatMap((s) => s.rows.map((r) => r.status)),
+      ["already-held", "already-held", "already-held", "already-held", "already-held"]);
+    assert.equal(again.totals.newLots, 0);
+  });
+
+  test("a merged scheme not recorded here is not invented; a units mismatch is shown to check", () => {
+    const { db, funds } = household();
+    const plan = planCasImport(db, parseCasText(MERGED.replace(/05\/04\/2025.*\n05\/05\/2025.*\n/, "")), funds, RAVI);
+    assert.equal(plan.schemes[0]!.rows[0]!.status, "skipped");
+    assert.match(plan.schemes[0]!.rows[0]!.note!, /not recorded here/);
+
+    const { db: db2, funds: funds2 } = household();
+    applyCasPlan(db2, ravi, planCasImport(db2, parseCasText(BOUGHT), funds2, RAVI), [0]);
+    const mismatch = planCasImport(db2, parseCasText(
+      MERGED.replace("40,000.00  2,000.000  20.0000", "50,000.00  2,500.000  20.0000")), funds2, RAVI);
+    const out = mismatch.schemes[0]!.rows.find((r) => r.row.merger === "out")!;
+    assert.equal(out.status, "check");
+  });
+
+  test("a merger row with no other side is skipped, said plainly", () => {
+    const { db, funds } = household();
+    const lone = MERGED.split("Folio No: 7777\nAlpha Balanced")[0]!;
+    const plan = planCasImport(db, parseCasText(lone), funds, RAVI);
+    const out = plan.schemes[0]!.rows.find((r) => r.row.merger)!;
+    assert.equal(out.status, "skipped");
+    assert.match(out.note!, /no row for the other scheme/);
+  });
+});

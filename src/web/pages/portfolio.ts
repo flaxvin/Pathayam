@@ -1738,7 +1738,7 @@ export interface CasReviewRow {
   amount: Paise;
   units: number;
   nav: number;
-  status: "new" | "already-held" | "skipped" | "check";
+  status: "new" | "already-held" | "skipped" | "check" | "merge";
   note: string | null;
 }
 
@@ -1786,6 +1786,9 @@ export function renderCasReview(opts: {
         // IMP-13 · recorded by an import before CAS-1 / CAS-2, with other figures.
         : status === "check"
           ? html`<span class="chip chip-warning">Check</span>`
+          // CASJAN-6 · A scheme merger: carried across, not bought or sold.
+          : status === "merge"
+            ? html`<span class="chip chip-positive">Merger</span>`
           : html`<span class="chip chip-warning">Skipped</span>`;
 
   const renderScheme = (scheme: CasReviewScheme): SafeHtml => html`
@@ -1801,7 +1804,7 @@ export function renderCasReview(opts: {
               </div>
               <label class="row">
                 <input type="checkbox" name="scheme" value="${scheme.index}"
-                       ${raw(scheme.newLots > 0 && scheme.unitsDisagreement === null ? "checked" : "")}>
+                       ${raw((scheme.newLots > 0 || scheme.rows.some((r) => r.status === "merge")) && scheme.unitsDisagreement === null ? "checked" : "")}>
                 Import this one
               </label>
             </div>

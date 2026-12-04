@@ -27,7 +27,7 @@ import { appendEvent, type Actor } from "../core/events.ts";
 import { formatDate, type IsoDate } from "../core/dates.ts";
 import { formatPaise, type Paise } from "../core/money.ts";
 import {
-  findOrCreateInstrument, recordPurchase, recordSale, recordDividend,
+  findOrCreateInstrument, recordPurchase, recordSale, recordDividend, recordMerger,
   listAssetAccounts, listHoldings, getInstrument, listInstruments, holdingOf,
 } from "../domain/assets.ts";
 import { totalUnits, formatUnits } from "../portfolio/holdings.ts";
@@ -140,7 +140,14 @@ export type RowStatus =
    * reads, with figures that differ from today's reading. Not written again —
    * that would be a second entry — but shown for a person to correct.
    */
-  | "check";
+  | "check"
+  /**
+   * CASJAN-6 · One side of a scheme merger, paired with the other side in this
+   * statement. On the merged scheme's row it carries `merge`, and confirming
+   * that scheme moves its lots, with their cost and dates, into the scheme it
+   * merged into. Never a sale, never a gain.
+   */
+  | "merge";
 
 export interface PlannedRow {
   row: CasRow;
@@ -148,6 +155,8 @@ export interface PlannedRow {
   note: string | null;
   /** Written alongside the lot or event, so the next statement recognises it. */
   ref: string;
+  /** CASJAN-6 · On the merged scheme's side: where its units go, and at what ratio. */
+  merge?: { intoScheme: number; ratio: number; pairRef: string };
 }
 
 export interface PlannedScheme {
@@ -265,7 +274,9 @@ export function planCasImport(
   let totalCheck = 0;
   let invested = 0;
 
-  for (const scheme of statement.schemes) {
+  const mergers = pairMergers(statement.schemes);
+
+  for (const [schemeIndex, scheme] of statement.schemes.entries()) {
     // R24.6: ISIN first. It is the one identifier that survives a change of
     // price provider, a renamed plan, or a merged scheme.
     const instrument =
@@ -279,7 +290,19 @@ export function planCasImport(
       : [];
     const holding = held.find((h) => h.account_id === accountId) ?? held[0];
 
-    const known = holding ? recordedRefs(db, holding.id) : new Map<string, Recorded>();
+    /*
+     * CASJAN-6 · A scheme already merged here has no holding of its own: its
+     * lots moved, with their references, into the scheme it merged into. The
+     * statement still prints its old purchases, and they are found there.
+     */
+    const mergedInto = holding ? undefined : scheme.rows.flatMap((r, j) => {
+      const pair = r.merger === "out" ? mergers.get(`${schemeIndex}:${j}`) : undefined;
+      return pair
+        ? queryAll<{ holding_id: string }>(db, `SELECT holding_id FROM holding_events WHERE source_ref = ? AND kind = 'merger'`, pair.pairRef)
+        : [];
+    })[0]?.holding_id;
+    const known = holding ? recordedRefs(db, holding.id)
+      : mergedInto ? recordedRefs(db, mergedInto) : new Map<string, Recorded>();
     const seen = new Map<string, number>();
     // IMP-13 · Occurrences counted per earlier reading, as that reading counted them.
     const seenBefore = Array.from({ length: CAS_READING }, () => new Map<string, number>());
@@ -310,6 +333,12 @@ export function planCasImport(
         seenBefore[reading]!.set(oldBase, oldOccurrence + 1);
         const oldRef = rowRef(scheme, old, oldOccurrence);
         if (oldRef !== ref && !earlier) earlier = known.get(oldRef);
+      }
+
+      if (row.merger) {
+        rows.push(planMergerRow(db, statement.schemes, mergers.get(`${schemeIndex}:${scheme.rows.indexOf(row)}`), row, ref));
+        if (rows.at(-1)!.status === "already-held") totalHeld++;
+        continue;
       }
 
       if (!known.has(ref) && earlier) {
@@ -352,6 +381,41 @@ export function planCasImport(
       if (row.kind === "purchase") schemeInvested += Math.abs(row.amount);
     }
 
+    // CASJAN-6 · The merged scheme's side can only carry across what is held here.
+    for (const planned of rows) {
+      if (planned.status !== "merge" || !planned.merge) continue;
+      const into = statement.schemes[planned.merge.intoScheme]!;
+      const lots = holding ? totalUnits(holdingOf(db, holding.id)) : 0;
+      // What this statement's own new rows add before the merger, as they will be recorded first.
+      const before = rows.filter((r) => r.status === "new" && r.row.date <= planned.row.date && r.row.kind !== "dividend")
+        .reduce((t, r) => t + r.row.units, 0);
+      const moving = Math.abs(planned.row.units);
+      const intoInstrument = into.isin ? instruments.find((i) => i.isin === into.isin) : undefined;
+      const clash = holding && intoInstrument &&
+        listHoldings(db, holding.account_id).some((h) => h.instrument_id === intoInstrument.id);
+      if (!holding && before === 0) {
+        Object.assign(planned, {
+          status: "skipped", merge: undefined,
+          note: `Merged into ${into.name}, but this scheme is not recorded here, so there is nothing to carry ` +
+            "across. Add the units in the new scheme by hand, with what they first cost.",
+        });
+      } else if (lots + before !== moving) {
+        Object.assign(planned, {
+          status: "check", merge: undefined,
+          note: `The statement merges ${formatUnits(moving)} units into ${into.name}, but ` +
+            `${formatUnits(lots + before)} are recorded here. Correct the holding first, then read the statement again.`,
+        });
+        totalCheck++;
+      } else if (clash) {
+        Object.assign(planned, {
+          status: "check", merge: undefined,
+          note: `You already hold ${into.name} in the same account, so the two cannot be joined from here. ` +
+            "Record the merger on the holding by hand.",
+        });
+        totalCheck++;
+      }
+    }
+
     schemes.push({
       scheme,
       accountId: holding?.account_id ?? accountId,
@@ -377,6 +441,71 @@ export function planCasImport(
     nps: (statement.nps ?? []).map((account) => planNps(db, account, statement.period?.to ?? null, scope)),
     deposits: planDeposits(db, statement.deposits ?? [], statement.period?.to ?? null, scope),
     notRead: statement.notRead ?? [],
+  };
+}
+
+interface MergerPair { side: "out" | "in"; other: { scheme: number; row: number }; pairRef: string; ratio: number }
+
+/**
+ * CASJAN-6 · Each merger row matched with the other side: units leaving one
+ * scheme and arriving in another, within a week of each other, at the same
+ * fund house. When more than one could be the other side, the same amount
+ * decides; when that still leaves more than one, nothing is paired.
+ */
+function pairMergers(schemes: CasScheme[]): Map<string, MergerPair> {
+  const sides = { out: [] as { scheme: number; row: number }[], in: [] as { scheme: number; row: number }[] };
+  schemes.forEach((s, i) => s.rows.forEach((r, j) => { if (r.merger) sides[r.merger].push({ scheme: i, row: j }); }));
+  const rowOf = (x: { scheme: number; row: number }) => schemes[x.scheme]!.rows[x.row]!;
+  const days = (a: IsoDate, b: IsoDate) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
+  const pairs = new Map<string, MergerPair>();
+  const used = new Set<string>();
+  for (const out of sides.out) {
+    const o = rowOf(out);
+    let fits = sides.in.filter((i) =>
+      !used.has(`${i.scheme}:${i.row}`) && i.scheme !== out.scheme && days(rowOf(i).date, o.date) <= 7 &&
+      (schemes[i.scheme]!.amc === "" || schemes[out.scheme]!.amc === "" || schemes[i.scheme]!.amc === schemes[out.scheme]!.amc));
+    if (fits.length > 1) fits = fits.filter((i) => Math.abs(rowOf(i).amount) === Math.abs(o.amount));
+    if (fits.length !== 1) continue;
+    const into = fits[0]!;
+    const n = rowOf(into);
+    if (o.units === 0 || n.units === 0) continue;
+    used.add(`${into.scheme}:${into.row}`);
+    const pairRef = `cas-merge:${createHash("sha256").update(
+      `${schemes[out.scheme]!.isin ?? schemes[out.scheme]!.name}|${o.date}|${o.units}|` +
+      `${schemes[into.scheme]!.isin ?? schemes[into.scheme]!.name}|${n.date}|${n.units}`,
+    ).digest("hex").slice(0, 16)}`;
+    const ratio = Math.abs(n.units) / Math.abs(o.units);
+    pairs.set(`${out.scheme}:${out.row}`, { side: "out", other: into, pairRef, ratio });
+    pairs.set(`${into.scheme}:${into.row}`, { side: "in", other: out, pairRef, ratio });
+  }
+  return pairs;
+}
+
+/** CASJAN-6 · One merger row, planned. The merged side is checked against the holding afterwards. */
+function planMergerRow(db: DB, schemes: CasScheme[], pair: MergerPair | undefined, row: CasRow, ref: string): PlannedRow {
+  if (!pair) {
+    return {
+      row, ref, status: "skipped",
+      note: "One side of a scheme merger, with no row for the other scheme in this statement. Nothing is recorded; check it by hand.",
+    };
+  }
+  const recorded = queryAll<{ n: number }>(
+    db, `SELECT COUNT(*) AS n FROM holding_events WHERE source_ref = ?`, pair.pairRef,
+  )[0]!.n > 0;
+  if (recorded) return { row, ref, status: "already-held", note: "This merger is already recorded." };
+  const other = schemes[pair.other.scheme]!;
+  if (pair.side === "in") {
+    return {
+      row, ref, status: "merge",
+      note: `Arrives from ${other.name}: carried across with the merger on that scheme, not bought.`,
+    };
+  }
+  return {
+    row, ref, status: "merge",
+    merge: { intoScheme: pair.other.scheme, ratio: pair.ratio, pairRef: pair.pairRef },
+    note: `Merged into ${other.name}: ${formatUnits(Math.abs(row.units))} units become ` +
+      `${formatUnits(Math.abs(other.rows[pair.other.row]!.units))}, keeping what they cost and when they were bought. ` +
+      "Not a sale, so no gain. A merger cannot be undone once recorded.",
   };
 }
 
@@ -602,6 +731,8 @@ export interface CasApplyResult {
   depositsRevalued?: number;
   /** CASJAN-1 · Deposits already here, given their last four digits. */
   depositsLinked?: number;
+  /** CASJAN-6 · Scheme mergers carried across. */
+  mergers?: number;
 }
 
 /** CAS-NPS / CAS-DEP · Which of a plan's NPS and deposit lines the person ticked, and their choices. */
@@ -664,11 +795,18 @@ export function applyCasPlan(
       recordedBefore.set(index, tally);
     }
 
-    for (const index of new Set(schemeIndexes)) {
+    // CASJAN-6 · A merged scheme before the one it merged into, so the lots
+    // are carried across before anything new lands in the new scheme.
+    const merging = (i: number) => plan.schemes[i]?.rows.some((r) => r.status === "merge" && r.merge) ? 0 : 1;
+    const order = [...new Set(schemeIndexes)].sort((a, b) => merging(a) - merging(b));
+
+    for (const index of order) {
       const planned = plan.schemes[index];
       if (!planned || !planned.accountId) continue;
 
-      let instrumentId = planned.instrumentId;
+      let instrumentId = planned.instrumentId
+        // A merger earlier in this confirmation may have made it.
+        ?? (planned.scheme.isin ? listInstruments(db).find((i) => i.isin === planned.scheme.isin)?.id ?? null : null);
       if (!instrumentId) {
         const created = findOrCreateInstrument(db, actor, {
           name: planned.scheme.name,
@@ -764,6 +902,23 @@ export function applyCasPlan(
           result.dividends++;
         }
       }
+
+      // CASJAN-6 · The lots move into the scheme it merged into, cost and dates kept.
+      for (const { row, merge } of planned.rows) {
+        if (!merge) continue;
+        if (queryAll(db, `SELECT 1 FROM holding_events WHERE source_ref = ?`, merge.pairRef).length > 0) continue;
+        const holding = listHoldings(db, planned.accountId).find((h) => h.instrument_id === instrumentId);
+        if (!holding) continue;
+        const into = plan.schemes[merge.intoScheme]!.scheme;
+        const intoId = (into.isin ? listInstruments(db).find((i) => i.isin === into.isin)?.id : undefined) ?? (() => {
+          result.instruments++;
+          return findOrCreateInstrument(db, actor, { name: into.name, kind: "mutual-fund", isin: into.isin, provider: "manual" }).id;
+        })();
+        recordMerger(db, actor, {
+          holdingId: holding.id, date: row.date, ratio: merge.ratio, intoInstrumentId: intoId, sourceRef: merge.pairRef,
+        });
+        result.mergers = (result.mergers ?? 0) + 1;
+      }
     }
 
     appendEvent(db, actor, {
@@ -782,7 +937,8 @@ export function applyCasPlan(
         (result.npsSchemes ? `, ${result.npsSchemes} NPS ${result.npsSchemes === 1 ? "scheme" : "schemes"}` : "") +
         (result.depositsAdded ? `, ${result.depositsAdded} ${result.depositsAdded === 1 ? "deposit" : "deposits"} added` : "") +
         (result.depositsRevalued ? `, ${result.depositsRevalued} revalued` : "") +
-        (result.depositsLinked ? `, ${result.depositsLinked} linked` : ""),
+        (result.depositsLinked ? `, ${result.depositsLinked} linked` : "") +
+        (result.mergers ? `, ${result.mergers} ${result.mergers === 1 ? "scheme merger" : "scheme mergers"}` : ""),
     });
 
     return result;

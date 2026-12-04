@@ -1739,7 +1739,11 @@ export function recordSplit(
  */
 export function recordMerger(
   db: DB, actor: Actor,
-  input: { holdingId: string; date: IsoDate; ratio: number; intoInstrumentId?: string | null },
+  input: {
+    holdingId: string; date: IsoDate; ratio: number; intoInstrumentId?: string | null;
+    /** CASJAN-6 · The CAS rows it came from, so the next statement recognises it. */
+    sourceRef?: string | null;
+  },
 ): void {
   if (!(input.ratio > 0)) throw new Refusal("A merger ratio has to be a number above zero.");
   assertCorporateRatio(input.ratio, "merger");
@@ -1782,9 +1786,9 @@ export function recordMerger(
 
     execute(
       db,
-      `INSERT INTO holding_events (id,holding_id,date,kind,ratio,created_at,created_by)
-       VALUES (?,?,?,?,?,?,?)`,
-      newId(), input.holdingId, input.date, "merger", input.ratio, nowIST(), actor.memberId,
+      `INSERT INTO holding_events (id,holding_id,date,kind,ratio,created_at,created_by,source_ref)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      newId(), input.holdingId, input.date, "merger", input.ratio, nowIST(), actor.memberId, input.sourceRef ?? null,
     );
 
     const name = queryOne<{ name: string }>(
