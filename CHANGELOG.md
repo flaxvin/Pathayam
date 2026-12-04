@@ -7,6 +7,21 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **A family handbook.** If the person who keeps the money could not be there
+  tomorrow, their family would need to know what is held, who is nominated and
+  where the papers are. Every account, deposit, investment and insurance policy
+  can now record its nominee, where its papers are kept (a locker, a folder)
+  and whom to call. The new *Family handbook* screen lists everything with its
+  holder and value, flags whatever has no nominee, carries each member's note
+  to the family, and prints as an "If I'm not around" document. It lists only
+  what its reader can see, so a private account stays in its holder's copy.
+  The member export includes it, and the AI sees nominees only as initials.
+- **View-only family members.** A parent or a grown child can now be added
+  view only. They see the household's net worth, investments and the family
+  handbook, and nothing of its budgets, envelopes or transactions, and nothing
+  can be changed from their sign-in. They sign in the same ways anyone does. A
+  viewer counts towards a plan's member limit.
+
 - **Guides and the website cover the new features.** A new part of the
   guides, *Money in other currencies*, walks through switching the module on,
   an account in another currency day to day, and transfers, revaluing and
