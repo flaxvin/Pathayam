@@ -447,7 +447,7 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
   const gold = did("createAssetAccount", () =>
     createAssetAccount(db, actor, { name: "Gold (SafeGold)", subtype: "commodity" }));
   const nps = did("createAssetAccount", () =>
-    createAssetAccount(db, actor, { name: "NPS Tier I", subtype: "retirement" }));
+    createAssetAccount(db, actor, { name: "NPS", subtype: "retirement", holderMemberId: ravi.id }));
   /*
    * N7 · An account held in another currency, which the feature flag allowed and
    * no scenario ever created. Priya worked in Singapore for two years before the
@@ -787,7 +787,7 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
     if (acc.usd && ix >= 12) {
       if (live(15)) {
         did("createTransaction", () => createTransaction(db, actor, {
-          accountId: acc.usd, amount: rupees(1_500 + (ix % 4) * 250) as Paise, date: day(month, 15),
+          accountId: acc.usd, amount: rupees(600 + (ix % 4) * 100) as Paise, date: day(month, 15),
           payeeName: "Lumen Analytics Inc", memo: "Invoice, in dollars", cleared: true, ownerMemberId: ravi.id,
         }));
       }
@@ -1877,7 +1877,29 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
     }
 
     /*
+     * The cards again, now the month's spending on them is written: the pass
+     * above runs before it, so it only ever saw last month's, and the demo
+     * opened with every card "Not funded" the day before its bill was due.
+     */
+    for (const c of [cardCat, axisCat, priyaCardCat]) {
+      if (!c) continue;
+      const state = computeBudget(loadEngineInput(db, { through: month, budgetId: household })).get(month);
+      const short = -(state?.categories.get(c.id)?.balance ?? 0);
+      const owing = -(queryOne<{ total: number }>(
+        db,
+        `SELECT COALESCE(SUM(amount),0) AS total FROM transactions
+          WHERE account_id = (SELECT payment_account_id FROM categories WHERE id = ?)
+            AND deleted_at IS NULL AND date <= ?`,
+        c.id, day(month, 28),
+      )?.total ?? 0);
+      const held = state?.categories.get(c.id)?.balance ?? 0;
+      const want = Math.max(short, owing - held);
+      if (want > 0) fund(c.id, want / 100);
+    }
+
+    /*
      * The goals get what is left, which is the honest order: a savings goal is
+
      * funded out of what the month did not need, not ahead of the rent.
      */
     for (const goal of [tripGoal, emergencyGoal]) {
