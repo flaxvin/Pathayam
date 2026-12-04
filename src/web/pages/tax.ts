@@ -643,7 +643,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
 
     ${interestSection(p)}
 
-    ${form121Section(p)}
+    ${p.features?.deposits !== false ? form121Section(p) : html``}
 
     ${deadlinesSection(p)}
 
