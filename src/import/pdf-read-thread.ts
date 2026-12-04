@@ -25,6 +25,8 @@ export interface PdfReadJob {
   kind: PdfReadKind;
   bytes: Uint8Array;
   candidates: string[];
+  /** td 03-12 · A statement's decimals (3 for KWD); 2 when absent. */
+  decimals?: number;
 }
 
 type Outcome =
@@ -56,7 +58,7 @@ function read(job: PdfReadJob): Outcome {
   const text = extractText(doc);
   const result = job.kind === "cas" ? parseCasText(text)
     : job.kind === "ais" ? parseAisText(text)
-    : parseStatementText(text);
+    : parseStatementText(text, undefined, { decimals: job.decimals });
   return { ok: true, index, result };
 }
 

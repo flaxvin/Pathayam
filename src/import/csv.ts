@@ -276,6 +276,12 @@ export interface ParseResult {
   records: RawRecord[];
   errors: ParseError[];
   rowsRead: number;
+  /**
+   * td 03-12 · The minor-unit exponent the records' amounts are in: 2
+   * (hundredths, as every rupee statement is written) unless the reader was
+   * told the account's currency has other minor units. `ingest` takes it.
+   */
+  decimals?: number;
 }
 
 /**
@@ -421,12 +427,12 @@ function directionColumn(
  * than reported as errors, because every Indian bank statement has them and
  * an error per footer line would bury the real problems.
  */
-export function applyMapping(rows: string[][], mapping: ColumnMapping): ParseResult {
+export function applyMapping(rows: string[][], mapping: ColumnMapping, decimals = 2): ParseResult {
   const records: RawRecord[] = [];
   const errors: ParseError[] = [];
   let rowsRead = 0;
   const bare = bareSign(rows, mapping);
-  const fromBalance = balanceSigns(rows, mapping);
+  const fromBalance = balanceSigns(rows, mapping, decimals);
   // td 03-12 · The header's width; a row wider than it was split somewhere.
   const width = (rows[mapping.headerRow] ?? []).length;
 
@@ -442,7 +448,7 @@ export function applyMapping(rows: string[][], mapping: ColumnMapping): ParseRes
     // skip. See `looksLikeFooter`.
     const date = readDate(rawDate, mapping);
     if (!date) {
-      if (looksLikeFooter(cells, rawDate, readAmount(cells, mapping, bare).amount !== null)) continue;
+      if (looksLikeFooter(cells, rawDate, readAmount(cells, mapping, bare, decimals).amount !== null)) continue;
       rowsRead++;
       errors.push({ rowNumber: r + 1, cells, reason: `"${rawDate}" is not a date I can read.` });
       continue;
@@ -465,7 +471,7 @@ export function applyMapping(rows: string[][], mapping: ColumnMapping): ParseRes
       });
       continue;
     }
-    const { amount, rawAmount, reason } = readAmount(cells, mapping, bare);
+    const { amount, rawAmount, reason } = readAmount(cells, mapping, bare, decimals);
     if (amount === null) {
       errors.push({ rowNumber: r + 1, cells, reason: reason ?? "No amount on this row." });
       continue;
@@ -489,7 +495,7 @@ export function applyMapping(rows: string[][], mapping: ColumnMapping): ParseRes
     });
   }
 
-  return { records, errors, rowsRead };
+  return { records, errors, rowsRead, decimals };
 }
 
 /** A figure with nothing on it saying which way it went. */
@@ -545,7 +551,7 @@ const OPENING_LINE = /opening\s+balance|brought\s+forward|\bb\/f\b/i;
  * file prints an opening balance; without one it maps to null, and is
  * reported rather than guessed.
  */
-function balanceSigns(rows: string[][], mapping: ColumnMapping): Map<number, 1 | -1 | null> | null {
+function balanceSigns(rows: string[][], mapping: ColumnMapping, decimals: number): Map<number, 1 | -1 | null> | null {
   if (mapping.amount === undefined || mapping.balance === undefined) return null;
   if (mapping.direction !== undefined) return null;
   if (mapping.debit !== undefined && mapping.credit !== undefined) return null;
@@ -557,14 +563,14 @@ function balanceSigns(rows: string[][], mapping: ColumnMapping): Map<number, 1 |
     const date = readDate((cells[mapping.date] ?? "").trim(), mapping);
     if (!date) {
       if (opening === null && dated.length === 0 && cells.some((c) => OPENING_LINE.test(c))) {
-        opening = parseAmount((cells[mapping.balance] ?? "").trim(), "statement");
+        opening = parseAmount((cells[mapping.balance] ?? "").trim(), "statement", decimals);
       }
       continue;
     }
     const raw = (cells[mapping.amount] ?? "").trim();
     if (!BARE_FIGURE.test(raw)) return null;
-    const amount = parseAmount(raw, "statement");
-    const balance = parseAmount((cells[mapping.balance] ?? "").trim(), "statement");
+    const amount = parseAmount(raw, "statement", decimals);
+    const balance = parseAmount((cells[mapping.balance] ?? "").trim(), "statement", decimals);
     if (amount === null || balance === null) return null;
     dated.push({ r, date, amount: Math.abs(amount), balance });
   }
@@ -595,11 +601,13 @@ function readAmount(
   cells: string[],
   mapping: ColumnMapping,
   bare: 1 | -1 = 1,
+  decimals = 2,
 ): { amount: Paise | null; rawAmount: string; reason?: string } {
   if (mapping.debit !== undefined && mapping.credit !== undefined) {
     return readDebitCredit(
       (cells[mapping.debit] ?? "").trim(),
       (cells[mapping.credit] ?? "").trim(),
+      decimals,
     );
   }
 
@@ -608,7 +616,7 @@ function readAmount(
   }
 
   const raw = (cells[mapping.amount] ?? "").trim();
-  const amount = parseAmount(raw, "statement");
+  const amount = parseAmount(raw, "statement", decimals);
   if (amount === null) {
     return { amount: null, rawAmount: raw, reason: `"${raw}" is not an amount I can read.` };
   }
@@ -665,6 +673,7 @@ function readReference(cell: string): string | null {
 function readDebitCredit(
   rawDebit: string,
   rawCredit: string,
+  decimals: number,
 ): { amount: Paise | null; rawAmount: string; reason?: string } {
   const debitEmpty = EMPTY_CELL.test(rawDebit);
   const creditEmpty = EMPTY_CELL.test(rawCredit);
@@ -672,8 +681,8 @@ function readDebitCredit(
     return { amount: null, rawAmount: "", reason: "Both the debit and credit columns are empty." };
   }
 
-  const debit = debitEmpty ? null : parseAmount(rawDebit, "statement");
-  const credit = creditEmpty ? null : parseAmount(rawCredit, "statement");
+  const debit = debitEmpty ? null : parseAmount(rawDebit, "statement", decimals);
+  const credit = creditEmpty ? null : parseAmount(rawCredit, "statement", decimals);
   if (!debitEmpty && debit === null) {
     return { amount: null, rawAmount: rawDebit, reason: `The debit "${rawDebit}" is not an amount I can read.` };
   }
@@ -782,6 +791,7 @@ function looksLikeFooter(cells: string[], rawDate: string, hasAmount: boolean): 
 export function parseStatement(
   text: string,
   profile?: ColumnMapping,
+  decimals = 2,
 ): { result: ParseResult; mapping: ColumnMapping | null; headers: string[] } {
   const rows = parseDelimited(text, detectDelimiter(text));
   const mapping = profile ?? guessMapping(rows);
@@ -789,7 +799,7 @@ export function parseStatement(
     return { result: { records: [], errors: [], rowsRead: 0 }, mapping: null, headers: rows[0] ?? [] };
   }
   return {
-    result: applyMapping(rows, mapping),
+    result: applyMapping(rows, mapping, decimals),
     mapping,
     headers: rows[mapping.headerRow] ?? [],
   };
