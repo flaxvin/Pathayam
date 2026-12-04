@@ -39,6 +39,8 @@ export const SECURITY_EVENTS = [
   "consent-withdrawn",
   "export",
   "erasure-requested",
+  /** SEC-P4 · Members emailed about a household erasure, or why they were not. */
+  "erasure-notified",
   "erasure-cancelled",
   "erasure-held",
   "erasure-completed",

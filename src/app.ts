@@ -38,7 +38,10 @@ import { securityLog, noSecurityLog } from "./privacy/security-log.ts";
 import {
   acceptNotice, hasAcceptedNotice, noticeAcceptance, giveConsent, withdrawConsent, liveConsents,
 } from "./privacy/consent.ts";
-import { requestErasure, cancelErasure, pendingErasures, householdErased } from "./privacy/erasure.ts";
+import {
+  requestErasure, cancelErasure, pendingErasures, householdErased,
+  freshSignIn, householdErasureNotices, FRESH_SIGN_IN_MINUTES,
+} from "./privacy/erasure.ts";
 import {
   renderNoticePage, renderPrivacySettings, renderGmailConsent, renderErased, aiConsentLine,
 } from "./web/pages/privacy-notice.ts";
@@ -398,6 +401,7 @@ import {
   verifyInbound, verifyInboundCheck, signatureLooksFresh, SIGNATURE_HEADER, RECIPIENT_HEADER,
 } from "./mail/signature.ts";
 import type { TxtResolver } from "./mail/dkim.ts";
+import { sendAll, type MailSender } from "./mail/outbound.ts";
 import {
   addressRow, formatAddress, issueAddress, memberForToken, removeAddress, tokenFromRecipient,
 } from "./forwarding/address.ts";
@@ -417,6 +421,8 @@ export interface AppDeps {
   resolveTxt?: TxtResolver;
   /** Injected so tests can move time (the manual price refresh's five minutes). */
   clock?: () => Date;
+  /** SEC-P4 · Sends mail to members; none means anything to be emailed is skipped (mail/outbound.ts). */
+  mail?: MailSender | null;
 }
 
 // `/privacy` and `/terms` are public because Google's OAuth reviewer fetches
@@ -4454,6 +4460,10 @@ export function buildApp(deps: AppDeps): {
       household: pending.find((r) => r.scope === "household") ?? null,
       departure: others.length > 0 ? describeDeparture(db, a.member.id) : null,
       onlyMember: others.length === 0,
+      householdProof: hasPassword(db, a.member.id)
+        ? "password"
+        : freshSignIn(a.session.created_at, deps.clock?.() ?? new Date()) ? "fresh" : "stale",
+      mailOn: Boolean(deps.mail),
       requestedByName: (id) => getMember(db, id)?.name ?? "A member",
     }));
   });
@@ -4461,7 +4471,8 @@ export function buildApp(deps: AppDeps): {
   router.post("/settings/privacy/erasure", (ctx) => {
     requireHosted();
     refuseInDemo(config, "Erasing data");
-    return mutate(ctx, (a) => {
+    if (field(ctx.body, "scope") === "household") proveItIsThem(ctx);
+    const response = mutate(ctx, (a) => {
       if (a.impersonating) throw new HttpError(403, "Only the member themselves can ask for an erasure.");
       if (field(ctx.body, "confirm") !== "1") {
         throw new HttpError(400, "Tick the box to say you understand, then ask again.");
@@ -4471,6 +4482,7 @@ export function buildApp(deps: AppDeps): {
         scope, requestedBy: a.member.id,
         resolution: (field(ctx.body, "resolution") as DepartureResolution | undefined) || null,
       }, { record: (kind, entry) => logSecurity(ctx, kind, entry?.memberId ?? null, entry?.detail ?? null) });
+      if (scope === "household") tellEveryMember(ctx, request);
       return {
         redirect: "/settings/privacy",
         message:
@@ -4478,7 +4490,53 @@ export function buildApp(deps: AppDeps): {
           ` will be erased on ${formatDateTime(request.due_at)}. You can cancel it here until then.`,
       };
     });
+    return response;
   });
+
+  /*
+   * SEC-P4 (td 03-12) · Erasing the household takes everyone's data, so a
+   * session left open on a shared computer must not be enough to ask for it.
+   * A member with a password types it (a wrong one counts towards the same
+   * lockout as at sign-in); one who signs in only with Google or the
+   * household's own provider has no password to ask for, and signs in again
+   * instead. Checked before the request's transaction, so a wrong guess is
+   * still counted when the request is refused.
+   */
+  function proveItIsThem(ctx: RequestContext): void {
+    const a = auth(ctx);
+    if (a.impersonating) throw new HttpError(403, "Only the member themselves can ask for an erasure.");
+    if (field(ctx.body, "confirm") !== "1") return; // refused with its own message below
+    if (hasPassword(db, a.member.id)) {
+      const result = checkPassword(db, a.member.id, String(field(ctx.body, "password") ?? ""));
+      if (result.ok) return;
+      if (result.reason === "locked") {
+        logSecurity(ctx, "locked", a.member.id, "/settings/privacy/erasure");
+        throw new HttpError(429, "Too many wrong passwords for that account. It is locked for a few minutes.");
+      }
+      logSecurity(ctx, "sign-in-failed", a.member.id, "/settings/privacy/erasure");
+      throw new HttpError(403, "That password is not right. Type the password you sign in with to erase the household.");
+    }
+    if (!freshSignIn(a.session.created_at, deps.clock?.() ?? new Date())) {
+      throw new HttpError(
+        403,
+        `To erase the household, sign out and sign in again, then ask within ${FRESH_SIGN_IN_MINUTES} minutes.`,
+      );
+    }
+  }
+
+  /**
+   * SEC-P4 · Email every member that the household is due to be erased, after
+   * the answer, so a slow mail server does not hold the page. With no mail
+   * sender (mail/outbound.ts) it is skipped, and the security log says so.
+   */
+  function tellEveryMember(ctx: RequestContext, request: { id: string } & Parameters<typeof householdErasureNotices>[1]): void {
+    const messages = householdErasureNotices(db, request, config.baseUrl);
+    const memberId = auth(ctx).member.id;
+    void sendAll(deps.mail, messages).then((sent) => {
+      logSecurity(ctx, "erasure-notified", memberId,
+        sent === null ? `household ${request.id} mail not configured` : `household ${request.id} ${sent} of ${messages.length} emailed`);
+    }).catch(() => { /* the log is best effort here; the request itself stands */ });
+  }
 
   router.post("/settings/privacy/erasure/:id/cancel", (ctx) => {
     requireHosted();

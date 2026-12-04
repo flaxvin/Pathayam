@@ -7,6 +7,12 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Erasing the whole household needs proof it is you.** On a hosted plan it
+  took one click and a tick from any open session, such as a computer left
+  signed in. It now asks for your password, or, if you sign in with Google or
+  your household's own sign-in, a sign-in in the last ten minutes. Every
+  member still sees the request on every page and can cancel it for 48
+  hours, and is emailed about it where the instance can send mail.
 - **Erasing a member takes their unreviewed imports with them.** Lines they
   imported that were still waiting in Review, dismissed, or from an import
   they undid stayed after they were erased, with the bank's narration from
