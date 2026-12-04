@@ -60,6 +60,10 @@ public surface: a change that breaks one of them is a major version.
   pricing page says what happens: the work runs while the container is awake,
   and we wake it at least hourly. A start within six hours of a verified backup
   no longer takes another, so hourly wakes do not pile up copies.
+- **CAS and AIS figures are checked.** A deposit balance or NPS figure printed
+  in brackets or with a minus in a CAS is listed as not read, not taken as a
+  positive amount, and a figure too large to be a real amount in a CAS or an
+  AIS is listed as not read rather than stored.
 - **Two identical forwarded alerts are two rows.** A forwarded alert is told
   from another by what the bank signed, which now includes when it signed it.
   Two ₹100 debits with no reference, from a bank that signs neither the date
