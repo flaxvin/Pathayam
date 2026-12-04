@@ -26,6 +26,11 @@ primary_region = 'iad'
   BASE_URL = "https://demo.pathayam.app"
   PORT = "8080"
 
+  # Off on every plan until the server switches it on (docs/operations.md);
+  # the demo switches it on so its dollar, dirham and Singapore accounts show
+  # in their own currencies.
+  FEATURE_MULTI_CURRENCY = "true"
+
   # Fly terminates TLS at its proxy and forwards plain HTTP to the machine.
   # Without this the app reads its own origin off the socket, decides it is
   # http://, and rejects every POST as cross-origin against the browser's
