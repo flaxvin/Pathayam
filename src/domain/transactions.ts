@@ -1887,7 +1887,7 @@ registerUndoHandler("transaction", (db, event) => {
     // REVIEW-2 · A statement line merged into its alert replaced the alert's
     // own words; they go back with the rest (the date is a column below).
     if ((event.after as { alert_statement?: boolean } | undefined)?.alert_statement) {
-      const was = before as Record<string, unknown>;
+      const was = before as unknown as Record<string, string | null | undefined>;
       execute(
         db,
         `UPDATE transactions SET raw_narration = ?, raw_payee = ?, raw_amount = ?, raw_date = ? WHERE id = ?`,
