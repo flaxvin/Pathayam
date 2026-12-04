@@ -92,3 +92,16 @@ describe("234A / s423", () => {
     assert.equal(taxInterest(base({ filingDate: "2027-10-01", selfAssessment: [paid("2027-07-30", 1_00_000)] })).s234a, null);
   });
 });
+
+import { taxYearDeadlines } from "./tax-interest.ts";
+
+describe("TAX-6 · the year's dates", () => {
+  test("tax year 2026-27: four instalments, the return on 31-07-2027, belated or revised by 31-12-2027", () => {
+    assert.deepEqual(taxYearDeadlines(2026).map((d) => d.date), [
+      "2026-06-15", "2026-09-15", "2026-12-15", "2027-03-15", "2027-07-31", "2027-12-31",
+    ]);
+  });
+  test("none before the 2025 Act, whose dates were not read again", () => {
+    assert.deepEqual(taxYearDeadlines(2025), []);
+  });
+});
