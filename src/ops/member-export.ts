@@ -28,6 +28,7 @@ import { memberScope, type MemberScope } from "../domain/member-scope.ts";
 import { eventVisibility } from "../domain/event-visibility.ts";
 import { visiblePayeeIds } from "../domain/transactions.ts";
 import { getEvent } from "../core/events.ts";
+import { buildHandbook } from "../domain/handbook.ts";
 
 type Row = Record<string, unknown>;
 
@@ -96,6 +97,12 @@ export function exportForMember(db: DB, memberId: string): Record<string, unknow
         "totals are over what is in this file. The operator's backup is the complete copy.",
     },
     controlTotals: totalsOf(data),
+    /*
+     * FAMILY-1 · The family handbook as this member reads it on screen: the
+     * same rows are in `data`, but this is the list somebody left behind can
+     * read without knowing the schema.
+     */
+    familyHandbook: buildHandbook(db, memberId),
     data,
   };
 }

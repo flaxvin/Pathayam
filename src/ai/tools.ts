@@ -19,7 +19,7 @@ import {
 } from "./writes.ts";
 import {
   aiOverview, aiAccounts, aiTransactions, aiBudgetMonth, aiSpending, aiLoans, aiLoanSchedule,
-  aiPortfolio, aiRealisedGains, aiNetWorth, aiTaxEstimate, aiCashflow, aiInsurance, aiGoals,
+  aiPortfolio, aiRealisedGains, aiNetWorth, aiTaxEstimate, aiCashflow, aiInsurance, aiHandbook, aiGoals,
   aiFire, aiExplain, aiSnapshot, type AnalysisOptions, type TransactionsArgs, type SpendingGroupBy,
 } from "./analysis.ts";
 
@@ -187,6 +187,10 @@ export function buildTools(
     tool("insurance", "Insurance policies",
       "The policy register: insurer, type, cover, premium, when it is next due and when it renews.",
       NONE, () => aiInsurance(db, viewerMemberId, {}, opts)),
+
+    tool("family_handbook", "Family handbook",
+      "Every account, investment, deposit, loan and policy with its holder, and whether a nominee and the papers' whereabouts are recorded. Nominees appear as initials only.",
+      NONE, () => aiHandbook(db, viewerMemberId, {}, opts)),
 
     tool("goals", "Goals", "Savings goals and how far each has come.",
       NONE, () => aiGoals(db, viewerMemberId, {}, opts)),

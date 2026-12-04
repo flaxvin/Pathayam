@@ -80,6 +80,7 @@ export function renderMore(features: Features): SafeHtml {
       ["/portfolio/allocation", "Allocation", "By class, geography and currency"],
       ["/portfolio/valuations", "Valuations", "Every hand-valued pot, updated in one sitting"],
       ["/net-worth", "Net worth", "Everything owned against everything owed"],
+      ["/handbook", "Family handbook", "Who holds what, the nominees, and where the papers are"],
       ["/fire", "Independence", "How far invested savings are from covering spending"],
     ])}
 

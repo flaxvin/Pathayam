@@ -631,6 +631,7 @@ only (out of a token's reach).
 | GET | `/household` | R | What each member has committed to the shared budget this month. |
 | GET | `/members/:id/remove` | — | What removing a member does, and how the balance between you can end. Session only. |
 | POST | `/members/:id/remove` | — | Remove a member, settling what is outstanding first (`15` §6A). Session only. |
+| POST | `/members/:id/role` | — | `role=viewer` makes another member view only (net worth, investments and the family handbook; every change refused); `role=member` gives them full access again. Not for yourself, and refused when it would leave nobody with full access. Making somebody a viewer revokes their API tokens, AI connections and forwarding address. Session only. |
 | POST | `/members/:id/password-link` | — | A one-time link that sets another member's first password, shown once on the page it returns. Refused (422) for yourself, a member with a password, one who has signed in before, or one holding records you cannot see. For those, run `npm run password-link` on the server. Session only. |
 | POST | `/household/pick-up` | W | Commit more, taking on what the household is behind by. |
 | POST | `/household/call-it-even` | W | Close part of a balance by agreement; it becomes spending on the giving side. |
@@ -685,6 +686,9 @@ only (out of a token's reach).
 | GET | `/insurance` · `/insurance/:id` | R | The policy register, and one policy. A private policy answers 404 to anyone but its holder. |
 | POST | `/insurance/new` · `/insurance/:id/edit` | W | Record or change a policy. `policy_number` keeps only its last four characters. |
 | POST | `/insurance/:id/paid` | W | Move the next due date on by the premium frequency. Posts no transaction. Optional `back` (a path) to return to. |
+| GET | `/handbook` | R | The family handbook: every account, investment, deposit, loan and active policy the member can see, with holder, nominee, where the papers are and whom to contact, and a count of what has no nominee. Printable. |
+| GET/POST | `/handbook/account/:id` | R/W | One account's `nominee`, `papers_kept` and `contact`, and each of its holdings' `holding_nominee_<id>` and `holding_papers_<id>`. A field not sent is left as it is; an empty one is cleared. At most 300 characters each. A private account answers 404 to anyone but its holder. |
+| POST | `/handbook/note` | W | The member's own `note` to the family (at most 4,000 characters; empty removes it). Every member reads it. |
 | POST | `/insurance/:id/status` | W | `status` = `lapsed`, `ended` or `active`. A lapsed or ended policy is kept. |
 | POST | `/insurance/:id/delete` | W | Remove a policy recorded by mistake (undoable from Activity). |
 
@@ -760,6 +764,7 @@ These return `403` to any token. Use a browser session instead.
 | POST | `/members/invite` | The household allow-list. |
 | GET/POST | `/members/:id/remove` | Removing a member changes who is allowed in. |
 | POST | `/members/:id/password-link` | A link that sets somebody's password is a way in. |
+| POST | `/members/:id/role` | Changing what a member may do. |
 | POST | `/gmail/disconnect` | Unlinking a mailbox. |
 | POST | `/gmail/keys` | Saving or removing your own, or the household's, Google OAuth client. |
 | POST | `/forwarding/create` · `/forwarding/remove` | Making, replacing or turning off a forwarding address. |
