@@ -47,6 +47,19 @@ export interface CasRow {
   /** Micro-rupees, matching the portfolio engine's price scale. */
   nav: number;
   raw: string;
+  /**
+   * CASJAN-6 · A row of a scheme merger: units leaving the merged scheme
+   * ("out") or arriving in the one it merged into ("in"). Its kind is "other",
+   * so it is never a sale with a gain or a purchase at the merger's price: the
+   * plan pairs the two sides and carries the lots across with their cost and
+   * dates. SEBI discontinued solution-oriented schemes on 26-02-2026 and has
+   * them merged into similar schemes (circular
+   * HO/24/13/15(2)2026-IMD-RAC4/I/5764/2026, sebi.gov.in, read 03-12-2026);
+   * such a consolidation is not a transfer under s.70(1)(zj) of the
+   * Income-tax Act, 2025 (incometaxindia.gov.in/w/section-70-123, read
+   * 03-12-2026).
+   */
+  merger?: "out" | "in";
 }
 
 export interface CasScheme {
@@ -142,11 +155,13 @@ function toMicroRupees(value: number): number {
  *   1 · CAS-1: a description's trailing bare number stays in the description;
  *       CAS-2: "Switch-In" / "Switch-Out" with a hyphen
  *   2 · IMP-14: systematic withdrawals and transfers (SWP, STP Out / In)
+ *   3 · CASJAN-6: a scheme merger ("Switch Out - Merger", "Purchase (Merger)")
+ *       is neither a sale nor a purchase; see `CasRow.merger`
  */
-export const CAS_READING = 2;
+export const CAS_READING = 3;
 
-/** A row classify cannot place by its words alone: a transfer with no direction. */
-type Classified = CasRow["kind"] | "transfer";
+/** A row classify cannot place by its words alone: a transfer with no direction, or a merger. */
+type Classified = CasRow["kind"] | "transfer" | "merger";
 
 function classify(description: string, reading: number = CAS_READING): Classified {
   const text = description.toLowerCase();
@@ -162,6 +177,8 @@ function classify(description: string, reading: number = CAS_READING): Classifie
   // A reversal undoes the row before it — a bounced SIP says "Purchase" too.
   // Not something to create a lot or a sale for: shown, for a person to judge.
   if (/revers|reject/.test(text)) return "other";
+  // CASJAN-6 · Before every other word: a merger row says "Switch Out" or "Purchase" too.
+  if (reading >= 3 && /\bmerg|\bconsolidat|\bamalgamat/.test(text)) return "merger";
   // Order matters: "dividend reinvestment" is a purchase of units, and calling
   // it a dividend would break R27.5's separation of payouts from cost.
   if (/reinvest/.test(text)) return "purchase";
@@ -403,15 +420,25 @@ function parseRow(text: string, reading: number = CAS_READING): CasRow | null {
 
   const classified = classify(description, reading);
   // IMP-14 · A transfer that names no direction goes by the sign of what moved.
-  const kind: CasRow["kind"] = classified !== "transfer"
-    ? classified
-    : units < 0 || amount < 0 ? "redemption" : "purchase";
+  const kind: CasRow["kind"] = classified === "merger"
+    ? "other"
+    : classified !== "transfer"
+      ? classified
+      : units < 0 || amount < 0 ? "redemption" : "purchase";
+  // CASJAN-6 · Which side of a merger: the words, else the sign of the units.
+  const lower = description.toLowerCase();
+  const merger: CasRow["merger"] = classified !== "merger"
+    ? undefined
+    : /\bout\b|redem|\bsell/.test(lower) ? "out"
+      : /\bin\b|purchase|allot/.test(lower) ? "in"
+        : units < 0 || amount < 0 ? "out" : "in";
   // A redemption's figures are sometimes bracketed and sometimes not; the word
   // is the authority, not the punctuation.
   // A row of no known kind keeps the sign it was printed with, so a reversal's
   // bracketed units still net against the closing balance.
   const signed = (value: number) =>
-    kind === "other" ? value : (kind === "redemption" ? -1 : 1) * Math.abs(value);
+    merger ? (merger === "out" ? -1 : 1) * Math.abs(value)
+      : kind === "other" ? value : (kind === "redemption" ? -1 : 1) * Math.abs(value);
 
   return {
     date,
@@ -421,6 +448,7 @@ function parseRow(text: string, reading: number = CAS_READING): CasRow | null {
     units: kind === "dividend" ? 0 : toMilliunits(signed(units)),
     nav: toMicroRupees(Math.abs(nav)),
     raw: text,
+    ...(merger ? { merger } : {}),
   };
 }
 
