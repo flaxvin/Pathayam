@@ -3822,7 +3822,9 @@ export function buildApp(deps: AppDeps): {
       const account = requireVisibleAccount(ctx, ctx.params.id!);
       const typed = field(ctx.body, "rate");
       const rate = typed && typed.trim() ? parseRate(typed) : null;
-      if (typed && typed.trim() && rate === null) throw new Refusal("Type the rate as a number above zero, like 84.12.");
+      if (typed && typed.trim() && rate === null) {
+        throw new Refusal("Type the rate as a number above zero and no more than 10,00,000, like 84.12.");
+      }
       const t = revalueAccount(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, { rate });
       return {
         redirect: `/accounts/${account.id}#exchange-rate`,

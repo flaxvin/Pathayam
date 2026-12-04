@@ -60,6 +60,10 @@ public surface: a change that breaks one of them is a major version.
   pricing page says what happens: the work runs while the container is awake,
   and we wake it at least hourly. A start within six hours of a verified backup
   no longer takes another, so hourly wakes do not pile up copies.
+- **Revalue refuses a rate no currency has.** A typed rate above 10,00,000
+  is refused with a sentence; one that made the balance too large to hold
+  was a server error. Editing a Revalue gain or loss with a bank amount is
+  refused too: delete it and revalue again.
 - **A CSV row dated before 1950 is listed, not imported.** "15/11/1900" was
   staged as a transaction from 1900; it is now an error row asking to check
   the year.
