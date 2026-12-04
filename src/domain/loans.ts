@@ -1249,6 +1249,19 @@ export function recordRateChange(
 // ---------------------------------------------------------------------------
 
 /**
+ * td 03-12 UI-11 · What a payment's bank line says it was. A settlement was
+ * memoed "instalment" like any EMI, so the demo's ₹1,29,999.98 foreclosure
+ * read on the Overview as an instalment 786% above its three-month average.
+ */
+const PAYMENT_MEMO: Record<LoanPayment["kind"], string> = {
+  instalment: "instalment",
+  prepayment: "prepayment",
+  extra: "extra payment",
+  charge: "charge",
+  foreclosure: "settlement",
+};
+
+/**
  * R18 · An instalment is a transfer from a Budget account to the loan account,
  * funded from the loan payment category.
  *
@@ -1404,7 +1417,7 @@ export function recordInstalment(
           date: input.date,
           categoryId: payment?.id ?? null,
           payeeName: loan.lender,
-          memo: `${loan.nickname || loan.lender} instalment`,
+          memo: `${loan.nickname || loan.lender} ${PAYMENT_MEMO[input.kind ?? "instalment"]}`,
           cleared: true,
         });
         transactionId = charge.id;
@@ -1433,7 +1446,7 @@ export function recordInstalment(
           date: input.date,
           categoryId: payment?.id ?? null,
           payeeName: loan.lender,
-          memo: `${loan.nickname || loan.lender} instalment`,
+          memo: `${loan.nickname || loan.lender} ${PAYMENT_MEMO[input.kind ?? "instalment"]}`,
           cleared: true,
         });
         transactionId = out.id;
@@ -1465,7 +1478,7 @@ export function recordInstalment(
           accountId: loan.account_id,
           amount: principal as Paise,
           date: input.date,
-          memo: `${loan.nickname || loan.lender} instalment`,
+          memo: `${loan.nickname || loan.lender} ${PAYMENT_MEMO[input.kind ?? "instalment"]}`,
           cleared: true,
         }).id;
       }
