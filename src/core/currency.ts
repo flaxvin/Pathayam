@@ -212,13 +212,20 @@ export function parseMajor(text: string, code: CurrencyCode): number | null {
   return Number.isSafeInteger(value) ? value : null;
 }
 
+/**
+ * td 03-12 · The largest rate typed by hand. The widest real pair, a Gulf
+ * dinar in Indonesian rupiah or Vietnamese dong, is under a hundred thousand;
+ * "100000000000000000000" typed on Revalue failed with a server error.
+ */
+export const MAX_TYPED_RATE = 10_00_000;
+
 /** A positive rate typed by hand: "84.12" → 84.12. Null when it is not one. */
 export function parseRate(text: string | null | undefined): number | null {
   if (text === null || text === undefined) return null;
   const cleaned = text.replace(/[,\s]/g, "");
   if (!/^\d*\.?\d+$/.test(cleaned)) return null;
   const rate = Number(cleaned);
-  return Number.isFinite(rate) && rate > 0 ? rate : null;
+  return Number.isFinite(rate) && rate > 0 && rate <= MAX_TYPED_RATE ? rate : null;
 }
 
 const SYMBOLS: Record<string, string> = {
