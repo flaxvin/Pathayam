@@ -18,7 +18,7 @@ import { queryAll, queryOne } from "../db/db.ts";
 import type { Paise } from "../core/money.ts";
 import { Refusal } from "../core/refusal.ts";
 import {
-  todayIST, fiscalYearOf, addDays, addMonths, monthOf, lastDayOfMonth, daysBetween, type MonthKey,
+  todayIST, fiscalYearOf, addDays, addMonths, monthOf, lastDayOfMonth, daysBetween, type MonthKey, type IsoDate,
 } from "../core/dates.ts";
 import { listMembers } from "../auth/sessions.ts";
 import {
@@ -59,6 +59,7 @@ import type { CardDue } from "./pages/cards.ts";
 import type { PortfolioRow } from "./pages/portfolio.ts";
 import type { renderOverview } from "./pages/overview.ts";
 import type { TaxPageProps } from "./pages/tax.ts";
+import { advanceTaxStillDue, type AdvanceTaxDue } from "../domain/forecast.ts";
 
 /**
  * What an account is actually worth, when that is not its transaction balance.
@@ -674,4 +675,19 @@ export function taxPageModel(
 /** FX2 · An account's own currency. */
 function accountCurrency(db: DB, accountId: string): string {
   return queryOne<{ currency: string }>(db, `SELECT currency FROM accounts WHERE id = ?`, accountId)?.currency ?? "INR";
+}
+
+/**
+ * FORECAST-1 · The member's own advance tax still to pay this financial year,
+ * from the same estimate the Tax page shows. Empty when there is no estimate
+ * (no income saved, rates out of date) or nothing is due; the forecast then
+ * simply has no advance tax in it. Never another member's: tax is personal.
+ */
+export function forecastAdvanceTax(db: DB, memberId: string, today: IsoDate = todayIST()): AdvanceTaxDue[] {
+  try {
+    const model = taxPageModel(db, memberId, fiscalYearOf(today), false);
+    return advanceTaxStillDue(model.advance, today);
+  } catch {
+    return [];
+  }
 }
