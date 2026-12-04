@@ -929,7 +929,7 @@ export function recordPurchase(
   });
 }
 
-function findOrCreateHolding(
+export function findOrCreateHolding(
   db: DB, actor: Actor, accountId: string, instrumentId: string,
 ): HoldingRecord {
   const existing = queryOne<HoldingRecord>(
@@ -1524,6 +1524,12 @@ export function recordDividend(
     reinvestAtPrice?: MicroRupees | null;
     /** The statement row this came from, if any. See migration 0006. */
     sourceRef?: string | null;
+    /**
+     * RSU-1 · A foreign dividend's own figures: the gross in its currency, the
+     * tax withheld abroad and the rate it was turned into rupees at. Kept on
+     * the event so the tax page and Schedule FA read them back.
+     */
+    detail?: Record<string, unknown> | null;
   },
 ): void {
   transact(db, () => {
@@ -1556,11 +1562,12 @@ export function recordDividend(
 
     execute(
       db,
-      `INSERT INTO holding_events (id,holding_id,date,kind,amount,transaction_id,source_ref,created_at,created_by)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO holding_events (id,holding_id,date,kind,amount,detail_json,transaction_id,source_ref,created_at,created_by)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
       newId(), input.holdingId, input.date,
       reinvested ? "dividend-reinvested" : "dividend",
-      input.amount, transactionId, input.sourceRef ?? null, nowIST(), actor.memberId,
+      input.amount, input.detail ? JSON.stringify(input.detail) : null,
+      transactionId, input.sourceRef ?? null, nowIST(), actor.memberId,
     );
 
     appendEvent(db, actor, {
