@@ -119,8 +119,9 @@ under the slabs the app carries. It files nothing, it is not advice, and it is
 not a substitute for an accountant.
 
 **What it does not model**, each of which changes the answer: marginal relief
-on surcharge, so a figure just over ₹50 lakh, ₹1 crore, ₹2 crore or ₹5 crore
-is overstated; losses set off between heads or carried forward, and a let-out
+on surcharge where capital gains alone take income over ₹50 lakh, ₹1 crore,
+₹2 crore or ₹5 crore, so such a figure is overstated (relief is worked out
+otherwise); losses set off between heads or carried forward, and a let-out
 house's loss and rent; clubbing; foreign income and treaty relief; presumptive
 schemes under 44AD and 44ADA; and interest under 234A, 234B and 234C, which
 the screen names and does not compute.

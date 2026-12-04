@@ -307,7 +307,7 @@ function needsPasswordLink(db: DB, config: Config, memberId: string): boolean {
   return !singleSignOnConfigured(config) && passwordSignInOffered(db, config) && !hasPassword(db, memberId);
 }
 
-const LEGAL_UPDATED = "19 September 2026";
+const LEGAL_UPDATED = "4 December 2026";
 import { loadRules } from "./import/pipeline.ts";
 import {
   testRule, type Rule, type RuleSubject, extractNarrationFields, CONDITION_FIELDS, OPERATORS, LIST_OPERATORS, patternProblem,
