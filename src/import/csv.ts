@@ -448,9 +448,15 @@ export function applyMapping(rows: string[][], mapping: ColumnMapping, decimals 
     // skip. See `looksLikeFooter`.
     const date = readDate(rawDate, mapping);
     if (!date) {
-      if (looksLikeFooter(cells, rawDate, readAmount(cells, mapping, bare, decimals).amount !== null)) continue;
+      const early = readAnyDate(rawDate, mapping);
+      if (!early && looksLikeFooter(cells, rawDate, readAmount(cells, mapping, bare, decimals).amount !== null)) continue;
       rowsRead++;
-      errors.push({ rowNumber: r + 1, cells, reason: `"${rawDate}" is not a date I can read.` });
+      errors.push({
+        rowNumber: r + 1, cells,
+        reason: early
+          ? `"${rawDate}" is before 1950, which no bank statement goes back to. Check the year.`
+          : `"${rawDate}" is not a date I can read.`,
+      });
       continue;
     }
 
@@ -717,6 +723,18 @@ function readDebitCredit(
  * 26 Aug 2015 to everybody else.
  */
 function readDate(raw: string, mapping: ColumnMapping): IsoDate | null {
+  const date = readAnyDate(raw, mapping);
+  return date !== null && date < EARLIEST_STATEMENT_DATE ? null : date;
+}
+
+/**
+ * td 03-12 · No bank statement row is from before 1950. "15/11/1900" was
+ * staged as a transaction 126 years old, where no month's budget would ever
+ * show it; it is now an error row that says so.
+ */
+const EARLIEST_STATEMENT_DATE = "1950-01-01";
+
+function readAnyDate(raw: string, mapping: ColumnMapping): IsoDate | null {
   if (mapping.dateFormat === "mm-dd-yyyy") {
     // Swapped into day-first and read by the shared reader, time and all.
     const mdy = NUMERIC_DATE.exec(raw.trim());
