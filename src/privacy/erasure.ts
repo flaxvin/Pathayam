@@ -277,6 +277,8 @@ function deletePersonalRows(db: DB, memberId: string): void {
   run(`DELETE FROM tax_payments WHERE member_id = ?`);
   run(`DELETE FROM digest_mutes WHERE member_id = ?`);
   run(`DELETE FROM review_dismissals WHERE member_id = ?`);
+  // FORECAST-1 · Their own what-ifs; a shared one stays with the household.
+  run(`DELETE FROM forecast_scenarios WHERE member_id = ? AND visibility = 'private'`);
 }
 
 function pseudonymise(db: DB, memberId: string, email: string, name: string): void {

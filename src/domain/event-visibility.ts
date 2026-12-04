@@ -101,6 +101,14 @@ export function eventVisibility(db: DB, viewerMemberId: string | null): EventVis
       return !!budget && (budget.member_id === null || budget.member_id === viewerMemberId);
     }
 
+    if (event.entity === "forecast-scenario") {
+      // FORECAST-1 · A private what-if is its maker's; a shared one, everybody's.
+      const row = queryOne<{ member_id: string; visibility: string }>(
+        db, `SELECT member_id, visibility FROM forecast_scenarios WHERE id = ?`, id,
+      );
+      return !!row && (row.visibility === "household" || row.member_id === viewerMemberId);
+    }
+
     const table = TABLES[event.entity];
     if (!table) return false;
     // The row, and everything it hangs off: a reconciliation's account, a
