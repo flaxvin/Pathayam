@@ -86,6 +86,11 @@ public surface: a change that breaks one of them is a major version.
   Every row of a CSV ("-12.345") was refused as an amount with too many
   decimals, and a PDF statement was read to two decimals, so 12.345 was staged
   as 12.340.
+- **A loan added part-way says where its lifetime figures start.** A ₹8 lakh
+  car loan added owing ₹6.3 lakh read "0.0% of the principal is repaid" and
+  "Interest paid ₹0", counting silently from the day it was added. The
+  Lifetime section is now headed "since" that day, and the repaid share is
+  the sanction less what is owed: about 21% (₹1,70,000 of ₹8,00,000).
 - **"Worth noticing" compares like with like early in a month.** On the 3rd,
   three days of spending were set against whole months, so every envelope read
   "100% below its three-month average — ₹0 this month". The month so far is
