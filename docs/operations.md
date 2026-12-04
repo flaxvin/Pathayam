@@ -159,6 +159,24 @@ reconnect Gmail. No budget data depends on it. Each hosted instance gets its
 own key. The public demo (`pathayam-demo`) has one too, though `DEMO_MODE`
 refuses Gmail regardless.
 
+#### Waking on-demand instances
+
+Every scheduled job is a timer inside the app's process: the backup and its
+restore verification, price and exchange-rate refreshes, and on a hosted
+instance the hourly privacy run that carries out due erasures. A machine Fly
+has stopped for being idle (`auto_stop_machines`) runs none of them. So
+[`.github/workflows/wake.yml`](../.github/workflows/wake.yml) asks each
+on-demand instance for `/healthz` once an hour. Fly's proxy starts the machine
+for the request; housekeeping runs a minute after start and the privacy run
+ninety seconds after, before Fly stops it again.
+
+List the instances in the repository secret (or variable) `WAKE_URLS`, one
+base address per line: every on-demand hosted instance, and the demo, which
+is on demand too. Always-on instances never stop and need no entry. Prefer the
+secret for customer instances, since an address can name a household; the run
+log names each instance by its place in the list only. Check: the workflow's
+latest run in the Actions tab shows "instance N answered" for each entry.
+
 ## Signing in
 
 Three ways, and you need at least one:
@@ -410,6 +428,11 @@ caps, and undoing are in [ai.md](ai.md#changes-an-ai-can-make).
 
 The whole dataset is one SQLite file in an open format the `sqlite3` CLI reads
 without this application. Copy it out whenever you like.
+
+The scheduled job runs a minute after the app starts and every six hours
+after that. A start within six hours of a verified backup skips it, so a
+machine that is woken often (see [Waking on-demand instances](#waking-on-demand-instances))
+does not pile up copies; a failed one is retried at the next start.
 
 The scheduled job performs a restore **verification**: it restores the most
 recent backup into a scratch database, opened read-only so the live database
