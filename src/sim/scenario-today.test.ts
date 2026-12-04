@@ -16,6 +16,9 @@ import assert from "node:assert/strict";
 import { openDatabase, ensureHousehold, queryAll } from "../db/db.ts";
 import { todayIST } from "../core/dates.ts";
 import { simulateHousehold } from "./scenario.ts";
+import { computeBudget } from "../engine/engine.ts";
+import { loadEngineInput } from "../engine/repository.ts";
+import { householdBudgetId } from "../domain/budgets.ts";
 
 describe("WEBUX-4 · a demo seeded early in the month", () => {
   test("files nothing on a day that has not happened yet", () => {
@@ -44,6 +47,18 @@ describe("WEBUX-4 · a demo seeded early in the month", () => {
         const later = queryAll<{ d: string }>(db, `SELECT ${column} AS d FROM ${table} WHERE ${column} > ?`, today);
         assert.deepEqual(later, [], `${table} has rows dated after the day the demo was seeded`);
       }
+      // td 03-12 UI-11 · Seeded on the 4th, the month is already funded and
+      // its rates are this week's, not "Not funded" everywhere and every
+      // currency stale from the 7th of last month.
+      const month = today.slice(0, 7);
+      const state = computeBudget(loadEngineInput(db, { through: month, budgetId: householdBudgetId(db) })).get(month)!;
+      assert.ok(state.readyToAssign >= 0, "the household starts the month with Ready to Assign below zero");
+      const rent = queryAll<{ id: string }>(db, `SELECT id FROM categories WHERE name = 'Rent' AND budget_id = ?`, householdBudgetId(db))[0]!;
+      assert.ok((state.categories.get(rent.id)?.assigned ?? 0) > 0, "the rent is not funded this month");
+      const stale = queryAll<{ base: string; d: string }>(
+        db, `SELECT base, MAX(as_of) AS d FROM fx_rates GROUP BY base HAVING MAX(as_of) < date(?, '-5 days')`, today,
+      );
+      assert.deepEqual(stale, [], "a currency's newest rate is stale on the day the demo is made");
       db.close();
     } finally {
       mock.timers.reset();
