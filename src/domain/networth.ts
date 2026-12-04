@@ -595,6 +595,8 @@ export interface NetWorthChange {
   fxMovement: Paise;
   /** Credit cards and loans: principal cleared. */
   debtRepaid: Paise;
+  /** P-6 · The cards' share of `debtRepaid`: card balances paid down (negative when they grew). */
+  cardsRepaid: Paise;
   /** NW-1 · Hand-valued assets, deposits and money lent: their change in value. */
   otherAssetsChange: Paise;
   /** NW-1 · Less owed to family. Null when either snapshot predates recording it. */
@@ -716,6 +718,7 @@ export function netWorthChange(
     marketMovement,
     fxMovement,
     debtRepaid,
+    cardsRepaid: (start.credit_cards - end.credit_cards) as Paise,
     otherAssetsChange,
     owedToFamilyRepaid,
     otherLiabilitiesRepaid,
