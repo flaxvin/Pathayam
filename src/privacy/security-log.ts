@@ -5,7 +5,9 @@
  * through appropriate logs, monitoring and review", and 6(1)(e) and 8(3) for
  * those logs to be kept for a year (see settings.ts for the source). This is
  * that log for the events that matter to an investigation: who signed in and
- * from where, consents given and withdrawn, exports, erasure requests and
+ * from where, failed password sign-ins and lockouts (by client address only:
+ * the address typed may be anybody's, so it is never written here), consents
+ * given and withdrawn, every export and CSV download, erasure requests and
  * their outcome, and AI connections made and ended.
  *
  * What it is not: a record of every page a member read. Ordinary reads by a
@@ -27,6 +29,10 @@ import { nowIST } from "../core/dates.ts";
 
 export const SECURITY_EVENTS = [
   "sign-in",
+  /** SEC-P2 · A wrong password, or an address with none; by client address only. */
+  "sign-in-failed",
+  /** SEC-P2 · A password sign-in refused because the account is locked. */
+  "locked",
   "sign-out",
   "notice-accepted",
   "consent-given",

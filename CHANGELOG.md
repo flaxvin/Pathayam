@@ -7,6 +7,13 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **The hosted security log sees failed sign-ins and every download.** A
+  wrong password and a locked account were only in the sign-in attempts
+  table, which is cleared after seven days, and only the full exports were
+  logged as exports. Both are now in the security log, kept a year: a failed
+  sign-in or lockout with the address it came from and never the email typed,
+  and every CSV (search results, net worth, the portfolio files, a loan's
+  schedule) by its path.
 - **Docker Compose passes every setting through.** compose.yaml did not list
   `LOCAL_LOGIN`, the `OIDC_*` settings, `AI_WRITE`, `HOSTED`, the grievance
   contact, `SECURITY_LOG_DAYS` or `ACME_DNS_PROVIDER`, so setting them in

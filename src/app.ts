@@ -529,6 +529,13 @@ export function buildApp(deps: AppDeps): {
   ): void {
     seclog.record(kind, { memberId, detail, ip: clientIp(ctx, config.trustProxy) });
   }
+  /**
+   * SEC-P2 · Every download of the member's figures as a file is an export,
+   * named by its path (never its query string) and whether a token asked.
+   */
+  function logExport(ctx: RequestContext, memberId: string): void {
+    logSecurity(ctx, "export", memberId, ctx.url.pathname + (ctx.locals.token ? " by token" : ""));
+  }
 
   // -------------------------------------------------------------------------
   // Middleware
@@ -2404,6 +2411,9 @@ export function buildApp(deps: AppDeps): {
      */
     const refuse = () => {
       recordAuthAttempt(db, source, "bad-password", email || undefined);
+      // SEC-P2 · Kept a year in the security log, by address only: the email
+      // typed may be anybody's, and the log outlives an erasure.
+      logSecurity(ctx, "sign-in-failed", null, "/auth/password");
       throw new HttpError(401, "That email and password do not match.");
     };
 
@@ -2421,6 +2431,7 @@ export function buildApp(deps: AppDeps): {
     if (!result.ok) {
       if (result.reason === "locked") {
         recordAuthAttempt(db, source, "locked", email);
+        logSecurity(ctx, "locked", null, "/auth/password");
         throw new HttpError(
           429,
           "Too many wrong passwords for that account. It is locked for a few minutes.",
@@ -7436,9 +7447,10 @@ export function buildApp(deps: AppDeps): {
   router.get("/loans/:id/schedule.csv", (ctx) => {
     requireLoans();
     requireLoanVisible(ctx);
-    auth(ctx);
+    const a = auth(ctx);
     const projection = projectLoan(db, ctx.params.id!);
     if (!projection) throw new NotFound("That loan does not exist.");
+    logExport(ctx, a.member.id);
     const gst = projection.interestGst !== null;
 
     const rows = [
@@ -7954,8 +7966,9 @@ export function buildApp(deps: AppDeps): {
   router.get("/search", (ctx) => queryPage(ctx, "Search"));
 
   router.get("/query.csv", (ctx) => {
-    auth(ctx);
+    const a = auth(ctx);
     const { filter } = filterFromQuery(ctx);
+    logExport(ctx, a.member.id);
     return {
       // B96 · No cap here. A CSV is carried off and totalled elsewhere, so a
       // silently partial one is worse than a slow one.
@@ -11702,7 +11715,7 @@ export function buildApp(deps: AppDeps): {
    */
   router.get("/export.json", (ctx) => {
     const a = auth(ctx);
-    logSecurity(ctx, "export", a.member.id, ctx.locals.token ? "/export.json by token" : "/export.json");
+    logExport(ctx, a.member.id);
     return {
       /*
        * td-12-01 P-D · Written a row at a time, the same bytes as before. As one
@@ -11737,7 +11750,7 @@ export function buildApp(deps: AppDeps): {
       }
     }
     const snapshot = aiSnapshot(db, a.member.id, { months }, { features: config.features });
-    logSecurity(ctx, "export", a.member.id, ctx.locals.token ? "/export/analysis.json by token" : "/export/analysis.json");
+    logExport(ctx, a.member.id);
     // AI-3 · The snapshot tool's answer, downloaded: a connection that asked
     // for masking gets it masked here as over /mcp, or the same token handed
     // the account numbers whole to whoever fetched this instead.
@@ -11754,7 +11767,7 @@ export function buildApp(deps: AppDeps): {
 
   router.get("/export.csv", (ctx) => {
     const a = auth(ctx);
-    logSecurity(ctx, "export", a.member.id, ctx.locals.token ? "/export.csv by token" : "/export.csv");
+    logExport(ctx, a.member.id);
     return {
       body: exportTransactionsCsvForMember(db, a.member.id),
       headers: {
@@ -11948,7 +11961,8 @@ export function buildApp(deps: AppDeps): {
   });
 
   /** F19.13 · Portfolio CSVs — one shape each. */
-  function csvDownload(name: string, body: string): Response {
+  function csvDownload(ctx: RequestContext, name: string, body: string): Response {
+    logExport(ctx, auth(ctx).member.id);
     return {
       body,
       headers: {
@@ -11960,18 +11974,18 @@ export function buildApp(deps: AppDeps): {
   // 15 · Each of these is the reader's, like the page it downloads.
   router.get("/portfolio/holdings.csv", (ctx) => {
     requireAssets(); auth(ctx);
-    return csvDownload("holdings", exportHoldingsCsv(db, { viewerMemberId: viewer(ctx) }));
+    return csvDownload(ctx, "holdings", exportHoldingsCsv(db, { viewerMemberId: viewer(ctx) }));
   });
   router.get("/portfolio/lots.csv", (ctx) => {
     requireAssets(); auth(ctx);
-    return csvDownload("lots", exportLotsCsv(db, { viewerMemberId: viewer(ctx) }));
+    return csvDownload(ctx, "lots", exportLotsCsv(db, { viewerMemberId: viewer(ctx) }));
   });
   router.get("/portfolio/prices.csv", (ctx) => {
     requireAssets(); auth(ctx);
     const hideInstruments = memberScope(db, viewer(ctx)).instruments;
-    return csvDownload("prices", exportPriceHistoryCsv(db, { hideInstruments }));
+    return csvDownload(ctx, "prices", exportPriceHistoryCsv(db, { hideInstruments }));
   });
-  router.get("/net-worth.csv", (ctx) => { requireAssets(); auth(ctx); return csvDownload("net-worth", exportNetWorthCsv(db)); });
+  router.get("/net-worth.csv", (ctx) => { requireAssets(); auth(ctx); return csvDownload(ctx, "net-worth", exportNetWorthCsv(db)); });
 
   /**
    * F27.3 · A machine-readable endpoint for external monitoring: one overall

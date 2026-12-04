@@ -581,8 +581,11 @@ processing addendum with the date accepted.
 
 ### The security log
 
-`security_log` records sign-ins (route and client address), sign-outs, the
-notice accepted, consents given and withdrawn, exports, erasure requests and
+`security_log` records sign-ins (route and client address), failed password
+sign-ins (`sign-in-failed`) and lockouts (`locked`) with the client address
+and no member or email, sign-outs, the notice accepted, consents given and
+withdrawn, exports (`/export.json`, `/export/analysis.json` and every CSV
+download, by path without its query string), erasure requests and
 their outcome, and AI connections made and ended. It does **not** record which
 pages a member reads; nothing does. Rows older than `SECURITY_LOG_DAYS` are
 pruned hourly. It is not in any export. Read it with:

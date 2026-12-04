@@ -249,8 +249,10 @@ self-hosted install has none of them unless its operator turns them on.
 - **Backups are not edited.** What was erased stays in earlier backups until
   they age out, and the page says so. A restore runs every completed erasure
   again.
-- **The security log** records sign-ins, consents, exports, erasures and AI
-  connections for a year or more, then prunes. It does not record what a
+- **The security log** records sign-ins, failed password sign-ins and
+  lockouts (by client address only, never the email typed), consents, exports
+  and every CSV download, erasures and AI connections for a year or more, then
+  prunes. It does not record what a
   member reads.
 
 ## AI connections

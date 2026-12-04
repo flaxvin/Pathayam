@@ -103,7 +103,7 @@ function noticeBody(ctx: NoticeContext): SafeHtml {
             <td>Reading the bank emails you forward into Review.</td>
           </tr>`)}
         <tr>
-          <td>A security log: each sign-in and the address it came from, consents given and withdrawn, exports, erasure requests and AI connections. No amounts and nothing you typed.</td>
+          <td>A security log: each sign-in and the address it came from, failed password sign-ins and lockouts (the address only, not the email typed), consents given and withdrawn, exports and CSV downloads, erasure requests and AI connections. No amounts and nothing you typed.</td>
           <td>Spotting and investigating misuse of your account. Kept ${ctx.hosted.securityLogDays} days, as the DPDP Rules require at least a year, then deleted.</td>
         </tr>
         <tr>
