@@ -7,7 +7,8 @@
  *
  *   · **Erase me.** Their sign-in, their sessions and credentials, their Gmail
  *     and AI connections and what those logged, their statement identity, their
- *     tax figures, their forwarding address and what it held, are deleted. The
+ *     tax figures, their forwarding address and what it held, and the lines
+ *     they imported that never reached the ledger, are deleted. The
  *     member row stays, renamed "Former member" with its email address
  *     replaced, so every transaction they entered still says it was entered by
  *     somebody and the household's figures do not move. Records of the
@@ -277,6 +278,18 @@ function deletePersonalRows(db: DB, memberId: string): void {
   run(`DELETE FROM tax_payments WHERE member_id = ?`);
   run(`DELETE FROM digest_mutes WHERE member_id = ?`);
   run(`DELETE FROM review_dismissals WHERE member_id = ?`);
+  /*
+   * SEC-P3 (td 03-12) · Lines they imported that never reached the ledger —
+   * still waiting in Review, dismissed, or from an import that was undone —
+   * came from their mailbox or their uploads and are not yet the household's
+   * record, so they go. A line approved or merged is a transaction now, and
+   * stays with it (the undo of that import reads it). The batch keeps its
+   * counts but loses the file's name, which is often the person's.
+   */
+  run(`DELETE FROM staged_transactions
+        WHERE status IN ('pending', 'rejected')
+          AND batch_id IN (SELECT id FROM import_batches WHERE member_id = ?)`);
+  run(`UPDATE import_batches SET file_name = NULL WHERE member_id = ?`);
 }
 
 function pseudonymise(db: DB, memberId: string, email: string, name: string): void {

@@ -241,7 +241,9 @@ self-hosted install has none of them unless its operator turns them on.
   chose when asking, as Remove settles it ([Departure](#departure)); if it no
   longer fits when due, the request waits and says why. Erasing a member
   deletes their sessions, credentials, Gmail and AI connections and logs,
-  statement identity, tax figures and forwarding address, replaces their name
+  statement identity, tax figures and forwarding address, the lines they
+  imported that never reached the ledger (waiting in Review, dismissed, or from
+  an undone import) and the file names of their imports, replaces their name
   and address with "Former member" and a placeholder (in the event log too),
   and keeps every ledger row, so the household's figures and every undo are
   unchanged. Erasing the household empties the database except the request

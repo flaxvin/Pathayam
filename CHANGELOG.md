@@ -7,6 +7,12 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Erasing a member takes their unreviewed imports with them.** Lines they
+  imported that were still waiting in Review, dismissed, or from an import
+  they undid stayed after they were erased, with the bank's narration from
+  their mailbox. They are now deleted, and their imports lose the file's
+  name. Lines already approved are transactions and stay, as before. The
+  privacy notice says so.
 - **The hosted security log sees failed sign-ins and every download.** A
   wrong password and a locked account were only in the sign-in attempts
   table, which is cleared after seven days, and only the full exports were
