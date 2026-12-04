@@ -106,6 +106,14 @@ export function inviteMember(
     if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
       throw new Refusal(`"${input.email.trim()}" is not an email address.`);
     }
+    /*
+     * SEC-N2 (td 03-12) · An erased member's placeholder address
+     * (privacy/erasure.ts) is nobody's. "Inviting" it would bring the erased
+     * row back as a member who can never sign in, taking a seat.
+     */
+    if (email.endsWith("@erased.invalid")) {
+      throw new Refusal("That address belongs to an erased member, and cannot be invited.");
+    }
     const existing = findMemberByEmail(db, email);
     if (existing) {
       if (existing.removed_at) {
