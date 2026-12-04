@@ -561,7 +561,8 @@ export function renderTerms(
         applies the slab and capital-gains rates this app carries to figures you
         enter and to sales already recorded in your portfolio. It is not a
         computation of what you owe, it is not a return, and it files nothing. It
-        does not model marginal relief, tax deducted at source, losses set off or
+        does not model marginal relief on surcharge where capital gains alone take
+        income over a surcharge threshold, tax deducted at source, losses set off or
         carried forward, clubbing, foreign income, or the presumptive schemes —
         the screen lists that, and the list is worth reading before you rely on
         any figure. Rates change with each Finance Act; a year this app has no

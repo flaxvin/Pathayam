@@ -179,3 +179,11 @@ describe("TD3-2 · the public privacy policy discloses the hosted security log",
     assert.match(row, /not which pages anyone reads/);
   });
 });
+
+describe("TD3-9 · the website terms match what the tax estimate models", () => {
+  test("surcharge relief is disclaimed only where capital gains alone cross the line", () => {
+    const html = flat(page("terms.html"));
+    assert.doesNotMatch(html, /does not model marginal relief on surcharge, losses/);
+    assert.match(html, /marginal relief on surcharge where capital gains alone take income over a surcharge threshold/);
+  });
+});
