@@ -20,6 +20,7 @@ import { eventVisibility } from "./event-visibility.ts";
 import { exportForMember } from "../ops/member-export.ts";
 import { aiHandbook, maskPersonName } from "../ai/analysis.ts";
 import { ensurePersonalBudget } from "./budgets.ts";
+import { eraseMember } from "../privacy/erasure.ts";
 
 const RAVI = "m-ravi";
 const PRIYA = "m-priya";
@@ -208,6 +209,14 @@ describe("FAMILY-1 · notes and the masked AI view", () => {
     setHandbookNote(db, ravi, RAVI, "   ");
     assert.equal(buildHandbook(db, PRIYA).notes.length, 0);
     assert.throws(() => setHandbookNote(db, ravi, RAVI, "x".repeat(4001)), /at most 4000/);
+    db.close();
+  });
+
+  test("an erased member's note goes with them", () => {
+    const db = household();
+    setHandbookNote(db, priya, PRIYA, "The will is with Mr. Iyer.");
+    eraseMember(db, PRIYA, null);
+    assert.equal(handbookNote(db, PRIYA), "");
     db.close();
   });
 
