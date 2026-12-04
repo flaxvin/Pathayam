@@ -11937,7 +11937,9 @@ export function buildApp(deps: AppDeps): {
     const insurance = config.features.insurance;
     // "from" names what to fill the form in from: policies, the AIS, or both.
     const from = new Set((ctx.query.get("from") ?? "").split(","));
-    const model = taxPageModel(db, a.member.id, fy, insurance && from.has("policies"), from.has("ais"));
+    const model = taxPageModel(
+      db, a.member.id, fy, insurance && from.has("policies"), from.has("ais"), config.features.assets,
+    );
     // PLAN-1 · Without the insurance module there are no policies to suggest from.
     return {
       ...model, fromPolicies: insurance ? model.fromPolicies : undefined, features: config.features,
@@ -11999,6 +12001,19 @@ export function buildApp(deps: AppDeps): {
       });
 
       return { redirect: `/tax?fy=${fy}`, message: "Saved. The estimate is recalculated." };
+    }),
+  );
+
+  // RSU-1 · Whether this member's estimate adds the perquisite and foreign dividends.
+  router.post("/tax/foreign-income", (ctx) =>
+    mutate(ctx, (a) => {
+      const fy = Number(field(ctx.body, "fy"));
+      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      setForeignIncomeChoices(db, a.member.id, fy, {
+        addPerquisite: field(ctx.body, "add_perquisite") === "1",
+        addDividends: field(ctx.body, "add_dividends") === "1",
+      });
+      return { redirect: `/tax?fy=${fy}#foreign-income`, message: "Saved. The estimate is recalculated." };
     }),
   );
 
