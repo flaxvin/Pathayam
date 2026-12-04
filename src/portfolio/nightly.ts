@@ -17,6 +17,7 @@
  * provider's daily cap hold, and with FEATURE_ASSETS off nothing is fetched.
  */
 
+import { syncJewelleryPrices } from "../domain/jewellery.ts";
 import type { DB } from "../db/db.ts";
 import type { Config } from "../config.ts";
 import { refreshPrices, type RefreshOutcome, type RefreshOptions } from "./refresh.ts";
@@ -108,6 +109,9 @@ export async function nightlyPriceRefresh(
   opts: Pick<RefreshOptions, "fetchImpl" | "now" | "sleep" | "random"> = {},
 ): Promise<RefreshOutcome | null> {
   if (!config.features.assets) return null;
+  // LEDGERS-1 · Jewellery is valued at the newest gold rate, which a SafeGold
+  // statement read since may have brought. No outbound call.
+  syncJewelleryPrices(db);
   return refreshPrices(db, { memberId: null, source: "job" }, {
     force: true,
     alphaVantageKey: config.alphaVantageKey,
