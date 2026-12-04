@@ -82,6 +82,19 @@ the review; add the terms on the account to have its value worked out.
 **A savings or current account not already here is not added.** Add it under
 Accounts with its last four digits.
 
+**A deposit is linked only on a clear match.** One entered without its account
+number is offered as a link only when the bank and the principal, maturity date
+or amount agree, and only when one account fits. Otherwise it is added as new
+or left for you, so a duplicate is still possible when the figures differ.
+
+**A scheme merger cannot be undone**, and one whose two sides are not both in
+the same statement is not recorded: add it on the holding by hand.
+
+**NPS renames are paired by the fund manager's first word** when no scheme ID
+is printed. A fund house whose new short name is not the first word of its old
+name ("ABSL" for Aditya Birla Sun Life) pairs only when it is the one scheme
+left in that tier.
+
 ## Deposits
 
 **The government rate table is updated by release.** A PPF or EPF can follow
