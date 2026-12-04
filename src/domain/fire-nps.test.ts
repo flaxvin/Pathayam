@@ -105,3 +105,49 @@ describe("CAS-NPS · FIRE no longer counts NPS whole", () => {
     assert.match(out, /counted the whole NPS/);
   });
 });
+
+describe("ENGINE-P2 · the exit rule meets the balance at sixty, not today's", () => {
+  test("₹5 lakh today at 35: past ₹12 lakh by sixty, so 80% counts, not all of it", () => {
+    const db = freshHousehold();
+    const id = createAssetAccount(db, ravi, {
+      name: "NPS Tier I", subtype: "retirement", openingValue: rupees(5_00_000), asOf: "2026-10-01",
+    }).id;
+    // 5% real for 25 years: about ₹16.9 lakh, past the ₹12 lakh line.
+    const p = fireProjection(db, { asOf: ASOF, assumptions: { currentAge: 35, unlockAge: 60, realReturnBp: 500 } });
+    const n = p.nps[0]!;
+    assert.equal(n.projectedYears, 25);
+    assert.ok(n.projectedTierI! > rupees(12_00_000));
+    assert.equal(p.lockedLines.find((l) => l.accountId === id)?.value, rupees(4_00_000));
+    assert.equal(p.excludedLines.find((l) => l.accountId === id)?.value, rupees(1_00_000));
+    // The label said Tier I twice.
+    assert.equal(p.lockedLines.find((l) => l.accountId === id)?.label, "NPS · Tier I lump sum");
+  });
+
+  test("with no age, today's Tier I is what the rule sees, and the page says so", () => {
+    const db = freshHousehold();
+    const id = createAssetAccount(db, ravi, {
+      name: "NPS Tier I", subtype: "retirement", openingValue: rupees(5_00_000), asOf: "2026-10-01",
+    }).id;
+    const p = fireProjection(db, { asOf: ASOF });
+    assert.equal(p.nps[0]!.projectedTierI, null);
+    assert.equal(p.lockedLines.find((l) => l.accountId === id)?.value, rupees(5_00_000));
+  });
+
+  test("the sentence reads as sentences", () => {
+    const db = freshHousehold();
+    const bank = createAccount(db, ravi, {
+      name: "Bank", kind: "budget", subtype: "savings", openingDate: "2025-09-01", openingBalance: rupees(5_00_000),
+    }).id;
+    const food = createCategory(db, ravi, { groupId: createGroup(db, ravi, "Living").id, name: "Food" }).id;
+    createTransaction(db, ravi, { accountId: bank, amount: -rupees(30_000), date: "2026-06-05", categoryId: food });
+    createAssetAccount(db, ravi, {
+      name: "NPS Tier I", subtype: "retirement", openingValue: rupees(3_17_198), asOf: "2026-10-01",
+    });
+    const out = String(renderFire({
+      projection: fireProjection(db, { asOf: ASOF, assumptions: { currentAge: 35 } }),
+    })).replace(/\s+/g, " ");
+    assert.doesNotMatch(out, /Of Tier I, ₹3,17,198, Up to/);
+    assert.match(out, /Tier I is ₹3,17,198 today; grown at 5\.0% a year after inflation, it would be about ₹[\d,.]+ at 60 \(projected, in today's rupees\)\. At that size: [A-Z]/);
+    assert.match(out, /of today's Tier I is counted at 60/);
+  });
+});
