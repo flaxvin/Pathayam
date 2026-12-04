@@ -141,3 +141,37 @@ describe("FORM121-1 · Form 121 on the page", () => {
     }
   });
 });
+
+import { aiTaxEstimate } from "../ai/analysis.ts";
+
+describe("the AI tax estimate", () => {
+  test("carries the interest, the dates and the member's own deposit TDS; none of another member's; no deposits with the module off", async () => {
+    const { db, app } = await setup();
+    try {
+      const fd = createAccount(db, ravi, {
+        name: "Big FD", kind: "tracking", subtype: "fixed-deposit", openingDate: "2026-04-01", holderMemberId: "m",
+      }).id;
+      setDepositTerms(db, ravi, fd, {
+        kind: "fd", principal: rupees(10_00_000), rateBp: 700, compounding: "quarterly",
+        startDate: "2026-04-01", maturityDate: "2029-04-01",
+      }, "2026-04-01");
+      await app.post("/tax", { fy: "2026", gross: "2000000", s80c: "0", s80d: "0", other: "0" });
+      const mine = aiTaxEstimate(db, "m", { fy: 2026 }) as {
+        interest: { total: number; section_labels: Record<string, string> };
+        deposit_tds: { banks: { bank: string; over_threshold: boolean }[] };
+        deadlines: { date: string }[];
+        capital_losses: { carried_forward: unknown[] };
+      };
+      assert.ok(mine.interest.total > 0);
+      assert.equal(mine.interest.section_labels["234B"], "234B (s424)");
+      assert.deepEqual(mine.deposit_tds.banks.map((b) => [b.bank, b.over_threshold]), [["Big FD", true]]);
+      assert.equal(mine.deadlines.length, 6);
+      const hers = aiTaxEstimate(db, "p", { fy: 2026 }) as { deposit_tds: { banks: unknown[] } };
+      assert.deepEqual(hers.deposit_tds.banks, []);
+      const off = aiTaxEstimate(db, "m", { fy: 2026 }, { features: { deposits: false } }) as { deposit_tds: unknown };
+      assert.equal(off.deposit_tds, null);
+    } finally {
+      await app.close();
+    }
+  });
+});

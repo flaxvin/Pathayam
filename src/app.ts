@@ -237,7 +237,7 @@ import {
   staleRatesWarning, RATES_VERIFIED_ON, RATES_SOURCE, saveDeclaration, settle, addTaxPayment,
   deleteTaxPayment, setFilingDate, type TaxPaymentKind,
 } from "./domain/tax.ts";
-import { saveLossEntry, deleteLossEntry } from "./domain/tax-losses-store.ts";
+import { saveLossEntry, deleteLossEntry, broughtForwardFor } from "./domain/tax-losses-store.ts";
 import { setForm121, setForm121ForPayer, projectedDepositTds, FORM121_FROM_FY } from "./domain/deposit-tds.ts";
 import { seniorInYear as seniorInTaxYear } from "./domain/ais.ts";
 import { renderTax, TAX_PRINT_CAVEAT } from "./web/pages/tax.ts";
@@ -10201,7 +10201,7 @@ export function buildApp(deps: AppDeps): {
     let harvest = null;
     if (me && config.features.tax) {
       try {
-        harvest = ltcgHarvestHint(db, me);
+        harvest = ltcgHarvestHint(db, me, todayIST(), broughtForwardFor(db, me, fiscalYearOf(todayIST())).pools);
       } catch (err) {
         if (!(err instanceof Refusal)) throw err;
       }
