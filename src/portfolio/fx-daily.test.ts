@@ -82,6 +82,19 @@ describe("FX-daily · when it runs", () => {
     assert.equal(fxRunMissed(db, now), false);
     void recordJobRun;
   });
+
+  test("TD3 · a four o'clock run that failed is retried at start; only a successful one counts", () => {
+    execute(db, `DELETE FROM job_runs WHERE job = ?`, FX_JOB);
+    const now = new Date("2026-12-03T03:00:00Z"); // 08:30 IST
+    execute(db, `INSERT INTO job_runs (job, started_at, finished_at, status, detail) VALUES (?,?,?,?,?)`,
+      FX_JOB, "2026-12-02T04:01:00.000+05:30", "2026-12-02T04:01:00.000+05:30", "ok", "");
+    execute(db, `INSERT INTO job_runs (job, started_at, finished_at, status, detail) VALUES (?,?,?,?,?)`,
+      FX_JOB, "2026-12-03T04:01:00.000+05:30", "2026-12-03T04:01:00.000+05:30", "failed", "USD");
+    assert.equal(fxRunMissed(db, now), true, "today's run failed, so it is caught up");
+    execute(db, `INSERT INTO job_runs (job, started_at, finished_at, status, detail) VALUES (?,?,?,?,?)`,
+      FX_JOB, "2026-12-03T05:00:00.000+05:30", "2026-12-03T05:00:00.000+05:30", "ok", "");
+    assert.equal(fxRunMissed(db, now), false);
+  });
 });
 
 describe("FX-daily · what it fetches", () => {

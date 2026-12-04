@@ -562,8 +562,9 @@ later that morning changes it.
   with `source = 'peg'`.
 - **The demo** asks for every ECB currency in a single request, with no
   retries, and each of the others once.
-- **Catching up.** If the process was not running at 04:00, it runs a minute
-  after it starts instead of waiting for the next day.
+- **Catching up.** If no run has succeeded since the last 04:00 (the process
+  was not running, or that run failed for a currency), it runs a minute after
+  it starts instead of waiting for the next day.
 
 Each run is recorded in `job_runs` as `fx-rates` and logged. A rate can also
 be typed on any entry that needs one; the job only fills `fx_rates`.
