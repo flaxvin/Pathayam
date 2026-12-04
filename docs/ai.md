@@ -82,6 +82,7 @@ are not all in rupees. A rupee-only household sees none of these.
 | `net_worth` | The statement and its history. |
 | `tax_estimate` | Both regimes for a financial year, as on the Tax screen. For the year in progress, `ltcg_harvest` adds the s112A exemption still unused and, per holding of the member's own, the units that could be sold oldest-first without crossing it. A year without rates is refused. `fy_label` names the year as the law of the year does ("Tax year 2026-27" from then on, "FY 2025-26 (AY 2026-27)" before); `section_labels` gives the sections as the page labels them, with the 2025 Act's number beside the old from TY 2026-27; `itr_form_hint` is the page's one-line return-form hint, or null. |
 | `cashflow` | Schedules, card dues and maturities in the coming days (30 by default). |
+| `forecast` | The Forecast screen for 3, 6 or 12 months: each account's lowest point and its day, the first day below zero or below `floor`, the balance at the end, what is not tied to one account, and the member's saved what-ifs. `scenario_id` compares one with the baseline. It cannot save or change a what-if. |
 | `insurance`, `goals`, `financial_independence` | The registers and estimates behind those screens. |
 | `explain` | How Ready to Assign, or one envelope's available amount, was reached. |
 | `snapshot` | Everything above in summary, without the transaction list. |
