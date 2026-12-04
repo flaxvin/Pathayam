@@ -8381,7 +8381,7 @@ export function buildApp(deps: AppDeps): {
     const base = { months, floor, budgetId: scope, viewerMemberId: me, advanceTax, today };
     const forecast = projectForecast(db, base);
     const asked = ctx.query.get("scenario");
-    const scenario = asked ? getScenario(db, asked, me) : null;
+    const scenario = asked ? getScenario(db, asked, viewer(ctx)) : null;
     const withScenario = scenario && scenario.changes.length > 0
       ? projectForecast(db, { ...base, changes: scenario.changes })
       : null;
@@ -8389,7 +8389,7 @@ export function buildApp(deps: AppDeps): {
       ctx, "Cash-flow forecast",
       renderForecast({
         forecast, withScenario, comparison: withScenario ? compareForecasts(forecast, withScenario) : null,
-        scenarios: listScenarios(db, me), scenario,
+        scenarios: listScenarios(db, viewer(ctx)), scenario,
         canEdit: !!scenario,
         viewerMemberId: me,
         floorRupees: floor > 0 ? String(floor / 100) : "",
@@ -8414,8 +8414,8 @@ export function buildApp(deps: AppDeps): {
     const months = field(ctx.body, "months") ?? ctx.query.get("months");
     if (months) q.set("months", String(parseMonths(months)));
     if (scenarioId) q.set("scenario", scenarioId);
-    const budget = ctx.query.get("budget");
-    if (budget) q.set("budget", budget);
+    const budget = field(ctx.body, "budget");
+    if (budget && budgetsFor(db, viewer(ctx)).some((b) => b.id === budget)) q.set("budget", budget);
     const s = q.toString();
     return s ? `/forecast?${s}` : "/forecast";
   };
@@ -8476,10 +8476,10 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
-  router.post("/forecast/scenarios/:id/changes/:change/delete", (ctx) =>
+  router.post("/forecast/scenarios/:id/remove-change", (ctx) =>
     mutate(ctx, (a) => {
       const s = removeScenarioChange(
-        db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.id!, ctx.params.change!,
+        db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.id!, requiredField(ctx.body, "change"),
       );
       return { redirect: forecastHome(ctx, s.id), message: "Taken out." };
     }),

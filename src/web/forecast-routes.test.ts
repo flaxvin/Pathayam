@@ -85,6 +85,10 @@ describe("FORECAST-1 · the forecast page", () => {
     assert.ok(body.includes("stays above zero"));
     assert.equal(queryValue<number>(db, `SELECT COUNT(*) FROM transactions`), before, "nothing posted");
 
+    const first = listScenarios(db, PRIYA).find((s) => s.id === mine.id)!.changes[0]!;
+    assert.equal((await app.post(`/forecast/scenarios/${mine.id}/remove-change`, { change: first.id })).status, 303);
+    assert.equal(listScenarios(db, PRIYA).find((s) => s.id === mine.id)!.changes.length, 1);
+
     const bad = await app.post(`/forecast/scenarios/${mine.id}/changes`, { kind: "one-off", amount: "10", date: "someday" });
     assert.ok(bad.status === 400 || bad.status === 422, String(bad.status));
   });

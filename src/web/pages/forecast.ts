@@ -251,12 +251,12 @@ function amountFields(prefix: string, label = "Amount"): SafeHtml {
 
 function changeForms(p: ForecastPage): SafeHtml {
   const s = p.scenario!;
-  const action = `/forecast/scenarios/${s.id}/changes${p.budget ? `?budget=${encodeURIComponent(p.budget)}` : ""}`;
   const form = (kind: string, title: string, body: SafeHtml) => html`
     <details class="forecast-add">
       <summary class="linkish">${title}</summary>
-      <form method="post" action="${action}" class="row" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap;margin:.5rem 0">
+      <form method="post" action="/forecast/scenarios/${s.id}/changes" class="row" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap;margin:.5rem 0">
         <input type="hidden" name="kind" value="${kind}">
+        ${budgetField(p)}
         ${body}
         <button class="button-small" type="submit">Add</button>
       </form>
@@ -315,9 +315,13 @@ function changeForms(p: ForecastPage): SafeHtml {
   `;
 }
 
+/** The budget being looked at, so a what-if form comes back to it. */
+function budgetField(p: ForecastPage): SafeHtml {
+  return p.budget ? html`<input type="hidden" name="budget" value="${p.budget}">` : raw("");
+}
+
 function scenarioSection(p: ForecastPage): SafeHtml {
   const s = p.scenario;
-  const budgetQs = p.budget ? `?budget=${encodeURIComponent(p.budget)}` : "";
   return html`
     <section class="card no-print">
       <h2>What if</h2>
@@ -347,7 +351,8 @@ function scenarioSection(p: ForecastPage): SafeHtml {
               <li class="row-between" style="padding:.3rem 0;border-top:1px solid var(--border)">
                 <span>${describeChange(c, p)}</span>
                 ${when(p.canEdit, () => html`
-                  <form method="post" action="/forecast/scenarios/${s!.id}/changes/${c.id}/delete${budgetQs}">
+                  <form method="post" action="/forecast/scenarios/${s!.id}/remove-change">${budgetField(p)}
+                    <input type="hidden" name="change" value="${c.id}">
                     <button class="button-small button-quiet" type="submit">Take out</button>
                   </form>
                 `)}
@@ -356,7 +361,8 @@ function scenarioSection(p: ForecastPage): SafeHtml {
         ${when(p.canEdit, () => html`
           ${changeForms(p)}
           <div class="row" style="gap:.5rem;flex-wrap:wrap;margin-top:.75rem">
-            <form method="post" action="/forecast/scenarios/${s!.id}/edit${budgetQs}" class="row" style="gap:.4rem;align-items:flex-end;flex-wrap:wrap">
+            <form method="post" action="/forecast/scenarios/${s!.id}/edit" class="row" style="gap:.4rem;align-items:flex-end;flex-wrap:wrap">
+              ${budgetField(p)}
               <div class="field" style="margin:0"><label for="sc-name">Name</label><input id="sc-name" name="name" value="${s!.name}" style="max-width:14rem"></div>
               <div class="field" style="margin:0"><label for="sc-vis">Who sees it</label>
                 <select id="sc-vis" name="visibility">
@@ -365,19 +371,21 @@ function scenarioSection(p: ForecastPage): SafeHtml {
                 </select></div>
               <button class="button-small" type="submit">Save</button>
             </form>
-            <form method="post" action="/forecast/scenarios/${s!.id}/delete${budgetQs}" data-confirm="Remove this what-if? Your records are not affected.">
+            <form method="post" action="/forecast/scenarios/${s!.id}/delete" data-confirm="Remove this what-if? Your records are not affected.">
+              ${budgetField(p)}
               <button class="button-small button-danger" type="submit">Remove what-if</button>
             </form>
           </div>
         `)}
       `)}
 
-      <form method="post" action="/forecast/scenarios${budgetQs}" class="row" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap;margin-top:1rem">
+      <form method="post" action="/forecast/scenarios" class="row" style="gap:.5rem;align-items:flex-end;flex-wrap:wrap;margin-top:1rem">
         <div class="field" style="margin:0">
           <label for="new-scenario">Start a new what-if</label>
           <input id="new-scenario" name="name" placeholder="A new job from April" required style="max-width:16rem">
         </div>
         <input type="hidden" name="months" value="${String(p.forecast.months)}">
+        ${budgetField(p)}
         <button class="button-small" type="submit">Start</button>
       </form>
     </section>
