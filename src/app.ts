@@ -338,6 +338,26 @@ import {
 } from "./domain/insurance.ts";
 import { renderInsurance, renderPolicy } from "./web/pages/insurance.ts";
 import {
+  setGoldRate, goldRate, addJewellery, updateJewellery, sellJewellery, deleteJewellery,
+  listJewellery, canSeeJewellery, gramsToMg,
+} from "./domain/jewellery.ts";
+import {
+  createChit, updateChit, deleteChit, getChit, listChits, canSeeChit, recordChitMonth, recordChitWin,
+  chitSummary, dividendFromDiscount, type Chit, type ChitInput,
+} from "./domain/chits.ts";
+import {
+  createHelper, updateHelper, deleteHelper, getHelper, listHelpers, canSeeHelper, addHelperEntry,
+  deleteHelperEntry, helperEntries, helperBalance, payDue, unlinkedPayments, type Helper, type HelperInput,
+} from "./domain/helpers.ts";
+import {
+  createGift, updateGift, deleteGift, getGift, listGifts, canSeeGift, giftSummary, type Gift, type GiftInput,
+} from "./domain/gifts.ts";
+import { renderJewellery, renderPiece } from "./web/pages/jewellery.ts";
+import {
+  renderLedgersHub, renderChits, renderChit, renderHelpers, renderHelper, renderGifts, renderGift,
+  renderGiftFromTransaction,
+} from "./web/pages/ledgers.ts";
+import {
   digestFor, mutedKinds, setMutedKinds, DIGEST_KINDS, type DigestKind,
 } from "./domain/digest.ts";
 import {
@@ -5383,6 +5403,13 @@ export function buildApp(deps: AppDeps): {
         </section>
         `)}
 
+        ${when(
+          // LEDGERS-1 · A cash gift links to the money it came or went in.
+          config.features.giftRegister && !transaction.transfer_pair_id && transaction.amount !== 0
+            && queryOne(db, `SELECT 1 FROM gifts WHERE transaction_id = ? AND deleted_at IS NULL`, transaction.id) === null,
+          () => renderGiftFromTransaction({ transactionId: transaction.id, amount: transaction.amount, date: transaction.date }),
+        )}
+
         <section class="card">
           <h2>History</h2>
           <ul class="explain-list">
@@ -9392,6 +9419,459 @@ export function buildApp(deps: AppDeps): {
       const id = requireVisiblePolicy(ctx);
       deletePolicy(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), id);
       return { redirect: "/insurance", message: "Deleted. Activity can undo it." };
+    }),
+  );
+
+  // -------------------------------------------------------------------------
+  // LEDGERS-1 · Gold jewellery (under the portfolio), chit funds, domestic
+  // help and the gift register. Each id in a URL is checked against the
+  // viewer, and answers 404 when it is somebody else's private one.
+  // -------------------------------------------------------------------------
+
+  const membersNamed = () => listMembers(db).map((m) => ({ id: m.id, name: m.name }));
+  const rupeesField = (ctx: RequestContext, name: string, label: string): number | null => {
+    const raw = field(ctx.body, name);
+    return raw && raw.trim() ? Math.abs(amountField(raw, label)) : null;
+  };
+  const optionalDate = (ctx: RequestContext, name: string, label: string): IsoDate | null => {
+    const raw = field(ctx.body, name);
+    return raw && raw.trim() ? dateField(raw, label) : null;
+  };
+  const wholeField = (ctx: RequestContext, name: string): number | null => {
+    const raw = (field(ctx.body, name) ?? "").trim();
+    if (!raw) return null;
+    if (!/^\d+$/.test(raw)) throw new Refusal(`"${raw}" is not a whole number.`);
+    return Number(raw);
+  };
+  const budgetAccountsNamed = (ctx: RequestContext) =>
+    listAccounts(db, { viewerMemberId: viewer(ctx) }).filter((a) => a.kind === "budget")
+      .map((a) => ({ id: a.id, name: a.nickname || a.name }));
+  const loansNamed = (ctx: RequestContext) =>
+    listLoans(db, { viewerMemberId: viewer(ctx) }).map((l) => ({ id: l.id, name: l.nickname || l.lender }));
+  const idempotencyKey = (ctx: RequestContext) => ctx.req.headers["idempotency-key"] as string;
+  function requireVisibleLoanField(ctx: RequestContext, id: string): string {
+    if (!canSeeLoan(db, id, viewer(ctx))) throw new NotFound("That loan does not exist.");
+    return id;
+  }
+  function requireBudgetAccount(ctx: RequestContext, id: string): string {
+    const account = requireVisibleAccount(ctx, id);
+    if (account.kind !== "budget") throw new Refusal("Pick a bank or cash account in the budget.");
+    return id;
+  }
+  /** Whose it is and who sees it, with the rules every other register applies. */
+  function holderFromForm(a: AuthContext, ctx: RequestContext, before: string | null, noun: string) {
+    const visibility = field(ctx.body, "visibility") === "private" ? "private" as const : "household" as const;
+    let holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
+    refuseForeignPrivate(a, before, holder, visibility, noun);
+    holder = holderOrSoleMember(holder);
+    return { holderMemberId: holder, visibility };
+  }
+
+  // --- Gold jewellery ------------------------------------------------------
+
+  function requireVisiblePiece(ctx: RequestContext): string {
+    const id = ctx.params.id!;
+    if (!canSeeJewellery(db, id, viewer(ctx))) throw new NotFound("That piece does not exist.");
+    return id;
+  }
+
+  function pieceInput(ctx: RequestContext) {
+    return {
+      name: field(ctx.body, "name") ?? "",
+      karat: Number(field(ctx.body, "karat")),
+      grossMg: gramsToMg(field(ctx.body, "gross")) ?? 0,
+      netMg: gramsToMg(field(ctx.body, "net")) ?? 0,
+      kept: field(ctx.body, "kept") ?? "",
+      pledgedLoanId: guardedField(ctx, "pledged_loan_id", requireVisibleLoanField),
+      note: field(ctx.body, "note") || null,
+    };
+  }
+
+  router.get("/portfolio/jewellery", (ctx) => {
+    requireAssets();
+    auth(ctx);
+    return render(ctx, "Gold jewellery", renderJewellery({
+      pieces: listJewellery(db, { viewerMemberId: viewer(ctx) }),
+      rate: goldRate(db),
+      members: membersNamed(),
+      loans: loansNamed(ctx),
+      accounts: budgetAccountsNamed(ctx),
+      today: todayIST(),
+    }));
+  });
+
+  router.post("/portfolio/jewellery/rate", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const rate = rupeesField(ctx, "rate", "Rate") ?? 0;
+      setGoldRate(db, actorFor(a, "ui", idempotencyKey(ctx)), {
+        rate: rate as Paise, asOf: dateField(field(ctx.body, "as_of"), "As of"),
+      });
+      return { redirect: "/portfolio/jewellery", message: "Saved. Every piece is valued at it." };
+    }),
+  );
+
+  router.post("/portfolio/jewellery/new", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const who = holderFromForm(a, ctx, null, "piece");
+      const piece = addJewellery(db, actorFor(a, "ui", idempotencyKey(ctx)), {
+        ...pieceInput(ctx),
+        ownerMemberId: who.holderMemberId,
+        visibility: who.visibility,
+        purchaseDate: dateField(field(ctx.body, "purchase_date"), "Bought on"),
+        cost: (rupeesField(ctx, "cost", "Cost") ?? 0) as Paise,
+        makingCharges: (rupeesField(ctx, "making_charges", "Making charges") ?? 0) as Paise,
+        fromAccountId: guardedField(ctx, "from_account_id", requireBudgetAccount),
+      });
+      return { redirect: `/portfolio/jewellery/${piece.id}`, message: "Added." };
+    }),
+  );
+
+  router.get("/portfolio/jewellery/:id", (ctx) => {
+    requireAssets();
+    const id = requireVisiblePiece(ctx);
+    auth(ctx);
+    const piece = listJewellery(db, { viewerMemberId: viewer(ctx) }).find((p) => p.id === id);
+    if (!piece) throw new NotFound("That piece does not exist.");
+    const loan = piece.pledged_loan_id && canSeeLoan(db, piece.pledged_loan_id, viewer(ctx))
+      ? getLoan(db, piece.pledged_loan_id) : null;
+    // The photo lives on the purchase payment, when the viewer may see it.
+    const purchase = piece.purchase_transaction_id
+      && !memberScope(db, viewer(ctx)).transactions.has(piece.purchase_transaction_id)
+      ? piece.purchase_transaction_id : null;
+    return render(ctx, piece.name, renderPiece({
+      piece: { ...piece, purchase_transaction_id: purchase },
+      rate: goldRate(db),
+      loanName: loan ? loan.nickname || loan.lender : null,
+      loans: loansNamed(ctx),
+      accounts: budgetAccountsNamed(ctx),
+      attachmentCount: purchase && config.features.attachments ? listAttachments(db, purchase).length : 0,
+      today: todayIST(),
+    }));
+  });
+
+  router.post("/portfolio/jewellery/:id/edit", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const id = requireVisiblePiece(ctx);
+      updateJewellery(db, actorFor(a, "ui", idempotencyKey(ctx)), id, pieceInput(ctx));
+      return { redirect: `/portfolio/jewellery/${id}`, message: "Saved." };
+    }),
+  );
+
+  router.post("/portfolio/jewellery/:id/sell", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const id = requireVisiblePiece(ctx);
+      const { realisedGain } = sellJewellery(db, actorFor(a, "ui", idempotencyKey(ctx)), id, {
+        date: dateField(field(ctx.body, "date"), "Sold on"),
+        amount: (rupeesField(ctx, "amount", "Sold for") ?? 0) as Paise,
+        toAccountId: guardedField(ctx, "to_account_id", requireBudgetAccount),
+      });
+      return {
+        redirect: `/portfolio/jewellery/${id}`,
+        message: `Recorded. A ${realisedGain >= 0 ? "gain" : "loss"} of ${formatPaise(Math.abs(realisedGain))}, on the capital gains statement.`,
+      };
+    }),
+  );
+
+  router.post("/portfolio/jewellery/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const id = requireVisiblePiece(ctx);
+      deleteJewellery(db, actorFor(a, "ui", idempotencyKey(ctx)), id);
+      return { redirect: "/portfolio/jewellery", message: "Deleted. Activity can undo it." };
+    }),
+  );
+
+  // --- The ledgers hub -----------------------------------------------------
+
+  router.get("/ledgers", (ctx) => {
+    auth(ctx);
+    const me = viewer(ctx);
+    return render(ctx, "Ledgers", renderLedgersHub({
+      features: config.features,
+      chits: listChits(db, { viewerMemberId: me }).length,
+      helpers: listHelpers(db, { viewerMemberId: me }).length,
+      gifts: listGifts(db, { viewerMemberId: me }).length,
+    }));
+  });
+
+  // --- Chit funds ----------------------------------------------------------
+
+  function requireVisibleChit(ctx: RequestContext): Chit {
+    const id = ctx.params.id!;
+    const chit = canSeeChit(db, id, viewer(ctx)) ? getChit(db, id) : null;
+    if (!chit) throw new NotFound("That chit does not exist.");
+    return chit;
+  }
+
+  function chitInput(a: AuthContext, ctx: RequestContext, before: string | null): ChitInput {
+    const pct = (field(ctx.body, "commission_pct") ?? "").trim();
+    if (pct && !/^\d+(\.\d{1,2})?$/.test(pct)) throw new Refusal("The commission is a percentage, such as 5.");
+    return {
+      name: field(ctx.body, "name") ?? "",
+      foreman: field(ctx.body, "foreman") || null,
+      chitValue: (rupeesField(ctx, "chit_value", "Chit value") ?? 0) as Paise,
+      membersCount: wholeField(ctx, "members_count") ?? 0,
+      months: wholeField(ctx, "months"),
+      instalment: rupeesField(ctx, "instalment", "Instalment") as Paise | null,
+      startMonth: field(ctx.body, "start_month") ?? "",
+      commissionBp: pct ? Math.round(Number(pct) * 100) : 0,
+      note: field(ctx.body, "note") || null,
+      ...holderFromForm(a, ctx, before, "chit"),
+    };
+  }
+
+  router.get("/ledgers/chits", (ctx) => {
+    auth(ctx);
+    return render(ctx, "Chit funds", renderChits({
+      chits: listChits(db, { viewerMemberId: viewer(ctx) }).map((chit) => ({ chit, summary: chitSummary(db, chit) })),
+      members: membersNamed(),
+    }));
+  });
+
+  router.post("/ledgers/chits/new", (ctx) =>
+    mutate(ctx, (a) => {
+      const chit = createChit(db, actorFor(a, "ui", idempotencyKey(ctx)), chitInput(a, ctx, null));
+      return { redirect: `/ledgers/chits/${chit.id}`, message: "Added." };
+    }),
+  );
+
+  router.get("/ledgers/chits/:id", (ctx) => {
+    const chit = requireVisibleChit(ctx);
+    auth(ctx);
+    return render(ctx, chit.name, renderChit({
+      chit, summary: chitSummary(db, chit), members: membersNamed(), today: todayIST(),
+    }));
+  });
+
+  router.post("/ledgers/chits/:id/edit", (ctx) =>
+    mutate(ctx, (a) => {
+      const chit = requireVisibleChit(ctx);
+      updateChit(db, actorFor(a, "ui", idempotencyKey(ctx)), chit.id, chitInput(a, ctx, chit.holder_member_id));
+      return { redirect: `/ledgers/chits/${chit.id}`, message: "Saved." };
+    }),
+  );
+
+  router.post("/ledgers/chits/:id/month", (ctx) =>
+    mutate(ctx, (a) => {
+      const chit = requireVisibleChit(ctx);
+      const discount = rupeesField(ctx, "discount", "Discount");
+      const typed = rupeesField(ctx, "dividend", "Dividend");
+      // A discount typed works the dividend out; a dividend typed is taken as stated.
+      const dividend = discount !== null ? dividendFromDiscount(chit, discount as Paise) : (typed ?? 0);
+      const monthNo = wholeField(ctx, "month_no") ?? 0;
+      recordChitMonth(db, actorFor(a, "ui", idempotencyKey(ctx)), chit.id, {
+        monthNo, dividend: dividend as Paise,
+        paid: rupeesField(ctx, "paid", "Paid") as Paise | null,
+        paidOn: optionalDate(ctx, "paid_on", "Paid on"),
+      });
+      return { redirect: `/ledgers/chits/${chit.id}`, message: `Month ${monthNo} saved; dividend ${formatPaise(dividend)}.` };
+    }),
+  );
+
+  router.post("/ledgers/chits/:id/win", (ctx) =>
+    mutate(ctx, (a) => {
+      const chit = requireVisibleChit(ctx);
+      const actor = actorFor(a, "ui", idempotencyKey(ctx));
+      if (field(ctx.body, "clear") === "1") {
+        recordChitWin(db, actor, chit.id, null);
+        return { redirect: `/ledgers/chits/${chit.id}`, message: "Cleared." };
+      }
+      recordChitWin(db, actor, chit.id, {
+        monthNo: wholeField(ctx, "month_no") ?? 0,
+        bidDiscount: (rupeesField(ctx, "bid_discount", "Discount") ?? 0) as Paise,
+        prizeReceived: rupeesField(ctx, "prize_received", "Prize") as Paise | null,
+        prizeDate: optionalDate(ctx, "prize_date", "Received on"),
+      });
+      return { redirect: `/ledgers/chits/${chit.id}`, message: "Saved." };
+    }),
+  );
+
+  router.post("/ledgers/chits/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      const chit = requireVisibleChit(ctx);
+      deleteChit(db, actorFor(a, "ui", idempotencyKey(ctx)), chit.id);
+      return { redirect: "/ledgers/chits", message: "Deleted. Activity can undo it." };
+    }),
+  );
+
+  // --- Domestic help -------------------------------------------------------
+
+  function requireVisibleHelper(ctx: RequestContext): Helper {
+    const id = ctx.params.id!;
+    const helper = canSeeHelper(db, id, viewer(ctx)) ? getHelper(db, id) : null;
+    if (!helper) throw new NotFound("That person is not in the register.");
+    return helper;
+  }
+
+  const payeesNamed = (ctx: RequestContext) =>
+    listPayees(db, viewer(ctx)).map((p) => ({ id: p.id, name: p.name }));
+
+  function helperInput(a: AuthContext, ctx: RequestContext, before: string | null): HelperInput {
+    return {
+      name: field(ctx.body, "name") ?? "",
+      role: field(ctx.body, "role") || null,
+      payeeId: guardedField(ctx, "payee_id", requireVisiblePayee),
+      payDay: wholeField(ctx, "pay_day") ?? 1,
+      startedOn: dateField(field(ctx.body, "started_on"), "Started"),
+      endedOn: optionalDate(ctx, "ended_on", "Last day"),
+      monthlyPay: rupeesField(ctx, "monthly_pay", "Monthly pay") as Paise | null,
+      note: field(ctx.body, "note") || null,
+      ...holderFromForm(a, ctx, before, "record"),
+    };
+  }
+
+  router.get("/ledgers/help", (ctx) => {
+    auth(ctx);
+    return render(ctx, "Domestic help", renderHelpers({
+      helpers: listHelpers(db, { viewerMemberId: viewer(ctx) }).map((helper) => ({ helper, balance: helperBalance(db, helper) })),
+      members: membersNamed(),
+      payees: payeesNamed(ctx),
+    }));
+  });
+
+  router.post("/ledgers/help/new", (ctx) =>
+    mutate(ctx, (a) => {
+      const helper = createHelper(db, actorFor(a, "ui", idempotencyKey(ctx)), helperInput(a, ctx, null));
+      return { redirect: `/ledgers/help/${helper.id}`, message: "Added." };
+    }),
+  );
+
+  router.get("/ledgers/help/:id", (ctx) => {
+    const helper = requireVisibleHelper(ctx);
+    auth(ctx);
+    const entries = helperEntries(db, helper.id);
+    return render(ctx, helper.name, renderHelper({
+      helper, balance: helperBalance(db, helper), entries,
+      due: payDue(helper, entries, todayIST()),
+      unlinked: unlinkedPayments(db, helper, viewer(ctx)),
+      members: membersNamed(), payees: payeesNamed(ctx), today: todayIST(),
+    }));
+  });
+
+  router.post("/ledgers/help/:id/edit", (ctx) =>
+    mutate(ctx, (a) => {
+      const helper = requireVisibleHelper(ctx);
+      updateHelper(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id, helperInput(a, ctx, helper.holder_member_id));
+      return { redirect: `/ledgers/help/${helper.id}`, message: "Saved." };
+    }),
+  );
+
+  router.post("/ledgers/help/:id/entry", (ctx) =>
+    mutate(ctx, (a) => {
+      const helper = requireVisibleHelper(ctx);
+      addHelperEntry(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id, {
+        kind: field(ctx.body, "kind") ?? "",
+        amount: (rupeesField(ctx, "amount", "Amount") ?? 0) as Paise,
+        date: dateField(field(ctx.body, "date"), "Date"),
+        note: field(ctx.body, "note") || null,
+      });
+      return { redirect: `/ledgers/help/${helper.id}`, message: "Saved." };
+    }),
+  );
+
+  router.post("/ledgers/help/:id/bring-in", (ctx) =>
+    mutate(ctx, (a) => {
+      const helper = requireVisibleHelper(ctx);
+      const transaction = requireVisibleTransaction(ctx, requiredField(ctx.body, "transaction_id"));
+      if (!helper.payee_id || transaction.payee_id !== helper.payee_id || transaction.amount >= 0) {
+        throw new Refusal("That is not a payment to this person's payee.");
+      }
+      addHelperEntry(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id, {
+        kind: "paid", amount: Math.abs(transaction.amount) as Paise, date: transaction.date, transactionId: transaction.id,
+      });
+      return { redirect: `/ledgers/help/${helper.id}`, message: "Brought in as pay handed over." };
+    }),
+  );
+
+  router.post("/ledgers/help/:id/entry/:entry/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      const helper = requireVisibleHelper(ctx);
+      deleteHelperEntry(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id, ctx.params.entry!);
+      return { redirect: `/ledgers/help/${helper.id}`, message: "Removed. Activity can undo it." };
+    }),
+  );
+
+  router.post("/ledgers/help/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      const helper = requireVisibleHelper(ctx);
+      deleteHelper(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id);
+      return { redirect: "/ledgers/help", message: "Deleted. Activity can undo it." };
+    }),
+  );
+
+  // --- Gifts ---------------------------------------------------------------
+
+  function requireVisibleGift(ctx: RequestContext): Gift {
+    const id = ctx.params.id!;
+    const gift = canSeeGift(db, id, viewer(ctx)) ? getGift(db, id) : null;
+    if (!gift) throw new NotFound("That gift is not in the register.");
+    return gift;
+  }
+
+  function giftInput(a: AuthContext, ctx: RequestContext, before: string | null): GiftInput {
+    const transactionId = guardedField(ctx, "transaction_id", (c, id) => requireVisibleTransaction(c, id).id);
+    const who = holderFromForm(a, ctx, before, "gift");
+    /*
+     * A gift linked to a transaction nobody else may see would publish its
+     * amount and date to the household, so it is private to whoever links it.
+     */
+    if (transactionId && memberScope(db, null).transactions.has(transactionId)) {
+      who.visibility = "private";
+      who.holderMemberId = a.member.id;
+    }
+    return {
+      direction: field(ctx.body, "direction") ?? "",
+      person: field(ctx.body, "person") ?? "",
+      family: field(ctx.body, "family") || null,
+      occasion: field(ctx.body, "occasion") || null,
+      date: dateField(field(ctx.body, "date"), "Date"),
+      amount: rupeesField(ctx, "amount", "Amount") as Paise | null,
+      item: field(ctx.body, "item") || null,
+      transactionId,
+      note: field(ctx.body, "note") || null,
+      ...who,
+    };
+  }
+
+  router.get("/ledgers/gifts", (ctx) => {
+    auth(ctx);
+    const search = (ctx.query.get("q") ?? "").slice(0, 80);
+    const gifts = listGifts(db, { viewerMemberId: viewer(ctx), search });
+    return render(ctx, "Gift register", renderGifts({
+      gifts, parties: giftSummary(gifts), members: membersNamed(), search,
+    }));
+  });
+
+  router.post("/ledgers/gifts/new", (ctx) =>
+    mutate(ctx, (a) => {
+      createGift(db, actorFor(a, "ui", idempotencyKey(ctx)), giftInput(a, ctx, null));
+      return { redirect: "/ledgers/gifts", message: "Added to the gift register." };
+    }),
+  );
+
+  router.get("/ledgers/gifts/:id", (ctx) => {
+    const gift = requireVisibleGift(ctx);
+    auth(ctx);
+    return render(ctx, "Gift", renderGift({ gift, members: membersNamed() }));
+  });
+
+  router.post("/ledgers/gifts/:id/edit", (ctx) =>
+    mutate(ctx, (a) => {
+      const gift = requireVisibleGift(ctx);
+      updateGift(db, actorFor(a, "ui", idempotencyKey(ctx)), gift.id, giftInput(a, ctx, gift.holder_member_id));
+      return { redirect: `/ledgers/gifts/${gift.id}`, message: "Saved." };
+    }),
+  );
+
+  router.post("/ledgers/gifts/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      const gift = requireVisibleGift(ctx);
+      deleteGift(db, actorFor(a, "ui", idempotencyKey(ctx)), gift.id);
+      return { redirect: "/ledgers/gifts", message: "Deleted. Activity can undo it." };
     }),
   );
 
