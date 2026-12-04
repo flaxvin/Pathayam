@@ -926,7 +926,7 @@ figure multiplied by roughly thirty, so an error arrives multiplied too.
 
 | Counted | Held apart | Not counted |
 |---|---|---|
-| Budget accounts, investments, deposits, commodities | Retirement balances (EPF, NPS) | Physical assets, and anything with no asset class set |
+| Budget accounts, savings and current accounts you only watch, investments, deposits, commodities | Retirement balances (EPF, NPS) | Physical assets, and anything with no asset class set |
 
 **NPS** follows PFRDA's exit rules of December 2025 (press release of
 19-12-2025): Tier II can be withdrawn at any time and is counted as available
@@ -940,6 +940,10 @@ the share it allows is applied to today's Tier I; with no age, on today's
 balance. The tiers are split as on the latest CAS. A retirement balance typed in by hand whose name
 says NPS is treated the same way, as a non-government NPS. Before this, the
 whole NPS was counted at sixty.
+
+A savings or current account you only watch counts as available now, and one
+in another currency (a Singapore savings account, say) is carried at the rate
+for the day, on this screen and on the net-worth statement.
 
 A home is on the net-worth statement and not here, because you cannot sell a
 tenth of it each year. Everything excluded is listed on the screen with its reason, so
