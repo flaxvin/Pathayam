@@ -50,6 +50,23 @@ export const LOAN_TYPE_LABELS: Record<LoanType, string> = {
 };
 
 /**
+ * UI-14 · A loan's account name when no nickname is given: the lender and the
+ * kind of loan, without saying a word twice. A lender typed "Axis Car" made
+ * "Axis Car Car loan"; one typed "SBI Home Loan" made "SBI Home Loan Home loan".
+ */
+export function loanAccountName(lender: string, loanType: LoanType): string {
+  const label = LOAN_TYPE_LABELS[loanType];
+  const said = lender.trim().toLowerCase();
+  if (said.endsWith(label.toLowerCase()) || /\bloan$/.test(said)) return lender.trim();
+  const words = label.split(" ");
+  // "Axis Car" + "Car loan": the lender already ends with the label's first word.
+  if (words.length > 1 && said.endsWith(` ${words[0]!.toLowerCase()}`)) {
+    return `${lender.trim()} ${words.slice(1).join(" ")}`;
+  }
+  return `${lender.trim()} ${label}`;
+}
+
+/**
  * EMI-GST-1 · The GST an Indian card issuer charges on a card EMI: on the
  * processing fee, and on the interest in every instalment.
  *
@@ -287,7 +304,7 @@ export function createLoan(db: DB, actor: Actor, input: CreateLoanInput): Loan {
   return transact(db, () => {
     // F18.g: a Tracking account, so it can never fund the budget.
     const account = createAccount(db, actor, {
-      name: input.nickname || `${input.lender} ${LOAN_TYPE_LABELS[input.loanType]}`,
+      name: input.nickname || loanAccountName(input.lender, input.loanType),
       kind: "tracking",
       subtype: "loan",
       holderMemberId: input.holderMemberId,
