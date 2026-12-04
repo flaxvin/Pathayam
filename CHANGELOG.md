@@ -86,6 +86,11 @@ public surface: a change that breaks one of them is a major version.
   Every row of a CSV ("-12.345") was refused as an amount with too many
   decimals, and a PDF statement was read to two decimals, so 12.345 was staged
   as 12.340.
+- **"Worth noticing" compares like with like early in a month.** On the 3rd,
+  three days of spending were set against whole months, so every envelope read
+  "100% below its three-month average — ₹0 this month". The month so far is
+  now set against the same days of the three months before, and against whole
+  months once it is over.
 - **FIRE judges the NPS exit rule on the balance at sixty.** An NPS of ₹5 lakh
   today was counted whole, because ₹5 lakh is under the ₹8 lakh line, though
   grown to sixty it is well past ₹12 lakh and only 80% of it can be taken as a
