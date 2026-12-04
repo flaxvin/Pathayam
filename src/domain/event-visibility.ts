@@ -58,6 +58,8 @@ const TABLES: Record<string, string> = {
   "import-batch": "import_batches", "import-profile": "import_profiles",
   "staged-transaction": "staged_transactions", "even-call": "even_calls",
   "insurance-policy": "insurance_policies",
+  // RSU-1 · A grant follows the broker account its shares land in.
+  "equity-grant": "equity_grants",
 };
 
 export function eventVisibility(db: DB, viewerMemberId: string | null): EventVisibility {

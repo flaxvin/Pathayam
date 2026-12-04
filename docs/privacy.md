@@ -153,6 +153,16 @@ shown and written to the event log; lines shown as not read on the review
 screen have any run of six or more digits cut to its last four. The plan
 between review and confirmation stays in memory, as for every CAS.
 
+### Employer shares (RSU-1)
+
+A grant and its vests follow the investment account the shares land in
+(`requireVisibleGrant` checks the account). A share named only on a private
+grant is hidden like one held only in a private account (`memberScope`), so
+another member's Activity, export and AI tools never show where somebody
+works. Each vest repeats `account_id`, so the export drops it without a join.
+The tax page's choices (`foreign_income_choices`) are per member. SBI TT
+buying rates are household data, like the reference rates.
+
 ### Event visibility
 
 `eventVisibility(db, viewerMemberId)` returns a predicate over logged events.

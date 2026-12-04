@@ -52,6 +52,21 @@ public surface: a change that breaks one of them is a major version.
   (₹1,00,000 for a senior citizen). Mark a Form 121 as given on a deposit, or
   for a whole bank, and its TDS for that year is nil. When your estimate is
   nil and a bank would still deduct, the Tax page says so.
+- **Shares from your employer, and Schedule FA.** Portfolio has a new
+  *Employer shares* screen for RSUs, stock options and ESPP purchases: the
+  vesting schedule with its cliff, each vest at the fair market value your
+  employer used, units sold to cover tax, and unvested units shown with their
+  value but kept out of net worth. A vest becomes an ordinary lot, so its cost
+  for capital gains is that FMV. The perquisite is converted at SBI's TT
+  buying rate for the last day of the month before, as the Income-tax Rules
+  require, and the tax page lists it; it is not added unless you tick it,
+  because Form 16 normally has it already. Dividends on foreign shares are
+  recorded with the tax withheld abroad and added to the estimate, with Form
+  67 named for the credit. A printable Schedule FA helper gives each foreign
+  holding's initial, peak and closing value, dividends and sale proceeds for
+  the calendar year, and each foreign account's peak and closing balance, and
+  says what is missing. SBI's rates are entered by hand, since SBI has no free
+  feed.
 - **Guides and the website cover the new features.** A new part of the
   guides, *Money in other currencies*, walks through switching the module on,
   an account in another currency day to day, and transfers, revaluing and
