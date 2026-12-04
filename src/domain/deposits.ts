@@ -32,7 +32,7 @@ import { formatPaise, type Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { getAccount, hiddenAccountIds } from "./accounts.ts";
 import {
-  checkTerms, depositValueOn, maturity, READS_REGISTER, DEPOSIT_KIND_LABELS, COMPOUNDING_LABELS,
+  checkTerms, depositValueOn, maturity, payoutsBetween, READS_REGISTER, DEPOSIT_KIND_LABELS, COMPOUNDING_LABELS,
   type DepositTerms, type Contribution, type DepositKind, type Compounding, type Payout,
   assumedRateMonths,
 } from "../deposits/accrual.ts";
@@ -323,6 +323,49 @@ export function listMaturities(
         date: computed.maturity.date, amount: computed.maturity.amount, kind: computed.terms.kind,
       }];
     });
+}
+
+export interface InterestPayout {
+  accountId: string;
+  /** The deposit's own budget, so a projection scoped to one budget can keep it or not. */
+  budgetId: string | null;
+  name: string;
+  date: IsoDate;
+  amount: Paise;
+}
+
+/**
+ * FORECAST-1 · Interest that deposits paying out will pay between `from` and
+ * `to`, both inclusive, for the deposits the viewer may see. The principal is
+ * what the deposit holds on `from` (its terms, plus what its register says
+ * was paid in for an "other" deposit). Nothing is posted: this is for the
+ * cashflow calendar and the forecast.
+ */
+export function listInterestPayouts(
+  db: DB, opts: { from: IsoDate; to: IsoDate; viewerMemberId?: string | null },
+): InterestPayout[] {
+  const hidden = opts.viewerMemberId === undefined
+    ? new Set<string>()
+    : hiddenAccountIds(db, opts.viewerMemberId ?? null);
+  return queryAll<{ account_id: string; name: string; nickname: string | null; budget_id: string | null }>(
+    db,
+    `SELECT d.account_id, a.name, a.nickname, a.budget_id FROM deposit_terms d
+       JOIN accounts a ON a.id = d.account_id
+      WHERE a.closed_at IS NULL AND d.payout = 'periodic'
+      ORDER BY a.name`,
+  )
+    .filter((r) => !hidden.has(r.account_id))
+    .flatMap((r) => {
+      const terms = getDepositTerms(db, r.account_id);
+      if (!terms) return [];
+      // A deposit not yet started pays on what goes in at its start.
+      const computed = computedDepositValue(db, r.account_id, terms.startDate > opts.from ? terms.startDate : opts.from);
+      if (!computed) return [];
+      return payoutsBetween(computed.terms, computed.value, opts.from, opts.to).map((p) => ({
+        accountId: r.account_id, budgetId: r.budget_id, name: r.nickname || r.name, date: p.date, amount: p.amount,
+      }));
+    })
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
 export { DEPOSIT_KIND_LABELS };
