@@ -170,6 +170,15 @@ works. Each vest repeats `account_id`, so the export drops it without a join.
 The tax page's choices (`foreign_income_choices`) are per member. SBI TT
 buying rates are household data, like the reference rates.
 
+### Days in India
+
+A member's stays in India and their answers on the residence screen are
+theirs alone, like the tax declaration: read and written only by member id,
+nothing in the household's activity log, in their own export only, and erased
+with them. Stays are not kept on the public demo. An account's NRE, NRO or
+FCNR tag and an EPF's member IDs follow the account: a private account's are
+its holder's.
+
 ### Event visibility
 
 `eventVisibility(db, viewerMemberId)` returns a predicate over logged events.

@@ -14,6 +14,9 @@
  */
 
 import { foreignIncomeForYear } from "../domain/equity-comp.ts";
+import { residenceFor, getResidencyProfile } from "../domain/residency.ts";
+import { taggedInterest } from "../domain/nri-accounts.ts";
+import { pfTaxableInterestFor, uansNeedingMerger } from "../domain/epf.ts";
 import type { DB } from "../db/db.ts";
 import { queryAll, queryOne } from "../db/db.ts";
 import type { Paise } from "../core/money.ts";
@@ -564,7 +567,19 @@ export function taxPageModel(
     .map(({ name, amount }) => ({ name, amount }));
   // WEALTH-6 · A saved declaration is used as saved, ₹0 included; the
   // ledger's receipts are only the starting point before anything is saved.
-  const gross = hasDeclaration(db, memberId, fy) ? stored.gross : ledgerIncome;
+  // NRI-2 · The member's residence for the year, from their days in India,
+  // and their NRE/NRO/FCNR interest. With nothing saved yet, exempt interest
+  // credited in the ledger is taken off the starting figure; a saved figure is
+  // the member's own, and the card says what to leave out.
+  const residence = residenceFor(db, memberId, fy);
+  const residencyProfile = getResidencyProfile(db, memberId);
+  const tagged = taggedInterest(db, memberId, fy, { status: residence?.status ?? null, profile: residencyProfile });
+  const exemptFromLedger = tagged.filter((t) => t.inLedgerIncome && t.treatment === "exempt")
+    .reduce((s, t) => s + t.interest, 0) as Paise;
+  const declared = hasDeclaration(db, memberId, fy);
+  const gross = declared ? stored.gross : Math.max(0, ledgerIncome - exemptFromLedger) as Paise;
+  // EPF-2 · PF interest over the limit, and UANs needing a merger.
+  const pf = pfTaxableInterestFor(db, memberId, fy);
 
   // Capital gains are taxed at their own rates and are scoped to this
   // member's own holdings — the accounts they are named holder of (WEALTH-7).
@@ -653,7 +668,9 @@ export function taxPageModel(
       && !staleRatesWarning(fy) && !gainsRefusal && !slabsRefusal) {
     const salaryPart = "salary" in fromAisDeductions && fromAisDeductions.salary != null
       ? { salary: (fromAisDeductions.salary + perquisiteSalary) as Paise } : {};
-    estimate = estimateTax(fy, estimateGross, { ...stored, s24b, ...fromAisDeductions, ...salaryPart, ageBand }, gainsWithLosses);
+    estimate = estimateTax(fy, estimateGross, {
+      ...stored, s24b, ...fromAisDeductions, ...salaryPart, ageBand, residentStatus: residence?.status ?? null,
+    }, gainsWithLosses);
     settlement = { old: settle(estimate.old, paid), new: settle(estimate.new, paid) };
     // TAX-3 · Section 208 tests the year's tax after TDS, not before.
     const liability = Math.max(
@@ -665,7 +682,8 @@ export function taxPageModel(
      * advance tax. The app knows the age (Settings) and models no business
      * income, so the instalments and their "short by" give way to one sentence.
      */
-    if (advance.length > 0 && (ageBand === "senior" || ageBand === "very-senior")) {
+    if (advance.length > 0 && (ageBand === "senior" || ageBand === "very-senior")
+        && residence?.status !== "non-resident") {
       advance = [];
       advanceSeniorExempt = (ADVANCE_TAX_RULES[fy] ?? ADVANCE_TAX_RULES[2025]!).seniorExemptSection;
     }
@@ -709,6 +727,11 @@ export function taxPageModel(
     ratesVerifiedOn: RATES_VERIFIED_ON,
     ratesSource: RATES_SOURCE,
     availableYears: Object.keys(RULES).map(Number).sort((x, y) => y - x),
+    residenceTax: {
+      fy, residence, tagged, exemptFromLedger, declared,
+      pf: pf.map(({ name, estimate: e }) => ({ name, estimate: e })),
+      uans: uansNeedingMerger(db, memberId),
+    },
   };
 }
 
