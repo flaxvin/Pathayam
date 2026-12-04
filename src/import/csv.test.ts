@@ -484,3 +484,14 @@ describe("td 03-12 · a row wider than its header is refused, not read shifted",
     assert.equal(result.errors.length, 0);
   });
 });
+
+describe("td 03-12 · a date before 1950 is an error row", () => {
+  test("15/11/1900 is not staged; 01/01/1950 and later still are", () => {
+    const { result } = parseStatement(
+      "Date,Narration,Amount\n15/11/1900,ZZ OLD,-10.00\n01/01/1950,ZZ EDGE,-5.00\n16/11/2026,ZZ TEA,-20.00\n",
+    );
+    assert.deepEqual(result.records.map((r) => r.date), ["1950-01-01", "2026-11-16"]);
+    assert.equal(result.errors.length, 1);
+    assert.match(result.errors[0]!.reason, /"15\/11\/1900" is before 1950/);
+  });
+});
