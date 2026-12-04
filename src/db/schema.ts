@@ -3587,4 +3587,149 @@ CREATE TABLE security_log (
 CREATE INDEX idx_security_log_at ON security_log (at);
 `,
   },
+  {
+    name: "0091-gold-jewellery-chits-domestic-help-and-gifts",
+    sql: `
+--------------------------------------------------------------------------------
+-- LEDGERS-1 · Four small registers Indian households keep by hand.
+--
+-- gold_rates · The 24-carat rate per gram, in paise, that jewellery is valued
+-- at. Nothing in the app fetches an Indian gold rate (prices come from AMFI
+-- and Alpha Vantage, and SafeGold's only from its statements), so a member
+-- types it, or the latest SafeGold statement rate stands in, and the screen
+-- says which. One row per day; the newest on or before a date is that date's.
+--
+-- jewellery · A piece of gold jewellery. Its value, sale and gains are the
+-- portfolio's: each piece is its own instrument (a commodity counted as gold,
+-- one unit a gram of the piece's net weight) held in a commodity account, so
+-- net worth, allocation, the sale form and the capital gains statement treat
+-- it as they treat any gold. This row is what the portfolio has no columns
+-- for: karat, gross weight, where it is kept and the loan it is pledged
+-- against. Weights are milligrams. The account carries the owner and privacy.
+--
+-- chits, chit_months · A chit fund membership and what each month's auction
+-- returned as a dividend and what was paid. The position counts in net worth.
+--
+-- helpers, helper_entries · Pay for domestic help: a pay rate that can change,
+-- advances and their recovery, bonuses and leave deductions.
+--
+-- gifts · Gifts given and received at weddings and functions.
+--
+-- The last three carry their own holder and visibility, as insurance_policies
+-- does, and member-scope.ts hides a private one from everybody else.
+--------------------------------------------------------------------------------
+CREATE TABLE gold_rates (
+  as_of        TEXT PRIMARY KEY,
+  rate_24k     INTEGER NOT NULL CHECK (rate_24k > 0),
+  created_at   TEXT NOT NULL,
+  created_by   TEXT REFERENCES members(id)
+);
+
+CREATE TABLE jewellery (
+  id              TEXT PRIMARY KEY,
+  account_id      TEXT NOT NULL REFERENCES accounts(id),
+  holding_id      TEXT NOT NULL REFERENCES holdings(id),
+  instrument_id   TEXT NOT NULL REFERENCES instruments(id),
+  name            TEXT NOT NULL,
+  karat           INTEGER NOT NULL CHECK (karat IN (24, 22, 18, 14)),
+  gross_mg        INTEGER NOT NULL CHECK (gross_mg > 0),
+  net_mg          INTEGER NOT NULL CHECK (net_mg > 0 AND net_mg <= gross_mg),
+  kept            TEXT NOT NULL CHECK (kept IN ('home', 'locker', 'pledged')),
+  pledged_loan_id TEXT REFERENCES loans(id),
+  making_charges  INTEGER NOT NULL DEFAULT 0 CHECK (making_charges >= 0),
+  purchase_transaction_id TEXT REFERENCES transactions(id),
+  note            TEXT,
+  sold_on         TEXT,
+  created_at      TEXT NOT NULL,
+  created_by      TEXT REFERENCES members(id),
+  deleted_at      TEXT
+);
+CREATE INDEX idx_jewellery_account ON jewellery(account_id);
+
+CREATE TABLE chits (
+  id               TEXT PRIMARY KEY,
+  name             TEXT NOT NULL,
+  foreman          TEXT,
+  chit_value       INTEGER NOT NULL CHECK (chit_value > 0),
+  members_count    INTEGER NOT NULL CHECK (members_count >= 2),
+  months           INTEGER NOT NULL CHECK (months >= 2),
+  instalment       INTEGER NOT NULL CHECK (instalment > 0),
+  -- The month of the first instalment.
+  start_month      TEXT NOT NULL,
+  -- The foreman's commission, in basis points of the chit value.
+  commission_bp    INTEGER NOT NULL DEFAULT 0 CHECK (commission_bp >= 0 AND commission_bp <= 10000),
+  won_month        INTEGER CHECK (won_month IS NULL OR won_month >= 1),
+  bid_discount     INTEGER CHECK (bid_discount IS NULL OR bid_discount >= 0),
+  prize_received   INTEGER CHECK (prize_received IS NULL OR prize_received >= 0),
+  prize_date       TEXT,
+  holder_member_id TEXT REFERENCES members(id),
+  visibility       TEXT NOT NULL DEFAULT 'household' CHECK (visibility IN ('household', 'private')),
+  note             TEXT,
+  created_at       TEXT NOT NULL,
+  created_by       TEXT REFERENCES members(id),
+  deleted_at       TEXT
+);
+
+CREATE TABLE chit_months (
+  chit_id     TEXT NOT NULL REFERENCES chits(id),
+  month_no    INTEGER NOT NULL CHECK (month_no >= 1),
+  dividend    INTEGER NOT NULL DEFAULT 0 CHECK (dividend >= 0),
+  paid        INTEGER CHECK (paid IS NULL OR paid >= 0),
+  paid_on     TEXT,
+  PRIMARY KEY (chit_id, month_no)
+);
+
+CREATE TABLE helpers (
+  id               TEXT PRIMARY KEY,
+  name             TEXT NOT NULL,
+  role             TEXT,
+  payee_id         TEXT REFERENCES payees(id),
+  -- The day of the month pay falls due.
+  pay_day          INTEGER NOT NULL DEFAULT 1 CHECK (pay_day BETWEEN 1 AND 31),
+  started_on       TEXT NOT NULL,
+  ended_on         TEXT,
+  holder_member_id TEXT REFERENCES members(id),
+  visibility       TEXT NOT NULL DEFAULT 'household' CHECK (visibility IN ('household', 'private')),
+  note             TEXT,
+  created_at       TEXT NOT NULL,
+  created_by       TEXT REFERENCES members(id),
+  deleted_at       TEXT
+);
+
+-- 'rate' is the monthly pay from its date on; the rest are amounts on a day.
+CREATE TABLE helper_entries (
+  id             TEXT PRIMARY KEY,
+  helper_id      TEXT NOT NULL REFERENCES helpers(id),
+  date           TEXT NOT NULL,
+  kind           TEXT NOT NULL
+                 CHECK (kind IN ('rate', 'paid', 'advance', 'recovery', 'bonus', 'deduction')),
+  amount         INTEGER NOT NULL CHECK (amount >= 0),
+  note           TEXT,
+  transaction_id TEXT REFERENCES transactions(id),
+  created_at     TEXT NOT NULL,
+  created_by     TEXT REFERENCES members(id)
+);
+CREATE INDEX idx_helper_entries ON helper_entries(helper_id, date);
+
+CREATE TABLE gifts (
+  id               TEXT PRIMARY KEY,
+  direction        TEXT NOT NULL CHECK (direction IN ('given', 'received')),
+  person           TEXT NOT NULL,
+  family           TEXT,
+  occasion         TEXT,
+  date             TEXT NOT NULL,
+  amount           INTEGER CHECK (amount IS NULL OR amount > 0),
+  item             TEXT,
+  transaction_id   TEXT REFERENCES transactions(id),
+  holder_member_id TEXT REFERENCES members(id),
+  visibility       TEXT NOT NULL DEFAULT 'household' CHECK (visibility IN ('household', 'private')),
+  note             TEXT,
+  created_at       TEXT NOT NULL,
+  created_by       TEXT REFERENCES members(id),
+  deleted_at       TEXT,
+  CHECK (amount IS NOT NULL OR item IS NOT NULL)
+);
+CREATE INDEX idx_gifts_person ON gifts(family, person);
+`,
+  },
 ];

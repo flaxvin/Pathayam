@@ -107,6 +107,8 @@ export const COUNTED_TABLES = [
   // DPDP · What each member agreed to on a hosted instance, and when. The
   // record that the processing was consented to, so it travels and restores.
   "privacy_consents",
+  // LEDGERS-1 · Gold rates and jewellery, chits, domestic help and gifts.
+  "gold_rates", "jewellery", "chits", "chit_months", "helpers", "helper_entries", "gifts",
 ];
 
 /**
