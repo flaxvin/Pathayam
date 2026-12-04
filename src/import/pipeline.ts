@@ -168,7 +168,26 @@ export interface IngestResult {
    * if that rule were not there.
    */
   rulesCutShort: number;
+  /**
+   * REVIEW-3 · What became of each record, in the order given: what the
+   * import preview counts and lists before anything is written.
+   */
+  outcomes: RowOutcome[];
 }
+
+/**
+ * REVIEW-3 · One record's fate in an import.
+ *
+ * - `already`: this exact row was imported before (I5), or dismissed.
+ * - `ignored`: a rule says to ignore rows like it.
+ * - `matched`: the bank's reference ties it to a transaction already in the
+ *   ledger, which it marks cleared (D4's upgrade).
+ * - `merge`: waits in Review, offered as the same money as a ledger row.
+ * - `duplicate`: waits in Review beside a possible twin.
+ * - `auto`: filed by an auto-approve rule straight into the ledger.
+ * - `new`: waits in Review for a decision.
+ */
+export type RowOutcome = "already" | "ignored" | "matched" | "merge" | "duplicate" | "auto" | "new";
 
 /**
  * FX-8 · The statement readers give hundredths, as every rupee statement is
@@ -262,12 +281,14 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
     let autoApproved = 0;
     let duplicates = 0;
     let skipped = 0;
+    const outcomes: RowOutcome[] = [];
 
     for (const [i, record] of rows.entries()) {
       const sourceId = sourceIds[i]!;
 
       if (stagedSourceIds.has(sourceId)) {
         skipped++;
+        outcomes.push("already");
         continue;
       }
 
@@ -301,6 +322,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
       const outcome = applyRules(subject, rules, patternBudget);
       if (outcome.ignored) {
         skipped++;
+        outcomes.push("ignored");
         continue;
       }
 
@@ -333,6 +355,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
 
       if (duplicate?.action === "skip") {
         skipped++;
+        outcomes.push("already");
         continue;
       }
 
@@ -345,6 +368,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
           upgradeExisting(db, actor, batchId, duplicate, record, extracted.reference);
         }
         duplicates++;
+        outcomes.push(duplicate.existing.staged ? "duplicate" : "matched");
         continue;
       }
 
@@ -412,6 +436,12 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
       staged++;
       stagedSourceIds.add(sourceId);
 
+      outcomes.push(
+        canAutoApprove ? "auto"
+          : duplicate && !duplicate.existing.staged && duplicate.suggested === "merge" ? "merge"
+          : duplicate ? "duplicate"
+          : "new",
+      );
       if (canAutoApprove) {
         const transactionId = approveStaged(db, actor, stagedId, { autoApproved: true });
         autoApproved++;
@@ -451,7 +481,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
     });
 
     return {
-      batch, staged, autoApproved, duplicates, skipped, errors: opts.errors?.length ?? 0, rulesCutShort,
+      batch, staged, autoApproved, duplicates, skipped, errors: opts.errors?.length ?? 0, rulesCutShort, outcomes,
     };
   });
 }
@@ -641,8 +671,50 @@ export function loadRules(db: DB): Rule[] {
 /** IMPORT-3 · How many imported rows Review shows at a time. */
 export const REVIEW_PAGE_SIZE = 200;
 
+/**
+ * REVIEW-1 · The review queue's batch filters. Each is optional; the amounts
+ * are compared without their sign (₹500 to ₹2,000 finds both directions,
+ * which `direction` narrows).
+ */
+export interface StagedFilter {
+  accountId?: string | null;
+  source?: "csv" | "pdf" | "email" | "sms" | "api" | null;
+  /** Matched anywhere in the proposed payee or the bank's words, ignoring case. */
+  payee?: string | null;
+  minAmount?: Paise | null;
+  maxAmount?: Paise | null;
+  direction?: "out" | "in" | null;
+  from?: IsoDate | null;
+  to?: IsoDate | null;
+}
+
+function filterSql(f: StagedFilter | undefined): { sql: string; params: SqlParam[] } {
+  if (!f) return { sql: "", params: [] };
+  const parts: string[] = [];
+  const params: SqlParam[] = [];
+  if (f.accountId) { parts.push("s.account_id = ?"); params.push(f.accountId); }
+  if (f.source) {
+    parts.push("s.batch_id IN (SELECT id FROM import_batches WHERE source = ?)");
+    params.push(f.source);
+  }
+  if (f.payee && f.payee.trim() !== "") {
+    const like = `%${f.payee.trim().toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    parts.push(`(lower(COALESCE(s.proposed_payee, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE(s.raw_narration, '')) LIKE ? ESCAPE '\\')`);
+    params.push(like, like);
+  }
+  if (f.minAmount != null) { parts.push("abs(s.amount) >= ?"); params.push(f.minAmount); }
+  if (f.maxAmount != null) { parts.push("abs(s.amount) <= ?"); params.push(f.maxAmount); }
+  if (f.direction === "out") parts.push("s.amount < 0");
+  if (f.direction === "in") parts.push("s.amount >= 0");
+  if (f.from) { parts.push("s.date >= ?"); params.push(f.from); }
+  if (f.to) { parts.push("s.date <= ?"); params.push(f.to); }
+  return { sql: parts.map((p) => `AND ${p}`).join(" "), params };
+}
+
 /** 15 · The pending rows this viewer may see, as SQL. */
-function stagedScope(opts: { batchId?: string; viewerMemberId?: string | null }): { sql: string; params: SqlParam[] } {
+function stagedScope(
+  opts: { batchId?: string; viewerMemberId?: string | null; filter?: StagedFilter },
+): { sql: string; params: SqlParam[] } {
   /*
    * 15 · A statement line is as private as the account it came from. The queue
    * listed every member's pending rows to everybody — raw narration, amount and
@@ -651,11 +723,12 @@ function stagedScope(opts: { batchId?: string; viewerMemberId?: string | null })
    */
   const hidden = opts.viewerMemberId === undefined
     ? null : hiddenAccountSql("a", opts.viewerMemberId);
+  const filter = filterSql(opts.filter);
   return {
     sql: `FROM staged_transactions s JOIN accounts a ON a.id = s.account_id
       WHERE s.status = 'pending' ${opts.batchId ? "AND s.batch_id = ?" : ""}
-        ${hidden ? `AND NOT ${hidden.sql}` : ""}`,
-    params: [...(opts.batchId ? [opts.batchId] : []), ...(hidden?.params ?? [])],
+        ${hidden ? `AND NOT ${hidden.sql}` : ""} ${filter.sql}`,
+    params: [...(opts.batchId ? [opts.batchId] : []), ...(hidden?.params ?? []), ...filter.params],
   };
 }
 
@@ -665,6 +738,8 @@ export function listStaged(
     batchId?: string; viewerMemberId?: string | null;
     /** IMPORT-3 · One page of the queue; left out, all of it. */
     limit?: number; offset?: number;
+    /** REVIEW-1 · The review queue's batch filters. */
+    filter?: StagedFilter;
   } = {},
 ): StagedRow[] {
   const scope = stagedScope(opts);
@@ -682,7 +757,7 @@ export function listStaged(
 
 /** IMPORT-3 · How many rows are waiting, without loading them. */
 export function countStaged(
-  db: DB, opts: { batchId?: string; viewerMemberId?: string | null } = {},
+  db: DB, opts: { batchId?: string; viewerMemberId?: string | null; filter?: StagedFilter } = {},
 ): { total: number; duplicates: number } {
   const scope = stagedScope(opts);
   const row = queryOne<{ total: number; duplicates: number | null }>(

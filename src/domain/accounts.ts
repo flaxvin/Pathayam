@@ -1059,6 +1059,8 @@ registerUndoHandler("account", (db, event) => {
                    (SELECT id FROM categories WHERE payment_account_id = ?)`, id);
     execute(db, `DELETE FROM cards WHERE account_id = ?`, id);
     execute(db, `DELETE FROM card_number_digits WHERE account_id = ?`, id);
+    // REVIEW-3 · An upload still waiting for its go-ahead into this account.
+    execute(db, `DELETE FROM import_previews WHERE account_id = ?`, id);
     execute(db, `DELETE FROM categories WHERE payment_account_id = ?`, id);
     execute(db, `DELETE FROM accounts WHERE id = ?`, id);
     return `Removed the account that was added`;
