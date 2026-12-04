@@ -60,6 +60,11 @@ public surface: a change that breaks one of them is a major version.
   pricing page says what happens: the work runs while the container is awake,
   and we wake it at least hourly. A start within six hours of a verified backup
   no longer takes another, so hourly wakes do not pile up copies.
+- **Kuwaiti, Bahraini and Omani statements import.** A CSV, PDF or budgeting
+  app's export for an account in KWD, BHD or OMR is read with three decimals.
+  Every row of a CSV ("-12.345") was refused as an amount with too many
+  decimals, and a PDF statement was read to two decimals, so 12.345 was staged
+  as 12.340.
 - **Docker Compose passes every setting through.** compose.yaml did not list
   `LOCAL_LOGIN`, the `OIDC_*` settings, `AI_WRITE`, `HOSTED`, the grievance
   contact, `SECURITY_LOG_DAYS` or `ACME_DNS_PROVIDER`, so setting them in

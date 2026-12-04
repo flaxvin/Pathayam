@@ -80,6 +80,11 @@ export interface PdfReadOptions {
    */
   ip?: string;
   perIpLimit?: number;
+  /**
+   * td 03-12 · A statement only: the decimals its figures are written with,
+   * 3 for an account in KWD, BHD or OMR. Default 2.
+   */
+  decimals?: number;
 }
 
 /** Febin's rule for the public demo: five uploads at once per address. */
@@ -232,7 +237,7 @@ async function read(
     throw error;
   }
   try {
-    const reply = await runInWorker({ kind, bytes, candidates });
+    const reply = await runInWorker({ kind, bytes, candidates, decimals: options.decimals });
     if (!reply.ok) throw rebuild(reply.error);
     if (reply.index < 0 || !("result" in reply)) return null;
     return { index: reply.index, result: reply.result };

@@ -90,6 +90,11 @@ export interface BudgetAppParse {
   needsDateOrder: boolean;
   /** Set when the dates prove both orders (13/09 and 09/14): nothing is read. */
   dateProblem: string | null;
+  /**
+   * td 03-12 · The decimals each source account's amounts are in, when not
+   * 2 (`decimalsOf`). `importBudgetApp` hands it to `ingest`.
+   */
+  decimals?: Record<string, number>;
 }
 
 // ---------------------------------------------------------------------------
@@ -196,7 +201,7 @@ export function decimalSeparatorOf(cells: string[]): "." | "," {
  * rounded, as everywhere else. An empty cell is zero: YNAB leaves the side a
  * row does not use at `0.00`, Actual sometimes empty.
  */
-export function parseAppAmount(raw: string, decimal: "." | "," = "."): Paise | null {
+export function parseAppAmount(raw: string, decimal: "." | "," = ".", digits = 2): Paise | null {
   let s = raw.trim();
   if (s === "") return 0 as Paise;
   // Weekly 25-11 · Stripping the trailing symbol backtracks over a long run
@@ -215,9 +220,10 @@ export function parseAppAmount(raw: string, decimal: "." | "," = "."): Paise | n
   const grouping = decimal === "." ? /[,'\s  ]/g : /[.'\s  ]/g;
   s = s.replace(grouping, "");
   if (decimal === ",") s = s.replace(",", ".");
-  const m = /^(\d+)(?:\.(\d{1,2}))?$/.exec(s);
+  // td 03-12 · `digits` is the account currency's decimals: 3 for KWD.
+  const m = new RegExp(`^(\\d+)(?:\\.(\\d{1,${digits}}))?$`).exec(s);
   if (!m) return null;
-  const paise = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+  const paise = Number(m[1]) * 10 ** digits + Number((m[2] ?? "").padEnd(digits, "0"));
   if (!Number.isSafeInteger(paise)) return null;
   return (negative && paise !== 0 ? -paise : paise) as Paise;
 }
@@ -307,7 +313,16 @@ interface Line {
  * no rows. Returns null for a file neither app wrote.
  */
 export function parseBudgetApp(
-  text: string, opts: { dateOrder?: DateOrder | null } = {},
+  text: string,
+  opts: {
+    dateOrder?: DateOrder | null;
+    /**
+     * td 03-12 · The decimals each of the file's accounts is read with (3 for
+     * one going to a KWD account); 2 when absent. Its amounts come back in
+     * those units, and `decimals` on the result says which.
+     */
+    decimalsOf?: (account: string) => number;
+  } = {},
 ): BudgetAppParse | null {
   const rows = parseDelimited(text, detectDelimiter(text));
   const found = detectBudgetApp(rows);
@@ -356,25 +371,31 @@ export function parseBudgetApp(
     ...amountCells(c.amount), ...amountCells(c.splitAmount),
   ]);
 
+  const digitsOf = (account: string) => {
+    const digits = opts.decimalsOf?.(account) ?? 2;
+    if (digits !== 2) (result.decimals ??= {})[account] = digits;
+    return digits;
+  };
   const lines: Line[] = data.map(({ cells, rowNumber }) => {
     const rawDate = cell(cells, c.date);
+    const digits = digitsOf(cell(cells, c.account));
     let amount: Paise | null;
     let rawAmount: string;
     let child = false;
     if (app === "ynab" || (c.amount < 0 && c.outflow >= 0)) {
-      const out = parseAppAmount(cell(cells, c.outflow), decimal);
-      const into = parseAppAmount(cell(cells, c.inflow), decimal);
+      const out = parseAppAmount(cell(cells, c.outflow), decimal, digits);
+      const into = parseAppAmount(cell(cells, c.inflow), decimal, digits);
       amount = out === null || into === null ? null : (into - Math.abs(out)) as Paise;
       rawAmount = out !== null && out !== 0
         ? `Outflow ${cell(cells, c.outflow)}`
         : `Inflow ${cell(cells, c.inflow)}`;
     } else {
       const split = cell(cells, c.splitAmount);
-      const splitAmount = split ? parseAppAmount(split, decimal) : 0;
+      const splitAmount = split ? parseAppAmount(split, decimal, digits) : 0;
       const flaggedChild = c.isChild >= 0 && /^(?:true|1|yes)$/i.test(cell(cells, c.isChild));
       child = flaggedChild || (splitAmount !== null && splitAmount !== 0);
       rawAmount = child ? split : cell(cells, c.amount);
-      amount = parseAppAmount(rawAmount, decimal);
+      amount = parseAppAmount(rawAmount, decimal, digits);
     }
 
     const memoCell = cell(cells, c.memo);
@@ -447,7 +468,8 @@ export function parseBudgetApp(
       if (!usable(line) || !group.every(usable)) continue;
       const sum = group.reduce((s, g) => s + g.amount!, 0);
       if (sum !== line.amount) {
-        fail(line, `The split's lines add up to ${sum / 100}, but the row says ${line.amount! / 100}; I cannot tell which is right.`);
+        const unit = 10 ** (result.decimals?.[line.account] ?? 2);
+        fail(line, `The split's lines add up to ${sum / unit}, but the row says ${line.amount! / unit}; I cannot tell which is right.`);
         continue;
       }
       result.transactions.push(...fromSplit(
