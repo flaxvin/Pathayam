@@ -20,7 +20,7 @@ import {
 import {
   aiOverview, aiAccounts, aiTransactions, aiBudgetMonth, aiSpending, aiLoans, aiLoanSchedule,
   aiPortfolio, aiRealisedGains, aiNetWorth, aiTaxEstimate, aiCashflow, aiInsurance, aiGoals,
-  aiFire, aiExplain, aiSnapshot, type AnalysisOptions, type TransactionsArgs, type SpendingGroupBy,
+  aiFire, aiExplain, aiForecast, aiSnapshot, type AnalysisOptions, type TransactionsArgs, type SpendingGroupBy,
 } from "./analysis.ts";
 
 const DATE: JsonSchema = { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$", description: "a date, YYYY-MM-DD" };
@@ -74,7 +74,7 @@ export function writeInstructions(mode: "standard" | "full"): string {
 export const TOOL_MODULES: Readonly<Record<string, FeatureName>> = {
   loans: "loans", loan_schedule: "loans",
   portfolio: "assets", realised_gains: "assets", net_worth: "assets", financial_independence: "assets",
-  tax_estimate: "tax", cashflow: "schedules", insurance: "insurance", goals: "goals",
+  tax_estimate: "tax", cashflow: "schedules", forecast: "schedules", insurance: "insurance", goals: "goals",
 };
 
 export function buildTools(
@@ -183,6 +183,19 @@ export function buildTools(
       "What is due in the coming days: scheduled transactions, credit-card dues and deposit maturities.",
       { type: "object", additionalProperties: false, properties: { days: { type: "integer", minimum: 1, maximum: 366, description: "default 30" } } },
       (a) => aiCashflow(db, viewerMemberId, a as { days?: number }, opts)),
+
+    tool("forecast", "Cash-flow forecast",
+      "Where each account's balance is heading over the next 3, 6 or 12 months, from schedules, loan instalments, card bills, deposit interest paid out, insurance premiums and the member's advance tax: each account's lowest point and the day it is reached, the first day below zero (or below floor, in rupees), and the balance at the end. Items the app cannot tie to one account count in the total only. Pass scenario_id (from saved_scenarios) to compare one of the member's saved what-ifs with the baseline. Read-only: it cannot save or change a what-if. include_items lists every dated item.",
+      {
+        type: "object", additionalProperties: false,
+        properties: {
+          months: { type: "integer", enum: [3, 6, 12], description: "default 3" },
+          floor: { type: "number", minimum: 0, description: "warn below this balance, in rupees; default 0" },
+          scenario_id: { type: "string", description: "a saved what-if to compare, from saved_scenarios" },
+          include_items: { type: "boolean", description: "list every dated item; default false" },
+        },
+      },
+      (a) => aiForecast(db, viewerMemberId, a as { months?: number; floor?: number; scenario_id?: string; include_items?: boolean }, opts)),
 
     tool("insurance", "Insurance policies",
       "The policy register: insurer, type, cover, premium, when it is next due and when it renews.",
