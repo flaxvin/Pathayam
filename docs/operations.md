@@ -31,12 +31,17 @@ npm start            # run dist/
 
 ```bash
 DATA_DIR=./demo-data npm run demo
-DATA_DIR=./demo-data DEMO_MODE=1 npm run dev
+DATA_DIR=./demo-data DEMO_MODE=1 FEATURE_MULTI_CURRENCY=true npm run dev
 ```
 
 Generates 36 months of a household of four using the same simulation the test
 suite runs ([testing.md](testing.md)). `DEMO_MODE` adds a member picker to the
-sign-in page.
+sign-in page. The household has a dollar account, a dirham account and a
+Singapore savings account, so the demo image and demo.pathayam.app run with
+`FEATURE_MULTI_CURRENCY=true`; without it those accounts keep their figures but
+the currency controls are hidden. The seed also connects one AI app for the
+signed-in member, read-only, so the Connect an AI page has a connection to show;
+its tokens are discarded at seeding, so it cannot be used.
 
 The seeder refuses to run against a database that already contains accounts.
 
