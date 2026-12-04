@@ -147,6 +147,8 @@ const RULES: Rule[] = [
   { test: under("net-worth.csv"), available: (f) => f.assets },
   { test: under("fire"), available: (f) => f.assets },
   { test: under("accounts", ":id", "deposit"), available: (f) => f.deposits },
+  // NRI-1 · An account's NRE / NRO / FCNR tag is read by the tax estimate.
+  { test: under("accounts", ":id", "residence"), available: (f) => f.tax },
   { test: under("insurance"), available: (f) => f.insurance },
   { test: under("goals"), available: (f) => f.goals },
   { test: under("tax"), available: (f) => f.tax },

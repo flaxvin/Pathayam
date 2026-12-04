@@ -375,6 +375,15 @@ import {
   DEPOSIT_SUBTYPES, type DepositTermsInput,
 } from "./domain/deposits.ts";
 import { checkTerms, READS_REGISTER, type DepositKind } from "./deposits/accrual.ts";
+import {
+  addEpfMemberId, epfAccountFlags, getEpfSettings, isEpfAccount, listEpfMemberIds, pfTaxableInterest,
+  removeEpfMemberId, setEpfMemberIdTransferred, setEpfSettings,
+} from "./domain/epf.ts";
+import { isResidenceTag, residenceTagOf, setResidenceTag, TAGGABLE_SUBTYPES } from "./domain/nri-accounts.ts";
+import {
+  DEFAULT_PROFILE, addStay, deleteStay, getResidencyProfile, listStays, residenceByYear, saveResidencyProfile,
+} from "./domain/residency.ts";
+import { renderResidencePage } from "./web/pages/residence.ts";
 import { canFollowGovernment, governmentRateFor } from "./deposits/rate-lookup.ts";
 import {
   netWorthStatement, snapshotNetWorth, netWorthChange, netWorthHistory,
@@ -3755,6 +3764,95 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /*
+   * EPF-2 · An EPF's member IDs and its PF-interest settings. Under
+   * /deposit, so the deposits module gates them; the account goes through
+   * the visibility guard, and a member ID is only ever changed on the
+   * account it belongs to.
+   */
+  const optionalAmount = (body: Record<string, string | string[]>, name: string): Paise | null => {
+    const raw = String(field(body, name) ?? "").trim();
+    return raw ? amountField(raw, name) as Paise : null;
+  };
+  const optionalDate = (raw: string | undefined, name: string): IsoDate | null =>
+    raw && raw.trim() ? dateField(raw, name) : null;
+  function epfIdOn(accountId: string, id: string): void {
+    if (!listEpfMemberIds(db, accountId).some((m) => m.id === id)) {
+      throw new HttpError(404, "That member ID is not on this account.");
+    }
+  }
+
+  router.post("/accounts/:id/deposit/epf-ids", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      const m = addEpfMemberId(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, {
+        memberId: String(field(ctx.body, "member_id") ?? ""),
+        uan: field(ctx.body, "uan") ?? null,
+        employer: field(ctx.body, "employer") ?? null,
+        joinedOn: optionalDate(field(ctx.body, "joined"), "Joined"),
+        leftOn: optionalDate(field(ctx.body, "left"), "Left"),
+        transferred: field(ctx.body, "transferred") === "1",
+        employeeShare: optionalAmount(ctx.body, "employee_share"),
+        employerShare: optionalAmount(ctx.body, "employer_share"),
+        pensionShare: optionalAmount(ctx.body, "pension_share"),
+        sharesAsOf: optionalDate(field(ctx.body, "shares_as_of"), "Passbook date"),
+      });
+      return { redirect: `/accounts/${account.id}#epf`, message: `Added member ID ${m.memberId}.` };
+    }),
+  );
+
+  router.post("/accounts/:id/deposit/epf-ids/:mid/transferred", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      epfIdOn(account.id, ctx.params.mid!);
+      const m = setEpfMemberIdTransferred(
+        db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.mid!,
+        field(ctx.body, "transferred") === "1",
+      );
+      return {
+        redirect: `/accounts/${account.id}#epf`,
+        message: `${m.memberId} is marked ${m.transferred ? "transferred" : "not yet transferred"}.`,
+      };
+    }),
+  );
+
+  router.post("/accounts/:id/deposit/epf-ids/:mid/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      epfIdOn(account.id, ctx.params.mid!);
+      removeEpfMemberId(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.mid!);
+      return { redirect: `/accounts/${account.id}#epf`, message: "Removed the member ID. Undo it from Activity if that was a slip." };
+    }),
+  );
+
+  router.post("/accounts/:id/deposit/epf-settings", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      setEpfSettings(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, {
+        registerOwnShare: field(ctx.body, "register_own_share") === "1",
+        noEmployerContribution: field(ctx.body, "no_employer_contribution") === "1",
+      });
+      return { redirect: `/accounts/${account.id}#epf`, message: "Saved. The PF interest is checked against the limit on that basis." };
+    }),
+  );
+
+  /*
+   * NRI-1 · An account's NRE / NRO / FCNR tag. Gated with the tax module in
+   * features.ts, since it is the tax estimate that reads it.
+   */
+  router.post("/accounts/:id/residence", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      const raw = (field(ctx.body, "tag") ?? "").trim();
+      if (raw && !isResidenceTag(raw)) throw new Refusal("Pick NRE, NRO, FCNR or an ordinary account.");
+      setResidenceTag(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, raw ? raw as "nre" : null);
+      return {
+        redirect: `/accounts/${account.id}#residence`,
+        message: raw ? `${account.nickname || account.name} is marked ${raw.toUpperCase()}.` : `${account.nickname || account.name} is an ordinary account again.`,
+      };
+    }),
+  );
+
   // FX · Settle a foreign account's exchange-rate difference. Gated in features.ts.
   router.post("/accounts/:id/revalue", (ctx) =>
     mutate(ctx, (a) => {
@@ -3968,6 +4066,20 @@ export function buildApp(deps: AppDeps): {
                   today: todayIST(),
                 };
               })()
+            : null,
+          // EPF-2 · An EPF's member IDs, flags and PF-interest settings.
+          epf: config.features.deposits && account.kind === "tracking" && isEpfAccount(db, account.id)
+            ? {
+                accountId: account.id,
+                ids: listEpfMemberIds(db, account.id),
+                flags: epfAccountFlags(db, account.id),
+                settings: getEpfSettings(db, account.id),
+                thisYear: pfTaxableInterest(db, account.id, fiscalYearOf(todayIST())),
+              }
+            : null,
+          // NRI-1 · A bank account or deposit can be NRE, NRO or FCNR. Part of the tax module.
+          residenceTag: config.features.tax && TAGGABLE_SUBTYPES.has(account.subtype)
+            ? { tag: residenceTagOf(db, account.id) }
             : null,
         }),
       );
@@ -12077,6 +12189,57 @@ export function buildApp(deps: AppDeps): {
    * member's own: written against the viewer, and a delete names one of the
    * viewer's rows or finds nothing.
    */
+  /*
+   * NRI-2 · Days in India and the residence tests. Always the signed-in
+   * member's own, like the declaration: there is no member to choose. Stays
+   * are where somebody was, so the public demo does not keep them.
+   */
+  router.get("/tax/residence", (ctx) => {
+    const a = auth(ctx);
+    const today = todayIST();
+    const profile = getResidencyProfile(db, a.member.id);
+    const stays = listStays(db, a.member.id);
+    const current = fiscalYearOf(today);
+    return render(ctx, "Days in India", renderResidencePage({
+      profile, defaults: DEFAULT_PROFILE, stays, today,
+      years: profile || stays.length > 0
+        ? residenceByYear(profile ?? DEFAULT_PROFILE, stays, current - 4, current, today).reverse()
+        : [],
+    }));
+  });
+
+  router.post("/tax/residence", (ctx) =>
+    mutate(ctx, (a) => {
+      const yes = (name: string) => field(ctx.body, name) === "1";
+      saveResidencyProfile(db, a.member.id, {
+        citizen: yes("citizen"), citizenOrPio: yes("citizen_or_pio") || yes("citizen"),
+        employmentAbroad: yes("employment_abroad"), visiting: yes("visiting"),
+        incomeOver15l: yes("income_over_15l"), taxedElsewhere: yes("taxed_elsewhere"),
+        femaOutsideIndia: yes("fema_outside_india"),
+        beforeLog: field(ctx.body, "before_log") === "abroad" ? "abroad" : "india",
+      });
+      return { redirect: "/tax/residence", message: "Saved. Each year is worked out again from these." };
+    }),
+  );
+
+  router.post("/tax/residence/stays", (ctx) =>
+    mutate(ctx, (a) => {
+      refuseInDemo(config, "Recording stays in India");
+      const arrived = String(field(ctx.body, "arrived") ?? "").trim();
+      if (!arrived) throw new Refusal("Give the date you arrived in India.");
+      const leftRaw = String(field(ctx.body, "left") ?? "").trim();
+      addStay(db, a.member.id, dateField(arrived, "Arrived"), leftRaw ? dateField(leftRaw, "Left") : null);
+      return { redirect: "/tax/residence", message: "Added the stay." };
+    }),
+  );
+
+  router.post("/tax/residence/stays/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      deleteStay(db, a.member.id, ctx.params.id!);
+      return { redirect: "/tax/residence", message: "Removed the stay." };
+    }),
+  );
+
   router.post("/tax/payments", (ctx) =>
     mutate(ctx, (a) => {
       const fy = Number(field(ctx.body, "fy"));
