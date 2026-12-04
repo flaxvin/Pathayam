@@ -126,3 +126,24 @@ describe("BUDGET-27 · a closed loan's envelope asks for no instalment", () => {
     assert.deepEqual({ ...targetOf() }, { ...emi });
   });
 });
+
+/*
+ * td 03-12 UI-11 · The bank line says what the payment was. The demo's
+ * ₹1,29,999.98 settlement was memoed "Axis personal loan instalment", and the
+ * Overview read it as an instalment 786% above its three-month average.
+ */
+describe("a settlement is memoed as one", () => {
+  test("the bank line and the loan leg say settlement, not instalment", () => {
+    const { db, loan } = setup();
+    closeLoan(db, actor, { loanId: loan.id, date: DATE, settlement: rupees(50_000) });
+    const memos = queryAll<{ memo: string }>(
+      db,
+      `SELECT t.memo FROM loan_payments p JOIN transactions t
+         ON t.id = p.transaction_id OR t.id = p.loan_transaction_id
+        WHERE p.loan_id = ? AND p.kind = 'foreclosure'`,
+      loan.id,
+    ).map((r) => r.memo);
+    assert.equal(memos.length, 2);
+    for (const memo of memos) assert.equal(memo, "Fictional Lender settlement");
+  });
+});
