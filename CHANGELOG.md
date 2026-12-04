@@ -60,6 +60,11 @@ public surface: a change that breaks one of them is a major version.
   pricing page says what happens: the work runs while the container is awake,
   and we wake it at least hourly. A start within six hours of a verified backup
   no longer takes another, so hourly wakes do not pile up copies.
+- **A wildly wrong exchange rate is not stored.** A rate fetched more than 20%
+  away from the last one stored for that currency is refused: the old rate is
+  kept and the morning run shows as failed on Health with the reason. A feed
+  answering 100 times the rate used to re-value every foreign balance on Net
+  worth. The first rate for a currency is always taken.
 - **Kuwaiti, Bahraini and Omani statements import.** A CSV, PDF or budgeting
   app's export for an account in KWD, BHD or OMR is read with three decimals.
   Every row of a CSV ("-12.345") was refused as an amount with too many
