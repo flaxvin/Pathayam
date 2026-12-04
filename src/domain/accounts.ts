@@ -20,6 +20,7 @@ import { budgetCurrency, rateOn } from "./fx.ts";
 import { convertMinor, formatIn, isCurrency } from "../core/currency.ts";
 import { hiddenAccountSql } from "./member-scope.ts";
 import { prepareClaim, prepareTransferClaim } from "./commitments.ts";
+import { undoHandbookDetails } from "./handbook-fields.ts";
 
 export type AccountKind = "budget" | "credit" | "tracking";
 
@@ -189,6 +190,10 @@ export interface Account {
    */
   opening_balance_native?: Paise | null;
   opening_fx_rate?: number | null;
+  /** FAMILY-1 · Who is nominated, where the papers are, whom to call (src/domain/handbook.ts). */
+  nominee?: string | null;
+  papers_kept?: string | null;
+  contact?: string | null;
 }
 
 export interface CreateAccountInput {
@@ -1031,6 +1036,7 @@ const RESTORABLE_ACCOUNT_COLUMNS = [
 ] as const;
 
 registerUndoHandler("account", (db, event) => {
+  if (event.action === "handbook") return undoHandbookDetails(db, event);
   const before = event.before as Partial<Account> | undefined;
   const id = event.entityId!;
   if (event.action === "billing-cycle") return undoBillingCycle(db, id, event.after as BillingCycleAfter);

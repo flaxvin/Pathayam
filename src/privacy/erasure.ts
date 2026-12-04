@@ -277,6 +277,8 @@ function deletePersonalRows(db: DB, memberId: string): void {
   run(`DELETE FROM tax_payments WHERE member_id = ?`);
   run(`DELETE FROM digest_mutes WHERE member_id = ?`);
   run(`DELETE FROM review_dismissals WHERE member_id = ?`);
+  // FAMILY-1 · Their note to the family in the handbook is their own words.
+  run(`DELETE FROM settings_kv WHERE key = 'handbook.note.' || ?`);
 }
 
 function pseudonymise(db: DB, memberId: string, email: string, name: string): void {
