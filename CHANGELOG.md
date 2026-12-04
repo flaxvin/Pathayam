@@ -86,6 +86,13 @@ public surface: a change that breaks one of them is a major version.
   Every row of a CSV ("-12.345") was refused as an amount with too many
   decimals, and a PDF statement was read to two decimals, so 12.345 was staged
   as 12.340.
+- **The month close explains its two savings figures.** A close could say
+  "You spent ₹37,960 more than came in" and, under net worth, "Money you
+  actually saved ₹39,940". Both were right: the first is the budget's income
+  against its spending, including household bills a member paid from their own
+  account; the second is the cash of every shared account plus what was
+  invested. A line under the net worth parts now gives the gap and its parts:
+  spending paid from outside the budget, card balances paid down, and the rest.
 - **Docker Compose passes every setting through.** compose.yaml did not list
   `LOCAL_LOGIN`, the `OIDC_*` settings, `AI_WRITE`, `HOSTED`, the grievance
   contact, `SECURITY_LOG_DAYS` or `ACME_DNS_PROVIDER`, so setting them in
