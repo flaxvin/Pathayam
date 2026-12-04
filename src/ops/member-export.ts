@@ -58,6 +58,9 @@ const PER_MEMBER: Record<string, string> = {
   review_dismissals: "member_id",
   // DPDP · Their own consents, not another member's.
   privacy_consents: "member_id",
+  // NRI-2 · Their own days in India and the facts the residence test reads.
+  member_residency: "member_id",
+  member_stays: "member_id",
 };
 
 export function exportForMember(db: DB, memberId: string): Record<string, unknown> {
