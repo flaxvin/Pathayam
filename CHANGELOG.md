@@ -26,6 +26,13 @@ public surface: a change that breaks one of them is a major version.
   sign-in or lockout with the address it came from and never the email typed,
   and every CSV (search results, net worth, the portfolio files, a loan's
   schedule) by its path.
+- **Settings on a hosted plan says who runs the server.** The statement
+  password details and the Gmail access were described as "stored on your own
+  server", and a hosted member was told to set `SECRETS_KEY` and restart,
+  while the same instance's privacy notice says Flaxvin Technologies runs it.
+  On a hosted instance Settings now says so, and asks the member to write to
+  us rather than showing the operator's steps. A self-hosted install is
+  unchanged.
 - **The privacy policy lists the security log.** A hosted instance keeps a
   security log (sign-ins with their IP address, consents, exports, erasure
   requests, AI connections) for a year, as the DPDP Rules require; the in-app
