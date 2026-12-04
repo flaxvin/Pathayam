@@ -16,8 +16,8 @@ import assert from "node:assert/strict";
 import { openDatabase, ensureHousehold, queryAll } from "../db/db.ts";
 import { todayIST } from "../core/dates.ts";
 import { simulateHousehold } from "./scenario.ts";
-import { computeBudget } from "../engine/engine.ts";
-import { loadEngineInput } from "../engine/repository.ts";
+import { cardFunding, computeBudget } from "../engine/engine.ts";
+import { creditOutstanding, loadEngineInput } from "../engine/repository.ts";
 import { householdBudgetId } from "../domain/budgets.ts";
 
 describe("WEBUX-4 · a demo seeded early in the month", () => {
@@ -59,6 +59,24 @@ describe("WEBUX-4 · a demo seeded early in the month", () => {
         db, `SELECT base, MAX(as_of) AS d FROM fx_rates GROUP BY base HAVING MAX(as_of) < date(?, '-5 days')`, today,
       );
       assert.deepEqual(stale, [], "a currency's newest rate is stale on the day the demo is made");
+      // td 04-12 · Nor does the Overview open on "Swiggy HDFC has ₹6,200 of
+      // its balance unfunded": the balance the card was added with is funded too.
+      const outstanding = creditOutstanding(db);
+      const cards = queryAll<{ id: string; name: string; payment_account_id: string }>(
+        db, `SELECT id, name, payment_account_id FROM categories WHERE payment_account_id IS NOT NULL AND budget_id = ?`, householdBudgetId(db),
+      );
+      const unfunded = cards
+        .map((c) => ({
+          name: c.name,
+          amount: cardFunding(
+            c.payment_account_id,
+            outstanding.get(c.payment_account_id) ?? 0,
+            state.categories.get(c.id)?.balance ?? 0,
+            state.unfundedByAccount[c.payment_account_id] ?? 0,
+          ).unfunded,
+        }))
+        .filter((c) => c.amount > 0);
+      assert.deepEqual(unfunded, [], "a card opens the demo with part of its balance unfunded");
       db.close();
     } finally {
       mock.timers.reset();
