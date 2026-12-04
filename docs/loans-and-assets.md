@@ -353,6 +353,26 @@ usually paid from.
 - The tax page shows the premiums of a member's own policies for the year
   beside the 80C and 80D inputs; see [limitations](limitations.md#tax).
 
+## Family handbook
+
+FAMILY-1 · Every account (a deposit, a loan, a demat or fund folio is one),
+every holding and every insurance policy can record a **nominee**, **where
+the papers are** and **whom to contact**. A holding's own nominee is for a
+folio nominated differently from its account; left empty, the account's
+applies. `/handbook` gathers them into one list grouped as bank accounts,
+deposits, investments, property, insurance, and loans and cards, with what
+each is worth today from the net worth statement, a policy's sum assured, and
+what a loan or card owes.
+
+A savings or current account, a deposit, an investment, retirement or
+commodity account, and a term or other life policy with no nominee is flagged.
+An investment account whose every holding has its own nominee is not. Cash,
+wallets, cards, loans, property and health, vehicle and home policies are
+listed without asking for one.
+
+The details are free text up to 300 characters each, the note up to 4,000.
+Changes are undoable from Activity.
+
 ## Portfolio
 
 ### Instruments and holdings

@@ -116,6 +116,14 @@ answer 404 when the viewer may not see the entity
 | `GET /portfolio/holdings.csv`, `/lots.csv`, `/prices.csv` | |
 | `POST /portfolio/refresh` | Refresh prices from the providers, at most once every five minutes; on the demo, shows the prices already fetched. |
 
+## Family handbook
+
+| Route | Purpose |
+|---|---|
+| `GET /handbook` | FAMILY-1 · Every account, deposit, investment, property, active insurance policy, loan and card the reader can see, grouped, each with who holds it, the institution, the nominee, where the papers are, whom to contact and what it is worth (or owes, or covers). Flags each one that takes a nominee and has none, counts them at the top, and carries each member's note to the family. Printable as an "If I'm not around" document. |
+| `GET`/`POST /handbook/account/:id` | One account's nominee, papers and contact, and a nominee and papers for each holding nominated differently from its account. A policy's are on its own form. |
+| `POST /handbook/note` | The member's own note to the family; every member reads it. |
+
 ## Tax
 
 | Route | Purpose |
@@ -139,6 +147,7 @@ answer 404 when the viewer may not see the entity
 | `POST /settings/overspend-model`, `/settings/identity`, `/settings/digest`, `/settings/learning` | |
 | `POST /members/invite`, `GET` and `POST /members/:id/remove` | |
 | `POST /members/:id/password-link` | A one-time link that sets another member's first password, shown once on the page it returns. |
+| `POST /members/:id/role` | FAMILY-2 · Make another member view only, or give them full access again. The invite form also offers *View only*. |
 | `POST /budgets/personal` | Start a personal budget. |
 | `GET` and `POST /tokens`, `POST /tokens/:id/revoke` | |
 | `POST /sessions/revoke` | |
@@ -165,8 +174,11 @@ answer 404 when the viewer may not see the entity
 
 Primary: Budget, Accounts, Add, Review, More. Secondary, grouped under
 *Analyse*: Household, Overview, Cards, Reports, Query, Schedules, Goals, Loans,
-Portfolio, Net worth, Independence, Tax. Under *Manage*: Payees, Rules, Import, Activity, Health,
+Portfolio, Net worth, Family handbook, Independence, Tax. Under *Manage*: Payees, Rules, Import, Activity, Health,
 Settings.
+
+A view-only member (FAMILY-2) sees only Net worth, Portfolio, Handbook and
+Settings, in the sidebar and in the bottom bar alike, and no Add button.
 
 On viewports below 900px the sidebar is replaced by a bottom bar and `/more`;
 the budget switcher moves into the header.
@@ -189,7 +201,8 @@ Browser print and save-as-PDF give a document rather than a screenshot of the
 app, on every screen; the ones people take to paper also carry a **Print**
 button: `GET /tax`, `GET /reports` (loan interest and realised gains by
 financial year), `GET /months` and `GET /months/:month/close`,
-`GET /net-worth`, and `GET /loans/:id` (the schedule in full).
+`GET /net-worth`, `GET /loans/:id` (the schedule in full) and `GET /handbook`
+(the family handbook, each entry kept whole on its page).
 
 - Black on white whatever the theme. Charts keep the light theme's colours so
   their series stay distinguishable.
