@@ -71,6 +71,50 @@ export interface DuplicateMatch {
   action: "skip" | "upgrade" | "ask";
   /** Where `ask` applies, the pre-selected option (D4's manual-vs-imported case). */
   suggested?: "merge" | "keep-both";
+  /** REVIEW-2 · A bank alert in the ledger met by its statement line. */
+  alertStatement?: boolean;
+}
+
+/** REVIEW-2 · Where a bank's alert comes from: Gmail, a forwarded mail, an SMS. */
+export function isAlertSource(source: string): boolean {
+  return source === "email" || source === "sms";
+}
+
+/** REVIEW-2 · Where a bank's statement comes from: a CSV or a PDF. */
+export function isStatementSource(source: string): boolean {
+  return source === "csv" || source === "pdf";
+}
+
+/** Words of a payee worth comparing: three letters or more, no channel names or numbers. */
+function payeeWords(payee: string): Set<string> {
+  return new Set(
+    payee
+      .toLowerCase()
+      .replace(/\b(upi|imps|neft|rtgs|pos|ach|nach|ecs|emi|ltd|limited|pvt|private|india|payment|paid|to|from|the|and|via|ref|txn|info|bank|card|credit|debit|transfer|hdfc|hdfcbank|icici|axis|sbi|kotak|ybl|ibl|axl|apl|okicici|okhdfcbank|oksbi|okaxis)\b/g, " ")
+      .replace(/[^a-z0-9]+/g, " ")
+      .split(/\s+/)
+      .filter((w) => w.length >= 3 && !/^\d+$/.test(w)),
+  );
+}
+
+/**
+ * REVIEW-2 · Whether two payees plausibly name the same counterparty: one
+ * shares a word of three letters or more with the other ("Swiggy" and
+ * "UPI-SWIGGY LIMITED-swiggy@icici"), or one is contained in the other once
+ * spaces and punctuation are gone ("Big Basket" and "BIGBASKET").
+ */
+export function similarPayee(a: string | null, b: string | null): boolean {
+  if (!a || !b) return false;
+  const left = payeeWords(a);
+  const right = payeeWords(b);
+  for (const w of left) if (right.has(w)) return true;
+  // Squashed from the words that count, so "HDFC Bank" is nothing to find.
+  const x = [...left].join("").replace(/\d+/g, "");
+  const y = [...right].join("").replace(/\d+/g, "");
+  if (x.length < 4 || y.length < 4) return false;
+  return x.includes(y) || y.includes(x) ||
+    [...left].some((w) => w.length >= 4 && y.includes(w)) ||
+    [...right].some((w) => w.length >= 4 && x.includes(w));
 }
 
 /**
@@ -206,6 +250,44 @@ export function findDuplicate(incoming: Incoming, candidates: Candidate[]): Dupl
       // bank's payee and reference. Merging keeps the better half of each.
       suggested: "merge",
     };
+  }
+
+  /*
+   * REVIEW-2 · A bank alert already in the ledger, and now the statement's
+   * line for the same money. The strong tier above catches the pair when both
+   * carry the bank's reference; most alerts do not, and the alert's
+   * "SWIGGY" and the statement's "UPI-SWIGGY LIMITED-swiggy@icici" are not
+   * equal after normalisePayee, so the probable tier below missed it too and
+   * the ₹450 reached Review as a fresh row, inviting a second approval.
+   *
+   * Same account and amount, within STRONG_WINDOW_DAYS (a card swipe posts a
+   * few days after its alert), and a payee that shares a word. An alert that
+   * named no payee at all ("₹450 debited from XX1234") is offered only when
+   * the dates are at most two days apart. It is always a question, never an
+   * automatic merge: the household chose an envelope on the alert, and only
+   * they can say the two are the same.
+   */
+  if (isStatementSource(incoming.source)) {
+    const alert = fuzzy.find((c) => {
+      if (c.staged || !isAlertSource(c.source)) return false;
+      const gap = Math.abs(daysBetween(c.date, incoming.date));
+      if (gap > STRONG_WINDOW_DAYS) return false;
+      if (!c.payee || normalisePayee(c.payee) === "") return gap <= 2;
+      return similarPayee(c.payee, incoming.payee ?? null) || similarPayee(c.payee, incoming.narration ?? null);
+    });
+    if (alert) {
+      return {
+        tier: "probable",
+        existing: alert,
+        reason:
+          `A bank alert for ${describeAmount(incoming.amount)} on ${formatDate(alert.date)} is already in ` +
+          `your ledger, and this statement line looks like the same money (${dayGap(alert.date, incoming.date)}). ` +
+          `Merging keeps the envelope and notes you gave the alert, and takes the statement's date and description.`,
+        action: "ask",
+        suggested: "merge",
+        alertStatement: true,
+      };
+    }
   }
 
   // Probable: same amount, ±3 days, and the payee matches.
