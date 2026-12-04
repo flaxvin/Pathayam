@@ -26,6 +26,10 @@ public surface: a change that breaks one of them is a major version.
   sign-in or lockout with the address it came from and never the email typed,
   and every CSV (search results, net worth, the portfolio files, a loan's
   schedule) by its path.
+- **The terms say what the tax estimate leaves out.** They still listed
+  marginal relief on surcharge as not modelled, though the estimate now works
+  it out; they now leave out only the case where capital gains alone take
+  income over a surcharge threshold, as the tax screen says.
 - **Settings on a hosted plan says who runs the server.** The statement
   password details and the Gmail access were described as "stored on your own
   server", and a hosted member was told to set `SECRETS_KEY` and restart,
