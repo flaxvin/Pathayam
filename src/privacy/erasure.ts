@@ -275,6 +275,8 @@ function deletePersonalRows(db: DB, memberId: string): void {
   run(`DELETE FROM ais_imports WHERE member_id = ?`);
   run(`DELETE FROM tax_declarations WHERE member_id = ?`);
   run(`DELETE FROM tax_payments WHERE member_id = ?`);
+  run(`DELETE FROM member_stays WHERE member_id = ?`);
+  run(`DELETE FROM member_residency WHERE member_id = ?`);
   run(`DELETE FROM digest_mutes WHERE member_id = ?`);
   run(`DELETE FROM review_dismissals WHERE member_id = ?`);
 }
