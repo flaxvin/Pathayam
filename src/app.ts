@@ -65,6 +65,11 @@ import {
 import { fetchGmail } from "./gmail/fetch.ts";
 import { GoogleUnreachable, mailboxAddress } from "./gmail/client.ts";
 import { withIdempotency, IdempotencyConflict } from "./core/idempotency.ts";
+import {
+  projectForecast, compareForecasts, parseMonths, listScenarios, getScenario, createScenario, updateScenario,
+  deleteScenario, addScenarioChange, removeScenarioChange,
+} from "./domain/forecast.ts";
+import { renderForecast } from "./web/pages/forecast.ts";
 import { parseAmount, evaluateAmountExpression, formatPaise, rupees, type Paise } from "./core/money.ts";
 import {
   parseDate, todayIST, nowIST, addDays, addMonths, monthOf, isMonthKey, formatMonth, formatDate,
@@ -199,7 +204,7 @@ import {
 } from "./web/pages/analysis.ts";
 import { renderOverview } from "./web/pages/overview.ts";
 import {
-  derivedWorth, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope,
+  derivedWorth, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope, forecastAdvanceTax,
 } from "./web/screen-data.ts";
 import {
   queryTransactions, hiddenSourceRows, hiddenSourceSpending, hiddenSourceSentence, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
@@ -8524,6 +8529,125 @@ export function buildApp(deps: AppDeps): {
     mutate(ctx, (a) => {
       skipOccurrence(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), requireVisibleSchedule(ctx, ctx.params.id!));
       return { redirect: "/schedules", message: "Skipped this one." };
+    }),
+  );
+
+  // -------------------------------------------------------------------------
+  // FORECAST-1 · The cash-flow forecast and its what-if scenarios
+  // -------------------------------------------------------------------------
+  router.get("/forecast", (ctx) => {
+    const scope = budgetParam(ctx);
+    const me = viewer(ctx);
+    const months = parseMonths(ctx.query.get("months"));
+    const floorRaw = ctx.query.get("floor")?.trim() ?? "";
+    const floorParsed = floorRaw ? parseAmount(floorRaw) : 0;
+    const floor = (floorParsed !== null && floorParsed > 0 ? floorParsed : 0) as Paise;
+    const today = todayIST();
+    const advanceTax = config.features.tax && me ? forecastAdvanceTax(db, me, today) : [];
+    const base = { months, floor, budgetId: scope, viewerMemberId: me, advanceTax, today };
+    const forecast = projectForecast(db, base);
+    const asked = ctx.query.get("scenario");
+    const scenario = asked ? getScenario(db, asked, viewer(ctx)) : null;
+    const withScenario = scenario && scenario.changes.length > 0
+      ? projectForecast(db, { ...base, changes: scenario.changes })
+      : null;
+    return render(
+      ctx, "Cash-flow forecast",
+      renderForecast({
+        forecast, withScenario, comparison: withScenario ? compareForecasts(forecast, withScenario) : null,
+        scenarios: listScenarios(db, viewer(ctx)), scenario,
+        canEdit: !!scenario,
+        viewerMemberId: me,
+        floorRupees: floor > 0 ? String(floor / 100) : "",
+        budget: ctx.query.get("budget") ? scope : null,
+        schedules: listSchedules(db, { viewerMemberId: me })
+          .filter(scheduleInScope(db, { budgetId: scope, viewerMemberId: me }))
+          .filter((s) => s.amount !== null && s.enabled === 1)
+          .map((s) => ({ id: s.id, name: s.name, amount: s.amount! })),
+        loans: config.features.loans
+          ? listLoans(db, { viewerMemberId: me }).filter((l) => !l.closed_at)
+            .map((l) => ({ id: l.id, name: l.nickname || l.lender }))
+          : [],
+        today,
+      }),
+      { print: {} },
+    );
+  });
+
+  /** Back to the forecast, showing the scenario just changed. */
+  const forecastHome = (ctx: RequestContext, scenarioId: string | null) => {
+    const q = new URLSearchParams();
+    const months = field(ctx.body, "months") ?? ctx.query.get("months");
+    if (months) q.set("months", String(parseMonths(months)));
+    if (scenarioId) q.set("scenario", scenarioId);
+    const budget = field(ctx.body, "budget");
+    if (budget && budgetsFor(db, viewer(ctx)).some((b) => b.id === budget)) q.set("budget", budget);
+    const s = q.toString();
+    return s ? `/forecast?${s}` : "/forecast";
+  };
+
+  router.post("/forecast/scenarios", (ctx) =>
+    mutate(ctx, (a) => {
+      const s = createScenario(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
+        name: field(ctx.body, "name") ?? "",
+      });
+      return { redirect: forecastHome(ctx, s.id), message: `Started “${s.name}”. Add what changes below.` };
+    }),
+  );
+
+  router.post("/forecast/scenarios/:id/edit", (ctx) =>
+    mutate(ctx, (a) => {
+      const s = updateScenario(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.id!, {
+        name: field(ctx.body, "name") ?? undefined,
+        visibility: field(ctx.body, "visibility") ?? undefined,
+      });
+      return { redirect: forecastHome(ctx, s.id), message: "Saved." };
+    }),
+  );
+
+  router.post("/forecast/scenarios/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      deleteScenario(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.id!);
+      return { redirect: forecastHome(ctx, null), message: "Removed. Undo it from Activity if that was a slip." };
+    }),
+  );
+
+  router.post("/forecast/scenarios/:id/changes", (ctx) =>
+    mutate(ctx, (a) => {
+      const kind = field(ctx.body, "kind") ?? "";
+      const amountRaw = field(ctx.body, "amount");
+      const optionalDate = (name: string) => {
+        const raw = field(ctx.body, name)?.trim();
+        return raw ? dateField(raw, name === "until" ? "The last date" : "The date") : undefined;
+      };
+      const s = addScenarioChange(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.id!, {
+        kind,
+        label: field(ctx.body, "label") ?? undefined,
+        date: optionalDate("date"),
+        until: optionalDate("until"),
+        every: field(ctx.body, "every") ?? undefined,
+        amount: amountRaw !== undefined && amountRaw.trim() !== "" ? Math.abs(transactionAmountField(amountRaw)) : null,
+        direction: field(ctx.body, "direction") ?? undefined,
+        accountId: field(ctx.body, "account_id") || null,
+        item: field(ctx.body, "item") ?? undefined,
+        scheduleId: field(ctx.body, "schedule_id") ?? undefined,
+        loanId: field(ctx.body, "loan_id") ?? undefined,
+        mode: field(ctx.body, "mode") ?? undefined,
+        ratePct: field(ctx.body, "rate") ? Number(field(ctx.body, "rate")) : undefined,
+        months: field(ctx.body, "months") && kind === "new-loan" ? Number(field(ctx.body, "months")) : undefined,
+        firstInstalment: optionalDate("first_instalment"),
+        disbursedOn: optionalDate("disbursed_on"),
+      });
+      return { redirect: forecastHome(ctx, s.id), message: "Added to the what-if." };
+    }),
+  );
+
+  router.post("/forecast/scenarios/:id/remove-change", (ctx) =>
+    mutate(ctx, (a) => {
+      const s = removeScenarioChange(
+        db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.id!, requiredField(ctx.body, "change"),
+      );
+      return { redirect: forecastHome(ctx, s.id), message: "Taken out." };
     }),
   );
 

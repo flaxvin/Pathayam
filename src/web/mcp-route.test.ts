@@ -69,7 +69,7 @@ describe("AI-2 · POST /mcp", () => {
       assert.equal(list.res.status, 200);
       const names = list.body!.result.tools.map((t: { name: string }) => t.name);
       assert.ok(names.includes("overview") && names.includes("transactions") && names.includes("snapshot"));
-      assert.equal(names.length, 18);
+      assert.equal(names.length, 19);
 
       // The exemption is /mcp's alone.
       const write = await fetch(app.baseUrl + "/assign", {
@@ -171,7 +171,7 @@ describe("AI-2 · POST /mcp", () => {
 
       // AI-4 · and each call left a line in Priya's log, none in Ravi's.
       const log = listAiAccess(db, PRIYA, 100);
-      assert.equal(log.length, 18);
+      assert.equal(log.length, 19);
       assert.ok(log.every((r) => r.token_id === t.id));
       assert.equal(listAiAccess(db, RAVI).length, 0);
     } finally {

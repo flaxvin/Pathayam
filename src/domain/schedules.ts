@@ -21,7 +21,8 @@ import {
 import { formatPaise, type Paise } from "../core/money.ts";
 import { accountBalances } from "../engine/repository.ts";
 import { listLoans, projectLoan } from "./loans.ts";
-import { listMaturities } from "./deposits.ts";
+import { listMaturities, listInterestPayouts } from "./deposits.ts";
+import { loanFlowsAhead } from "./forecast-loans.ts";
 import { nextDueByDay, cycleChangesFor } from "./accounts.ts";
 import { Refusal, Missing } from "../core/refusal.ts";
 import { createTransaction, refusePaymentCategories, UndoRefused } from "./transactions.ts";
@@ -1075,37 +1076,64 @@ export interface Cashflow {
 }
 
 /**
- * F7.7 · A forward view of Budget-account balances against what is due.
- *
- * Loan instalments and card due dates are included, because a calendar that
- * omits the largest outgoings answers the wrong question.
+ * FORECAST-1 · One dated movement of cash the app expects, before it is added
+ * up. The calendar adds every one into one balance; the forecast adds each
+ * into the account it moves, and the ones tied to no account (a card's bill,
+ * an interest payout, a premium) into the total only.
  */
-export function projectCashflow(
-  db: DB,
-  opts: {
-    days?: number; floor?: Paise; today?: IsoDate;
-    /** H2.2 · Who is looking, so a private loan's instalment stays private. */
-    viewerMemberId?: string | null;
-    /**
-     * 15 · Whose cash is being projected. "Will I make it to the 30th" is a
-     * question about one budget's accounts — answering it from the household's
-     * cash while somebody is looking at their own budget is worse than useless.
-     */
-    budgetId?: string;
-  } = {},
-): Cashflow {
+export interface CashflowItem {
+  date: IsoDate;
+  /** Signed: positive arrives, negative leaves. */
+  amount: Paise;
+  label: string;
+  confirmed: boolean;
+  /** The Budget account it moves, or null when the app does not know which. */
+  accountId: string | null;
+  /** What it comes from, so a what-if can take it out or change it. */
+  source: { kind: "schedule" | "loan" | "card" | "payout"; id: string };
+}
+
+export interface CashflowInputs {
+  today: IsoDate;
+  end: IsoDate;
+  /** The open Budget accounts in scope that the viewer may see, with today's working balance. */
+  accounts: { id: string; name: string; balance: Paise }[];
+  items: CashflowItem[];
+  maturing: { date: IsoDate; label: string; amount: Paise; accountId: string }[];
+}
+
+export interface CashflowScope {
+  days?: number; today?: IsoDate;
+  /** H2.2 · Who is looking, so a private loan's instalment stays private. */
+  viewerMemberId?: string | null;
+  /**
+   * 15 · Whose cash is being projected. "Will I make it to the 30th" is a
+   * question about one budget's accounts — answering it from the household's
+   * cash while somebody is looking at their own budget is worse than useless.
+   */
+  budgetId?: string;
+}
+
+/**
+ * Everything the calendar and the forecast project, item by item: schedules
+ * (on the day, or on a card's due date), loan instalments (re-priced by a
+ * rate change dated ahead), what each card owes today, and interest paid out
+ * by deposits. Maturities are listed beside, not counted.
+ */
+export function cashflowItems(db: DB, opts: CashflowScope = {}): CashflowInputs {
   const today = opts.today ?? todayIST();
   const horizon = opts.days ?? 60;
-  const floor = opts.floor ?? 0;
+  const end = addDays(today, horizon);
 
   // Only Budget accounts: a card's balance is a liability, and a loan's is
   // not spendable either. The calendar is about cash on hand (R1).
   const balances = accountBalances(db);
-  const budgetAccounts = queryAll<{ id: string }>(
+  const budgetAccounts = queryAll<{ id: string; name: string; nickname: string | null }>(
     db,
-    `SELECT id FROM accounts
+    `SELECT id, name, nickname FROM accounts
       WHERE kind = 'budget' AND closed_at IS NULL
-        ${opts.budgetId ? "AND budget_id = ?" : ""}`,
+        ${opts.budgetId ? "AND budget_id = ?" : ""}
+      ORDER BY name`,
     ...(opts.budgetId ? [opts.budgetId] : []),
   );
   /*
@@ -1119,20 +1147,7 @@ export function projectCashflow(
     : memberScope(db, opts.viewerMemberId).accounts;
   const visibleBudgetAccounts = budgetAccounts.filter((a) => !hiddenAccounts.has(a.id));
   const inScope = new Set(visibleBudgetAccounts.map((a) => a.id));
-  let balance = visibleBudgetAccounts.reduce((sum, a) => sum + (balances.get(a.id)?.working ?? 0), 0);
-
-  const opening = balance;
-  const byDate = new Map<IsoDate, CalendarDay>();
-  const dayFor = (date: IsoDate): CalendarDay => {
-    let day = byDate.get(date);
-    if (!day) {
-      day = { date, inflows: [], outflows: [], projectedBalance: 0, belowFloor: false, negative: false };
-      byDate.set(date, day);
-    }
-    return day;
-  };
-
-  const end = addDays(today, horizon);
+  const items: CashflowItem[] = [];
 
   /*
    * S5 · Cards in scope, and when each is paid. A card's balance is not cash
@@ -1184,14 +1199,14 @@ export function projectCashflow(
     for (let guard = 0; due && due <= end && guard < 400; guard++) {
       const leaves = card ? cardPaymentDate(card, due) : due;
       if (leaves >= today && leaves <= end) {
-        const day = dayFor(leaves);
-        const entry = {
+        items.push({
+          date: leaves,
+          amount: schedule.amount,
           label: card ? `${schedule.name} (${card.name})` : schedule.name,
-          amount: Math.abs(schedule.amount),
           confirmed: schedule.detected === 0,
-        };
-        if (schedule.amount > 0) day.inflows.push(entry);
-        else day.outflows.push(entry);
+          accountId: card ? null : schedule.account_id,
+          source: { kind: "schedule", id: schedule.id },
+        });
       }
       due = followingOccurrence(schedule, due);
     }
@@ -1215,20 +1230,22 @@ export function projectCashflow(
     if (opts.budgetId && repaidFrom && !inScope.has(repaidFrom) && !cards.has(repaidFrom)) continue;
     const projection = projectLoan(db, loan.id);
     if (!projection) continue;
-    for (const instalment of projection.schedule.instalments) {
-      if (!instalment.dueDate || instalment.dueDate < today || instalment.dueDate > end) continue;
-      dayFor(instalment.dueDate).outflows.push({
+    // FORECAST-1 · A rate change recorded ahead re-prices the instalments from its date.
+    for (const flow of loanFlowsAhead(db, loan, projection, today, end)) {
+      items.push({
+        date: flow.date,
+        amount: -flow.amount as Paise,
         label: `${loan.nickname || loan.lender} instalment`,
-        amount: instalment.payment,
         confirmed: true,
+        accountId: repaidFrom && inScope.has(repaidFrom) ? repaidFrom : null,
+        source: { kind: "loan", id: loan.id },
       });
     }
   }
 
   // DEPOSITS · Maturities, beside the balance rather than in it.
-  for (const m of listMaturities(db, { from: today, to: end, viewerMemberId: opts.viewerMemberId })) {
-    (dayFor(m.date).maturing ??= []).push({ label: `${m.name} matures`, amount: m.amount, accountId: m.accountId });
-  }
+  const maturing = listMaturities(db, { from: today, to: end, viewerMemberId: opts.viewerMemberId })
+    .map((m) => ({ date: m.date, label: `${m.name} matures`, amount: m.amount, accountId: m.accountId }));
 
   // What each card owes today, paid once, at its next due date (S5).
   for (const card of cards.values()) {
@@ -1236,7 +1253,69 @@ export function projectCashflow(
     if (owed === 0 || !card.due_day) continue;
     const due = nextDueByDay(card.due_day, today);
     if (due > end) continue;
-    dayFor(due).outflows.push({ label: `${card.name} due`, amount: owed, confirmed: true });
+    items.push({
+      date: due, amount: -owed as Paise, label: `${card.name} due`, confirmed: true,
+      accountId: null, source: { kind: "card", id: card.id },
+    });
+  }
+
+  /*
+   * FORECAST-1 · Interest a deposit pays out. Its value stays at the principal,
+   * so the interest is cash arriving, in whichever account the bank pays it
+   * into: the app does not know which, so it counts in the total only. A
+   * deposit in another budget is that budget's.
+   */
+  for (const payout of listInterestPayouts(db, { from: today, to: end, viewerMemberId: opts.viewerMemberId })) {
+    if (opts.budgetId && payout.budgetId !== opts.budgetId) continue;
+    items.push({
+      date: payout.date, amount: payout.amount, label: `${payout.name} interest`, confirmed: true,
+      accountId: null, source: { kind: "payout", id: payout.accountId },
+    });
+  }
+
+  return {
+    today, end, items, maturing,
+    accounts: visibleBudgetAccounts.map((a) => ({
+      id: a.id, name: a.nickname || a.name, balance: (balances.get(a.id)?.working ?? 0) as Paise,
+    })),
+  };
+}
+
+/**
+ * F7.7 · A forward view of Budget-account balances against what is due.
+ *
+ * Loan instalments and card due dates are included, because a calendar that
+ * omits the largest outgoings answers the wrong question.
+ */
+export function projectCashflow(
+  db: DB,
+  opts: CashflowScope & { floor?: Paise } = {},
+): Cashflow {
+  const today = opts.today ?? todayIST();
+  const horizon = opts.days ?? 60;
+  const floor = opts.floor ?? 0;
+  const inputs = cashflowItems(db, { ...opts, today, days: horizon });
+
+  let balance = inputs.accounts.reduce((sum, a) => sum + a.balance, 0);
+  const opening = balance;
+  const byDate = new Map<IsoDate, CalendarDay>();
+  const dayFor = (date: IsoDate): CalendarDay => {
+    let day = byDate.get(date);
+    if (!day) {
+      day = { date, inflows: [], outflows: [], projectedBalance: 0, belowFloor: false, negative: false };
+      byDate.set(date, day);
+    }
+    return day;
+  };
+
+  for (const item of inputs.items) {
+    const day = dayFor(item.date);
+    const entry = { label: item.label, amount: Math.abs(item.amount), confirmed: item.confirmed };
+    if (item.amount > 0) day.inflows.push(entry);
+    else day.outflows.push(entry);
+  }
+  for (const m of inputs.maturing) {
+    (dayFor(m.date).maturing ??= []).push({ label: m.label, amount: m.amount, accountId: m.accountId });
   }
 
   const days: CalendarDay[] = [];

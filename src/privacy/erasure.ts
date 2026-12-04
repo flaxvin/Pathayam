@@ -280,6 +280,8 @@ function deletePersonalRows(db: DB, memberId: string): void {
   run(`DELETE FROM review_dismissals WHERE member_id = ?`);
   // FAMILY-1 · Their note to the family in the handbook is their own words.
   run(`DELETE FROM settings_kv WHERE key = 'handbook.note.' || ?`);
+  // FORECAST-1 · Their own what-ifs; a shared one stays with the household.
+  run(`DELETE FROM forecast_scenarios WHERE member_id = ? AND visibility = 'private'`);
 }
 
 function pseudonymise(db: DB, memberId: string, email: string, name: string): void {

@@ -24,6 +24,19 @@ envelope.
 
 ## Projections
 
+**The cash-flow forecast is what is scheduled, nothing more.** It projects
+schedules, loan instalments, card bills, deposit interest paid out, insurance
+premiums and the member's own advance tax. Spending nobody scheduled (groceries
+paid by UPI, say) is not in it, so an account with no schedules on it stays
+flat. A card's bill, a deposit's interest, a premium and advance tax are not
+tied to one account and count in the total only. A premium is left out when a
+schedule already pays the policy's envelope, and an overdue premium is not
+projected. Advance tax is the current financial year's instalments from the
+Tax screen's estimate; a 12-month look does not guess the next year's. A loan
+rate change dated ahead applies from the first instalment due on or after its
+date, not part-way through the month. A budget kept in another currency is
+projected in that currency, account by account, without converting.
+
 **The independence projection is arithmetic, not a forecast.** It extrapolates
 a trailing window of spending forward unchanged and applies a fixed real return
 every year. Real markets arrive in a sequence, and retiring into a bad first
@@ -115,9 +128,15 @@ its maturity value until somebody records what happened to the money. A bank
 pays a savings rate on an overdue deposit and may renew it automatically;
 neither is assumed. Nothing is posted at maturity.
 
-**Interest paid out is not projected.** A deposit paying its interest out is
-worth its principal; the payouts do not appear on the cashflow calendar unless
-they are entered as a schedule.
+**Interest paid out lands in no particular account.** A deposit paying its
+interest out is worth its principal, and each payout appears on the cashflow
+calendar and the forecast on its compounding date, as money coming in. The
+deposit's terms do not say which account the bank pays into, so the forecast
+counts it in the total only. Each payout is a twelfth, a quarter or a half of
+the year's interest (a bank paying monthly often pays slightly less, having
+discounted the quarterly figure), and the last broken period to maturity is
+paid for its days. A payout entered as a schedule as well is counted twice:
+remove one of them.
 
 **A retirement balance created in Portfolio cannot take terms.** Its register
 cannot hold contributions. Track a PPF or EPF whose value should be computed as
