@@ -922,6 +922,35 @@ then. ₹1,00,000 at 7% compounded quarterly for a year is 1,00,000 × 1.0175⁴
 ₹1,07,185.90; ₹5,000 a month for a year at 7% quarterly matures at ₹62,315.00;
 ₹1,50,000 in a PPF on 1 April at 7.1% is ₹1,60,650 on 31 March.
 
+**An EPF across employers (EPF-2).** An EPF's page lists its member IDs, one per
+employer under the UAN: employer, joining and leaving dates, whether the
+balance has been transferred, and the passbook's employee, employer and pension
+(EPS) shares as of a date. These are a record, not part of the computed value:
+the register and the terms still make the figure. A member ID with a leaving
+date and no transfer is flagged, and so is more than one UAN, on one account or
+across the member's EPF accounts: one person should have one UAN, and EPFO
+merges them on request. The pension share is not in the EPF balance.
+
+**PF interest over the limit.** Interest on a person's own contributions above
+₹2,50,000 in a year (₹5,00,000 where no employer contributes), made from
+01-04-2021, is taxable: Income-tax Act, 2025, Schedule II, Sl. No. 4, and Rule
+277 of the Income-tax Rules, 2026 (Rule 9D under the 1961 Act). When the
+account's page says its register is the member's own share, the excess of each
+year's contributions is run through the EPF's own arithmetic as a separate
+taxable account, and the year's interest on it is shown on the account and on
+the tax page. It is not added to the estimate by itself. Withdrawals are not
+taken from the taxable part, and contributions before the terms' start date
+are not seen.
+
+**EPF withdrawal rules: not yet in force.** EPFO's board approved on
+19-11-2026 a smaller balance kept back after a partial withdrawal (10% in place
+of 25%), a 2-month wait for final settlement in place of 12, and a systematic
+withdrawal plan for retiring members. They need the amended scheme to be
+notified, and as of 04-12-2026 it had not been. The figures are held in
+`src/domain/epf.ts` (`EPF_WITHDRAWAL_PROPOSAL`) with no notification date, and
+nothing shows a "withdrawable now" figure until the notification is read and
+its date set.
+
 **Following the government's rate.** A PPF's rate is reset every quarter and an
 EPF's every financial year. Leave the rate empty on a PPF or EPF and it follows
 the government's published rate: each month earns the rate in force that month,

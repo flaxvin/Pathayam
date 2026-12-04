@@ -63,6 +63,9 @@ const PER_MEMBER: Record<string, string> = {
   privacy_consents: "member_id",
   // RSU-1 · Whether their own tax estimate adds the perquisite and dividends.
   foreign_income_choices: "member_id",
+  // NRI-2 · Their own days in India and the facts the residence test reads.
+  member_residency: "member_id",
+  member_stays: "member_id",
 };
 
 export function exportForMember(db: DB, memberId: string): Record<string, unknown> {

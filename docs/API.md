@@ -590,6 +590,10 @@ only (out of a token's reach).
 | POST | `/accounts/:id/edit` · `/accounts/:id/close` · `/accounts/:id/reopen` | W | Rename, close (never delete) and reopen an account. |
 | POST | `/accounts/:id/deposit` | W | Set or change a deposit's terms (`deposit_kind` `fd`/`rd`/`ppf`/`epf`/`other`, `deposit_principal`, `deposit_instalment`, `deposit_rate` as a percentage (empty on a `ppf` or `epf` to follow the government's rate), `deposit_compounding`, `deposit_start_date`, `deposit_maturity_date`, `deposit_payout` `cumulative`/`periodic`). A fixed deposit, recurring deposit or other-asset tracking account only. `/accounts/new` takes the same fields. |
 | POST | `/accounts/:id/deposit/remove` | W | Take a deposit's terms off; it is worth its balance again. |
+| POST | `/accounts/:id/deposit/epf-ids` | W | EPF-2 · Add a member ID to an EPF (`member_id`, `uan` of 12 digits, `employer`, `joined`, `left`, `transferred`, and the passbook's `employee_share`, `employer_share`, `pension_share` with `shares_as_of`). Refused on an account whose terms are not EPF. |
+| POST | `/accounts/:id/deposit/epf-ids/:mid/transferred` · `/accounts/:id/deposit/epf-ids/:mid/delete` | W | Mark a member ID transferred (`transferred` = `1` or `0`), or remove it. A member ID not on that account is 404. Undone from Activity. |
+| POST | `/accounts/:id/deposit/epf-settings` | W | Whether the EPF's register is the member's own share (`register_own_share`) and whether no employer contributes (`no_employer_contribution`), for the tax note on PF interest over ₹2,50,000 / ₹5,00,000. |
+| POST | `/accounts/:id/residence` | W | NRI-1 · Tag a savings, current or deposit account `nre`, `nro` or `fcnr` (`tag`; empty clears it). Tax module. Undone from Activity. |
 | GET/POST | `/accounts/:id/statement` | R/W | Record a card statement: amount, date, due date, minimum. |
 | POST | `/accounts/:id/billing-cycle` | W | Change a card's billing cycle from a date: new statement day, optional new due day, `from` (YYYY-MM-DD). Cycles before the date keep the old day. Undoable. |
 | GET | `/accounts/:id/cards` | R | Cards on one account, including add-ons. |
@@ -645,6 +649,9 @@ only (out of a token's reach).
 | POST | `/tax/losses` · `/tax/losses/delete` | W | LOSSES-1 · Save (`fy`, `origin_fy`, `stcl`, `ltcl`) or remove (`fy`, `origin_fy`) the signed-in member's own figure for a capital loss brought into `fy` from `origin_fy`. Refused for a year not earlier, or more than eight back. |
 | POST | `/tax/filing-date` | W | TAX-5 · Save (`fy`, `date` DD-MM-YYYY, empty to clear) the day the return was or will be filed, for 234A and 234B. Refused with no declaration saved for the year. |
 | POST | `/tax/form121` · `/tax/form121/payer` | W | FORM121-1 · Mark (`filed` = `1`) or unmark a Form 121 given for `fy` on one deposit (`account_id`) or every deposit at one bank (`payer`). Only deposits the signed-in member holds; another member's is not found. |
+| GET | `/tax/residence` | R | NRI-2 · The signed-in member's days in India and the section 6 residence result, year by year. |
+| POST | `/tax/residence` | W | Save the answers the tests read (`citizen`, `citizen_or_pio`, `employment_abroad`, `visiting`, `income_over_15l`, `taxed_elsewhere`, `fema_outside_india`, `before_log` = `india` or `abroad`). The member's own. |
+| POST | `/tax/residence/stays` · `/tax/residence/stays/:id/delete` | W | Add a stay in India (`arrived`, `left` blank while still here; overlaps refused; refused on the demo) or remove one of the member's own. |
 | GET | `/categories/:id/merge` | R | The merge page for one category: every other category in its budget it can be merged into. |
 | POST | `/categories/:id/merge` | W | Merge this category into `winner_id`: assignments are summed month by month, history and targets move across, and this one is deleted. Refuses a payment category and a merge across budgets. |
 | POST | `/categories/:id/target` | W | Set or clear a category's target: `amount`, `kind` (`monthly` or `refill`; omitted keeps a stored refill) and optional `target_date` (makes it by-date). |

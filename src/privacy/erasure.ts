@@ -276,6 +276,8 @@ function deletePersonalRows(db: DB, memberId: string): void {
   run(`DELETE FROM tax_declarations WHERE member_id = ?`);
   run(`DELETE FROM tax_payments WHERE member_id = ?`);
   run(`DELETE FROM tax_loss_carry_forward WHERE member_id = ?`);
+  run(`DELETE FROM member_stays WHERE member_id = ?`);
+  run(`DELETE FROM member_residency WHERE member_id = ?`);
   run(`DELETE FROM digest_mutes WHERE member_id = ?`);
   run(`DELETE FROM review_dismissals WHERE member_id = ?`);
   // FAMILY-1 · Their note to the family in the handbook is their own words.
