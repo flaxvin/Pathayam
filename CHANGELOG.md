@@ -86,6 +86,11 @@ public surface: a change that breaks one of them is a major version.
   Every row of a CSV ("-12.345") was refused as an amount with too many
   decimals, and a PDF statement was read to two decimals, so 12.345 was staged
   as 12.340.
+- **A buyback with no lots is no longer counted twice in the tax estimate.**
+  A buyback between 01-10-2024 and 31-03-2026 whose lots were not recorded
+  had its whole proceeds added as dividend and its gain listed again as
+  "unclassified". The proceeds are now the dividend once, and the cost is
+  listed as a capital loss whose kind is unknown.
 - **Cards splits what is due now from the next statement.** Before a
   statement was recorded, a card added with statement day 15 and due day 5
   read "₹15,450 · Due in 2 days", counting the ₹3,450 spent that morning,
