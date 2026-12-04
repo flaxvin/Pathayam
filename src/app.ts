@@ -10358,6 +10358,9 @@ export function buildApp(deps: AppDeps): {
       if (result.depositsRevalued) {
         parts.push(`${result.depositsRevalued} ${result.depositsRevalued === 1 ? "deposit" : "deposits"} revalued`);
       }
+      if (result.mergers) {
+        parts.push(`${result.mergers} ${result.mergers === 1 ? "scheme merger" : "scheme mergers"}, carried across at cost`);
+      }
       if (result.depositsLinked) {
         parts.push(`${result.depositsLinked} ${result.depositsLinked === 1 ? "deposit" : "deposits"} linked to ${result.depositsLinked === 1 ? "its" : "their"} account`);
       }

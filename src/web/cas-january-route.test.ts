@@ -151,3 +151,38 @@ ALPHA NPS Bold Equity                     10,100.0000     51.0000
     }
   });
 });
+
+describe("CASJAN-6 · a scheme merger on the review", () => {
+  test("is shown as a merger, ticked, and confirming records no sale", async () => {
+    const CAS = `
+Alpha Mutual Fund
+Folio No: 7777
+Alpha Retirement Fund - Direct Plan - Growth
+ISIN: INF000A01RR1
+05/04/2025  Purchase  10,000.00  1,000.000  10.0000  1,000.000
+14/11/2026  Switch Out - Merger  20,000.00  1,000.000  20.0000  0.000
+Closing Unit Balance: 0.000
+Folio No: 7777
+Alpha Balanced Advantage Fund - Direct Plan - Growth
+ISIN: INF000A01BB2
+14/11/2026  Switch In - Merger  20,000.00  400.000  50.0000  400.000
+Closing Unit Balance: 400.000
+`;
+    const { db, app, page } = await review(CAS);
+    try {
+      assert.match(page, /<span class="chip chip-positive">Merger<\/span>/);
+      assert.match(page, /A merger cannot be undone once recorded/);
+      assert.match(page, /name="scheme" value="0"\s+checked/);
+      const token = /name="token" value="([^"]+)"/.exec(page)![1]!;
+      const ok = await app.post("/portfolio/cas/confirm", {}, {
+        body: new URLSearchParams([["token", token], ["scheme", "0"], ["scheme", "1"]]).toString(),
+      });
+      assert.equal(ok.status, 303);
+      assert.equal(queryAll(db, `SELECT 1 FROM holding_events WHERE kind = 'sale'`).length, 0);
+      assert.equal(queryAll(db, `SELECT 1 FROM holding_events WHERE kind = 'merger'`).length, 1);
+      assert.deepEqual(app.failures, []);
+    } finally {
+      await app.close();
+    }
+  });
+});
