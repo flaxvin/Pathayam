@@ -23,7 +23,9 @@ import { createTransaction, createTransfer, resolvePayee, livePayeeId, type Tran
 import { findCardByLast4 } from "../domain/accounts.ts";
 import { breakCheckpoints, checkpointsAffectedBy } from "../domain/reconciliation.ts";
 import { hiddenAccountSql } from "../domain/member-scope.ts";
-import { findDuplicate, STRONG_WINDOW_DAYS, type Candidate, type DuplicateMatch } from "./dedupe.ts";
+import {
+  findDuplicate, isAlertSource, isStatementSource, STRONG_WINDOW_DAYS, type Candidate, type DuplicateMatch,
+} from "./dedupe.ts";
 import {
   applyRules, extractNarrationFields, mayAutoApprove,
   PatternBudget, type Rule, type RuleSubject,
@@ -245,7 +247,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
         `SELECT s.source_id FROM staged_transactions s
            LEFT JOIN import_batches b ON b.id = s.batch_id
           WHERE s.account_id = ? AND s.source_id IS NOT NULL
-            AND (s.status = 'pending' OR (s.status = 'rejected' AND b.undone_at IS NULL))`,
+            AND (s.status = 'pending' OR (s.status IN ('rejected', 'merged') AND b.undone_at IS NULL))`,
         opts.accountId,
       ).map((r) => r.source_id),
     );
@@ -1020,18 +1022,55 @@ export function mergeStaged(db: DB, actor: Actor, stagedId: string): void {
         "a transaction dated on or before it was cleared by merging an imported row into it");
     }
 
-    execute(
-      db,
-      `UPDATE transactions
-          SET cleared = 1,
-              payee_id = COALESCE(payee_id, ?),
-              raw_narration = COALESCE(raw_narration, ?),
-              raw_amount = COALESCE(raw_amount, ?),
-              raw_date = COALESCE(raw_date, ?)
-        WHERE id = ?`,
-      row.payee_id ? livePayeeId(db, row.payee_id) : null,
-      row.raw_narration, row.raw_amount, row.raw_date, row.duplicate_of_id,
-    );
+    /*
+     * REVIEW-2 · A bank alert met by its statement line. The alert was the
+     * first to arrive and is the one the household filed: its envelope, split,
+     * notes and payee stay. The statement is the bank's record of what
+     * happened, so its date, its description and its card are what the
+     * transaction now carries. The alert's own words are not lost: they stay
+     * on the alert's review row and in this merge's `before`, which is what
+     * undoing it puts back.
+     */
+    const batchSource = queryOne<{ source: string }>(
+      db, `SELECT source FROM import_batches WHERE id = ?`, row.batch_id,
+    )?.source ?? "csv";
+    const alertStatement = isAlertSource(before!.source as string) && isStatementSource(batchSource);
+    if (alertStatement) {
+      if (row.date !== before!.date) {
+        breakCheckpointsBehind(db, actor, before!.account_id as string, row.date,
+          "a transaction was re-dated to its statement line by a merge");
+      }
+      execute(
+        db,
+        `UPDATE transactions
+            SET cleared = 1,
+                date = ?,
+                card_id = COALESCE(?, card_id),
+                payee_id = COALESCE(payee_id, ?),
+                raw_narration = COALESCE(?, raw_narration),
+                raw_payee = COALESCE(?, raw_payee),
+                raw_amount = COALESCE(?, raw_amount),
+                raw_date = COALESCE(?, raw_date),
+                updated_at = ?
+          WHERE id = ?`,
+        row.date, row.card_id,
+        row.payee_id ? livePayeeId(db, row.payee_id) : null,
+        row.raw_narration, row.raw_payee, row.raw_amount, row.raw_date, nowIST(), row.duplicate_of_id,
+      );
+    } else {
+      execute(
+        db,
+        `UPDATE transactions
+            SET cleared = 1,
+                payee_id = COALESCE(payee_id, ?),
+                raw_narration = COALESCE(raw_narration, ?),
+                raw_amount = COALESCE(raw_amount, ?),
+                raw_date = COALESCE(raw_date, ?)
+          WHERE id = ?`,
+        row.payee_id ? livePayeeId(db, row.payee_id) : null,
+        row.raw_narration, row.raw_amount, row.raw_date, row.duplicate_of_id,
+      );
+    }
 
     execute(
       db,
@@ -1048,8 +1087,11 @@ export function mergeStaged(db: DB, actor: Actor, stagedId: string): void {
       after: {
         ...queryOne<Record<string, unknown>>(db, `SELECT * FROM transactions WHERE id = ?`, row.duplicate_of_id),
         merged_staged_id: stagedId,
+        ...(alertStatement ? { alert_statement: true } : {}),
       },
-      summary: `Merged an imported row into the transaction you had already entered`,
+      summary: alertStatement
+        ? `Merged a statement line into the bank alert already recorded, keeping its envelope`
+        : `Merged an imported row into the transaction you had already entered`,
     });
   });
 }
@@ -1316,3 +1358,36 @@ registerUndoHandler("import-batch", (db, event, actor) => {
   const result = undoBatch(db, actor, event.entityId!);
   return `Removed ${result.removed} imported transactions`;
 });
+
+/*
+ * REVIEW-1 · Dismissing an imported row is undone like any other change:
+ * the row goes back to waiting in Review. The review queue's Undo key and
+ * Activity both come here. A row decided again since (approved after an
+ * earlier undo, or its batch undone) is left as it is.
+ */
+registerUndoHandler(
+  "staged-transaction",
+  (db, event) => {
+    const changed = execute(
+      db,
+      `UPDATE staged_transactions
+          SET status = 'pending', resolved_at = NULL, resolved_by = NULL
+        WHERE id = ? AND status = 'rejected'`,
+      event.entityId!,
+    );
+    return changed > 0 ? "Brought a dismissed imported row back to Review" : "That row had already been decided again";
+  },
+  ["reject"],
+  (db, event) => {
+    const row = queryOne<{ status: string; undone_at: string | null }>(
+      db,
+      `SELECT s.status, b.undone_at FROM staged_transactions s JOIN import_batches b ON b.id = s.batch_id
+        WHERE s.id = ?`,
+      event.entityId!,
+    );
+    if (!row) return "That imported row no longer exists.";
+    if (row.undone_at) return "The import this row came from has been undone.";
+    if (row.status !== "rejected") return "That row has been decided again since.";
+    return null;
+  },
+);
