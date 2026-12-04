@@ -76,6 +76,8 @@ answer 404 when the viewer may not see the entity
 |---|---|
 | `GET /schedules`, `GET /schedules/new` | Recurring items and a cashflow calendar, 60 days ahead unless `?days=` asks for more (up to 3,650; beyond that is refused). |
 | `POST /schedules/new`, `/schedules/:id/edit`, `/schedules/:id/delete`, `/schedules/:id/paid`, `/schedules/:id/skip`, `/schedules/confirm`, `/schedules/dismiss` | |
+| `GET /forecast` | Cash-flow forecast for 3, 6 or 12 months (`?months=`): each Budget account's lowest point, the first day below zero or below `?floor=` (rupees), the month-end balances and every dated item, with `?scenario=` laying a saved what-if over it and comparing. Follows the budget switcher. Prints. |
+| `POST /forecast/scenarios`, `/forecast/scenarios/:id/edit`, `/forecast/scenarios/:id/delete`, `/forecast/scenarios/:id/changes`, `/forecast/scenarios/:id/remove-change` | What-ifs: start, rename, share with the household or keep private, remove (undoable), add or take out a change. Nothing here writes to the ledger. |
 | `GET /goals`, `POST /goals/new`, `/goals/:id/edit`, `/goals/:id/complete`, `/goals/:id/delete` | |
 
 ## Loans and lending
@@ -178,7 +180,7 @@ answer 404 when the viewer may not see the entity
 ## Navigation
 
 Primary: Budget, Accounts, Add, Review, More. Secondary, grouped under
-*Analyse*: Household, Overview, Cards, Reports, Query, Schedules, Goals, Loans,
+*Analyse*: Household, Overview, Cards, Reports, Query, Schedules, Forecast, Goals, Loans,
 Portfolio, Net worth, Family handbook, Independence, Tax. Under *Manage*: Payees, Rules, Import, Activity, Health,
 Settings.
 
@@ -206,8 +208,9 @@ Browser print and save-as-PDF give a document rather than a screenshot of the
 app, on every screen; the ones people take to paper also carry a **Print**
 button: `GET /tax`, `GET /reports` (loan interest and realised gains by
 financial year), `GET /months` and `GET /months/:month/close`,
-`GET /net-worth`, `GET /loans/:id` (the schedule in full) and `GET /handbook`
-(the family handbook, each entry kept whole on its page).
+`GET /net-worth`, `GET /loans/:id` (the schedule in full), `GET /handbook`
+(the family handbook, each entry kept whole on its page) and `GET /forecast`
+(the what-if forms are left off; the day-by-day list prints open).
 
 - Black on white whatever the theme. Charts keep the light theme's colours so
   their series stay distinguishable.

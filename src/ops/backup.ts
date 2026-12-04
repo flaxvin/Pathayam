@@ -112,6 +112,9 @@ export const COUNTED_TABLES = [
   // RSU-1 · Employee share grants, their vests, SBI TT buying rates entered
   // by hand, and each member's choices for the tax estimate.
   "equity_grants", "equity_vests", "tt_buying_rates", "foreign_income_choices",
+  // FORECAST-1 · Saved what-if scenarios. Never the ledger, but the
+  // household's own planning, so it travels and restores.
+  "forecast_scenarios",
 ];
 
 /**

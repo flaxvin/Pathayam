@@ -42,6 +42,13 @@ history, the change line, `/net-worth.csv`), so it is taken as nobody in
 particular: household accounts only, nothing held privately. Each member's live
 statement still counts their own private accounts; the history does not.
 
+A forecast what-if (`forecast_scenarios`) is its maker's (`member_id`) unless
+shared with the household (`visibility = 'household'`). A shared one may not
+name an account, loan or schedule private to anybody, and a change naming
+something the viewer cannot see is dropped when the what-if is applied. Its
+activity-log events follow the same rule, a member's export carries only their
+own and the shared ones, and an erasure removes the member's private ones.
+
 Categories and groups are scoped by `budget_id`: a member sees envelopes in the
 household budget and in their own.
 

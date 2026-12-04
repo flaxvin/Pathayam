@@ -120,6 +120,8 @@ function keep(
   if (table === "settings_kv" && typeof row.key === "string" && row.key.startsWith("budget.last.")) {
     return row.key === `budget.last.${memberId}`;
   }
+  // FORECAST-1 · Somebody else's private what-if is theirs alone.
+  if (table === "forecast_scenarios" && row.visibility === "private" && row.member_id !== memberId) return false;
   if (table === "events") {
     const event = getEvent(db, String(row.id));
     return event !== null && canSeeEvent(event);

@@ -1101,6 +1101,7 @@ export const CLIENT_SCRIPT = String.raw`
     { label: "Go to Reports", href: "/reports", group: "Go to", feature: "reports" },
     { label: "Go to Query", href: "/query", group: "Go to", feature: "reports" },
     { label: "Go to Schedules", href: "/schedules", group: "Go to", feature: "schedules" },
+    { label: "Go to Forecast", href: "/forecast", group: "Go to", feature: "schedules" },
     { label: "Go to Goals", href: "/goals", group: "Go to", feature: "goals" },
     { label: "Go to Loans", href: "/loans", group: "Go to", feature: "loans" },
     { label: "Go to Portfolio", href: "/portfolio", group: "Go to", feature: "assets" },

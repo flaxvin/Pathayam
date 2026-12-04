@@ -85,7 +85,7 @@ describe("AIW · which connections are offered the change tools", () => {
     const off = await startTestApp(w.db, { memberId: null });
     try {
       const names = await toolNames(off, writer.secret);
-      assert.equal(names.length, 18);
+      assert.equal(names.length, 19);
       assert.ok(!names.some((n) => WRITE_TOOLS.includes(n)));
       const unknown = await rpc(off, writer.secret, "tools/call", { name: "set_memo", arguments: { transaction_id: w.txn, memo: "x" } });
       assert.match(unknown.text, /Unknown tool/);
@@ -93,11 +93,11 @@ describe("AIW · which connections are offered the change tools", () => {
 
     const on = await startTestApp(w.db, { memberId: null, config: STANDARD });
     try {
-      assert.equal((await toolNames(on, reader.secret)).length, 18);
-      assert.equal((await toolNames(on, script.secret)).length, 18);
+      assert.equal((await toolNames(on, reader.secret)).length, 19);
+      assert.equal((await toolNames(on, script.secret)).length, 19);
       const list = await rpc(on, writer.secret, "tools/list");
       const tools = list.body!.result.tools as { name: string; annotations: Record<string, boolean> }[];
-      assert.deepEqual(tools.slice(18).map((t) => t.name), WRITE_TOOLS);
+      assert.deepEqual(tools.slice(19).map((t) => t.name), WRITE_TOOLS);
       for (const t of tools) {
         const isWrite = WRITE_TOOLS.includes(t.name);
         assert.equal(t.annotations.readOnlyHint, !isWrite, t.name);
@@ -442,11 +442,11 @@ describe("AIW · OAuth: allowing changes when an app signs in", () => {
       const plain = await connect(app, {});
       assert.match(plain.consent, /name="allow_changes" value="1">/, "offered, and not ticked");
       assert.equal(plain.tokens.scope, "read");
-      assert.equal((await toolNames(app, plain.tokens.access_token)).length, 18);
+      assert.equal((await toolNames(app, plain.tokens.access_token)).length, 19);
 
       const writer = await connect(app, { allow_changes: "1" });
       assert.equal(writer.tokens.scope, "read budget:write");
-      assert.equal((await toolNames(app, writer.tokens.access_token)).length, 25);
+      assert.equal((await toolNames(app, writer.tokens.access_token)).length, 26);
       const rest = await fetch(app.baseUrl + "/assign", {
         method: "POST",
         headers: { Authorization: `Bearer ${writer.tokens.access_token}`, "Content-Type": "application/x-www-form-urlencoded" },

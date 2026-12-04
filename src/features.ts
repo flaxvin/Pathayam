@@ -154,6 +154,8 @@ const RULES: Rule[] = [
   { test: under("query"), available: (f) => f.reports },
   { test: under("query.csv"), available: (f) => f.reports },
   { test: under("schedules"), available: (f) => f.schedules },
+  // FORECAST-1 · The forecast is built on the schedules and their calendar.
+  { test: under("forecast"), available: (f) => f.schedules },
   { test: under("rules"), available: (f) => f.rules },
   { test: under("attachment"), available: (f) => f.attachments },
   { test: under("transaction", ":id", "attach"), available: (f) => f.attachments },

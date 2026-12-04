@@ -3766,6 +3766,37 @@ CREATE TABLE foreign_income_choices (
 `,
   },
   {
+    name: "0090-a-forecast-can-keep-named-what-if-scenarios",
+    sql: `
+--------------------------------------------------------------------------------
+-- FORECAST-1 · Saved what-if scenarios for the cash-flow forecast.
+--
+-- The forecast itself is computed on every look from what the app already
+-- holds (schedules, loans, cards, deposits, policies, advance tax) and stores
+-- nothing. A scenario is the one thing that has to persist: a name and a list
+-- of changes laid over that baseline ("salary up from April", "prepay the car
+-- loan in June", "a new loan for the car"). It never writes to the ledger;
+-- changes_json is read by src/domain/forecast.ts and nothing else.
+--
+-- member_id is whoever made it. 'private' (the default) is theirs alone; a
+-- 'household' scenario is shown to every member and may not name anything
+-- that is private to somebody (the domain refuses it). Soft-deleted so an
+-- undo can put it back.
+--------------------------------------------------------------------------------
+CREATE TABLE forecast_scenarios (
+  id           TEXT PRIMARY KEY,
+  name         TEXT NOT NULL,
+  member_id    TEXT NOT NULL REFERENCES members(id),
+  visibility   TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'household')),
+  changes_json TEXT NOT NULL DEFAULT '[]',
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL,
+  deleted_at   TEXT
+);
+CREATE INDEX idx_forecast_scenarios_member ON forecast_scenarios (member_id);
+`,
+  },
+  {
     name: "0093-an-nps-scheme-keeps-its-identity-when-renamed",
     sql: `
 --------------------------------------------------------------------------------
