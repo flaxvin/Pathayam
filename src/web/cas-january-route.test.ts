@@ -186,3 +186,20 @@ Closing Unit Balance: 400.000
     }
   });
 });
+
+describe("CASJAN-6 · a Life Cycle Fund on the review", () => {
+  test("says its tax class is the household's to set, with its maturity year", async () => {
+    const { app, page } = await review(`
+Folio No: 8888
+Alpha Life Cycle Fund 2045 - Direct Plan - Growth
+ISIN: INF000A01LC5
+05/12/2026  Purchase  5,000.00  500.000  10.0000  500.000
+Closing Unit Balance: 500.000
+`);
+    try {
+      assert.match(page, /A Life Cycle Fund maturing in 2045:\s+it holds less in shares as that date nears/);
+    } finally {
+      await app.close();
+    }
+  });
+});

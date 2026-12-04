@@ -1756,6 +1756,8 @@ export interface CasReviewScheme {
   unitsDisagreement: number | null;
   /** CASJAN-4 · No units left and nothing new: folded away by default. */
   zeroBalance?: boolean;
+  /** CASJAN-6 · A Life Cycle Fund, and the year in its name. */
+  lifeCycle?: { year: number | null } | null;
 }
 
 /**
@@ -1854,6 +1856,12 @@ export function renderCasReview(opts: {
 
             ${when(scheme.destination, () => html`
               <p class="field-hint">Lands in ${scheme.destination}.</p>
+            `)}
+            ${when(scheme.lifeCycle, () => html`
+              <p class="field-hint">
+                A Life Cycle Fund${scheme.lifeCycle!.year ? html` maturing in ${scheme.lifeCycle!.year}` : ""}:
+                it holds less in shares as that date nears, so its tax class is yours to set on Allocation.
+              </p>
             `)}
           </section>
         `;

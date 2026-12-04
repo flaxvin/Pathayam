@@ -383,7 +383,7 @@ import {
 import {
   units as toUnits, price as toUnitPrice, formatUnits, parseUnitPrice, type MicroRupees,
 } from "./portfolio/holdings.ts";
-import { searchSchemes, fetchSchemeCategory, assetClassFromSchemeCategory } from "./portfolio/providers.ts";
+import { searchSchemes, fetchSchemeCategory, assetClassFromSchemeCategory, schemeCategoryGroup, lifeCycleMaturityYear } from "./portfolio/providers.ts";
 import { refreshPrices, MANUAL_REFRESH, manualRefreshTooSoon, DEMO_REFRESH_NOTICE, isinChangeFor } from "./portfolio/refresh.ts";
 import { handleMcp } from "./ai/mcp.ts";
 import { buildTools, MCP_INSTRUCTIONS, MCP_CURRENCY_NOTE, writeInstructions } from "./ai/tools.ts";
@@ -10286,6 +10286,8 @@ export function buildApp(deps: AppDeps): {
         invested: scheme.invested,
         unitsDisagreement: scheme.unitsDisagreement,
         zeroBalance: scheme.zeroBalance,
+        lifeCycle: schemeCategoryGroup(null, scheme.scheme.name) === "life-cycle"
+          ? { year: lifeCycleMaturityYear(scheme.scheme.name) } : null,
         rows: scheme.rows.map((r) => ({
           date: r.row.date,
           kind: r.row.kind,
