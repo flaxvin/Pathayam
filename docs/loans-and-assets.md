@@ -50,7 +50,10 @@ instalment due on that day or later is yours to record.
 
 - **With what you owe today**, that figure is the outstanding, and it is
   spread over the instalments the calendar leaves. ₹6,09,000 owed on a 60-month
-  loan whose first instalment was 17 months back is priced over 43.
+  loan whose first instalment was 17 months back is priced over 43. The
+  Lifetime figures are headed "since" the day it was added (nothing earlier is
+  on record), and what is repaid is the sanction less what you owe: ₹1,91,000
+  of ₹8,00,000, about 24%.
 - **Without it** (a loan added before the form asked, or through another
   path), the instalments due before it was added are taken as paid on
   schedule. A ₹8,00,000 car loan at 9.25% over 60 months, added 17 instalments
