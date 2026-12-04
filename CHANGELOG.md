@@ -86,6 +86,12 @@ public surface: a change that breaks one of them is a major version.
   Every row of a CSV ("-12.345") was refused as an amount with too many
   decimals, and a PDF statement was read to two decimals, so 12.345 was staged
   as 12.340.
+- **Cards splits what is due now from the next statement.** Before a
+  statement was recorded, a card added with statement day 15 and due day 5
+  read "₹15,450 · Due in 2 days", counting the ₹3,450 spent that morning,
+  which bills on 15-12 and is due 05-01. With a statement day and due day set,
+  Cards now says what was spent up to the last statement date and when it is
+  due, and what was spent since and which statement it goes on.
 - **A loan added part-way says where its lifetime figures start.** A ₹8 lakh
   car loan added owing ₹6.3 lakh read "0.0% of the principal is repaid" and
   "Interest paid ₹0", counting silently from the day it was added. The
