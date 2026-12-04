@@ -503,7 +503,8 @@ running process:
 - **The Refresh prices button**, at most once every five minutes per
   instance. The limit is read from the event log as well as memory, so a
   restart does not reset it. With `DEMO_MODE` on, the button fetches nothing
-  and shows the prices the scheduled runs fetched.
+  and says the prices are the seed's, brought forward by the scheduled runs
+  while the machine is awake (the demo restores its seed on every start).
 
 With `FEATURE_ASSETS` off none of these makes an outbound request. Details,
 sources and ceilings: [loans-and-assets.md](loans-and-assets.md).

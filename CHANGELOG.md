@@ -26,6 +26,10 @@ public surface: a change that breaks one of them is a major version.
   sign-in or lockout with the address it came from and never the email typed,
   and every CSV (search results, net worth, the portfolio files, a loan's
   schedule) by its path.
+- **The demo's Refresh button says where its prices come from.** It said
+  prices were fetched at midnight IST, but the demo starts again from its
+  sample data whenever it wakes, so a visitor usually sees the prices of the
+  day that data was made. It now says so.
 - **The terms say what the tax estimate leaves out.** They still listed
   marginal relief on surcharge as not modelled, though the estimate now works
   it out; they now leave out only the case where capital gains alone take
