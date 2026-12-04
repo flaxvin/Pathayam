@@ -3588,6 +3588,50 @@ CREATE INDEX idx_security_log_at ON security_log (at);
 `,
   },
   {
+    name: "0086-a-family-handbook-and-view-only-members",
+    sql: `
+--------------------------------------------------------------------------------
+-- FAMILY-1 · Who inherits each thing, and where its papers are
+--
+-- Families who lose the person who kept the money cannot find it, and an
+-- account with no nominee, or an outdated one, is the most common reason the
+-- money is hard to claim. Insurance already kept a nominee; accounts (which a
+-- deposit, a loan and a demat or fund folio all are) and holdings did not.
+--
+-- nominee: the name(s) as registered with the institution, free text, because
+-- a nominee is rarely a member and is often two people with shares.
+-- papers_kept: where the passbook, bond, policy document or locker key is.
+-- contact: the branch, relationship manager or claims line to call.
+-- A holding's own nominee is for a folio nominated differently from the
+-- demat or fund account it sits in; empty, the account's applies.
+-- None of these is a secret the way a policy number is: they are what the
+-- family handbook (src/domain/handbook.ts) prints for the people left behind.
+--
+-- FAMILY-2 · A view-only member
+--
+-- A parent or a grown child who wants to see the family's net worth and
+-- holdings, and the handbook, without budgeting with the household. role
+-- 'viewer' signs in like anyone else (password link, Google, OIDC) and can
+-- read only those screens; every change is refused in src/app.ts before any
+-- handler runs. Every existing member stays 'member'. A viewer counts towards
+-- MAX_MEMBERS: it is one more person who can sign in and read the household's
+-- figures.
+--------------------------------------------------------------------------------
+ALTER TABLE members ADD COLUMN role TEXT NOT NULL DEFAULT 'member'
+  CHECK (role IN ('member', 'viewer'));
+
+ALTER TABLE accounts ADD COLUMN nominee TEXT;
+ALTER TABLE accounts ADD COLUMN papers_kept TEXT;
+ALTER TABLE accounts ADD COLUMN contact TEXT;
+
+ALTER TABLE holdings ADD COLUMN nominee TEXT;
+ALTER TABLE holdings ADD COLUMN papers_kept TEXT;
+
+ALTER TABLE insurance_policies ADD COLUMN papers_kept TEXT;
+ALTER TABLE insurance_policies ADD COLUMN contact TEXT;
+`,
+  },
+  {
     name: "0093-an-nps-scheme-keeps-its-identity-when-renamed",
     sql: `
 --------------------------------------------------------------------------------

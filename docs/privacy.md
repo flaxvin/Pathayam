@@ -197,6 +197,49 @@ commitment envelopes, exposed as `due from other budgets`.
 
 The standing of a commitment is **overfunded**, **underfunded** or **square**.
 
+## View-only members
+
+FAMILY-2 · A member may be **view only** (`members.role = 'viewer'`): a parent
+or a grown child who wants to see the family's net worth without budgeting
+with it. Any full member sets this from Settings, for anybody but themselves.
+
+- A viewer reads `/net-worth` (and its CSV), `/portfolio`, a holding's page,
+  the allocation and portfolio CSVs, `/handbook` and their own settings.
+  Every other screen answers 403, including budgets, envelopes, accounts'
+  registers, transactions, Activity, Review, reports, exports and the AI pages.
+  The list is an allow-list in `src/auth/view-only.ts`: a screen added later is
+  closed to a viewer until it is added there.
+- A viewer changes nothing. Every POST answers 403 before any handler runs,
+  except signing out, accepting the privacy notice, the theme, their own
+  password and their own devices. A test sweeps every POST route in `app.ts`.
+- The privacy of private items is unchanged: a viewer sees what any member
+  sees, so another member's private account is not in their net worth or
+  handbook.
+- A viewer has no API tokens or AI connections. Making somebody a viewer
+  revokes theirs and removes their forwarding address; a token found in a
+  viewer's name is refused.
+- Viewing as a viewer (impersonation) is read-only whatever the write toggle
+  says, and shows what they see.
+- A household always keeps at least one full member: the last one cannot be
+  made a viewer or removed while viewers remain.
+- A viewer counts towards `MAX_MEMBERS`, as one more person who can sign in.
+- A viewer cannot download `/export.json` or `/export.csv`, which carry the
+  household's transactions. The printed handbook is their copy. Erasure on a
+  hosted plan is asked of a full member, who can remove them.
+
+## Family handbook
+
+FAMILY-1 · `/handbook` lists what its reader can see, by the visibility rule
+above: a private account, holding or policy is in its holder's handbook only,
+and every count on the page is over what the reader can see. A change to a
+nominee is logged under the row it belongs to, so Activity shows it only to
+those who can see the row, and its summary never names the nominee. Each
+member's note to the family is readable by every member, and the form says
+so; it is deleted when the member is erased. The member export carries the
+handbook as `familyHandbook`. The AI's `family_handbook` tool and the analysis
+snapshot show a nominee as initials and only whether the papers' location and
+a contact are recorded, never what they say.
+
 ## Impersonation
 
 Available only when `ADMIN_DEBUG` is set. A session may view the application as

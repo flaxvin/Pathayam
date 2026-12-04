@@ -28,9 +28,9 @@ import { APP_ICON_SVG, APP_ICON_SMALL_SVG } from "./web/icon.ts";
 import { ICON_FILES } from "./web/icon-files.ts";
 import {
   authenticate, parseCookies, sessionCookie, clearedSessionCookie, SESSION_COOKIE,
-  actorFor, setTheme, listMembers, memberCount, inviteMember, createSession,
+  actorFor, setTheme, listMembers, memberCount, inviteMember, setMemberRole, createSession,
   startImpersonation, stopImpersonation, setImpersonationWrites, listSessions,
-  revokeSession, recordAuthAttempt, isRateLimited, findMemberByEmail, getMember,
+  revokeSession, recordAuthAttempt, isRateLimited, findMemberByEmail, getMember, isViewOnly,
   removeMember, revokeAllSessions,
   type AuthContext,
 } from "./auth/sessions.ts";
@@ -338,6 +338,11 @@ import {
 } from "./domain/insurance.ts";
 import { renderInsurance, renderPolicy } from "./web/pages/insurance.ts";
 import {
+  buildHandbook, setHandbookDetails, setHandbookNote, handbookNote,
+} from "./domain/handbook.ts";
+import { renderHandbook, renderHandbookAccountForm } from "./web/pages/handbook.ts";
+import { viewOnlyMayRead, viewOnlyMayWrite, VIEW_ONLY_REFUSAL } from "./auth/view-only.ts";
+import {
   digestFor, mutedKinds, setMutedKinds, DIGEST_KINDS, type DigestKind,
 } from "./domain/digest.ts";
 import {
@@ -422,6 +427,9 @@ export interface AppDeps {
 // `/privacy` and `/terms` are public because Google's OAuth reviewer fetches
 // both while signed out; a sign-in redirect there fails verification for the
 // restricted `gmail.readonly` scope.
+/** FAMILY-2 · Ways out of viewing as a view-only member: the toggle would only be refused. */
+const IMPERSONATION_EXITS = new Set(["/impersonate/exit", "/signout"]);
+
 const PUBLIC_PATHS = new Set([
   "/signin", "/auth/google", "/auth/google/callback", "/auth/dev", "/healthz",
   "/auth/oidc", "/auth/oidc/callback",
@@ -910,6 +918,14 @@ export function buildApp(deps: AppDeps): {
         // The allow-list is authority for a token as it is for a session
         // (R38.16): removing a member revokes their sessions, and a token
         // they minted must not outlive them either.
+        /*
+         * FAMILY-2 · A viewer has no tokens: making one is refused, and
+         * becoming a viewer revokes those made before. Refused here as well, so
+         * a token that slipped through (a restored backup) reads nothing.
+         */
+        if (member && isViewOnly(member)) {
+          return { status: 403, json: { error: VIEW_ONLY_REFUSAL } };
+        }
         if (member && !member.removed_at && member.allowed) {
           // F30.5 · Attributed to the member, naming the token.
           ctx.locals.token = bearer.token;
@@ -951,6 +967,22 @@ export function buildApp(deps: AppDeps): {
         return { redirect: `/signin?next=${encodeURIComponent(path)}` };
       }
 
+      /*
+       * FAMILY-2 · A view-only member reads the wealth screens and changes
+       * nothing (src/auth/view-only.ts). Decided here, before any handler,
+       * for the same reason as impersonation below: no route can be the one
+       * that forgets. Viewing as a viewer shows what they see.
+       */
+      const viewOnly = isViewOnly(auth.member) || isViewOnly(auth.viewingAs);
+      if (viewOnly) {
+        const realViewer = isViewOnly(auth.member);
+        const allowed = ctx.method === "GET" || ctx.method === "HEAD"
+          ? viewOnlyMayRead(path)
+          : realViewer ? viewOnlyMayWrite(path) : IMPERSONATION_EXITS.has(path);
+        if (!allowed) throw new HttpError(403, VIEW_ONLY_REFUSAL);
+        if (ctx.method === "GET" && path === "/") return { redirect: "/net-worth" };
+      }
+
       // R38.10: impersonation is read-only unless the toggle was set. The
       // check lives here so no handler can be the one that forgets it.
       // B51: `/impersonate/writes` must pass even in read-only mode — it *is*
@@ -959,7 +991,7 @@ export function buildApp(deps: AppDeps): {
       // Signing out is the same kind of door: refusing it left a read-only
       // viewer unable to end their own session on a shared device.
       const IMPERSONATION_CONTROLS = new Set(["/impersonate/exit", "/impersonate/writes", "/signout"]);
-      if (ctx.method !== "GET" && !auth.canWrite && !IMPERSONATION_CONTROLS.has(path) && !(isMcpPath(path) && ctx.locals.token)) {
+      if (ctx.method !== "GET" && !auth.canWrite && !viewOnly && !IMPERSONATION_CONTROLS.has(path) && !(isMcpPath(path) && ctx.locals.token)) {
         throw new HttpError(
           403,
           `You're viewing as ${auth.viewingAs.name} in read-only mode. Enable writes first, or exit.`,
@@ -1029,6 +1061,8 @@ export function buildApp(deps: AppDeps): {
 
   function render(ctx: RequestContext, title: string, content: ReturnType<typeof html>, opts: { bare?: boolean; notice?: Parameters<typeof page>[0]["notice"]; print?: Parameters<typeof page>[0]["print"] } = {}): Response {
     const a = ctx.locals.auth as AuthContext | null;
+    // FAMILY-2 · A viewer's chrome offers only what they can open.
+    const viewOnly = !!a && (isViewOnly(a.member) || isViewOnly(a.viewingAs));
     return {
       body: page(
         {
@@ -1047,7 +1081,8 @@ export function buildApp(deps: AppDeps): {
           devMode: config.devLogin,
           demoMode: config.demoMode,
           path: ctx.url.pathname,
-          reviewCount: a ? reviewCount(db, viewer(ctx), { ai: aiEnabled }) : 0,
+          reviewCount: a && !viewOnly ? reviewCount(db, viewer(ctx), { ai: aiEnabled }) : 0,
+          viewOnly,
           notice: opts.notice ?? noticeFrom(ctx),
           bare: opts.bare,
           // DPDP · Every member can cancel a household erasure, so every page says it is coming.
@@ -1069,7 +1104,7 @@ export function buildApp(deps: AppDeps): {
           },
           // 15 · In the chrome, so switching budget works from every screen that
           // shows one budget's money rather than only from the grid.
-          budgets: a
+          budgets: a && !viewOnly
             ? budgetsFor(db, a.member.id).map((b) => ({ id: b.id, name: b.name, kind: b.kind }))
             : [],
           /*
@@ -4446,8 +4481,73 @@ export function buildApp(deps: AppDeps): {
     });
   });
 
+  function renderViewOnlySettings(ctx: RequestContext, a: AuthContext) {
+    const sessions = listSessions(db, a.member.id).filter((s) => !config.demoMode || s.id === a.session.id);
+    return html`
+      <h1>Settings</h1>
+      <section class="card">
+        <h2>View-only access</h2>
+        <p>
+          You can see the household's net worth, its investments and the family
+          handbook. Budgets, envelopes and transactions are not shown to you, and
+          nothing can be changed from your sign-in. Anyone in the household with
+          full access can change that.
+        </p>
+      </section>
+      ${when(hosted !== null, () => html`
+        <section class="card">
+          <h2>Your privacy</h2>
+          <p><a href="/settings/privacy">Your privacy</a>: what you have agreed to.</p>
+        </section>`)}
+      <section class="card">
+        <h2>Appearance</h2>
+        <form method="post" action="/settings/theme">
+          <div class="field">
+            <label for="theme">Theme</label>
+            <select id="theme" name="theme">
+              ${(["system", "light", "dark"] as Theme[]).map((t) => html`
+                <option value="${t}" ${raw(a.member.theme === t ? "selected" : "")}>
+                  ${t === "system" ? "Follow system" : t === "light" ? "Light" : "Dark"}
+                </option>`)}
+            </select>
+          </div>
+          <button type="submit">Save</button>
+        </form>
+      </section>
+      ${when(passwordSignInOffered(db, config), () => html`
+        <section class="card">
+          <h2>Password</h2>
+          <p><a href="/settings/password">Set or change your password</a></p>
+        </section>`)}
+      <section class="card">
+        <h2>Your devices</h2>
+        ${sessions.map((s) => html`
+          <div class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border)">
+            <div>
+              <div>${s.user_agent ?? "Unknown device"}</div>
+              <div class="faint">Last seen ${formatDate(s.last_seen_at.slice(0, 10))}</div>
+            </div>
+            ${s.id === a.session.id
+              ? html`<span class="chip chip-positive">This device</span>`
+              : html`
+                  <form method="post" action="/sessions/revoke">
+                    <input type="hidden" name="session_id" value="${s.id}">
+                    <button class="button-small" type="submit">Sign out</button>
+                  </form>`}
+          </div>`)}
+      </section>
+      <section class="card">
+        <form method="post" action="/signout">
+          <button class="button-danger" type="submit">Sign out of this device</button>
+        </form>
+      </section>
+    `;
+  }
+
   router.get("/settings", (ctx) => {
     const a = auth(ctx);
+    // FAMILY-2 · A viewer's settings are their own sign-in and appearance only.
+    if (isViewOnly(a.member)) return render(ctx, "Settings", renderViewOnlySettings(ctx, a));
     const members = listMembers(db);
     // F1.6 · Removed is a state, not a deletion.
     const removedMembers = listMembers(db, { includeRemoved: true })
@@ -4605,19 +4705,30 @@ export function buildApp(deps: AppDeps): {
         <section class="card">
           <h2>Household</h2>
           <p class="faint" style="margin-top:-.25rem">
-            Everyone here can do everything. There is no owner and no approval step.
+            Everyone here can do everything, except a view-only member, who sees net
+            worth, investments and the family handbook and changes nothing. There is
+            no owner and no approval step.
           </p>
           ${members.map(
             (m) => html`
               <div class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border)">
                 <div>
                   <strong>${m.name}</strong>
+                  ${when(isViewOnly(m), () => html`<span class="chip">View only</span>`)}
                   <div class="faint">${m.email}</div>
                 </div>
-                <span class="row" style="gap:.4rem">
+                <span class="row" style="gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
                   ${m.id === a.member.id
                     ? html`<span class="chip">You</span>`
                     : html`
+                        ${when(!config.demoMode && !a.impersonating, () => html`
+                          <form method="post" action="/members/${m.id}/role">
+                            <input type="hidden" name="role" value="${isViewOnly(m) ? "member" : "viewer"}">
+                            <button class="button-small" type="submit">
+                              ${isViewOnly(m) ? "Let them change things" : "Make view only"}
+                            </button>
+                          </form>
+                        `)}
                         ${when(
                           config.adminDebug,
                           () => html`
@@ -4715,6 +4826,13 @@ export function buildApp(deps: AppDeps): {
                           ? "They'll need a password: once they're added, make them a password link above."
                           : "They'll be able to sign in with that address."}
                   </p>
+                </div>
+                <div class="field">
+                  <label for="invite-role">What they may do</label>
+                  <select id="invite-role" name="role">
+                    <option value="member" selected>Everything, like you</option>
+                    <option value="viewer">View only: net worth, investments and the family handbook</option>
+                  </select>
                 </div>
                 <button type="submit">Add to the allow-list</button>
               </form>
@@ -4984,7 +5102,9 @@ export function buildApp(deps: AppDeps): {
     return mutate(ctx, (a) => {
       const email = String(requiredField(ctx.body, "email"));
       const returning = !!findMemberByEmail(db, email)?.removed_at;
-      const member = inviteMember(db, actorFor(a), { email }, { maxMembers: config.limits.maxMembers });
+      // FAMILY-2 · View only, or a full member. Absent (an older form, a script) is a full member.
+      const role = field(ctx.body, "role") === "viewer" ? "viewer" : "member";
+      const member = inviteMember(db, actorFor(a), { email, role }, { maxMembers: config.limits.maxMembers });
       /*
        * Somebody added back had their password cleared when they were removed
        * (removeMember). "Can now sign in" would tell the person re-adding them
@@ -5009,6 +5129,29 @@ export function buildApp(deps: AppDeps): {
           : needsLink
             ? `${member.email} is on the allow-list. They have no password yet, so ${linkWay}.`
             : `${member.email} can now sign in.`,
+      };
+    });
+  });
+
+  /*
+   * FAMILY-2 · Make somebody view-only, or let them change things again. Any
+   * full member may, as any may add or remove one (P5: members are peers);
+   * nobody changes their own, so a household cannot lock itself out by a
+   * slip of the thumb, and setMemberRole keeps at least one full member.
+   */
+  router.post("/members/:id/role", (ctx) => {
+    refuseInDemo(config, "Changing what a member may do");
+    return mutate(ctx, (a) => {
+      if (a.impersonating) throw new HttpError(403, "Exit viewing as somebody first.");
+      const id = ctx.params.id!;
+      if (id === a.member.id) throw new HttpError(403, "Ask another member to change what you may do.");
+      const role = field(ctx.body, "role") === "viewer" ? "viewer" : "member";
+      const member = setMemberRole(db, actorFor(a), id, role);
+      return {
+        redirect: "/settings",
+        message: role === "viewer"
+          ? `${member.name} is now view only: net worth, investments and the family handbook, and no changes.`
+          : `${member.name} can change things again.`,
       };
     });
   });
@@ -9295,6 +9438,9 @@ export function buildApp(deps: AppDeps): {
       endDate: date("end_date", "End date"),
       nominee: field(ctx.body, "nominee") || null,
       covered: field(ctx.body, "covered") || null,
+      // FAMILY-1 · Absent from the body (an older form, a script) keeps what is there.
+      papersKept: field(ctx.body, "papers_kept"),
+      contact: field(ctx.body, "contact"),
       taxGroup: field(ctx.body, "tax_group") || "none",
       senior: field(ctx.body, "senior") === "1",
       categoryId: guardedField(ctx, "category_id", requireVisibleCategory),
@@ -9303,6 +9449,74 @@ export function buildApp(deps: AppDeps): {
       note: field(ctx.body, "note") || null,
     };
   }
+
+  // -------------------------------------------------------------------------
+  // FAMILY-1 · The family handbook
+  // -------------------------------------------------------------------------
+
+  router.get("/handbook", (ctx) => {
+    const a = auth(ctx);
+    // The authenticated member, as everywhere: viewing as somebody is not a
+    // way into what they keep private.
+    const book = buildHandbook(db, viewer(ctx), todayIST(), { policies: config.features.insurance });
+    return render(ctx, "Family handbook", renderHandbook({
+      book,
+      canEdit: a.canWrite && !isViewOnly(a.member) && !a.impersonating,
+      ownNote: handbookNote(db, a.member.id),
+      readerName: a.member.name,
+      shared: listMembers(db).length > 1,
+    }), {
+      print: {
+        caveat: "Values are as recorded in Pathayam on the date above. Confirm each with the " +
+          "institution before acting on it.",
+      },
+    });
+  });
+
+  router.post("/handbook/note", (ctx) =>
+    mutate(ctx, (a) => {
+      if (a.impersonating) throw new HttpError(403, "Only a member can write their own note.");
+      setHandbookNote(db, actorFor(a), a.member.id, field(ctx.body, "note") ?? "");
+      return { redirect: "/handbook", message: "Saved your note." };
+    }),
+  );
+
+  router.get("/handbook/account/:id", (ctx) => {
+    auth(ctx);
+    const account = requireVisibleAccount(ctx, ctx.params.id!);
+    const book = buildHandbook(db, viewer(ctx), todayIST(), { policies: false });
+    const entry = book.sections.flatMap((s) => s.entries).find((e) => e.id === account.id);
+    if (!entry) throw new NotFound("That account is closed, so it is not in the handbook.");
+    return render(ctx, `${entry.name} · handbook`, renderHandbookAccountForm({
+      account: {
+        id: account.id, name: entry.name, kind: entry.kind, institution: entry.institution,
+        holderName: entry.holderName, nominee: entry.nominee, papersKept: entry.papersKept,
+        contact: entry.contact, takesNominee: entry.needsNominee || entry.nominee !== null,
+      },
+      holdings: entry.holdings.map((h) => ({ id: h.id, name: h.name, nominee: h.nominee, papersKept: h.papersKept })),
+    }));
+  });
+
+  router.post("/handbook/account/:id", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
+      setHandbookDetails(db, actor, "account", account.id, {
+        nominee: field(ctx.body, "nominee"),
+        papersKept: field(ctx.body, "papers_kept"),
+        contact: field(ctx.body, "contact"),
+      });
+      // Only this account's own holdings: an id from somewhere else in the body is ignored.
+      for (const h of listHoldings(db, account.id)) {
+        const nominee = field(ctx.body, `holding_nominee_${h.id}`);
+        const papersKept = field(ctx.body, `holding_papers_${h.id}`);
+        if (nominee !== undefined || papersKept !== undefined) {
+          setHandbookDetails(db, actor, "holding", h.id, { nominee, papersKept });
+        }
+      }
+      return { redirect: "/handbook", message: "Saved." };
+    }),
+  );
 
   router.get("/insurance", (ctx) => {
     auth(ctx);
