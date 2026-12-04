@@ -601,13 +601,55 @@ a tracking account. A savings or current account not tracked yet is only
 listed: add it under Accounts, as a budget account or one you only watch, and
 the next statement will recognise it.
 
+**A deposit entered without its number.** An FD or RD typed in by hand, or
+made from a bank statement, often has no account number. When the CAS lists a
+deposit whose last four digits match nothing here, but an FD or RD at the same
+bank agrees with it on the principal, the maturity date or the amount, the
+review offers to link the two: the account is given the last four digits (and,
+if it is valued by hand, the statement's balance), and nothing is added. You
+can say it is a different deposit instead, and it is added. When two accounts
+fit equally, neither is guessed: the review names both and asks you to add the
+digits to the right one. A private account of someone else's is never offered.
+
+**Folios with nothing left.** A fund sold out of long ago keeps appearing on
+every statement. A folio that closes at no units and brings nothing new is
+folded away under a closed section at the end of the review; open it to see or
+tick one.
+
+**NPS schemes under their new names.** From 01-12-2026 PFRDA's schemes are
+named "<pension fund> NPS <name>", with "Tier II" at the end for Tier II and
+no tier at all for Tier I, and the A to E category code is no longer in the
+name. Both forms are read; a new-form name with no tier is Tier I, as the
+circular says. A statement with the new names still lands in the same NPS
+account (matched by the PRAN), and each scheme keeps its identity: by the
+scheme ID when the statement prints one (of the form SM and six digits), else
+by the same name, else as the one scheme left in that tier from the same fund
+manager. The review says "Was …" beside a renamed scheme. Two schemes that
+cannot be told apart are not paired by guess.
+
+**Scheme mergers.** SEBI discontinued solution-oriented schemes (retirement and
+children's funds) on 26-02-2026 and has them merged into similar schemes. A CAS
+prints a merger as units leaving one scheme ("Switch Out - Merger") and
+arriving in another ("Switch In - Merger"). The two rows are paired (same fund
+house, within a week, the same amount when there is a choice), and confirming
+the merged scheme moves its lots into the new one at the merger's ratio, each
+keeping what it cost and the date it was bought. No sale is recorded and no
+gain appears: a consolidation of schemes is not a transfer (s.70(1)(zj) of the
+Income-tax Act, 2025). A merger cannot be undone once recorded. One that does
+not add up (the units merged differ from what is recorded, or you already
+hold the new scheme in that account) is shown to check, and a merger row with
+no other side is skipped. A Life Cycle Fund, SEBI's new group, is named on the
+review with its maturity year; its tax class is yours to set on Allocation,
+because its share in equity falls as that year nears.
+
 **Not read.** A line in either section that looks like data but cannot be read
 with confidence (a scheme with no tier, units × NAV that do not make the value
 printed, several figures with no column headings, a deposit with no type or
 account digits) is listed under "Not read" with the reason. Nothing is guessed
 from it. Long numbers in those lines are cut to their last four digits.
 
-**What the layouts rest on** (checked 02-12-2026):
+**What the layouts rest on** (checked 02-12-2026; deposits, NPS names and
+mergers again 03-12-2026):
 
 | Fact | Status | Source |
 |---|---|---|
@@ -615,7 +657,12 @@ from it. Long numbers in those lines are cut to their last four digits.
 | Depositories may include bank deposit accounts in the CAS through Account Aggregators, by 31-12-2026 | Verified | RBI, Statement on Developmental and Regulatory Policies, 07-10-2026 |
 | CDSL NPS section: "NPS-SP : CRA  PRAN ID : …", a transaction block, "HOLDING STATEMENT AS ON …", rows of scheme (wrapped over two lines, ending "SCHEME x - TIER y"), fund manager, units and NAV to four places, closed by "Portfolio Value … as on …" | Second-hand | The fixtures of an independent parser built on real CDSL statements (casparser, adityadhikale, MIT). No official sample is published. |
 | NSDL NPS section | Assumed | Not found. The same reader is used, and one-line rows (scheme, units, NAV, value) are also accepted. |
-| Deposits section: a heading line that says only "Bank Deposits" or "Deposit Accounts", then a table under a header row or "Label : value" blocks; columns bank, account (masked), type, balance, and optionally principal, rate and maturity | Assumed | No format has been published. Check this against the first real January 2027 statement. |
+| Deposits section: a heading line that says only "Bank Deposits", "Deposit Accounts", "Fixed Deposits", "Term Deposits" and the like (with "as on" or "through Account Aggregator" after it), then a table under a header row or "Label : value" blocks; columns bank, account (masked), type, balance, and optionally principal, rate and maturity; columns it does not read (maturity amount, holder, opening date, branch) kept apart | Assumed | No format had been published by 03-12-2026 (NSDL, CDSL and news of the RBI statement searched). Check this against the first real January 2027 statement. |
+| Deposit kinds written as Account Aggregator writes them (TERM_DEPOSIT, RECURRING_DEPOSIT, SAVINGS, CURRENT), and dates as 2028-06-15 | Assumed | The data comes through Account Aggregators; whether the CAS keeps their words is not known. |
+| NPS scheme names: pension fund + "NPS" + name, "Tier II" suffix for Tier II only, no A to E code, from 01-12-2026 | Verified (copy of the circular) | PFRDA circular PFRDA/2026/47/REG-PF/10 (28-08-2026), amended by PFRDA/2026/52/REG-PF/12 (02-11-2026), as reproduced on staffnews.in |
+| NPS scheme ID printed in the CAS, as SM and six digits | Assumed | Not seen in any sample; used only when present. |
+| Life Cycle Funds added; Solution Oriented schemes discontinued and to be merged | Verified | SEBI circular HO/24/13/15(2)2026-IMD-RAC4/I/5764/2026, 26-02-2026 |
+| A merger printed as a pair of "Switch Out/In - Merger" rows | Assumed | Any row whose description says merger, consolidation or amalgamation is read as one; its side from "out"/"in" or the sign of the units. |
 
 ## Net worth
 

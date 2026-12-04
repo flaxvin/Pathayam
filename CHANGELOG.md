@@ -7,6 +7,18 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Ready for the January CAS.** The bank deposits a depository CAS can carry
+  from January 2027 are read under more headings, in Account Aggregator's own
+  words and dates, and a maturity amount is never taken for a balance. A
+  deposit you typed in or booked from a bank statement without its account
+  number is offered as a link when the bank and its amount or maturity date
+  agree, not added a second time. NPS schemes under PFRDA's new names (from
+  01-12-2026) are read and stay the same schemes, and the review says what each
+  was called. A retirement or children's fund merged into another, as SEBI now
+  requires, carries its units across with their cost and dates instead of
+  showing a sale. Life Cycle Funds are named on the review, folios with nothing
+  left are folded away, and the deposit form says how far the government's
+  known rates reach.
 - **Guides and the website cover the new features.** A new part of the
   guides, *Money in other currencies*, walks through switching the module on,
   an account in another currency day to day, and transfers, revaluing and
