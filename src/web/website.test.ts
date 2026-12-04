@@ -163,3 +163,19 @@ describe("TD3-1 · what the pricing page says runs on an on-demand plan is true"
     assert.doesNotMatch(wake, /echo[^\n]*\$(url|base)\b/, "the run log must not print an instance's address");
   });
 });
+
+describe("TD3-2 · the public privacy policy discloses the hosted security log", () => {
+  const html = flat(page("privacy.html"));
+  const row = html.split('<td data-label="Category">Security log</td>')[1]?.split("</tr>")[0] ?? "";
+
+  test("there is a Security log row in What we hold", () => {
+    assert.ok(row, "no Security log row");
+  });
+
+  test("it names the IP address, the events and a year's retention, as security-log.ts keeps them", () => {
+    assert.match(row, /IP address/);
+    for (const event of [/sign-in/, /consents/, /export/, /erasure/, /AI connections/]) assert.match(row, event);
+    assert.match(row, /one year/);
+    assert.match(row, /not which pages anyone reads/);
+  });
+});

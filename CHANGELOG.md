@@ -26,6 +26,10 @@ public surface: a change that breaks one of them is a major version.
   sign-in or lockout with the address it came from and never the email typed,
   and every CSV (search results, net worth, the portfolio files, a loan's
   schedule) by its path.
+- **The privacy policy lists the security log.** A hosted instance keeps a
+  security log (sign-ins with their IP address, consents, exports, erasure
+  requests, AI connections) for a year, as the DPDP Rules require; the in-app
+  notice said so but the public policy did not. It now has a row for it.
 - **On-demand instances are woken every hour.** Every scheduled job (the
   backup and its restore check, price and exchange-rate refreshes, and an
   erasure whose 48 hours are up) runs inside the app, so a machine stopped for
