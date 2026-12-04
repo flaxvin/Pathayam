@@ -80,6 +80,12 @@ new rate applies (dated today or earlier), because the tenure it needs depends
 on the balance that day, and stretching it early would lower the instalment the
 projection asks for until the date arrives.
 
+The loan page prices what is left at today's rate. The cashflow calendar and
+the forecast look further: a rate change dated ahead re-prices the instalments
+from the first one due on or after its date, keeping the tenure. A what-if
+prepayment on the forecast does the same from its date, and is never
+recorded.
+
 Keeping the instalment stores it (`emi_pinned`), and the projection runs a
 reducing-balance loan down at that instalment, with a smaller last one, rather
 than deriving one from the outstanding over the whole months left. A tenure is a
@@ -815,7 +821,8 @@ reported as drifting from its ledger.
 **Maturity.** The maturity date and amount appear on the account page, on the
 cashflow calendar on /schedules (beside the projected balance, not in it, as the
 money is in the deposit until it is moved), and in the Overview's due-soon list
-when inside its two weeks. Nothing is posted: record the money where it lands,
+when inside its two weeks. A deposit paying its interest out shows each payout
+on the calendar and the forecast as money coming in. Nothing is posted: record the money where it lands,
 then close the account or set new terms if it was renewed. For a PPF, EPF or
 other deposit the maturity amount counts only what has been paid in so far.
 
