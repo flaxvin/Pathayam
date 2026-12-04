@@ -240,6 +240,12 @@ import {
 import { renderTax, TAX_PRINT_CAVEAT } from "./web/pages/tax.ts";
 import { renderCategoryLines } from "./web/pages/category-lines.ts";
 import { renderDisposeAsset, renderAddToAsset } from "./web/pages/portfolio.ts";
+import {
+  getGrant, listGrantViews, createGrant, previewVest, recordVest, cancelGrant, deleteGrant, deleteVest,
+  listTtRates, recordTtRate, deleteTtRate, parseTtRates, recordForeignDividend, scheduleFa,
+  setForeignIncomeChoices, type Grant, type GrantView, type GrantKind, type VestInput,
+} from "./domain/equity-comp.ts";
+import { renderEquity, renderVestForm, renderTtRates, renderForeignDividend, renderScheduleFa } from "./web/pages/equity.ts";
 import { renderFire } from "./web/pages/fire.ts";
 import { fireProjection, DEFAULT_ASSUMPTIONS } from "./domain/fire.ts";
 import { renderActivity } from "./web/pages/activity.ts";
@@ -10701,6 +10707,276 @@ export function buildApp(deps: AppDeps): {
       return {
         redirect: holdingId ? `/portfolio/${encodeURIComponent(requireVisibleHolding(ctx, holdingId))}` : "/portfolio",
         message: "Saved. The price is fetched with the next refresh.",
+      };
+    }),
+  );
+
+  // -------------------------------------------------------------------------
+  // RSU-1 · Shares from an employer, SBI TT buying rates, foreign dividends
+  // and the Schedule FA helper. Above `/portfolio/:id`, which would take
+  // "equity" for a holding id. A grant follows its account's privacy.
+  // -------------------------------------------------------------------------
+  function requireVisibleGrant(ctx: RequestContext, id: string): Grant {
+    const grant = getGrant(db, id);
+    if (!grant) throw new NotFound("That grant does not exist.");
+    requireVisibleAccount(ctx, grant.account_id);
+    return grant;
+  }
+
+  function grantViewFor(ctx: RequestContext, id: string): GrantView {
+    const grant = requireVisibleGrant(ctx, id);
+    const view = listGrantViews(db, { viewerMemberId: viewer(ctx) }).find((g) => g.grant.id === grant.id);
+    if (!view) throw new NotFound("That grant does not exist.");
+    return view;
+  }
+
+  const optionalNumber = (raw: string | undefined): number | null => {
+    const t = (raw ?? "").trim();
+    if (!t) return null;
+    const n = Number(t.replace(/,/g, ""));
+    if (!Number.isFinite(n)) throw new Refusal(`"${t}" isn't a number I can read.`);
+    return n;
+  };
+
+  router.get("/portfolio/equity", (ctx) => {
+    requireAssets();
+    const me = viewer(ctx);
+    const hidden = memberScope(db, me).instruments;
+    return render(ctx, "Shares from your employer", renderEquity({
+      grants: listGrantViews(db, { viewerMemberId: me }),
+      accounts: listAssetAccounts(db, { viewerMemberId: me })
+        .filter((acc) => acc.subtype === "investment")
+        .map((acc) => ({ id: acc.id, name: acc.nickname || acc.name })),
+      instruments: listInstruments(db)
+        .filter((i) => i.kind === "equity" && !hidden.has(i.id))
+        .map((i) => ({ id: i.id, name: i.name, currency: i.currency, symbol: i.symbol })),
+      priceFeed: Boolean(config.alphaVantageKey),
+      today: todayIST(),
+    }));
+  });
+
+  router.post("/portfolio/equity", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
+      const accountId = visibleAccountField(ctx, "account_id");
+      if (!accountId) throw new Refusal("Choose the account the shares land in.");
+      let instrumentId = field(ctx.body, "instrument_id")?.trim() || null;
+      if (instrumentId) {
+        requireVisibleInstrument(ctx, instrumentId);
+      } else {
+        const name = (field(ctx.body, "share_name") ?? "").trim();
+        if (!name) throw new Refusal("Choose the share, or name a new one.");
+        const currency = (field(ctx.body, "currency") ?? "USD").trim().toUpperCase() || "USD";
+        if (!isCurrency(currency)) throw new Refusal(`"${currency}" isn't a currency code I know.`);
+        const symbol = (field(ctx.body, "symbol") ?? "").trim().toUpperCase() || null;
+        instrumentId = findOrCreateInstrument(db, actor, {
+          name, kind: "equity", symbol, currency,
+          provider: currency !== "INR" && symbol && config.alphaVantageKey ? "alphavantage" : "manual",
+        }).id;
+      }
+      const whole = (name: string, fallback: number): number => optionalNumber(field(ctx.body, name)) ?? fallback;
+      const exercise = optionalNumber(field(ctx.body, "exercise_price"));
+      const grant = createGrant(db, actor, {
+        accountId, instrumentId,
+        kind: (field(ctx.body, "kind") ?? "rsu") as GrantKind,
+        employer: field(ctx.body, "employer") ?? "",
+        grantDate: dateField(field(ctx.body, "grant_date"), "Grant date"),
+        vestStart: field(ctx.body, "vest_start")?.trim() ? dateField(field(ctx.body, "vest_start"), "Vesting starts") : null,
+        units: toUnits(optionalNumber(field(ctx.body, "units")) ?? 0),
+        exercisePrice: exercise ? toUnitPrice(exercise) : 0,
+        cliffMonths: whole("cliff_months", 0),
+        everyMonths: whole("every_months", 3),
+        totalMonths: whole("total_months", 48),
+      });
+      return { redirect: `/portfolio/equity#grant-${grant.id}`, message: "Grant added." };
+    }),
+  );
+
+  function vestInputFrom(get: (name: string) => string | undefined) {
+    return {
+      date: (get("date") ?? "").trim(), units: (get("units") ?? "").trim(), fmv: (get("fmv") ?? "").trim(),
+      rate: (get("rate") ?? "").trim(), coverUnits: (get("cover_units") ?? "").trim(),
+      coverPrice: (get("cover_price") ?? "").trim(),
+    };
+  }
+
+  function parsedVest(grantId: string, f: ReturnType<typeof vestInputFrom>): VestInput {
+    const fmv = parseUnitPrice(f.fmv);
+    if (fmv === null || fmv <= 0) throw new Refusal("Give the fair market value per unit that your employer used.");
+    const coverPrice = f.coverPrice ? parseUnitPrice(f.coverPrice) : null;
+    return {
+      grantId,
+      date: dateField(f.date, "Vest date"),
+      units: toUnits(optionalNumber(f.units) ?? 0),
+      fmv: toUnitPrice(fmv),
+      rate: optionalNumber(f.rate),
+      coverUnits: toUnits(optionalNumber(f.coverUnits) ?? 0),
+      coverPrice: coverPrice ? toUnitPrice(coverPrice) : null,
+    };
+  }
+
+  router.get("/portfolio/equity/:id/vest", (ctx) => {
+    requireAssets();
+    const view = grantViewFor(ctx, ctx.params.id!);
+    const input = vestInputFrom((n) => ctx.query.get(n) ?? undefined);
+    if (!input.date) input.date = todayIST();
+    let preview = null;
+    let error: string | null = null;
+    if (input.units && input.fmv) {
+      try {
+        preview = previewVest(db, parsedVest(view.grant.id, input));
+      } catch (err) {
+        if (!(err instanceof Refusal) && !(err instanceof HttpError)) throw err;
+        error = err.message;
+      }
+    }
+    return render(ctx, "Record a vest", renderVestForm({ view, input, preview, error }));
+  });
+
+  router.post("/portfolio/equity/:id/vest", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const grant = requireVisibleGrant(ctx, ctx.params.id!);
+      const vest = recordVest(
+        db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string),
+        parsedVest(grant.id, vestInputFrom((n) => field(ctx.body, n))),
+      );
+      return {
+        redirect: `/portfolio/equity#grant-${grant.id}`,
+        message: `Vest recorded: perquisite ${formatPaise(vest.perquisite)}.`,
+      };
+    }),
+  );
+
+  router.post("/portfolio/equity/:id/cancel", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const grant = requireVisibleGrant(ctx, ctx.params.id!);
+      cancelGrant(db, actorFor(a), grant.id);
+      return { redirect: "/portfolio/equity", message: "Unvested units marked as forfeited." };
+    }),
+  );
+
+  router.post("/portfolio/equity/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const grant = requireVisibleGrant(ctx, ctx.params.id!);
+      deleteGrant(db, actorFor(a), grant.id);
+      return { redirect: "/portfolio/equity", message: "Grant deleted." };
+    }),
+  );
+
+  router.post("/portfolio/equity/vest/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const row = queryOne<{ grant_id: string }>(db, `SELECT grant_id FROM equity_vests WHERE id = ?`, ctx.params.id!);
+      if (!row) throw new NotFound("That vest does not exist.");
+      requireVisibleGrant(ctx, row.grant_id);
+      deleteVest(db, actorFor(a), ctx.params.id!);
+      return { redirect: "/portfolio/equity", message: "Vest deleted, and its units taken out of the portfolio." };
+    }),
+  );
+
+  router.get("/portfolio/rates/sbi", (ctx) => {
+    requireAssets();
+    auth(ctx);
+    const inUse = listInstruments(db).map((i) => i.currency)
+      .concat(listAccounts(db, { viewerMemberId: viewer(ctx) }).map((acc) => acc.currency))
+      .filter((c) => c !== "INR");
+    return render(ctx, "SBI TT buying rates", renderTtRates({
+      rates: listTtRates(db), currencies: [...new Set(inUse)].sort(), today: todayIST(),
+    }));
+  });
+
+  router.post("/portfolio/rates/sbi", (ctx) =>
+    mutate(ctx, () => {
+      requireAssets();
+      const currency = (field(ctx.body, "currency") ?? "").trim().toUpperCase();
+      const paste = (field(ctx.body, "paste") ?? "").trim();
+      let saved = 0;
+      let skipped: string[] = [];
+      if (paste) {
+        const parsed = parseTtRates(paste);
+        for (const r of parsed.rows) recordTtRate(db, { currency, asOf: r.asOf, rate: r.rate });
+        saved += parsed.rows.length;
+        skipped = parsed.skipped;
+      }
+      const rate = optionalNumber(field(ctx.body, "rate"));
+      if (rate !== null) {
+        recordTtRate(db, { currency, asOf: dateField(field(ctx.body, "as_of"), "Date"), rate });
+        saved++;
+      }
+      if (saved === 0 && skipped.length === 0) throw new Refusal("Enter a rate, or paste a list of them.");
+      return {
+        redirect: "/portfolio/rates/sbi",
+        message: `${saved} rate${saved === 1 ? "" : "s"} saved.` +
+          (skipped.length ? ` ${skipped.length} line${skipped.length === 1 ? "" : "s"} did not read: ${skipped.slice(0, 3).join("; ")}` : ""),
+      };
+    }),
+  );
+
+  router.post("/portfolio/rates/sbi/delete", (ctx) =>
+    mutate(ctx, () => {
+      requireAssets();
+      deleteTtRate(db, String(field(ctx.body, "currency") ?? ""), String(field(ctx.body, "as_of") ?? ""));
+      return { redirect: "/portfolio/rates/sbi", message: "Rate deleted." };
+    }),
+  );
+
+  router.get("/portfolio/schedule-fa", (ctx) => {
+    requireAssets();
+    const a = auth(ctx);
+    const thisYear = Number(todayIST().slice(0, 4));
+    const asked = Number(ctx.query.get("year"));
+    const year = Number.isInteger(asked) && asked >= 2000 && asked <= thisYear ? asked : thisYear - 1;
+    const years = Array.from({ length: 6 }, (_, i) => thisYear - i);
+    return render(
+      ctx, `Schedule FA ${year}`,
+      renderScheduleFa({ fa: scheduleFa(db, year, a.member.id), years, memberName: a.member.name }),
+      { print: { caveat: "Working figures for Schedule FA, not a filing. Check them against your broker's statements." } },
+    );
+  });
+
+  router.get("/portfolio/:id/foreign-dividend", (ctx) => {
+    requireAssets();
+    auth(ctx);
+    const view = viewHolding(db, requireVisibleHolding(ctx, ctx.params.id!));
+    if (!view) throw new NotFound("That holding does not exist.");
+    return render(ctx, `Dividend on ${view.instrument.name}`, renderForeignDividend({
+      holdingId: view.holding.id, instrumentName: view.instrument.name, currency: view.instrument.currency,
+      budgetAccounts: listAccounts(db, { viewerMemberId: viewer(ctx) })
+        .filter((acc) => acc.kind === "budget").map((acc) => ({ id: acc.id, name: acc.nickname || acc.name })),
+      today: todayIST(),
+    }));
+  });
+
+  router.post("/portfolio/:id/foreign-dividend", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const holdingId = requireVisibleHolding(ctx, ctx.params.id!);
+      const view = viewHolding(db, holdingId);
+      if (!view) throw new NotFound("That holding does not exist.");
+      const code = view.instrument.currency;
+      if (!isCurrency(code)) throw new Refusal("This share's currency is not one the app knows.");
+      const minor = (name: string, label: string): number => {
+        const t = (field(ctx.body, name) ?? "").trim();
+        if (!t) return 0;
+        const m = parseMajor(t, code);
+        if (m === null) throw new Refusal(`${label}: "${t}" isn't an amount I can read.`);
+        return m;
+      };
+      const result = recordForeignDividend(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
+        holdingId,
+        date: dateField(field(ctx.body, "date"), "Paid on"),
+        grossMinor: minor("gross", "Dividend"),
+        withheldMinor: minor("withheld", "Tax withheld"),
+        rate: optionalNumber(field(ctx.body, "rate")),
+        toAccountId: visibleAccountField(ctx, "to_account_id"),
+      });
+      return {
+        redirect: `/portfolio/${holdingId}`,
+        message: `Dividend saved: ${formatPaise(result.gross)}, of which ${formatPaise(result.withheld)} was withheld abroad.`,
       };
     }),
   );
