@@ -2188,6 +2188,13 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
     }
   }
 
+  /*
+   * Seal the closed months once more, the way the first page view would: a
+   * back-dated write late in the run drops the rollup, and the demo's first
+   * page then wrote it back mid-request and built its budget twice.
+   */
+  loadEngineInput(db, { through: months.at(-1)! });
+
   return {
     months,
     members: {
