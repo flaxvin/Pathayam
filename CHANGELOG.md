@@ -86,6 +86,11 @@ public surface: a change that breaks one of them is a major version.
   Every row of a CSV ("-12.345") was refused as an amount with too many
   decimals, and a PDF statement was read to two decimals, so 12.345 was staged
   as 12.340.
+- **No "13 years of spending" on day one.** A new household with one card
+  spend read "more than 13 years of typical spending already assigned" and
+  "about 443.8 months of typical spending" unassigned: one day's spending
+  spread over 90. Until the ledger covers a month there is no typical
+  spending to measure against, and the buffer and the hold suggestion wait.
 - **A buyback with no lots is no longer counted twice in the tax estimate.**
   A buyback between 01-10-2024 and 31-03-2026 whose lots were not recorded
   had its whole proceeds added as dividend and its gain listed again as
