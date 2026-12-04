@@ -19,20 +19,31 @@ import { simulateHousehold } from "./scenario.ts";
 
 describe("WEBUX-4 · a demo seeded early in the month", () => {
   test("files nothing on a day that has not happened yet", () => {
-    mock.timers.enable({ apis: ["Date"], now: new Date("2026-10-07T04:00:00+05:30") });
+    mock.timers.enable({ apis: ["Date"], now: new Date("2026-12-04T04:00:00+05:30") });
     try {
       const db = openDatabase({ path: ":memory:", verbose: false });
       ensureHousehold(db);
-      // The full run: its last month, index 35, is a statement month.
+      // The full run: its last month, index 35, is a statement month and a
+      // net-worth snapshot month.
       simulateHousehold(db);
       const today = todayIST();
-      assert.equal(today, "2026-10-07");
+      assert.equal(today, "2026-12-04");
       const ahead = queryAll<{ date: string; amount: number }>(
         db,
         `SELECT date, amount FROM transactions WHERE deleted_at IS NULL AND date > ? ORDER BY date`,
         today,
       );
       assert.deepEqual(ahead, [], "the demo has transactions dated after the day it was seeded");
+      // td 03-12 · Nor anything else dated: a net-worth snapshot on the 28th
+      // was written by a demo seeded on the 4th.
+      for (const [table, column] of [
+        ["net_worth_snapshots", "as_of"], ["prices", "as_of"], ["fx_rates", "as_of"],
+        ["asset_valuations", "as_of"], ["lots", "trade_date"], ["loan_payments", "date"],
+        ["card_statements", "statement_date"], ["nps_scheme_balances", "as_of"],
+      ] as const) {
+        const later = queryAll<{ d: string }>(db, `SELECT ${column} AS d FROM ${table} WHERE ${column} > ?`, today);
+        assert.deepEqual(later, [], `${table} has rows dated after the day the demo was seeded`);
+      }
       db.close();
     } finally {
       mock.timers.reset();
