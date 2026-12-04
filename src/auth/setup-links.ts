@@ -159,6 +159,7 @@ export function privateRecordsHeldBy(
   if (own("statement_identity")) found.push("saved statement-password details (PAN, date of birth)");
   if (own("gmail_connections")) found.push("a connected mailbox");
   if (own("tax_declarations") + own("tax_payments") + own("ais_imports") + own("tax_loss_carry_forward")) found.push("tax figures");
+  if (own("member_stays") + own("member_residency")) found.push("days in India");
 
   return found;
 }

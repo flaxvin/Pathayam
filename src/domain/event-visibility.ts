@@ -50,7 +50,10 @@ const JUDGED_BY_ID = new Set(["assignment", "target", "transfer"]);
 
 /** The table behind each kind of event that is about one row. */
 const TABLES: Record<string, string> = {
-  account: "accounts", "asset-account": "accounts", "deposit-terms": "accounts", category: "categories",
+  account: "accounts", "asset-account": "accounts", "deposit-terms": "accounts",
+  // NRI-1 / EPF-2 · Keyed by the account they are about.
+  "account-residence": "accounts", "epf-settings": "accounts", "epf-member-id": "epf_member_ids",
+  category: "categories",
   "category-group": "category_groups", transaction: "transactions", schedule: "schedules",
   goal: "goals", holding: "holdings", asset: "holdings", instrument: "instruments",
   card: "cards", "card-statement": "card_statements", reconciliation: "reconciliations",

@@ -106,6 +106,10 @@ export const COUNTED_TABLES = [
   "deposit_terms",
   // CAS-NPS · Which retirement account is an NPS account, and its schemes.
   "nps_accounts", "nps_scheme_balances",
+  // EPF-2 · An EPF's member IDs and the two facts its PF-interest note reads.
+  "epf_accounts", "epf_member_ids",
+  // NRI-1/2 · NRE/NRO/FCNR tags, and each member's days in India.
+  "account_residence_tags", "member_residency", "member_stays",
   // DPDP · What each member agreed to on a hosted instance, and when. The
   // record that the processing was consented to, so it travels and restores.
   "privacy_consents",

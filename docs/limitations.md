@@ -150,6 +150,23 @@ an "Other asset" tracking account instead.
 under the slabs the app carries. It files nothing, it is not advice, and it is
 not a substitute for an accountant.
 
+**Residence is an estimate from the days entered (NRI-2).** The Act does not
+say how a day is counted; both the day of arrival and of departure count here.
+The answers about citizenship, a job abroad, visiting, Indian income over ₹15
+lakh and tax elsewhere are one set per member, applied to every year. Days on a
+foreign-bound ship, treaty tie-breakers and anything a non-resident is taxed
+on beyond the estimate's own changes are not modelled. For a non-resident the
+estimate drops the 87A rebate and its marginal relief, the old regime's senior
+tables and 80TTB, and the unused basic exemption against special-rate gains;
+80TTA is still allowed on savings interest. A treaty rate on NRO interest, the
+TDS actually deducted, and foreign income are not read. NRE and FCNR interest
+is found from lines whose memo or payee says interest, or from a deposit's
+terms; a deposit paying interest out is counted where the payout lands.
+
+**PF interest over the limit is shown, not added (EPF-2).** It is worked out
+only when an EPF's register is the member's own share, and the member adds it
+to their gross income.
+
 **What it does not model**, each of which changes the answer: marginal relief
 on surcharge, so a figure just over ₹50 lakh, ₹1 crore, ₹2 crore or ₹5 crore
 is overstated; losses under heads other than capital gains, and a let-out

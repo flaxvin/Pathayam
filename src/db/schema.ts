@@ -3766,6 +3766,90 @@ CREATE TABLE foreign_income_choices (
 `,
   },
   {
+    name: "0089-epf-member-ids-account-residence-and-days-in-india",
+    sql: `
+--------------------------------------------------------------------------------
+-- EPF-2 · One EPF across employers. A job change opens a new member ID under
+-- the same UAN, and an old one is easy to forget until it is transferred. Each
+-- row is one member ID (employer period) on an EPF account: when it ran,
+-- whether its balance has been moved on, and the passbook's employee, employer
+-- and pension (EPS) figures as of a date, when somebody has them. Two UANs on
+-- one person's EPF accounts is shown as needing a merger; nothing is merged.
+--
+-- epf_accounts · Two facts the tax note on PF interest needs: whether the
+-- account's register holds only the member's own contributions (employee share
+-- and VPF), and whether the employer contributes at all (the threshold is
+-- ₹2,50,000 a year, or ₹5,00,000 where no employer contributes: Income-tax Act,
+-- 2025, Schedule II, Sl. No. 4; Rule 277 of the 2026 Rules; read 04-12-2026).
+--
+-- NRI-1 · account_residence_tags · An Indian bank account or deposit held
+-- under FEMA as NRE, NRO or FCNR(B). No row is an ordinary resident account.
+-- A separate table rather than a column on accounts so that an account's own
+-- form and its history stay as they were.
+--
+-- NRI-2 · member_residency and member_stays · Days in India, per member, from
+-- the dates they arrived and left, for the residence test in section 6. These
+-- are the member's own: like the tax declaration, they are never shown to
+-- another member and write nothing to the household's activity log.
+-- before_log says where they lived before the first stay entered ('india' or
+-- 'abroad'), so the four- and seven-year look-backs have something to count.
+--------------------------------------------------------------------------------
+CREATE TABLE epf_member_ids (
+  id              TEXT PRIMARY KEY,
+  account_id      TEXT NOT NULL REFERENCES accounts(id),
+  uan             TEXT,
+  member_id       TEXT NOT NULL,
+  employer        TEXT,
+  joined_on       TEXT,
+  left_on         TEXT,
+  transferred     INTEGER NOT NULL DEFAULT 0 CHECK (transferred IN (0, 1)),
+  employee_share  INTEGER CHECK (employee_share IS NULL OR employee_share >= 0),
+  employer_share  INTEGER CHECK (employer_share IS NULL OR employer_share >= 0),
+  pension_share   INTEGER CHECK (pension_share IS NULL OR pension_share >= 0),
+  shares_as_of    TEXT,
+  created_at      TEXT NOT NULL,
+  created_by      TEXT REFERENCES members(id)
+);
+CREATE INDEX idx_epf_member_ids_account ON epf_member_ids (account_id);
+
+CREATE TABLE epf_accounts (
+  account_id               TEXT PRIMARY KEY REFERENCES accounts(id),
+  register_own_share       INTEGER NOT NULL DEFAULT 0 CHECK (register_own_share IN (0, 1)),
+  no_employer_contribution INTEGER NOT NULL DEFAULT 0 CHECK (no_employer_contribution IN (0, 1)),
+  updated_at               TEXT NOT NULL
+);
+
+CREATE TABLE account_residence_tags (
+  account_id  TEXT PRIMARY KEY REFERENCES accounts(id),
+  tag         TEXT NOT NULL CHECK (tag IN ('nre', 'nro', 'fcnr')),
+  updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE member_residency (
+  member_id          TEXT PRIMARY KEY REFERENCES members(id),
+  citizen_or_pio     INTEGER NOT NULL DEFAULT 1 CHECK (citizen_or_pio IN (0, 1)),
+  citizen            INTEGER NOT NULL DEFAULT 1 CHECK (citizen IN (0, 1)),
+  employment_abroad  INTEGER NOT NULL DEFAULT 0 CHECK (employment_abroad IN (0, 1)),
+  visiting           INTEGER NOT NULL DEFAULT 0 CHECK (visiting IN (0, 1)),
+  income_over_15l    INTEGER NOT NULL DEFAULT 0 CHECK (income_over_15l IN (0, 1)),
+  taxed_elsewhere    INTEGER NOT NULL DEFAULT 1 CHECK (taxed_elsewhere IN (0, 1)),
+  fema_outside_india INTEGER NOT NULL DEFAULT 0 CHECK (fema_outside_india IN (0, 1)),
+  before_log         TEXT NOT NULL DEFAULT 'india' CHECK (before_log IN ('india', 'abroad')),
+  updated_at         TEXT NOT NULL
+);
+
+CREATE TABLE member_stays (
+  id          TEXT PRIMARY KEY,
+  member_id   TEXT NOT NULL REFERENCES members(id),
+  arrived_on  TEXT NOT NULL,
+  left_on     TEXT,
+  created_at  TEXT NOT NULL,
+  CHECK (left_on IS NULL OR left_on >= arrived_on)
+);
+CREATE INDEX idx_member_stays_member ON member_stays (member_id, arrived_on);
+`,
+  },
+  {
     name: "0090-a-forecast-can-keep-named-what-if-scenarios",
     sql: `
 --------------------------------------------------------------------------------

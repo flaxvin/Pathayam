@@ -2,6 +2,8 @@
  * S2 · Accounts, the account register, and the credit-card panel.
  */
 
+import { renderEpfPanel, renderResidenceTagPanel, type EpfPanelProps } from "./epf-nri-panels.ts";
+import type { ResidenceTag } from "../../domain/nri-accounts.ts";
 import { offers } from "../offers.ts";
 import type { Features } from "../../features.ts";
 import { html, raw, when, type SafeHtml } from "../../http/html.ts";
@@ -344,6 +346,10 @@ export function renderAccountDetail(opts: {
    * module off, and nothing is shown.
    */
   currencyLock?: { currency: string; lock: string | null } | null;
+  /** EPF-2 · An EPF's member IDs and PF-interest settings. */
+  epf?: EpfPanelProps | null;
+  /** NRI-1 · A bank account or deposit's NRE / NRO / FCNR tag; omitted where it cannot have one. */
+  residenceTag?: { tag: ResidenceTag | null } | null;
 }): SafeHtml {
   const { account, balances, rows, cards, funding } = opts;
   const money = (v: Paise): string => opts.fx ? formatIn(v, opts.fx.currency) : formatPaise(v);
@@ -555,6 +561,8 @@ export function renderAccountDetail(opts: {
     ${when(opts.currencyLock, () => renderAccountCurrency(account.id, opts.currencyLock!))}
 
     ${when(opts.deposit, () => renderDepositPanel(account, opts.deposit!))}
+    ${when(opts.epf, () => renderEpfPanel(opts.epf!))}
+    ${when(opts.residenceTag, () => renderResidenceTagPanel(account.id, opts.residenceTag!.tag))}
     ${when(account.kind === "credit", () => renderCardPanel(opts))}
     ${when(cards.length > 1, () => renderCardBreakdown(cards, account.id))}
 

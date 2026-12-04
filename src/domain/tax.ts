@@ -441,6 +441,18 @@ export interface Deductions {
    * the under-60 table, which can only overstate the tax of somebody older.
    */
   ageBand?: AgeBand | null;
+  /**
+   * NRI-2 · Residence in the year, from the member's days in India
+   * (domain/residency.ts). Omitted or null is resident, as before. A
+   * non-resident gets no 87A rebate (s156(1): "an individual resident in
+   * India", incometaxindia.gov.in/w/section-156-84), none of the old regime's
+   * senior tables (Finance Act 2026, First Schedule, Part I, A(II) and (III):
+   * "every individual, being a resident in India", /w/first-schedule-104),
+   * so no 80TTB either, and no unused basic exemption set against special-rate
+   * gains (the provisos below are a resident's). Read 04-12-2026. An RNOR is
+   * resident for all of these.
+   */
+  residentStatus?: "resident" | "rnor" | "non-resident" | null;
 }
 
 export interface HraInput {
@@ -585,6 +597,7 @@ export function estimateUnder(
 ): RegimeEstimate {
   assertKnownYear(fy);
   const rules = RULES[fy]![regime];
+  const nonResident = deductions.residentStatus === "non-resident";
 
   const hraExempt = rules.allowsDeductions && deductions.hra
     ? hraExemption(deductions.hra)
@@ -659,10 +672,10 @@ export function estimateUnder(
   const savingsInterest = Math.max(0, deductions.interestSavings ?? 0);
   const depositInterest = Math.max(0, deductions.interestDeposits ?? 0);
   if (rules.allowsDeductions) {
-    if (deductions.senior === true && rules.s80ttbCap !== null) {
+    if (deductions.senior === true && !nonResident && rules.s80ttbCap !== null) {
       interestDeduction = Math.min(savingsInterest + depositInterest, rules.s80ttbCap);
       if (interestDeduction > 0) interestSection = "80TTB";
-    } else if (deductions.senior !== true && rules.s80ttaCap !== null) {
+    } else if ((deductions.senior !== true || nonResident) && rules.s80ttaCap !== null) {
       interestDeduction = Math.min(savingsInterest, rules.s80ttaCap);
       if (interestDeduction > 0) interestSection = "80TTA";
     }
@@ -692,7 +705,7 @@ export function estimateUnder(
    * the new regime. The unused basic exemption set against gains below is the
    * same table's nil slab.
    */
-  const ageBand = rules.ageSlabs && deductions.ageBand ? deductions.ageBand : null;
+  const ageBand = rules.ageSlabs && deductions.ageBand && !nonResident ? deductions.ageBand : null;
   const slabs = ageBand === "very-senior" ? rules.ageSlabs!.verySenior
     : ageBand === "senior" ? rules.ageSlabs!.senior
     : rules.slabs;
@@ -710,7 +723,7 @@ export function estimateUnder(
    * first, because the Act fixes no order and this one is the person's best.
    */
   const basicExemption = slabs[0]?.rateBp === 0 ? (slabs[0].to ?? 0) : 0;
-  let shortfall = Math.max(0, basicExemption - taxable);
+  let shortfall = nonResident ? 0 : Math.max(0, basicExemption - taxable);
   const setOff = (gain: number): number => {
     const used = Math.min(shortfall, gain);
     shortfall -= used;
@@ -751,7 +764,7 @@ export function estimateUnder(
    * ₹3,00,000 short-term equity gain pays ₹18,200.
    */
   const relievable = regime === "old" ? taxBeforeRebate + tax111a + tax112 : taxBeforeRebate;
-  const rebate = totalIncome <= rules.rebateCeiling
+  const rebate = !nonResident && totalIncome <= rules.rebateCeiling
     ? Math.min(relievable, rules.rebateCap) as Paise
     : 0 as Paise;
 
@@ -780,7 +793,7 @@ export function estimateUnder(
    * the relief at the slab tax — gives more relief when gains are large. Like
    * the basic-exemption adjustment, this assumes a resident.
    */
-  const marginalRelief = rules.rebateMarginalRelief && totalIncome > rules.rebateCeiling
+  const marginalRelief = !nonResident && rules.rebateMarginalRelief && totalIncome > rules.rebateCeiling
     ? Math.max(0, taxBeforeRebate - (totalIncome - rules.rebateCeiling)) as Paise
     : 0 as Paise;
 
