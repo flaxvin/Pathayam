@@ -81,7 +81,8 @@ function grantCard(v: GrantView, today: IsoDate): SafeHtml {
       `)}
       <details>
         <summary>Schedule (${v.schedule.length} dates)</summary>
-        <div class="table-scroll"><table>
+        <div class="table-scroll">
+        <table>
           <thead><tr><th>Date</th><th class="amount">Units</th><th></th></tr></thead>
           <tbody>
             ${v.schedule.map((t) => html`
@@ -91,7 +92,8 @@ function grantCard(v: GrantView, today: IsoDate): SafeHtml {
         </table></div>
       </details>
       ${when(v.vests.length > 0, () => html`
-        <div class="table-scroll"><table>
+        <div class="table-scroll">
+        <table>
           <thead><tr><th>Vested</th><th class="amount">Units</th><th class="amount">FMV</th>
             <th class="amount">Sold to cover</th><th class="amount">Perquisite</th><th></th></tr></thead>
           <tbody>
@@ -270,7 +272,8 @@ export function renderVestForm(p: VestFormProps): SafeHtml {
       return html`
         <section class="card">
           <h2>What this records</h2>
-          <div class="table-scroll"><table><tbody>
+          <div class="table-scroll">
+          <table><tbody>
             <tr><td>Rate</td><td class="amount">${describeRate(pv.rate, cur)}</td></tr>
             <tr><td>Perquisite, taxed as salary</td><td class="amount">${formatPaise(pv.perquisite)}</td></tr>
             <tr><td>Units kept</td><td class="amount">${unitsText(pv.keptUnits)}</td></tr>
@@ -279,7 +282,7 @@ export function renderVestForm(p: VestFormProps): SafeHtml {
               <tr><td>Sold to cover tax, for</td><td class="amount">${formatPaise(pv.coverProceeds)}</td></tr>
               <tr><td>Gain on those</td><td class="amount">${formatPaise((pv.coverProceeds - pv.coverCost) as Paise)}</td></tr>` : html``}
           </tbody></table></div>
-          <form method="post" action="${action}">
+          <form method="post" action="/portfolio/equity/${g.id}/vest">
             ${raw(Object.entries({
               date: p.input.date, units: p.input.units, fmv: p.input.fmv, rate: p.input.rate,
               cover_units: p.input.coverUnits, cover_price: p.input.coverPrice,
@@ -346,7 +349,8 @@ export function renderTtRates(p: {
     ${when(p.rates.length > 0, () => html`
       <section class="card">
         <h2>Entered</h2>
-        <div class="table-scroll"><table>
+        <div class="table-scroll">
+        <table>
           <thead><tr><th>Currency</th><th>Date</th><th class="amount">Rate</th><th></th></tr></thead>
           <tbody>
             ${p.rates.map((r) => html`
@@ -455,7 +459,8 @@ export function renderScheduleFa(p: { fa: ScheduleFa; years: number[]; memberNam
       ${fa.holdings.length === 0
         ? html`<p>No foreign shares held in ${String(fa.year)}.</p>`
         : html`
-          <div class="table-scroll"><table>
+          <div class="table-scroll">
+          <table>
             <thead><tr>
               <th>Holding</th><th>Acquired</th><th class="amount">Initial value</th><th class="amount">Peak value</th>
               <th class="amount">Closing value</th><th class="amount">Gross paid or credited</th><th class="amount">Gross proceeds from sale</th>
@@ -483,7 +488,8 @@ export function renderScheduleFa(p: { fa: ScheduleFa; years: number[]; memberNam
       ${fa.accounts.length === 0
         ? html`<p>No foreign-currency accounts in ${String(fa.year)}.</p>`
         : html`
-          <div class="table-scroll"><table>
+          <div class="table-scroll">
+          <table>
             <thead><tr><th>Account</th><th class="amount">Peak balance</th><th class="amount">Closing balance</th></tr></thead>
             <tbody>
               ${fa.accounts.map((a) => html`
