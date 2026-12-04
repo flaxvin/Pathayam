@@ -3587,4 +3587,97 @@ CREATE TABLE security_log (
 CREATE INDEX idx_security_log_at ON security_log (at);
 `,
   },
+  {
+    name: "0088-employee-share-grants-vests-and-sbi-tt-rates",
+    sql: `
+--------------------------------------------------------------------------------
+-- RSU-1 · Shares from an employer: RSUs, ESOPs and ESPP purchases.
+--
+-- A grant is a promise of units on a schedule; nothing is owned until a unit
+-- vests (or, for an option, is exercised). So the grant is its own row, not a
+-- holding: its unvested units are shown and never counted in net worth. Each
+-- vest is a row too, with the fair market value the employer used and the
+-- rupee rate, because the perquisite taxed as salary and the cost of
+-- acquisition for capital gains are both that FMV (incometaxindia.gov.in,
+-- "Taxation of Employee Stock Option Plan (ESOP)", read 04-12-2026). A vest
+-- writes an ordinary lot into the holding at that FMV, so the portfolio,
+-- gains and net worth need nothing new; lot_id and cover_event_id point at
+-- what it wrote. account_id is repeated on the vest so privacy (a private
+-- broker account) hides the row without a join.
+--
+-- tt_buying_rates · SBI's telegraphic transfer buying rate, which Income-tax
+-- Rules 2026 r.206/r.207 (and r.115/r.26 before them) use to turn foreign
+-- income into rupees. fx_rates holds the ECB reference rate the daily job
+-- fetches; SBI does not publish a free feed, so these are entered by hand and
+-- kept apart, one per currency and date.
+--
+-- foreign_income_choices · Per member and tax year, whether the tax estimate
+-- adds the perquisite (usually already in Form 16, so off by default) and
+-- foreign dividends (on by default).
+--------------------------------------------------------------------------------
+CREATE TABLE equity_grants (
+  id              TEXT PRIMARY KEY,
+  account_id      TEXT NOT NULL REFERENCES accounts(id),
+  instrument_id   TEXT NOT NULL REFERENCES instruments(id),
+  kind            TEXT NOT NULL CHECK (kind IN ('rsu', 'esop', 'espp')),
+  employer        TEXT NOT NULL,
+  grant_date      TEXT NOT NULL,
+  -- Milliunits, like lots.
+  units           INTEGER NOT NULL CHECK (units > 0),
+  -- Micro-units of the instrument's currency per unit; 0 for an RSU.
+  exercise_price  INTEGER NOT NULL DEFAULT 0 CHECK (exercise_price >= 0),
+  vest_start      TEXT NOT NULL,
+  cliff_months    INTEGER NOT NULL DEFAULT 0 CHECK (cliff_months >= 0),
+  every_months    INTEGER NOT NULL CHECK (every_months > 0),
+  total_months    INTEGER NOT NULL CHECK (total_months > 0),
+  note            TEXT,
+  cancelled_at    TEXT,
+  created_at      TEXT NOT NULL,
+  created_by      TEXT REFERENCES members(id)
+);
+CREATE INDEX idx_equity_grants_account ON equity_grants(account_id);
+
+CREATE TABLE equity_vests (
+  id              TEXT PRIMARY KEY,
+  grant_id        TEXT NOT NULL REFERENCES equity_grants(id),
+  account_id      TEXT NOT NULL REFERENCES accounts(id),
+  vest_date       TEXT NOT NULL,
+  units           INTEGER NOT NULL CHECK (units > 0),
+  -- Micro-units of the instrument's currency per unit.
+  fmv             INTEGER NOT NULL CHECK (fmv > 0),
+  -- Rupees for one unit of the currency, and the date it was for.
+  rate            REAL NOT NULL CHECK (rate > 0),
+  rate_date       TEXT NOT NULL,
+  rate_source     TEXT NOT NULL,
+  -- Paise: (FMV less exercise price) x units x rate.
+  perquisite      INTEGER NOT NULL,
+  -- Sell-to-cover: units sold on the day for the tax withheld.
+  cover_units     INTEGER NOT NULL DEFAULT 0 CHECK (cover_units >= 0),
+  cover_price     INTEGER,
+  lot_id          TEXT REFERENCES lots(id),
+  -- The sale the sell-to-cover wrote, consuming this vest's units only.
+  cover_event_id  TEXT REFERENCES holding_events(id),
+  created_at      TEXT NOT NULL,
+  created_by      TEXT REFERENCES members(id)
+);
+CREATE INDEX idx_equity_vests_grant ON equity_vests(grant_id, vest_date);
+
+CREATE TABLE tt_buying_rates (
+  currency    TEXT NOT NULL,
+  as_of       TEXT NOT NULL,
+  rate        REAL NOT NULL CHECK (rate > 0),
+  source      TEXT NOT NULL DEFAULT 'manual',
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (currency, as_of)
+);
+
+CREATE TABLE foreign_income_choices (
+  member_id       TEXT NOT NULL REFERENCES members(id),
+  fy              INTEGER NOT NULL,
+  add_perquisite  INTEGER NOT NULL DEFAULT 0,
+  add_dividends   INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (member_id, fy)
+);
+`,
+  },
 ];

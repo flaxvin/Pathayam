@@ -58,6 +58,8 @@ const PER_MEMBER: Record<string, string> = {
   review_dismissals: "member_id",
   // DPDP · Their own consents, not another member's.
   privacy_consents: "member_id",
+  // RSU-1 · Whether their own tax estimate adds the perquisite and dividends.
+  foreign_income_choices: "member_id",
 };
 
 export function exportForMember(db: DB, memberId: string): Record<string, unknown> {
