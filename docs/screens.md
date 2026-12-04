@@ -77,7 +77,7 @@ answer 404 when the viewer may not see the entity
 | `GET /schedules`, `GET /schedules/new` | Recurring items and a cashflow calendar, 60 days ahead unless `?days=` asks for more (up to 3,650; beyond that is refused). |
 | `POST /schedules/new`, `/schedules/:id/edit`, `/schedules/:id/delete`, `/schedules/:id/paid`, `/schedules/:id/skip`, `/schedules/confirm`, `/schedules/dismiss` | |
 | `GET /forecast` | Cash-flow forecast for 3, 6 or 12 months (`?months=`): each Budget account's lowest point, the first day below zero or below `?floor=` (rupees), the month-end balances and every dated item, with `?scenario=` laying a saved what-if over it and comparing. Follows the budget switcher. Prints. |
-| `POST /forecast/scenarios`, `/forecast/scenarios/:id/edit`, `/forecast/scenarios/:id/delete`, `/forecast/scenarios/:id/changes`, `/forecast/scenarios/:id/changes/:change/delete` | What-ifs: start, rename, share with the household or keep private, remove (undoable), add or take out a change. Nothing here writes to the ledger. |
+| `POST /forecast/scenarios`, `/forecast/scenarios/:id/edit`, `/forecast/scenarios/:id/delete`, `/forecast/scenarios/:id/changes`, `/forecast/scenarios/:id/remove-change` | What-ifs: start, rename, share with the household or keep private, remove (undoable), add or take out a change. Nothing here writes to the ledger. |
 | `GET /goals`, `POST /goals/new`, `/goals/:id/edit`, `/goals/:id/complete`, `/goals/:id/delete` | |
 
 ## Loans and lending
