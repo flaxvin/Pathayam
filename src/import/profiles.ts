@@ -151,8 +151,9 @@ export function recognise(
   return { kind: "unknown", rows };
 }
 
-export function parseWith(rows: string[][], mapping: ColumnMapping): ParseResult {
-  return applyMapping(rows, mapping);
+/** `decimals`: the account currency's minor-unit exponent (td 03-12). */
+export function parseWith(rows: string[][], mapping: ColumnMapping, decimals = 2): ParseResult {
+  return applyMapping(rows, mapping, decimals);
 }
 
 /**

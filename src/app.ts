@@ -1792,6 +1792,17 @@ export function buildApp(deps: AppDeps): {
   }
 
   /**
+   * td 03-12 · The decimals a statement for this account is read with: its
+   * currency's minor units when there are more than two. A KWD, BHD or OMR
+   * statement's "-12.345" was refused row by row as three decimals. Yen (no
+   * minor units) is still read as hundredths and rounded once by `ingest`.
+   */
+  function statementDecimals(accountId: string): number {
+    const account = getAccount(db, accountId);
+    return Math.max(2, account && isCurrency(account.currency) ? exponentOf(account.currency) : 2);
+  }
+
+  /**
    * FX · The rate, or the budget's own figure, typed beside an amount in a
    * foreign account. Refused with the module off (a crafted post does not set
    * a rate on anything), ignored on an account in its budget's currency.
@@ -6652,11 +6663,11 @@ export function buildApp(deps: AppDeps): {
         recognition.kind === "profile" ? recognition.profile.mapping : recognition.mapping;
       if (recognition.kind === "profile") markProfileUsed(db, recognition.profile.id);
 
-      const result = parseWith(recognition.rows, mapping);
+      const result = parseWith(recognition.rows, mapping, statementDecimals(accountId));
 
       const outcome = ingest(db, actorFor(a, "import", ctx.req.headers["idempotency-key"] as string), {
         accountId, source: "csv", adapter: "csv", fileName,
-        records: result.records, errors: result.errors, rowsRead: result.rowsRead,
+        records: result.records, errors: result.errors, rowsRead: result.rowsRead, decimals: result.decimals,
         maxRows: importRowLimit(config),
       });
 
@@ -6729,10 +6740,12 @@ export function buildApp(deps: AppDeps): {
     let askDigits: 4 | 6 | null = null;
     let digitsFailed = false;
     const account = getAccount(db, accountId);
+    // td 03-12 · A KWD statement's figures have three decimals.
+    const readOptions = { ...uploadReadOptions(config, ctx), decimals: statementDecimals(accountId) };
     try {
       if (typed !== "") {
         // PDF-1 · Read in the worker; a typed password is the one candidate.
-        const result = await readStatementPdf(upload.bytes, [typed], uploadReadOptions(config, ctx));
+        const result = await readStatementPdf(upload.bytes, [typed], readOptions);
         if (!result) throw new StatementWrongPassword();
         parsed = result.parse;
       } else if (identity) {
@@ -6756,7 +6769,7 @@ export function buildApp(deps: AppDeps): {
         const result = await readStatementPdf(
           upload.bytes,
           passwordCandidates(identity, bank, { cardDigits: withTyped }),
-          uploadReadOptions(config, ctx),
+          readOptions,
         );
         if (!result) {
           missing = missingDetailFor(bank, identity, cardDigits);
@@ -6783,7 +6796,7 @@ export function buildApp(deps: AppDeps): {
           opened = " It opened with the card's digits.";
         }
       } else {
-        const result = await readStatementPdf(upload.bytes, [""], uploadReadOptions(config, ctx));
+        const result = await readStatementPdf(upload.bytes, [""], readOptions);
         if (!result) throw new StatementWrongPassword();
         parsed = result.parse;
       }
@@ -6885,6 +6898,7 @@ export function buildApp(deps: AppDeps): {
       records: parsed.records,
       errors: parsed.errors,
       rowsRead: parsed.rowsRead,
+      decimals: parsed.decimals,
       maxRows: importRowLimit(config),
     });
 
@@ -6902,7 +6916,11 @@ export function buildApp(deps: AppDeps): {
     const reconciled = parsed.reconciliation?.ok
       ? " It reconciles against the statement's own closing balance."
       : parsed.reconciliation
-        ? ` It does not reconcile — off by ${formatPaise(Math.abs(parsed.reconciliation.difference))}, ` +
+        ? ` It does not reconcile — off by ${
+          account && isCurrency(account.currency) && account.currency !== "INR"
+            && (parsed.decimals ?? 2) === exponentOf(account.currency)
+            ? formatIn(Math.abs(parsed.reconciliation.difference), account.currency)
+            : formatPaise(Math.abs(parsed.reconciliation.difference))}, ` +
           `so a row is probably missing. Check before approving.`
         : "";
 
@@ -6967,7 +6985,7 @@ export function buildApp(deps: AppDeps): {
         }
         if (order === "mm-dd-yyyy") mapping.dateFormat = order;
       }
-      const result = parseWith(recognition.rows, mapping);
+      const result = parseWith(recognition.rows, mapping, statementDecimals(accountId));
 
       // A mapping that read no transaction at all is not one to remember:
       // the next file like this would import the same nothing without asking.
@@ -6983,7 +7001,7 @@ export function buildApp(deps: AppDeps): {
 
       const outcome = ingest(db, actorFor(a, "import"), {
         accountId, source: "csv", adapter: "csv", fileName,
-        records: result.records, errors: result.errors, rowsRead: result.rowsRead,
+        records: result.records, errors: result.errors, rowsRead: result.rowsRead, decimals: result.decimals,
         maxRows: importRowLimit(config),
       });
 
@@ -7034,10 +7052,11 @@ export function buildApp(deps: AppDeps): {
     const text = requiredField(ctx.body, "csv");
     const fileName = field(ctx.body, "file_name") || "budget-export.csv";
     const order = field(ctx.body, "date_order");
-    const parse = parseBudgetApp(text, {
+    const first = parseBudgetApp(text, {
       dateOrder: order === "dd-mm-yyyy" || order === "mm-dd-yyyy" ? order : null,
     });
-    if (!parse) throw new HttpError(400, "That is not an export from YNAB or Actual Budget.");
+    if (!first) throw new HttpError(400, "That is not an export from YNAB or Actual Budget.");
+    let parse = first;
     if (parse.dateProblem) throw new HttpError(400, parse.dateProblem);
     if (parse.needsDateOrder) {
       throw new HttpError(400, "Every date in this file reads both ways round. Choose whether the day or the month comes first.");
@@ -7052,6 +7071,15 @@ export function buildApp(deps: AppDeps): {
       if (choice === "skip") return;
       accounts.set(name, requireVisibleAccount(ctx, choice).id);
     });
+    // td 03-12 · Read again now each of the file's accounts has a home, with
+    // that account's decimals: a KWD account's "12.345" is 12345 fils.
+    if ([...accounts.values()].some((id) => statementDecimals(id) !== 2)) {
+      const reread = parseBudgetApp(text, {
+        dateOrder: parse.dateOrder,
+        decimalsOf: (name) => { const id = accounts.get(name); return id ? statementDecimals(id) : 2; },
+      });
+      if (reread) parse = reread;
+    }
     if (accounts.size === 0) {
       return render(ctx, `Import from ${BUDGET_APP_NAMES[parse.app]}`,
         budgetAppPrompt(ctx, parse, text, fileName, "Every account was left out, so there was nothing to import."));

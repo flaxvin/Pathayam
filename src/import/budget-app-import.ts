@@ -175,10 +175,17 @@ export function importBudgetApp(
   for (const { records, errors } of plan.byAccount.values()) rows += records.length + errors.length;
   checkImportSize(rows, input.maxRows);
   const outcomes: IngestResult[] = [];
+  // td 03-12 · The decimals each Pathayam account's rows were read with.
+  const decimalsFor = new Map<string, number>();
+  for (const [name, digits] of Object.entries(input.parse.decimals ?? {})) {
+    const accountId = input.accounts.get(name);
+    if (accountId) decimalsFor.set(accountId, digits);
+  }
   for (const [accountId, { records, errors }] of plan.byAccount) {
     outcomes.push(ingest(db, actor, {
       accountId, source: "csv", adapter: input.parse.app, fileName: input.fileName,
       records, errors, rowsRead: records.length + errors.length, maxRows: input.maxRows,
+      decimals: decimalsFor.get(accountId),
     }));
   }
   return { plan, outcomes };
