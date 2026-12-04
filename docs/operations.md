@@ -352,7 +352,7 @@ any case.
 |---|---|---|---|---|---|
 | `FEATURE_LOANS` | on | off | on | on | `/loans`, the prepayment calculator, converting a card purchase to EMI, loan interest on Reports, the MCP `loans` and `loan_schedule` tools. |
 | `FEATURE_FAMILY_LOANS` | on | off | on | on | `/family`, lending within the family. |
-| `FEATURE_ASSETS` | on | off | on | on | `/portfolio` (CAS and SafeGold imports, valuations, allocation), `/net-worth`, `/fire`, the net-worth tile on Overview, price refreshes (no outbound calls at all), and the MCP `portfolio`, `realised_gains`, `net_worth` and `financial_independence` tools. |
+| `FEATURE_ASSETS` | on | off | on | on | `/portfolio` (CAS and SafeGold imports, gold jewellery, valuations, allocation), `/net-worth`, `/fire`, the net-worth tile on Overview, price refreshes (no outbound calls at all), and the MCP `portfolio`, `realised_gains`, `net_worth` and `financial_independence` tools. |
 | `FEATURE_DEPOSITS` | on | on | on | on | Deposit terms on accounts (`/accounts/:id/deposit`), maturities on Overview. A deposit is then worth its balance. |
 | `FEATURE_INSURANCE` | on | on | on | on | `/insurance`, renewals on Overview, the 80C/80D suggestion on Tax, the MCP `insurance` tool. |
 | `FEATURE_GOALS` | on | on | on | on | `/goals`, the MCP `goals` tool. |
@@ -369,6 +369,9 @@ any case.
 | `FEATURE_API_TOKENS` | on | off | on | on | `/tokens`. A token minted earlier gets 403 everywhere except `/mcp`, and works again when the flag comes back on. |
 | `FEATURE_AI` | on | off | on | on | AI connections: `/mcp`, signing in from an AI app (`/oauth/*`, the `.well-known` metadata), Connect an AI (`/tokens/ai`) and `/export/analysis.json`. Existing connections stop answering. `/export.json` stays. |
 | `FEATURE_FORWARDING` | on | off | off | off | The forwarding address (Settings → Forwarding address) and the receiver's hand-off, `/inbound/email`. A paid add-on on every hosted tier: set it to `true` for a household that bought it. Needs `INBOUND_*` and a receiver ([forwarding.md](forwarding.md)). |
+| `FEATURE_CHIT_FUNDS` | on | on | on | on | `/ledgers/chits`. A chit's position stays in net worth with the flag off. |
+| `FEATURE_DOMESTIC_HELP` | on | on | on | on | `/ledgers/help`. |
+| `FEATURE_GIFT_REGISTER` | on | on | on | on | `/ledgers/gifts`, and "Record this as a gift" on a transaction. `/ledgers` goes when all three ledger flags are off. |
 | `FEATURE_MULTI_CURRENCY` | off | off | off | off | A currency per budget, and accounts in another currency than their budget's ([accounts.md](accounts.md), Accounts in another currency). Off on every preset. Off, the currency pickers, Settings › Currencies, `/budgets/:id/currency`, `/accounts/:id/currency` and `/accounts/:id/revalue` go, a non-base currency is refused on every form, and pages and files are as they were. Turning it off after use leaves foreign accounts' frozen figures in the budget untouched. |
 
 A module that is off **disappears**, as F28.2 requires. Its pages answer 404,

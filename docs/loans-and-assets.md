@@ -353,6 +353,91 @@ usually paid from.
 - The tax page shows the premiums of a member's own policies for the year
   beside the 80C and 80D inputs; see [limitations](limitations.md#tax).
 
+## Ledgers
+
+Three small registers under **Ledgers** in the menu, each behind its own flag
+(on in every preset). None posts a transaction: the money moved through an
+account the register already has. Each entry is the household's or one
+member's, and can be private to its holder, by the same rule as a policy (see
+[privacy](privacy.md)). Every change is an event and undoes from Activity.
+
+### Chit funds
+
+A chit has a value, a number of members and months (a month per member unless
+said otherwise), a full monthly instalment (the value over the members unless
+said otherwise), the month of the first instalment and the foreman's
+commission as a percentage of the value. Each month records the dividend and
+what was paid. Typing that month's winning discount works the dividend out:
+the discount less the commission, shared equally among the members. A figure
+on the company's receipt can be typed instead. Winning records the month, the
+discount you bid and the prize that reached you (the value less your discount,
+unless said otherwise).
+
+- **Net worth.** Before you win, what you have paid in is an asset, under
+  Other assets: the prize is still owed to you. After, the instalments still
+  to come are a liability, under Other liabilities, counted at the full
+  instalment because later dividends are not known.
+- **Cost or return.** Once won, the XIRR of every payment and the prize, with
+  instalments still to come at the full amount on the first of their months.
+  An early winner has borrowed, and it reads as a cost a year; a late winner
+  has saved, and it reads as a return. Before winning there is no rate, since
+  it depends on when you take the prize.
+
+### Domestic help
+
+Each person has a monthly pay that can change (a raise is a new pay from a
+date), a pay day and a start (and, once they leave, a last day). Pay falls due
+on the pay day of each month after the start, at the pay in force then. The
+ledger takes pay handed over, advances, advances kept back from pay, bonuses
+and leave deductions. The balance is pay due plus bonuses, less deductions,
+pay handed over and advances: positive means the household owes them,
+negative that they owe the household. The advance still out (advances less
+what has been kept back) is shown on its own, and a recovery larger than it is
+refused. With a payee named, payments to that payee in the register are
+offered for bringing in as pay handed over, each once.
+
+### Gift register
+
+A gift is given or received, with a person, the family it came from or went
+to, an occasion, a date, and an amount, an item or both. The register sums
+gifts by family (by person when no family is given), ignoring case and
+spacing, with the latest each way. A transaction's page offers to record it as
+a gift and links the two; a gift linked to a private transaction is private to
+whoever links it.
+
+## Gold jewellery
+
+`/portfolio/jewellery` is a register of pieces of gold jewellery: a name, the
+karat (24, 22, 18 or 14), gross weight and net gold weight in grams to three
+decimals, whose it is, where it is kept (at home, in a bank locker, or pledged,
+with the loan it is pledged against), what it cost and the making charges in
+that cost.
+
+- **Built on the portfolio.** Each piece is its own instrument (a commodity, so
+  counted as gold) and holding, with one lot: a gram of net weight is a unit,
+  and the making charges are the lot's fees, so they are part of its cost. The
+  holding sits in a commodity account named for the owner, "Gold jewellery
+  (Priya)", made on first use, one for each owner and privacy. Net worth, the
+  allocation, the lots CSV and the capital gains statement treat a piece as
+  they treat any gold.
+- **The gold rate.** Nothing in the app fetches an Indian gold rate, so the
+  24-carat rate a gram is typed on the page, with its date. When the latest
+  SafeGold statement is newer, its rate is used instead (SafeGold sells
+  24-carat gold), and the page says which. Only a SafeGold holding the whole
+  household can see is used. A piece is worth its net weight times the rate
+  times its karat over 24. Each piece's price is written for the rate's date
+  when a rate is saved, when a piece is added and each night. A rate over a
+  week old is marked.
+- **Selling.** The sale form records the date, what it fetched (or the credit
+  given in an exchange) and, optionally, the account the money went to. It is
+  the portfolio's sale of the whole holding, so the gain is realised and the
+  piece stays in the register, marked sold.
+- **A photo** is an attachment on the purchase payment: recording "Paid from"
+  when adding a piece makes that transaction, and the piece's page links to it.
+- **Weights and karat are fixed** once added, since they set the cost per gram.
+  A piece added wrongly is deleted (which closes its lot, so it leaves net
+  worth) and added again; Activity can put a deleted piece back.
+
 ## Portfolio
 
 ### Instruments and holdings

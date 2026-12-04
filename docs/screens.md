@@ -96,6 +96,20 @@ answer 404 when the viewer may not see the entity
 | `GET /insurance`, `GET /insurance/:id` | The policy register: in force, then lapsed and ended. |
 | `POST /insurance/new`, `/insurance/:id/edit`, `/insurance/:id/paid`, `/insurance/:id/status`, `/insurance/:id/delete` | Paid moves the due date on and posts nothing. |
 
+## Ledgers
+
+Each register has its own flag (`FEATURE_CHIT_FUNDS`, `FEATURE_DOMESTIC_HELP`, `FEATURE_GIFT_REGISTER`); `/ledgers` is served while any is on.
+
+| Route | Purpose |
+|---|---|
+| `GET /ledgers` | The three registers this deployment offers, with a link to gold jewellery. |
+| `GET /ledgers/chits`, `GET /ledgers/chits/:id` | Chit funds: paid, received, standing; one chit month by month, with its cost or return a year. |
+| `POST /ledgers/chits/new`, `/ledgers/chits/:id/edit`, `/ledgers/chits/:id/month`, `/ledgers/chits/:id/win`, `/ledgers/chits/:id/delete` | A month takes the auction discount (the dividend is worked out) or the dividend itself, and what was paid. |
+| `GET /ledgers/help`, `GET /ledgers/help/:id` | Domestic help: each person's balance either way, the advance still out, and the ledger with pay as it fell due. |
+| `POST /ledgers/help/new`, `/ledgers/help/:id/edit`, `/ledgers/help/:id/entry`, `/ledgers/help/:id/entry/:entry/delete`, `/ledgers/help/:id/bring-in`, `/ledgers/help/:id/delete` | Bring-in adds a payment to the helper's payee from the register as pay handed over. |
+| `GET /ledgers/gifts?q=`, `GET /ledgers/gifts/:id` | Gifts by family (or person), then every gift; `q` finds a person, family or occasion. |
+| `POST /ledgers/gifts/new`, `/ledgers/gifts/:id/edit`, `/ledgers/gifts/:id/delete` | A transaction's page offers "Record this as a gift", which links the two. |
+
 ## Portfolio
 
 | Route | Purpose |
@@ -114,6 +128,8 @@ answer 404 when the viewer may not see the entity
 | `GET` and `POST /portfolio/cas`, `POST /portfolio/cas/confirm` | CAS import: plan, then confirm. |
 | `GET` and `POST /portfolio/safegold`, `GET /portfolio/safegold/review`, `POST /portfolio/safegold/confirm` | SafeGold statement import: plan, then confirm. |
 | `GET /portfolio/holdings.csv`, `/lots.csv`, `/prices.csv` | |
+| `GET /portfolio/jewellery`, `GET /portfolio/jewellery/:id` | Gold jewellery: the day's gold rate, each piece with weights, karat, owner, where kept and its worth; one piece, with its photo through its purchase. |
+| `POST /portfolio/jewellery/rate`, `/portfolio/jewellery/new`, `/portfolio/jewellery/:id/edit`, `/portfolio/jewellery/:id/sell`, `/portfolio/jewellery/:id/delete` | The rate revalues every piece; a sale is the portfolio's sale. |
 | `POST /portfolio/refresh` | Refresh prices from the providers, at most once every five minutes; on the demo, shows the prices already fetched. |
 
 ## Tax
@@ -164,7 +180,7 @@ answer 404 when the viewer may not see the entity
 ## Navigation
 
 Primary: Budget, Accounts, Add, Review, More. Secondary, grouped under
-*Analyse*: Household, Overview, Cards, Reports, Query, Schedules, Goals, Loans,
+*Analyse*: Household, Overview, Cards, Reports, Query, Schedules, Goals, Insurance, Ledgers, Loans,
 Portfolio, Net worth, Independence, Tax. Under *Manage*: Payees, Rules, Import, Activity, Health,
 Settings.
 
