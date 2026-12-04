@@ -371,6 +371,31 @@ describe("FWD · a forwarded alert", () => {
     }
   });
 
+  test("td 03-12 · two identical alerts the bank signed separately are not one", async () => {
+    const db = setup();
+    createAccount(db, actor, {
+      name: "HDFC Card", kind: "credit", subtype: "credit-card", openingDate: "2026-08-01", last4: "1111", institution: "HDFC Bank",
+    });
+    issueAddress(db, actor);
+    const a = await app(db);
+    try {
+      // Neither Date nor Message-ID signed, and no time in the alert: the two
+      // messages differ only in when the bank signed them.
+      const alert = "Dear Card Member,\nRs. 99.00 has been debited from your HDFC Bank Credit Card ending 1111 " +
+        "towards SWIGGY INSTAMART on 31 Aug, 2026.";
+      const sign = (signedAt: Date, id: string) => new Uint8Array(signDkim(
+        plainMail("alerts@hdfcbank.bank.in", "Rs.99 debited", alert).replace("<a1@bank.test>", `<${id}@bank.test>`), {
+          domain: "hdfcbank.bank.in", selector: "s1", privateKey: keyFor("hdfcbank.bank.in").privateKey,
+          headers: ["from", "to", "subject", "mime-version", "content-type"], signedAt,
+        }));
+      assert.equal((await handOff(a, addressOf(db), sign(new Date(Date.now() - 120_000), "x1"))).status, 202);
+      assert.equal((await handOff(a, addressOf(db), sign(new Date(Date.now() - 60_000), "x2"))).status, 202);
+      assert.equal(staged(db).length, 2, "the second signing is a second alert, not skipped as already imported");
+    } finally {
+      await a.close();
+    }
+  });
+
   test("IMPORT-2 · lines slipped among the bank's headers are not read as its message", async () => {
     const db = setup();
     createAccount(db, actor, {
