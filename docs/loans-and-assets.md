@@ -931,8 +931,10 @@ now. Of Tier I, only what can come out as a lump sum is counted at the unlock
 age: up to 80% for a non-government subscriber, 60% for a government employee,
 all of it for a corpus up to ₹8 lakh, and between ₹8 and ₹12 lakh the larger of
 ₹6 lakh and that share. The rest buys a pension (an annuity) and is listed
-under Not counted. The rule is applied to today's Tier I balance, and the tiers
-are split as on the latest CAS. A retirement balance typed in by hand whose name
+under Not counted. With your age given, the rule is judged on Tier I grown to
+the unlock age at the real return assumed (a projection, in today's rupees), and
+the share it allows is applied to today's Tier I; with no age, on today's
+balance. The tiers are split as on the latest CAS. A retirement balance typed in by hand whose name
 says NPS is treated the same way, as a non-government NPS. Before this, the
 whole NPS was counted at sixty.
 

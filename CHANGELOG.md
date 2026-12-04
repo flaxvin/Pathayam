@@ -86,6 +86,13 @@ public surface: a change that breaks one of them is a major version.
   Every row of a CSV ("-12.345") was refused as an amount with too many
   decimals, and a PDF statement was read to two decimals, so 12.345 was staged
   as 12.340.
+- **FIRE judges the NPS exit rule on the balance at sixty.** An NPS of ₹5 lakh
+  today was counted whole, because ₹5 lakh is under the ₹8 lakh line, though
+  grown to sixty it is well past ₹12 lakh and only 80% of it can be taken as a
+  lump sum. With your age given, Tier I is now grown to the unlock age at the
+  return you assume, the rule picks its share from that, and the share is
+  applied to today's Tier I. The NPS sentence on the page now reads as
+  sentences, and the line no longer says "Tier I · Tier I".
 - **The month close explains its two savings figures.** A close could say
   "You spent ₹37,960 more than came in" and, under net worth, "Money you
   actually saved ₹39,940". Both were right: the first is the budget's income

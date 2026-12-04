@@ -226,8 +226,15 @@ export function renderFire(opts: { projection: FireProjection }): SafeHtml {
             <p class="faint">
               <strong>${n.label}</strong>:
               ${n.tierII > 0 ? html`Tier II, ${formatPaise(n.tierII)}, can be withdrawn at any time and is counted as available now. ` : ""}
-              Of Tier I, ${formatPaise(n.tierI)}, ${n.rule}
-              So ${formatPaise(n.lumpSum)} is counted at ${p.assumptions.unlockAge}${n.annuity > 0
+              ${n.projectedTierI !== null
+                ? html`Tier I is ${formatPaise(n.tierI)} today; grown at
+                    ${(p.assumptions.realReturnBp / 100).toFixed(1)}% a year after inflation, it
+                    would be about ${formatPaise(n.projectedTierI)} at ${p.assumptions.unlockAge}
+                    (projected, in today's rupees). At that size: ${n.rule}`
+                : html`Tier I is ${formatPaise(n.tierI)} today. ${n.rule}
+                    Give your age under Assumptions and the rule is applied to what it would grow to by
+                    ${p.assumptions.unlockAge}, which is what counts at exit.`}
+              So ${formatPaise(n.lumpSum)} of today's Tier I is counted at ${p.assumptions.unlockAge}${n.annuity > 0
                 ? html` and ${formatPaise(n.annuity)} is not: it becomes a pension, not money you can draw on`
                 : ""}.
               ${n.sectorAssumed
@@ -238,8 +245,9 @@ export function renderFire(opts: { projection: FireProjection }): SafeHtml {
             </p>
           `)}
           <p class="faint">
-            These are PFRDA's exit rules from December 2025, applied to today's
-            balance; what applies is the balance when you exit. The pension the
+            These are PFRDA's exit rules from December 2025, applied to the
+            Tier I balance projected to ${p.assumptions.unlockAge} where your age is
+            known; what applies is the balance when you actually exit. The pension the
             annuity pays is real income, but this page does not add it. Earlier
             versions of this page counted the whole NPS at ${p.assumptions.unlockAge}.
           </p>
