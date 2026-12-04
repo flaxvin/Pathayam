@@ -277,6 +277,7 @@ function deletePersonalRows(db: DB, memberId: string): void {
   run(`DELETE FROM tax_payments WHERE member_id = ?`);
   run(`DELETE FROM digest_mutes WHERE member_id = ?`);
   run(`DELETE FROM review_dismissals WHERE member_id = ?`);
+  run(`DELETE FROM import_previews WHERE member_id = ?`);
 }
 
 function pseudonymise(db: DB, memberId: string, email: string, name: string): void {

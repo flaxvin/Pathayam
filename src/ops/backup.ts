@@ -126,6 +126,9 @@ export const EPHEMERAL = [
   // data. Kept out of the export with sessions and tokens, and not counted —
   // one made or used between a backup and its check is not a lost record.
   "password_setup_links",
+  // REVIEW-3 · An upload waiting for its "Import these rows": a day at most,
+  // and only its uploader's. Confirmed, its rows are in staged_transactions.
+  "import_previews",
   // OAUTH · AI app connections: a registration, an approval and the hashes of
   // its codes and refresh tokens. Credentials like a session, and not
   // household data; a restored copy asks each app to connect again.
