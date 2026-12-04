@@ -37,8 +37,10 @@ import {
 import { inviteMember, removeMember, listMembers } from "../auth/sessions.ts";
 import {
   createAccount, updateAccount, closeAccount, reopenAccount, createCard, closeCard,
-  recordCardStatement, paymentCategoryFor,
+  recordCardStatement, paymentCategoryFor, setAccountCurrency, changeBillingCycle,
 } from "../domain/accounts.ts";
+import { revalueAccount } from "../domain/revalue.ts";
+import type { CasNpsAccount } from "../import/cas-sections.ts";
 import {
   listCategories, createGroup, renameGroup, deleteGroup, createCategory, renameCategory,
   mergeCategories,
@@ -70,7 +72,7 @@ import {
 import {
   createAssetAccount, findOrCreateInstrument, classifyInstrument, setInstrumentIdentifier, recordPurchase, recordSale,
   recordDividend, recordSplit, recordMerger, recordReturnOfCapital, recordValuation,
-  recordPrice, recordFxRate, listHoldings,
+  recordPrice, recordFxRate, listHoldings, setHoldingSgbOrigin,
 } from "../domain/assets.ts";
 import { setDepositTerms, removeDepositTerms } from "../domain/deposits.ts";
 import { assertKnownYear, saveDeclaration, addTaxPayment } from "../domain/tax.ts";
@@ -87,7 +89,7 @@ import {
   parseDelimited, guessMapping, applyMapping, headerSignature, type RawRecord,
 } from "../import/csv.ts";
 import {
-  ingest, listStaged, approveStaged, rejectStaged, mergeStaged, undoBatch,
+  ingest, listStaged, approveStaged, approveStagedAsTransfer, rejectStaged, mergeStaged, undoBatch,
 } from "../import/pipeline.ts";
 import { saveProfile, markProfileUsed, deleteProfile } from "../import/profiles.ts";
 import {
@@ -253,11 +255,39 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
     hisOwn: "",
     anilOwn: "",
     addOn: "",
+    /** Priya's EPF, following the government's rate (RATES-1). */
+    epf: "",
+    /** Ravi's dollar account, in his own budget (FX). */
+    usd: "",
+    /** Anil's dirham account from his years in Dubai (FX). */
+    aed: "",
+    /** Priya's UPI Lite wallet (CARDS-REG-3). */
+    upiLite: "",
+    dbs: "",
   };
   // An add-on on Ravi's card, carried by Priya: R6.e's case, liable to the holder.
   acc.addOn = did("createCard", () => createCard(db, actor, {
     accountId: acc.axisCard, label: "Axis Atlas — Priya", last4: "3162", holderMemberId: priya.id,
   })).id;
+
+  /*
+   * RATES-1 · The PPF and Priya's EPF follow the government's published rate,
+   * quarter by quarter and year by year, rather than one typed in. The PPF is
+   * worth its opening balance plus what is paid in, at those rates; the EPF
+   * the same, with her employer's and her own share each month.
+   */
+  did("setDepositTerms", () => setDepositTerms(db, actor, acc.ppf, {
+    kind: "ppf", principal: rupees(3_10_000) as Paise, rateBp: 710, startDate: opened,
+    rateSource: "government",
+  }, opened));
+  acc.epf = did("createAccount", () => createAccount(db, actor, {
+    name: "EPF", kind: "tracking", subtype: "asset", institution: "EPFO",
+    openingBalance: rupees(4_80_000), openingDate: opened, holderMemberId: priya.id,
+  })).id;
+  did("setDepositTerms", () => setDepositTerms(db, actor, acc.epf, {
+    kind: "epf", principal: rupees(4_80_000) as Paise, rateBp: 825, startDate: opened,
+    rateSource: "government",
+  }, opened));
 
   did("applyStartingTemplate", () => applyStartingTemplate(db, actor, {
     monthlyIncome: rupees(1_45_000), hasEmis: true, hasSchoolFees: true, hasDomesticHelp: true,
@@ -425,9 +455,22 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
    * for an Indian household to hold a foreign account, and the one case where a
    * hand-entered valuation is not in rupees.
    */
+  /*
+   * td 03-12 decision 10 · The savings account is a savings account: watched
+   * here, in Singapore dollars, and money she could draw tomorrow. It was a
+   * "retirement balance" so that it would count, and FIRE then listed ₹29 lakh
+   * of it as locked until sixty. Her CPF is the part that really is locked,
+   * and it stays a hand-valued retirement balance in SGD (N7's path).
+   */
   const overseas = did("createAssetAccount", () => createAssetAccount(db, actor, {
-    name: "DBS Singapore (savings)", subtype: "retirement", currency: "SGD",
+    name: "CPF (Singapore)", subtype: "retirement", currency: "SGD", holderMemberId: priya.id,
   }));
+  const dbsSavings = did("createAccount", () => createAccount(db, actor, {
+    name: "DBS Singapore (savings)", kind: "tracking", subtype: "savings", currency: "SGD",
+    institution: "DBS Bank", last4: "5521", holderMemberId: priya.id,
+    openingBalance: rupees(42_000), openingDate: opened,
+  })).id;
+  acc.dbs = dbsSavings;
 
   const flexi = did("findOrCreateInstrument", () => findOrCreateInstrument(db, actor, {
     name: "Parag Parikh Flexi Cap Fund - Direct Plan - Growth",
@@ -486,12 +529,23 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
    * household would come out different from the one the suite was built on.
    */
   const infosysOn = (ix: number): number => 1_380 * (1 + 0.004 * ix) + 45 * Math.sin(ix / 2);
+  /** A gram of gold, which is what one bond is priced as. */
+  const sgbOn = (ix: number): number => Math.round(6_300 * (1 + 0.025 * ix) + 120 * Math.sin(ix / 4));
+  const sgb = did("findOrCreateInstrument", () => findOrCreateInstrument(db, actor, {
+    name: "SGB 2021-22 Series VIII", kind: "bond", currency: "INR", provider: "manual",
+  }));
+  did("classifyInstrument", () =>
+    classifyInstrument(db, actor, sgb.id, { assetClass: "gold", region: "domestic" }));
   const niftyBeesOn = (ix: number): number => 218 * (1 + 0.011 * ix) + 6 * Math.sin(ix / 3);
 
   let flexiNav = 58, indexNav = 112, applePrice = 168, usdInr = 82.5, sgdInr = 61.2;
   let goldValue = 1_90_000, npsValue = 2_40_000;
+  /** What the NPS was worth each month, for the CAS that reports it. */
+  const npsAt: number[] = [];
   // In Singapore dollars, because that is what the account is in.
   let overseasValue = 42_000;
+  /** CPF is about two fifths of what the savings account began with. */
+  const CPF_SHARE = 0.45;
 
   // --------------------------------------------------------------- schedules
   const rentSchedule = did("createSchedule", () => createSchedule(db, actor, {
@@ -621,8 +675,19 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
         WHERE account_id = ? AND deleted_at IS NULL AND date <= ?`,
       accountId, date,
     )?.total ?? 0);
+  /** FX · A foreign account's balance in its own currency, as the bank shows it. */
+  const nativeOn = (accountId: string, date: IsoDate): number =>
+    queryOne<{ total: number }>(
+      db,
+      `SELECT COALESCE(a.opening_balance_native, 0) + COALESCE((
+          SELECT SUM(COALESCE(t.native_amount, 0)) FROM transactions t
+           WHERE t.account_id = a.id AND t.deleted_at IS NULL AND t.date <= ?), 0) AS total
+         FROM accounts a WHERE a.id = ?`,
+      date, accountId,
+    )?.total ?? 0;
   /**
    * Whether the wallet can pay this without going below zero — on the day, and
+
    * on every later day already written, since the month is not written in date
    * order.
    */
@@ -662,6 +727,11 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
         accountId: acc.priyaSavings, amount: rupees(salary), date: day(month, 28),
         payeeName: "Salary — Nirvana Labs", cleared: true, ownerMemberId: priya.id,
       }));
+      // RATES-1 · Her and her employer's 12% of basic, into the EPF the same day.
+      did("createTransaction", () => createTransaction(db, actor, {
+        accountId: acc.epf, amount: rupees(tidy(salary * 0.4 * 0.24)), date: day(month, 28),
+        payeeName: "EPFO", memo: "Employee and employer share", cleared: true, ownerMemberId: priya.id,
+      }));
       if (month.endsWith("-03")) {
         did("createTransaction", () => createTransaction(db, actor, {
           accountId: acc.priyaSavings, amount: rupees(tidy(salary * between(8, 16) / 10)),
@@ -697,6 +767,77 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
         date: day(month, 26), payeeName: "Salary — Fern Systems",
         cleared: true, ownerMemberId: anil.id,
       }));
+    }
+
+    /*
+     * FX · Ravi takes on a client in the United States a year in, paid in
+     * dollars into an EEFC account in his own budget. Each invoice is income
+     * there at the day's rate; most of it is converted into his rupee account
+     * a few days later, at a rate a little under the reference one, which is
+     * the bank's spread the transfer shows. Amounts follow a fixed path, not
+     * rand(), so the rest of the household is drawn as it always was.
+     */
+    if (ix === 12 && live(1)) {
+      acc.usd = did("createAccount", () => createAccount(db, actor, {
+        name: "ICICI EEFC (USD)", kind: "budget", subtype: "current", institution: "ICICI Bank",
+        last4: "4120", currency: "USD", openingBalance: 0 as Paise, openingDate: day(month, 1),
+        holderMemberId: ravi.id, budgetId: hisBudget.id, visibility: "private",
+      })).id;
+    }
+    if (acc.usd && ix >= 12) {
+      if (live(15)) {
+        did("createTransaction", () => createTransaction(db, actor, {
+          accountId: acc.usd, amount: rupees(1_500 + (ix % 4) * 250) as Paise, date: day(month, 15),
+          payeeName: "Lumen Analytics Inc", memo: "Invoice, in dollars", cleared: true, ownerMemberId: ravi.id,
+        }));
+      }
+      if (live(20)) {
+        const held = nativeOn(acc.usd, day(month, 20));
+        const send = Math.floor((held * 0.8) / rupees(100)) * rupees(100);
+        if (send >= rupees(100)) {
+          did("createTransfer", () => createTransfer(db, actor, {
+            fromAccountId: acc.usd, toAccountId: acc.hisOwn, fromAmount: send as Paise,
+            amount: Math.round(send * usdInr * 0.992) as Paise, date: day(month, 20),
+            memo: "Dollars to rupees",
+          }));
+        }
+      }
+    }
+    /*
+     * FX · Anil comes back from two years in Dubai (he left at month 24) with
+     * his dirham account still open: opened in rupees by mistake and switched
+     * to AED while it was empty, then credited with his end-of-service
+     * gratuity, which he brings home in lumps.
+     */
+    if (ix === RETURN_AT + 1 && live(3)) {
+      acc.aed = did("createAccount", () => createAccount(db, actor, {
+        name: "Emirates NBD (AED)", kind: "budget", subtype: "savings", institution: "Emirates NBD",
+        last4: "3307", openingBalance: 0 as Paise, openingDate: day(month, 1),
+        holderMemberId: anil.id, budgetId: anilBudget.id,
+      })).id;
+      did("setAccountCurrency", () => setAccountCurrency(db, actor, acc.aed, "AED"));
+      did("createTransaction", () => createTransaction(db, actor, {
+        accountId: acc.aed, amount: rupees(24_000) as Paise, date: day(month, 3),
+        payeeName: "Al Noor Trading LLC", memo: "End-of-service gratuity", cleared: true,
+        ownerMemberId: anil.id,
+      }));
+    }
+    if (acc.aed && ix > RETURN_AT + 1) {
+      if (live(12)) {
+        did("createTransaction", () => createTransaction(db, actor, {
+          accountId: acc.aed, amount: -rupees(89) as Paise, date: day(month, 12),
+          categoryId: anilOut.id, payeeName: "du", memo: "Dubai number, kept", cleared: true,
+          ownerMemberId: anil.id,
+        }));
+      }
+      if (live(8) && nativeOn(acc.aed, day(month, 8)) >= rupees(4_500)) {
+        const aedInr = usdInr / 3.6725;
+        did("createTransfer", () => createTransfer(db, actor, {
+          fromAccountId: acc.aed, toAccountId: acc.anilOwn, fromAmount: rupees(4_000) as Paise,
+          amount: Math.round(rupees(4_000) * aedInr * 0.99) as Paise, date: day(month, 8),
+          memo: "Dirhams home",
+        }));
+      }
     }
 
     // Meera's pension, into the household, while she is here.
@@ -877,6 +1018,12 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
        * nothing, and three years of imports applied no rules at all.
        */
       line(4, "UPI/447192012345/DMART", tidy(between(1_800, 4_200)), `R${ix}01`);
+      // CARDS-REG-3 · The month's UPI Lite top-up, which Review offers as a
+      // move to the wallet rather than spending.
+      if (acc.upiLite) line(3, "UPI LITE/TOPUP/556600112233", 2_000, `R${ix}L1`);
+      // RATES-4 · Once, a partial EPF withdrawal for the flat's repairs: a
+      // transfer out of Priya's EPF, not income.
+      if (ix === 26) line(16, "NEFT/EPFO/PF ADVANCE/KR0011223344", -60_000, `R${ix}E1`);
       line(7, "UPI/883012345678/BESCOM", tidy(between(900, 2_600)), `R${ix}02`);
       line(12, "NEFT/LANDLORD/RENT", 0.01, `R${ix}03`);
       /*
@@ -916,7 +1063,10 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
         // "pending" is what the column actually says; "staged" is the table's name.
         const queue = listStaged(db).filter((r) => r.status === "pending");
         queue.forEach((row, n) => {
-          if (row.duplicate_of_id) {
+          if (row.transfer_account_id) {
+            did("approveStagedAsTransfer", () => approveStagedAsTransfer(db, actor, row.id, row.transfer_account_id!));
+          } else if (row.duplicate_of_id) {
+
             did("mergeStaged", () => mergeStaged(db, actor, row.id));
           } else if (n === queue.length - 1) {
             did("rejectStaged", () => rejectStaged(db, actor, row.id, "not ours"));
@@ -1044,10 +1194,58 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
       }
     }
 
+    /*
+     * RATES-1 · ₹5,000 a month into the PPF, before the 5th so the month's
+     * interest counts it.
+     */
+    if (live(4)) {
+      did("createTransfer", () => createTransfer(db, actor, {
+        fromAccountId: acc.savings, toAccountId: acc.ppf, amount: rupees(5_000) as Paise,
+        date: day(month, 4), memo: "PPF deposit",
+      }));
+    }
+    /*
+     * CARDS-REG-3 · Priya starts using UPI Lite for small payments: ₹2,000 on
+     * the 3rd (from the bank statement in a statement month, typed otherwise),
+     * and the chai, the metro and the kirana from it through the month.
+     */
+    if (ix === 20) {
+      acc.upiLite = did("createAccount", () => createAccount(db, actor, {
+        name: "UPI Lite", kind: "budget", subtype: "wallet", openingBalance: 0 as Paise,
+        openingDate: day(month, 1), holderMemberId: priya.id,
+      })).id;
+    }
+    if (acc.upiLite) {
+      const imported = ix % 3 === 2 && ix > 3;
+      if (live(3) && !imported) {
+        did("createTransfer", () => createTransfer(db, actor, {
+          fromAccountId: acc.savings, toAccountId: acc.upiLite, amount: rupees(2_000) as Paise,
+          date: day(month, 3), memo: "UPI Lite top-up",
+        }));
+      }
+      for (const [d, payee, category, amount] of [
+        [5, "Chai Point", "Eating out", 60], [9, "Namma Metro", "Cab / auto", 45],
+        [13, "Third Wave Coffee", "Eating out", 180 + (ix % 3) * 20], [18, "Namma Metro", "Cab / auto", 45],
+        [22, "Local kirana", "Groceries", 120 + (ix % 5) * 30], [25, "Chai Point", "Eating out", 80],
+      ] as const) {
+        if (!live(d) || balanceOn(acc.upiLite, day(month, 28)) < rupees(amount)) continue;
+        spend(acc.upiLite, cat(category), amount, payee, day(month, d), { owner: priya.id });
+      }
+    }
+
     // --------------------------------------------------------------- cards
+    /*
+     * CARDS-REG-1 · ICICI moved Priya's statement from the 14th to the 20th
+     * at her request (RBI lets every cardholder do it once), from month 28.
+     */
+    if (ix === 27) {
+      did("changeBillingCycle", () => changeBillingCycle(db, actor, {
+        accountId: acc.priyaCard, statementDay: 20, dueDay: 8, from: day(month, 15),
+      }));
+    }
     for (const card of [
       { id: acc.hdfcCard, statement: 18, due: 5 },
-      { id: acc.priyaCard, statement: 14, due: 2 },
+      ix >= 27 ? { id: acc.priyaCard, statement: 20, due: 8 } : { id: acc.priyaCard, statement: 14, due: 2 },
       { id: acc.axisCard, statement: 22, due: 10 },
     ]) {
       if (!live(card.statement)) continue;
@@ -1074,16 +1272,45 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
     }
 
     // --------------------------------------------------------------- loans
+    /*
+     * A car loan taken seventeen months before it was added here: the app
+     * needs what was owed on the day it was added, counts the instalments
+     * already gone, and records them from then on.
+     */
+    if (ix === 20 && live(3)) {
+      did("createLoan", () => createLoan(db, actor, {
+        lender: "HDFC Bank", nickname: "Car loan", loanType: "car",
+        interestModel: "reducing", annualRatePct: 9.2,
+        sanctioned: rupees(7_50_000), sanctionDate: day(addMonths(month, -17), 10),
+        tenureMonths: 60, firstInstalmentDate: day(addMonths(month, -16), 5),
+        currentOutstanding: rupees(5_48_200), historyFrom: day(month, 1),
+        // Ravi's car, paid from his own account.
+        repaymentAccountId: acc.hisOwn, holderMemberId: ravi.id,
+      }));
+    }
     const emiDay = 5;
     if (live(emiDay)) {
       for (const loan of listLoans(db)) {
         const p = projectLoan(db, loan.id);
         if (!p || p.outstanding <= 0 || p.emi <= 0) continue;
         if (loan.first_instalment_date && day(month, emiDay) < loan.first_instalment_date) continue;
+        /*
+         * A card EMI's instalment is charged to the card it was converted on
+         * (§7.4), not paid from the bank: it had fallen back to the joint
+         * account, which paid each instalment and the card's bill besides.
+         */
+        const card = loan.loan_type === "credit-card-emi"
+          ? queryOne<{ account_id: string }>(
+              db,
+              `SELECT t.account_id FROM loans l JOIN transactions t ON t.id = l.converted_from_transaction_id WHERE l.id = ?`,
+              loan.id,
+            )?.account_id
+          : undefined;
         did("recordInstalment", () => recordInstalment(db, actor, {
           loanId: loan.id, date: day(month, emiDay), amount: p.emi,
-          fromAccountId: loan.repayment_account_id ?? acc.savings,
+          fromAccountId: card ?? loan.repayment_account_id ?? acc.savings,
         }));
+
       }
     }
     if (ix === 6) {
@@ -1113,7 +1340,47 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
       }));
     }
 
+    // A second, recent one, so a plan is always running: a phone on the Axis card.
+    if (ix === MONTHS - 5 && live(16)) {
+      const charge = did("createTransaction", () => createTransaction(db, actor, {
+        accountId: acc.axisCard, amount: rupees(-72_000) as Paise, date: day(month, 16),
+        categoryId: cat("Personal"), payeeName: "Reliance Digital", cleared: true, ownerMemberId: priya.id,
+      }));
+      did("convertToEmi", () => convertToEmi(db, actor, {
+        transactionId: charge.id, tenureMonths: 9, annualRatePct: 15,
+        processingFee: rupees(299) as Paise, feeCategoryId: cat("Household"),
+        nameSuffix: "Phone",
+      }));
+    }
+    /*
+     * A loan settled early, with the lender's charge (R19.5), three months ago
+     * rather than on the day the demo is made: on that day it posted ₹1.3 lakh
+     * of "instalment" into this month's spending.
+     */
+    if (ix === MONTHS - 3 && live(14)) {
+      const p = projectLoan(db, personalLoan.id);
+      if (p && p.outstanding > 0) {
+        // A lump sum a month's top-up was never meant to cover: the money is
+        // moved over from Priya's account first, as it would be (WEBUX-5).
+        const needed = p.outstanding + rupees(4_000);
+        const spare = balanceOn(acc.priyaSavings, day(month, 14)) - rupees(20_000);
+        const move = Math.min(needed, spare);
+        if (move > 0) {
+          did("createTransfer", () => createTransfer(db, actor, {
+            fromAccountId: acc.priyaSavings, toAccountId: acc.savings,
+            amount: move as Paise, date: day(month, 14), memo: "For the loan settlement",
+          }));
+        }
+        did("closeLoan", () => closeLoan(db, actor, {
+          loanId: personalLoan.id, date: day(month, 14), settlement: p.outstanding,
+          foreclosureCharge: rupees(4_000) as Paise,
+          chargeAccountId: acc.savings, chargeCategoryId: cat("Household"),
+        }));
+      }
+    }
+
     // A card purchase converted to an instalment plan (§7.4).
+
     if (ix === 20 && !emiConverted && live(16)) {
       emiConverted = true;
       const charge = did("createTransaction", () => createTransaction(db, actor, {
@@ -1151,6 +1418,9 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
       did("recordPrice", () => recordPrice(db, { instrumentId: niftyBees.id, price: toPrice(niftyBeesOn(ix)), asOf: day(month, 7), source: "sim" }));
       did("recordFxRate", () => recordFxRate(db, { base: "USD", quote: "INR", rate: usdInr, asOf: day(month, 7), source: "sim" }));
       did("recordFxRate", () => recordFxRate(db, { base: "SGD", quote: "INR", rate: sgdInr, asOf: day(month, 7), source: "sim" }));
+      // The dirham is pegged to the dollar, as the morning job works it out.
+      did("recordFxRate", () => recordFxRate(db, { base: "AED", quote: "INR", rate: usdInr / 3.6725, asOf: day(month, 7), source: "sim" }));
+      did("recordPrice", () => recordPrice(db, { instrumentId: sgb.id, price: toPrice(sgbOn(ix)), asOf: day(month, 7), source: "sim" }));
     }
     /*
      * HARVEST-1 · The rupee prices again on the last weekday before today, at
@@ -1202,6 +1472,33 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
         price: toPrice(px), units: toUnits(n),
       }));
     }
+    /*
+     * BUDGET26-1 · Sovereign Gold Bonds Ravi bought at issue, before the
+     * household started here. Held to maturity they are exempt; the holding
+     * page says so because it is marked as bought at issue.
+     */
+    if (ix === 0 && live(7)) {
+      did("recordPurchase", () => recordPurchase(db, actor, {
+        accountId: demat.id, instrumentId: sgb.id, tradeDate: `${addMonths(start, -26)}-10`,
+        price: toPrice(4_791), units: toUnits(40),
+      }));
+      const holding = listHoldings(db, demat.id).find((h) => h.instrument_id === sgb.id);
+      if (holding) did("setHoldingSgbOrigin", () => setHoldingSgbOrigin(db, actor, holding.id, "issue"));
+    }
+    // A buyback: Infosys bought back some of its shares, taxed by its date.
+    if (ix === MONTHS - 4 && live(12)) {
+      const holding = listHoldings(db, demat.id).find((h) => h.instrument_id === infosys.id);
+      if (holding) {
+        did("recordSale", () => recordSale(db, actor, {
+          holdingId: holding.id, units: toUnits(8), price: toPrice(Math.round(infosysOn(ix) * 1.18)),
+          date: day(month, 12), toAccountId: acc.savings, buyback: true,
+        }));
+      }
+    }
+    // FX · The dollar account's exchange-rate difference, brought in once.
+    if (ix === MONTHS - 2 && acc.usd && live(27)) {
+      did("revalueAccount", () => revalueAccount(db, actor, acc.usd, { date: day(month, 27) }));
+    }
     if (ix === 22 && live(11)) {
       const holding = listHoldings(db, demat.id).find((h) => h.instrument_id === index.id);
       if (holding) {
@@ -1238,6 +1535,7 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
     }
     goldValue *= 1 + (rand() - 0.4) * 0.03;
     npsValue *= 1.008;
+    npsAt[ix] = npsValue;
     if (live(26)) {
       did("recordValuation", () => recordValuation(db, actor, { accountId: gold.id, value: rupees(Math.round(goldValue)) as Paise, asOf: day(month, 26) }));
       did("recordValuation", () => recordValuation(db, actor, { accountId: nps.id, value: rupees(Math.round(npsValue)) as Paise, asOf: day(month, 26) }));
@@ -1245,9 +1543,18 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
       // summed into a rupee total as though S$42,000 were ₹42,000.
       overseasValue *= 1 + (rand() - 0.45) * 0.01;
       did("recordValuation", () => recordValuation(db, actor, {
-        accountId: overseas.id, value: rupees(Math.round(overseasValue)) as Paise,
+        accountId: overseas.id, value: rupees(Math.round(overseasValue * CPF_SHARE)) as Paise,
         asOf: day(month, 26),
       }));
+      // The DBS account earns its interest each month, in dollars.
+      const sgdHeld = balanceOn(dbsSavings, day(month, 25));
+      const interest = Math.round(sgdHeld * 0.0004);
+      if (interest > 0) {
+        did("createTransaction", () => createTransaction(db, actor, {
+          accountId: dbsSavings, amount: interest as Paise, date: day(month, 26),
+          payeeName: "DBS Bank", memo: "Interest", cleared: true, ownerMemberId: priya.id,
+        }));
+      }
     }
 
     // ------------------------------------------------- a deposit that values itself
@@ -1272,7 +1579,7 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
     // one still running: valued from its terms, its maturity still ahead.
     if (ix === MONTHS - 7 && live(10)) {
       const fd = did("createAccount", () => createAccount(db, actor, {
-        name: "HDFC FD", kind: "tracking", subtype: "fixed-deposit", institution: "HDFC Bank",
+        name: "HDFC FD", kind: "tracking", subtype: "fixed-deposit", institution: "HDFC Bank", last4: "3390",
         openingBalance: rupees(3_00_000), openingDate: day(month, 10),
       })).id;
       did("setDepositTerms", () => setDepositTerms(db, actor, fd, {
@@ -1635,9 +1942,43 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
           },
         ],
       }],
+      /*
+       * CAS-NPS · Ravi's NPS, by PRAN, in both tiers: it links to the NPS
+       * balance typed in by hand (named so), and FIRE counts Tier II now and
+       * only Tier I's lump-sum share at sixty. Units and NAVs are invented.
+       */
+      nps: [casNps(npsAt[Math.min(31, MONTHS - 2)] ?? npsValue, `${casMonth}-28`)],
+      /*
+       * CAS-DEP · Bank deposits, as the CAS is to carry them: the HDFC FD is
+       * already here (same bank, same last four) and is not added twice; the
+       * Kotak RD is not, and is added.
+       */
+      deposits: [
+        {
+          bank: "HDFC Bank", type: "fd", last4: "3390", balance: rupees(3_08_400) as Paise,
+          principal: rupees(3_00_000) as Paise, rateBp: 710, maturity: null, asOn: `${casMonth}-28`,
+        },
+        {
+          bank: "Kotak Mahindra Bank", type: "rd", last4: "8812", balance: rupees(51_480) as Paise,
+          principal: null, rateBp: 650, maturity: `${addMonths(casMonth, 14)}-10`, asOn: `${casMonth}-28`,
+        },
+      ],
     }, demat.id));
-    if (plan.schemes.length > 0) {
-      did("applyCasPlan", () => applyCasPlan(db, actor, plan, [0]));
+    if (plan.schemes.length > 0 || (plan.nps?.length ?? 0) > 0) {
+      did("applyCasPlan", () => applyCasPlan(db, actor, plan, plan.schemes.length > 0 ? [0] : [], {
+        nps: (plan.nps ?? []).map((_, i) => i),
+        deposits: (plan.deposits ?? []).map((_, i) => i),
+      }));
+    }
+    // CAS-DEP · The RD the statement brought in, given its terms so it values itself.
+    const rd = queryOne<{ id: string }>(
+      db, `SELECT id FROM accounts WHERE subtype = 'recurring-deposit' AND last4 = '8812'`,
+    );
+    if (rd) {
+      did("setDepositTerms", () => setDepositTerms(db, actor, rd.id, {
+        kind: "rd", instalment: rupees(5_000) as Paise, rateBp: 650,
+        startDate: `${addMonths(casMonth, -10)}-10`, maturityDate: `${addMonths(casMonth, 14)}-10`,
+      }, `${casMonth}-28`));
     }
   }
 
@@ -1725,29 +2066,7 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
     if (profile) deleteProfile(db, actor, profile.id);
   });
 
-  // A loan settled early, with the lender's charge (R19.5).
-  const settleable = listLoans(db).find((l) => l.loan_type === "personal");
-  if (settleable) {
-    const p = projectLoan(db, settleable.id);
-    if (p && p.outstanding > 0) {
-      // A lump sum a month's top-up was never meant to cover: the money is
-      // moved over from Priya's account first, as it would be (WEBUX-5).
-      const needed = p.outstanding + rupees(4_000);
-      const spare = balanceOn(acc.priyaSavings, today) - rupees(20_000);
-      const move = Math.min(needed, spare);
-      if (move > 0) {
-        did("createTransfer", () => createTransfer(db, actor, {
-          fromAccountId: acc.priyaSavings, toAccountId: acc.savings,
-          amount: move as Paise, date: today, memo: "For the loan settlement",
-        }));
-      }
-      did("closeLoan", () => closeLoan(db, actor, {
-        loanId: settleable.id, date: today, settlement: p.outstanding,
-        foreclosureCharge: rupees(4_000) as Paise,
-        chargeAccountId: acc.savings, chargeCategoryId: cat("Household"),
-      }));
-    }
-  }
+
   did("deleteGroup", () => {
     const empty = createGroup(db, actor, "Nothing in here");
     deleteGroup(db, actor, empty.id);
@@ -1781,8 +2100,13 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
       s80d: rupees(26_500) as Paise, s80dSenior: false,
       s80dParents: 0 as Paise, s80dParentsSenior: false,
       s80dCheckup: 0 as Paise, s80dParentsCheckup: 0 as Paise,
-      other: 0 as Paise, hra: null, s24bOverride: null, tds: rupees(1_60_000) as Paise,
+      other: 0 as Paise, s24bOverride: null, tds: rupees(1_60_000) as Paise,
+      // The rent he pays in Bengaluru, which takes the 50% share from TY 2026-27.
+      hra: { received: rupees(3_60_000) as Paise, rentPaid: rupees(4_08_000) as Paise, basic: rupees(8_40_000) as Paise, metro: fy >= 2026 },
+      // His employer's NPS contribution, 80CCD(2).
+      s80ccd2: rupees(84_000) as Paise, s80ccd2Government: false,
     }));
+
     const challans: [IsoDate, number][] = [
       [`${fy}-06-14`, 8_500], [`${fy}-09-13`, 16_500],
       [`${fy}-12-13`, 16_500], [`${fy + 1}-03-13`, 13_500],
@@ -1862,7 +2186,31 @@ export function demoAis(fy: number, today: IsoDate, pan: string): AisStatement {
 }
 
 /**
- * A guard rather than a comment: if somebody ever edits the departure to take
+ * CAS-NPS · An NPS holding as a CAS would print it, worth about `rupeesWorth`:
+ * three Tier I schemes and one Tier II, units to four places, NAVs invented.
+ */
+function casNps(rupeesWorth: number, asOn: IsoDate): CasNpsAccount {
+  const parts: [CasNpsAccount["schemes"][number]["schemeClass"], "I" | "II", number, number][] = [
+    ["E", "I", 0.5, 58.4127], ["C", "I", 0.22, 41.2093], ["G", "I", 0.16, 33.8761], ["E", "II", 0.12, 49.1052],
+  ];
+  const schemes = parts.map(([schemeClass, tier, share, navRupees]) => {
+    const nav = Math.round(navRupees * 1_000_000);
+    const units = Math.round((rupeesWorth * share) / navRupees * 10_000);
+    return {
+      name: `NPS TRUST- A/C EXAMPLE PENSION FUND MANAGEMENT LIMITED SCHEME ${schemeClass} - TIER ${tier}`,
+      pfm: "EXAMPLE PENSION FUND MANAGEMENT LIMITED", schemeClass, tier,
+      units, nav, value: Math.round((units * nav) / 100_000_000) as Paise,
+    };
+  });
+  return {
+    pranLast4: "4417", cra: "PROT", asOn,
+    reportedValue: schemes.reduce((t, x) => t + x.value, 0) as Paise, schemes,
+  };
+}
+
+/**
+ * A guard rather than a comment:
+ if somebody ever edits the departure to take
  * out the member the demo signs in as, this stops them at the moment they run
  * it rather than at the moment somebody opens the demo.
  */

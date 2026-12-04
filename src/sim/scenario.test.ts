@@ -40,6 +40,7 @@ import { computeBudget, identityResidual } from "../engine/engine.ts";
 import { listBudgets } from "../domain/budgets.ts";
 import { listMembers } from "../auth/sessions.ts";
 import { netWorthStatement, assetAllocation } from "../domain/networth.ts";
+import { fireProjection } from "../domain/fire.ts";
 import { aisSummary } from "../domain/ais.ts";
 import { ltcgHarvestHint } from "../domain/ltcg-harvest.ts";
 import { getInstrument } from "../domain/assets.ts";
@@ -233,16 +234,12 @@ describe("top-down · nothing in the domain went unexercised", () => {
    * the same rule `reachability.test.ts` uses.
    */
   const REACHED_INDIRECTLY: Record<string, string> = {
-    // 02-12-2026 regulatory changes: each is driven end to end in its own
-    // suite; the household scenario holds no NPS, SGB or cycle change yet.
-    changeBillingCycle: "A card's billing-cycle move is driven, with its undo, in " +
-      "billing-cycle.test.ts; the scenario's cards keep one cycle.",
+    // 02-12-2026 regulatory changes: the scenario now holds an NPS from a
+    // CAS, an SGB and a cycle change; these two are written inside applyCasPlan.
     recordNpsSnapshot: "Written by a CAS import's NPS section; cas-plan-sections " +
       "and the CAS route tests drive it from a statement.",
     setNpsAccount: "Written with recordNpsSnapshot by a CAS import, driven in " +
       "the same tests.",
-    setHoldingSgbOrigin: "Set from a holding's SGB form; driven in tax-year-labels.test.ts " +
-      "and capital-gains-budget2026.test.ts, which check the exemption it decides.",
     ensureGoalEnvelope: "createGoal makes the envelope; calling it directly would " +
       "be testing the helper rather than the feature.",
     syncLoanPaymentTarget: "Every loan write calls it — createLoan, a disbursement, " +
@@ -264,13 +261,9 @@ describe("top-down · nothing in the domain went unexercised", () => {
       "src/web/ai-writes.test.ts drives it over /mcp.",
     setCategoryHidden: "Exercised — but on a category the scenario later deletes, " +
       "so it is called before the deletion rather than after.",
-    approveStagedAsTransfer: "The scenario's imported statements carry no movement " +
-      "between the household's own accounts — it types its card payments with " +
-      "createTransfer — so the Review choice is covered by import-transfer.test.ts; " +
-      "adding such a line would change the demo household's figures.",
-    setInstrumentListed: "The simulated household holds no bonds, and only a bond " +
-      "records whether it is listed; adding one would change the demo household's " +
-      "figures. capital-gains-bonds.test.ts and portfolio-bond-listed.test.ts drive it.",
+    setInstrumentListed: "The simulated household's one bond is a Sovereign Gold Bond, " +
+      "taxed by how it was bought rather than by listing. capital-gains-bonds.test.ts " +
+      "and portfolio-bond-listed.test.ts drive it.",
     importBudgetApp: "A household moves from YNAB or Actual Budget once, before it " +
       "starts here; the simulated one starts here. It ends in ingest(), which the " +
       "scenario calls every month, and budget-app-import.test.ts drives it end to end.",
@@ -280,15 +273,9 @@ describe("top-down · nothing in the domain went unexercised", () => {
     setCardNumberDigits: "Called when a locked statement opens with digits typed at " +
       "import or after a Gmail fetch — neither of which the simulated household " +
       "meets; card-number-digits.test.ts drives it.",
-    setBudgetCurrency: "Only with FEATURE_MULTI_CURRENCY on, which no plan preset " +
-      "turns on, and the simulated household keeps everything in rupees; changing it " +
-      "would change the demo household's figures. budget-currency.test.ts and " +
-      "foreign-account.test.ts drive it.",
-    setAccountCurrency: "The simulated household keeps every account in rupees from the start. " +
-      "web/account-currency.test.ts changes an empty account's currency and is refused once it holds anything.",
-    revalueAccount: "Only an account in another currency than its budget has an " +
-      "exchange-rate difference, and the simulated household keeps every budget " +
-      "account in rupees. foreign-account.test.ts and foreign-account-routes.test.ts drive it.",
+    setBudgetCurrency: "Every budget in the simulated household is kept in rupees, with " +
+      "its dollar and dirham accounts inside rupee budgets; a budget in another currency " +
+      "is driven by budget-currency.test.ts and foreign-account.test.ts.",
   };
 
   test("every mutating domain function is called by the scenario", () => {
@@ -467,9 +454,9 @@ describe("top-down · and again, with money it has not seen", () => {
 describe("top-down · an account held in another currency", () => {
   test("net worth carries it at the rate, not at face value", () => {
     const account = queryOne<{ id: string; currency: string }>(
-      db, `SELECT id, currency FROM accounts WHERE name LIKE 'DBS Singapore%'`,
+      db, `SELECT id, currency FROM accounts WHERE name LIKE 'CPF%'`,
     );
-    assert.ok(account, "the scenario stopped holding a foreign account");
+    assert.ok(account, "the scenario stopped holding a foreign hand-valued account");
     assert.equal(account!.currency, "SGD");
 
     const valuation = queryOne<{ value: number; as_of: string }>(
@@ -625,5 +612,56 @@ describe("top-down · the demo has something on the newer screens", () => {
     const envelope = paymentCategoryForLoan(db, loan.id)!;
     const row = queryOne<{ budget: string }>(db, `SELECT budget_id AS budget FROM categories WHERE id = ?`, envelope.id);
     assert.equal(row?.budget, sim.budgets.ravi);
+  });
+});
+
+/*
+ * td 03-12 · The demo shows every feature shipped by December 2026, and the
+ * decision on the DBS account (10): money she could draw tomorrow, not a
+ * balance locked until sixty.
+ */
+describe("top-down · the demo shows the December 2026 features", () => {
+  const one = <T,>(sql: string, ...args: unknown[]) => queryOne<T>(db, sql, ...(args as never[]));
+
+  test("decision 10 · the DBS savings account is available now, at the rate", () => {
+    const fire = fireProjection(db);
+    const dbs = sim.accounts.dbs!;
+    assert.ok(fire.drawableLines.some((l) => l.accountId === dbs), "DBS is not counted as available now");
+    assert.ok(!fire.lockedLines.some((l) => l.accountId === dbs), "DBS is listed as locked");
+    const line = netWorthStatement(db).assetGroups.flatMap((g) => g.lines).find((l) => l.accountId === dbs)!;
+    const sgd = one<{ total: number }>(`SELECT opening_balance + (SELECT COALESCE(SUM(amount),0) FROM transactions WHERE account_id = a.id AND deleted_at IS NULL) AS total FROM accounts a WHERE id = ?`, dbs)!.total;
+    assert.ok(line.value > sgd * 50, "S$ counted as rupees");
+  });
+
+  test("a dollar and a dirham account, each in a rupee budget", () => {
+    for (const [id, currency] of [[sim.accounts.usd, "USD"], [sim.accounts.aed, "AED"]] as const) {
+      assert.ok(id, `no ${currency} account`);
+      assert.equal(one<{ currency: string }>(`SELECT currency FROM accounts WHERE id = ?`, id)!.currency, currency);
+      assert.ok(one<{ n: number }>(`SELECT COUNT(*) AS n FROM transactions WHERE account_id = ? AND native_amount IS NOT NULL`, id)!.n > 0);
+    }
+  });
+
+  test("an NPS from a CAS in two tiers, a PPF and EPF at the government's rate, an RD from the CAS", () => {
+    assert.ok(one<{ n: number }>(`SELECT COUNT(*) AS n FROM nps_accounts`)!.n > 0);
+    assert.equal(one<{ n: number }>(`SELECT COUNT(*) AS n FROM deposit_terms WHERE rate_source = 'government'`)!.n, 2);
+    assert.ok(one<{ id: string }>(`SELECT id FROM accounts WHERE subtype = 'recurring-deposit'`));
+    const fire = fireProjection(db);
+    assert.ok(fire.nps.some((n) => n.tierII > 0), "no Tier II counted as available now");
+  });
+
+  test("an SGB bought at issue, a buyback, a billing-cycle change, UPI Lite and an EPFO transfer", () => {
+    assert.ok(one(`SELECT 1 AS x FROM holdings WHERE sgb_origin = 'issue'`));
+    assert.ok(one(`SELECT 1 AS x FROM card_cycle_changes`));
+    assert.ok(one(`SELECT 1 AS x FROM accounts a JOIN transactions t ON t.account_id = a.id WHERE a.subtype = 'wallet' AND t.transfer_pair_id IS NOT NULL`));
+    assert.ok(one(`SELECT 1 AS x FROM transactions t WHERE t.account_id = ? AND t.transfer_pair_id IS NOT NULL AND t.amount < 0`, sim.accounts.epf));
+  });
+
+  test("the settled loan is settled in an earlier month, and memoed as a settlement", () => {
+    const row = one<{ date: string; memo: string }>(
+      `SELECT t.date, t.memo FROM loan_payments p JOIN transactions t ON t.id = p.transaction_id WHERE p.kind = 'foreclosure'`,
+    );
+    assert.ok(row, "no settlement");
+    assert.match(row.memo, /settlement$/);
+    assert.ok(row.date < `${sim.months.at(-1)}-01`, "settled in the current month");
   });
 });
