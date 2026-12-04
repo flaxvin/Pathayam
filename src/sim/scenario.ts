@@ -887,6 +887,19 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
      * The loans get their EMIs, because that is what their envelopes are for:
      * the instalment is paid out of the envelope, the way a card's bill is.
      */
+    /*
+     * A settled or paid-off loan's envelope keeps what was set aside for instalments that
+     * will never come; a person gives it back to Ready to Assign the month
+     * after, which is what funds the rest of this month.
+     */
+    for (const loan of listLoans(db, { includeClosed: true })) {
+      if (!loan.closed_at && (projectLoan(db, loan.id)?.outstanding ?? 1) > 0) continue;
+      const envelope = paymentCategoryForLoan(db, loan.id);
+      if (!envelope) continue;
+      const state = computeBudget(loadEngineInput(db, { through: month, budgetId: household })).get(month);
+      const left = state?.categories.get(envelope.id)?.balance ?? 0;
+      if (left > 0) did("addAssigned", () => addAssigned(db, actor, month, envelope.id, -left as Paise));
+    }
     for (const loan of listLoans(db)) {
       const envelope = paymentCategoryForLoan(db, loan.id);
       const p = projectLoan(db, loan.id);
@@ -908,16 +921,25 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
       if (owed > 0) fund(c.id, owed / 100);
     }
 
+    /*
+     * Each envelope is topped up to what the month needs, counting what it
+     * already holds. Topping up to the month's figure whatever was left over
+     * stranded lakhs in Rent, Eating out and Cab / auto by month 36, while
+     * Ready to Assign started each month below zero and the demo opened with
+     * every envelope "Not funded". The SIPs and the utilities each have their
+     * own envelope now, so they are funded too.
+     */
     const monthlyNeeds: [string, number][] = [
-      ["Rent", 38_000], ["Groceries", 22_000 + between(-800, 1_400)], ["Eating out", 9_000],
-      ["Cab / auto", 7_000], ["Electricity", 6_500], ["Domestic help", 5_000],
-      ["Medical", 4_000], ["Personal", 6_000], ["Household", 5_000], ["Broadband", 1_500],
+      ["Rent", 34_000], ["Groceries", 22_000 + between(-800, 1_400)], ["Eating out", 9_000],
+      ["Cab / auto", 7_000], ["Electricity", 3_000], ["Domestic help", 5_000],
+      ["Medical", 4_000], ["Personal", 10_000], ["Household", 5_000], ["Broadband", 3_000],
+      ["Mobile recharge", 3_000], ["Water", 3_000], ["Investments", 25_000],
     ];
     for (const [name, amount] of monthlyNeeds) {
       if (!catIds.has(name)) continue;
       const state = computeBudget(loadEngineInput(db, { through: month, budgetId: household })).get(month);
-      const already = state?.categories.get(cat(name))?.assigned ?? 0;
-      if (already < rupees(amount)) fund(cat(name), amount - already / 100);
+      const have = state?.categories.get(cat(name))?.balance ?? 0;
+      if (have < rupees(amount)) fund(cat(name), amount - have / 100);
     }
     fund(gifts.id, 3_000);
 
@@ -960,10 +982,18 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
       }
     }
     // Utilities, always on a bank account, always the same week.
+    // Each to its own envelope: filed all to Electricity, the broadband and
+    // mobile envelopes piled up money nothing ever spent (₹31,500 by month 36)
+    // while Electricity was overspent every month.
+    const UTILITY_ENVELOPE: Record<string, string> = {
+      "BESCOM": "Electricity", "ACT Fibernet": "Broadband", "Airtel": "Mobile recharge",
+      "Bangalore Water Supply": "Water",
+    };
     for (const name of PAYEES.utility) {
       const d = between(6, 12);
       if (!live(d)) continue;
-      spend(acc.savings, cat("Electricity"), tidy(between(900, 3_400)), name, day(month, d));
+      const envelope = catIds.has(UTILITY_ENVELOPE[name] ?? "") ? UTILITY_ENVELOPE[name]! : "Electricity";
+      spend(acc.savings, cat(envelope), tidy(between(900, 3_400)), name, day(month, d));
     }
     // An add-on card charge: liable to Ravi, spent by Priya (R6.e/R6.k).
     if (live(19)) {
@@ -1355,12 +1385,13 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
       }));
     }
     /*
-     * A loan settled early, with the lender's charge (R19.5), three months ago
+     * A loan settled early, with the lender's charge (R19.5), five months ago
      * rather than on the day the demo is made: on that day it posted ₹1.3 lakh
      * of "instalment" into this month's spending.
      */
-    if (ix === MONTHS - 3 && live(14)) {
+    if (ix === MONTHS - 5 && live(14)) {
       const p = projectLoan(db, personalLoan.id);
+
       if (p && p.outstanding > 0) {
         // A lump sum a month's top-up was never meant to cover: the money is
         // moved over from Priya's account first, as it would be (WEBUX-5).
@@ -1432,13 +1463,23 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
     if (ix === MONTHS - 1) {
       let recent = addDays(today, -1);
       while ([0, 6].includes(new Date(`${recent}T00:00:00Z`).getUTCDay())) recent = addDays(recent, -1);
-      if (recent > day(month, 7) && recent.startsWith(month)) {
+      /*
+       * And early in a month too, before the 7th: seeded on the 4th the
+       * newest price and rate were a month old, and the Overview marked every
+       * currency stale. The exchange rates are recorded the same way.
+       */
+      if (recent !== day(month, 7) && recent > day(addMonths(month, -1), 7)) {
         for (const [instrumentId, px] of [
           [flexi.id, flexiNav], [index.id, indexNav], [infosys.id, infosysOn(ix)], [niftyBees.id, niftyBeesOn(ix)],
+          [sgb.id, sgbOn(ix)], [apple.id, applePrice],
         ] as const) {
           did("recordPrice", () => recordPrice(db, { instrumentId, price: toPrice(px), asOf: recent, source: "sim" }));
         }
+        for (const [base, rate] of [["USD", usdInr], ["SGD", sgdInr], ["AED", usdInr / 3.6725]] as const) {
+          did("recordFxRate", () => recordFxRate(db, { base, quote: "INR", rate, asOf: recent, source: "sim" }));
+        }
       }
+
     }
     // A monthly SIP into each fund.
     if (live(6)) {
