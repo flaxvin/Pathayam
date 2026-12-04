@@ -1885,12 +1885,14 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
       if (!c) continue;
       const state = computeBudget(loadEngineInput(db, { through: month, budgetId: household })).get(month);
       const short = -(state?.categories.get(c.id)?.balance ?? 0);
+      // What the card owes, counting the balance it was opened with.
       const owing = -(queryOne<{ total: number }>(
         db,
-        `SELECT COALESCE(SUM(amount),0) AS total FROM transactions
-          WHERE account_id = (SELECT payment_account_id FROM categories WHERE id = ?)
-            AND deleted_at IS NULL AND date <= ?`,
-        c.id, day(month, 28),
+        `SELECT COALESCE((SELECT opening_balance FROM accounts a WHERE a.id = c.payment_account_id), 0)
+              + COALESCE((SELECT SUM(amount) FROM transactions t
+                   WHERE t.account_id = c.payment_account_id AND t.deleted_at IS NULL AND t.date <= ?), 0) AS total
+           FROM categories c WHERE c.id = ?`,
+        day(month, 28), c.id,
       )?.total ?? 0);
       const held = state?.categories.get(c.id)?.balance ?? 0;
       const want = Math.max(short, owing - held);
