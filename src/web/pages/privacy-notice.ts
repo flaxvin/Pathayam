@@ -310,8 +310,9 @@ export function renderPrivacySettings(v: PrivacySettingsView): SafeHtml {
               <p>
                 You will be signed out everywhere and will not be able to sign in
                 again. Your sign-in details, connections, statement details, tax
-                figures and logs of your AI apps are deleted, and your name is
-                replaced by “Former member”.
+                figures, logs of your AI apps, and lines you imported that are
+                still waiting in Review or were dismissed are deleted, and your
+                name is replaced by “Former member”.
               </p>
               <p>
                 What you entered about the household's money stays with the

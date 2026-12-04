@@ -172,6 +172,37 @@ describe("DPDP · erasing a member", () => {
     assert.ok(kinds.includes("erasure-requested") && kinds.includes("erasure-completed"));
   });
 
+  test("SEC-P3 · lines they imported that never reached the ledger go; approved ones and others' imports stay", () => {
+    const db = setup();
+    const account = createAccount(db, actor, {
+      name: "Joint", kind: "budget", subtype: "savings", openingBalance: rupees(1_000), openingDate: todayIST(),
+    });
+    const batch = (id: string, member: string, file: string) => execute(db,
+      `INSERT INTO import_batches (id, source, adapter, account_id, file_name, member_id, created_at)
+       VALUES (?, 'gmail', 'hdfc-alert', ?, ?, ?, ?)`, id, account.id, file, member, nowIST());
+    const line = (id: string, batchId: string, status: string) => execute(db,
+      `INSERT INTO staged_transactions (id, batch_id, account_id, date, amount, raw_narration, status, created_at)
+       VALUES (?, ?, ?, ?, -100, 'UPI/ravi-private-narration', ?, ?)`,
+      id, batchId, account.id, todayIST(), status, nowIST());
+    batch("b-ravi", RAVI, "ravi-hdfc-statement.pdf");
+    batch("b-priya", PRIYA, "priya.csv");
+    line("s-pending", "b-ravi", "pending");
+    line("s-dismissed", "b-ravi", "rejected");
+    line("s-approved", "b-ravi", "approved");
+    line("s-priya", "b-priya", "pending");
+
+    const now = new Date();
+    requestErasure(db, { scope: "member", requestedBy: RAVI }, undefined, now);
+    assert.equal(runDueErasures(db, undefined, new Date(now.getTime() + 49 * HOUR)).completed, 1);
+
+    assert.deepEqual(
+      queryAll<{ id: string }>(db, `SELECT id FROM staged_transactions ORDER BY id`).map((r) => r.id),
+      ["s-approved", "s-priya"],
+    );
+    assert.equal(queryValue(db, `SELECT file_name FROM import_batches WHERE id = 'b-ravi'`), null);
+    assert.equal(queryValue(db, `SELECT file_name FROM import_batches WHERE id = 'b-priya'`), "priya.csv");
+  });
+
   test("an outstanding commitment is settled the way they chose", () => {
     const db = setup();
     withCommitment(db);
