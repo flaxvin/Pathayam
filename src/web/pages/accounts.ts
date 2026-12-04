@@ -397,7 +397,7 @@ export function renderAccountDetail(opts: {
         ${balanceFigure("Working", balances.working, money)}
       </div>
     </div>
-    ${when(opts.fx, () => renderFxPanel(account.id, opts.fx!, account.nickname || account.name))}
+    ${when(opts.fx, () => renderFxPanel(account.id, opts.fx!, account.nickname || account.name, offers(opts.features, `/accounts/${account.id}/revalue`)))}
 
     <!--
       B70 · F2.7 has said an account is "closeable without deletion" from the
@@ -874,7 +874,7 @@ function balanceFigure(label: string, amount: Paise, money: (v: Paise) => string
  * with the one action that settles it. Nothing about the difference is left
  * to be worked out.
  */
-function renderFxPanel(accountId: string, fx: FxPosition, name: string): SafeHtml {
+function renderFxPanel(accountId: string, fx: FxPosition, name: string, canRevalue = true): SafeHtml {
   const diff = fx.difference;
   return html`
     <section class="card" id="exchange-rate">
@@ -892,7 +892,7 @@ function renderFxPanel(accountId: string, fx: FxPosition, name: string): SafeHtm
         figures, so rates moving never changes an envelope or Ready to Assign.
         ${fx.stale ? html`<strong>The rate is more than five days old.</strong>` : ""}
       </p>
-      ${when(diff !== null && diff !== 0, () => html`
+      ${when(canRevalue && diff !== null && diff !== 0, () => html`
         <form method="post" action="/accounts/${accountId}/revalue" class="row" style="gap:.5rem;align-items:flex-end">
           <div class="field">
             <label for="revalue-rate">Rate (${fx.ledgerCurrency} for one ${fx.currency})</label>
