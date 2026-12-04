@@ -61,8 +61,11 @@ import {
   buildBudgetView, computeBudgetThrough, type BudgetView, type CategoryView, type ComputedBudget,
 } from "../web/viewmodel.ts";
 import {
-  accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope,
+  accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope, forecastAdvanceTax,
 } from "../web/screen-data.ts";
+import {
+  projectForecast, compareForecasts, listScenarios, getScenario, parseMonths, type Forecast, type AccountForecast,
+} from "../domain/forecast.ts";
 import { explainLineFor } from "../web/pages/actions.ts";
 import { withDisplayCurrency, displayCurrency } from "../core/money.ts";
 import { exponentOf, isCurrency } from "../core/currency.ts";
@@ -1263,6 +1266,85 @@ export function aiCashflow(
             account_id: m.accountId, name: m.name, kind: m.kind, date: m.date, currency: own, amount: inr(m.amount),
           }));
     }),
+  };
+}
+
+/**
+ * FORECAST-1 · The cash-flow forecast, per budget and per account, read-only.
+ *
+ * The Forecast screen's figures: each account's lowest point, when it first
+ * goes below zero (or the floor asked for), and where it ends; the items the
+ * app cannot tie to one account count in the total only. With `scenario_id`,
+ * one of the member's saved what-ifs (or a shared one) is laid over the same
+ * forecast and compared. Nothing here saves or changes a scenario.
+ */
+export function aiForecast(
+  db: DB, viewerMemberId: string,
+  args: { months?: number; floor?: number; scenario_id?: string; include_items?: boolean } = {},
+  opts: AnalysisOptions = {},
+) {
+  if (!on(opts, "schedules")) return disabled("Schedules and the forecast are");
+  const months = parseMonths(args.months ?? 3);
+  if (args.floor !== undefined && (!Number.isFinite(args.floor) || args.floor < 0)) {
+    throw new Refusal("floor is in rupees, 0 or more.");
+  }
+  const floor = Math.round((args.floor ?? 0) * 100);
+  const today = todayIST();
+  const advanceTax = on(opts, "tax") ? forecastAdvanceTax(db, viewerMemberId, today) : [];
+  const scenario = args.scenario_id ? getScenario(db, args.scenario_id, viewerMemberId) : null;
+  if (args.scenario_id && !scenario) throw new Refusal("There is no saved what-if with that id.");
+
+  const account = (a: AccountForecast) => ({
+    ...(a.accountId === "total" ? { name: "All accounts together" } : { account_id: a.accountId, name: a.name }),
+    today: inr(a.opening), lowest: inr(a.lowest), lowest_on: a.lowestOn,
+    below_zero_from: a.firstBelowZero, below_floor_from: floor > 0 ? a.firstBelowFloor : null,
+    at_end: inr(a.closing),
+  });
+  const summary = (f: Forecast) => ({
+    accounts: f.accounts.map(account),
+    total: account(f.total),
+    not_tied_to_an_account: { coming_in: inr(f.unplaced.inflow), going_out: inr(f.unplaced.outflow) },
+    warnings: f.warnings,
+  });
+
+  return {
+    currency: CURRENCY,
+    from: today, months,
+    floor: floor > 0 ? inr(floor) : null,
+    budgets: visibleBudgets(db, viewerMemberId).map((b) => inBudgetCurrency(b, () => {
+      const base = { months, floor, budgetId: b.id, viewerMemberId, advanceTax, today };
+      const f = projectForecast(db, base);
+      const w = scenario && scenario.changes.length > 0 ? projectForecast(db, { ...base, changes: scenario.changes }) : null;
+      return {
+        ...budgetRef(b),
+        to: f.to,
+        ...summary(f),
+        ...(args.include_items
+          ? {
+              items: f.items.map((i) => ({
+                date: i.date, name: i.label, amount: inr(i.amount), kind: i.source.kind,
+                account_id: i.accountId, confirmed: i.confirmed,
+              })),
+            }
+          : {}),
+        deposits_maturing: f.maturing.map((m) => ({ account_id: m.accountId, name: m.label, date: m.date, amount: inr(m.amount) })),
+        ...(w
+          ? {
+              with_scenario: {
+                ...summary(w),
+                change_at_end: compareForecasts(f, w).rows.map((r) => ({
+                  ...(r.accountId === "total" ? { name: "All accounts together" } : { account_id: r.accountId, name: r.name }),
+                  lowest_change: inr(r.lowestChange), end_change: inr(r.closingChange),
+                })),
+              },
+            }
+          : {}),
+      };
+    })),
+    saved_scenarios: listScenarios(db, viewerMemberId).map((s) => ({
+      scenario_id: s.id, name: s.name, shared: s.visibility === "household", changes: s.changes.length,
+    })),
+    ...(scenario ? { scenario: { scenario_id: scenario.id, name: scenario.name } } : {}),
   };
 }
 
