@@ -327,6 +327,11 @@ export function renderAccountDetail(opts: {
     today: IsoDate;
     /** RATES-1 · Assumed government rates and a stale rate table, as sentences. */
     rateNotes: string[];
+    /** FORM121-1 · This tax year's interest and likely TDS, shown to the deposit's holder only. */
+    tds?: {
+      fy: number; payer: string; payerInterest: Paise; crosses: boolean; threshold: Paise;
+      interest: Paise; tds: Paise; form121: boolean; form121Applies: boolean;
+    } | null;
   } | null;
   /**
    * FX · On a foreign account: the balances in its own currency (`balances`
@@ -818,6 +823,23 @@ function renderDepositPanel(
                 its as-of date the start.
               </p>
             `)}
+            ${when(Boolean(deposit.tds), () => {
+              const t = deposit.tds!;
+              return html`
+                <p class="field-hint" data-testid="deposit-tds-hint">
+                  About ${formatPaise(t.interest)} of interest this tax year;
+                  ${formatPaise(t.payerInterest)} from ${t.payer} in all, which is
+                  ${t.crosses ? html`over` : html`within`} the ${formatPaise(t.threshold)} at which a bank deducts tax.
+                  ${t.form121
+                    ? html`A Form 121 is marked as given, so no TDS is expected on it.`
+                    : t.crosses
+                      ? html`About ${formatPaise(t.tds)} may be deducted.${t.form121Applies
+                          ? html` If your tax for the year will be nil, a Form 121 given to the bank stops it: see
+                              <a href="/tax#form121">the tax page</a>.`
+                          : html``}`
+                      : html``}
+                </p>`;
+            })}
             ${deposit.maturity
               ? html`
                   <p>

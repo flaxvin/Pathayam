@@ -133,10 +133,81 @@ not a substitute for an accountant.
 
 **What it does not model**, each of which changes the answer: marginal relief
 on surcharge, so a figure just over ₹50 lakh, ₹1 crore, ₹2 crore or ₹5 crore
-is overstated; losses set off between heads or carried forward, and a let-out
-house's loss and rent; clubbing; foreign income and treaty relief; presumptive
-schemes under 44AD and 44ADA; and interest under 234A, 234B and 234C, which
-the screen names and does not compute.
+is overstated; losses under heads other than capital gains, and a let-out
+house's loss and rent; clubbing; foreign income and treaty relief; and
+presumptive schemes under 44AD and 44ADA.
+
+**Capital losses are set off and carried forward (LOSSES-1).** A short-term
+capital loss goes against any capital gain and a long-term one only against
+long-term gains (s108(2) of the Income-tax Act, 2025; old s70); what is left
+is carried into the next eight tax years on the same terms (s111; old s74).
+Both read on incometaxindia.gov.in on 03-12-2026. The Act fixes no order, so
+the estimate tries every one, under each regime, and keeps the least tax (of
+equal tax, the most left to carry): a loss goes against a slab-rated or 20%
+gain before a 12.5% one, and against long-term listed equity last, because of
+its ₹1,25,000 exemption. This year's losses go before brought-forward ones,
+and those oldest first. The working and what carries into next year are on
+the page. Limits of this:
+
+- **Brought-forward losses** are the member's own figures per year of origin
+  (from the last return's schedule of losses), or else worked out from the
+  sales recorded here from 2024-25 on. That chain assumes each loss year's
+  return was filed by its due date (which the Act requires for a loss to be
+  carried), that nothing else was brought into those years, and sets off in a
+  fixed order, highest rate first. A year it cannot work out, or one with
+  gains it could not place, drops what came before rather than carry it past.
+  A year entered by hand replaces the app's figure for that year, never adds.
+- **Gains that could not be placed** take no loss.
+- **The card's rows** show each head's gain as it came; the estimate's tax is
+  on what is left after set-off, and the card says how much was set off.
+- **The new section numbers** for the filing condition (old s80) were not read.
+
+**Interest under 234A, 234B and 234C is worked out (TAX-5).** On the lower
+regime's figure less TDS: 234C (s425) at 3% on each of the first three
+instalments' shortfall and 1% on March's, with nothing for June at 12% paid or
+September at 36%; 234B (s424) at 1% a month from 1 April after the year where
+less than 90% was paid in advance, stopping on what self-assessment tax paid,
+from the month after it is paid; 234A (s423) at 1% a month from 1 August to a
+filing date after 31 July, on what was unpaid by then. Each shortfall is taken
+down to a multiple of ₹100 and part of a month is a month (Rule 119A, as the
+department's page on interest gives it; its number under the Income-tax Rules,
+2026 was not read). Read 03-12-2026: /w/section-424-6, /w/section-425-5 and
+the department's FAQ on interest under sections 423 to 426. Limits: with no
+filing date saved, 234B is worked as if the return is filed on 31 July; a
+filing date is kept with the year's declaration, so it needs one saved first;
+the proviso excusing a shortfall caused by a capital gain or dividend that
+arose after an instalment (s425(4)) is named, not applied, so 234C can be
+overstated in a year with a late gain; a due date the department extends is
+not known here.
+
+**The year's dates (TAX-6).** For tax years under the 2025 Act the page lists
+the four advance-tax instalments (s408(1)), the return's due date for someone
+whose accounts need no audit, 31 July (s263(1)), and the last day for a
+belated or revised return, nine months after the year (s263(4), (5)), each
+read on the section's page on 03-12-2026. The e-filing portal's FAQ says the
+Finance Bill, 2026 proposed twelve months for a revised return; that was not
+confirmed as enacted and is not shown. The 31 August date for non-audit
+business returns is not shown, as the app models no business income.
+
+**Form 121 and TDS on deposit interest (FORM121-1).** For each fixed and
+recurring deposit the member holds, the interest accruing in the tax year is
+projected from its terms and added up by bank (the account's institution, or
+its name where none is set). Where a bank's total passes ₹50,000, or ₹1,00,000
+for a senior citizen by the date of birth in Settings, 10% of it is shown as
+likely TDS (s393(1), Table S. No. 5(ii); the department's TDS FAQ, its
+senior-citizen FAQ, "applies to each bank separately", and its TDS rates for
+tax year 2026-27, read 03-12-2026). A Form 121 (s393(6), replacing 15G and 15H
+from tax year 2026-27; the department's Form 121 FAQ) can be marked as given
+on a deposit, or on every deposit at a bank, for one tax year; that deposit's
+projected TDS is then nil. When the estimate is nil and a bank still crosses
+the line on an unmarked deposit, the Tax page says so, with the condition for
+someone under 60 (income of the kinds the form covers within the amount not
+chargeable to tax) named, not checked. The deposit's own page shows its
+interest and likely TDS to its holder. Limits: savings-bank interest and other
+payers (companies, post-office schemes other than a recorded deposit) are not
+counted; 20% without a PAN is not modelled; interest already credited earlier
+in the year is not read, the year is taken whole; an unknown age uses the
+₹50,000 line.
 
 **Tax year 2026-27 is labelled as the Income-tax Act, 2025 names it
 (TAXYEAR-1).** From the year that began on 01-04-2026 the page, the AI tool and
@@ -369,8 +440,13 @@ is refused rather than given another year's.
 The tax page's "tax-free long-term gains" card (HARVEST-1) is arithmetic on
 stored prices, not advice. Its "sell up to" figure follows the app's FIFO and
 stops before any short-term lot; it uses the last stored price (dated, and
-marked when stale), and leaves out exit loads, STT and brokerage, and any
-short-term loss that could absorb the gain. It covers only listed equity and
+marked when stale), and leaves out exit loads, STT and brokerage. Since
+LOSSES-1 the exemption is measured on the 112A gain left after capital losses
+are set off (highest rate first, 112A last); losses no gain has absorbed add
+to what can be realised without tax; and while gains are still taxable after
+set-off, holdings standing at a loss are listed with the units a sale here
+would take, oldest first, to realise the most of it, split short- and
+long-term. It covers only listed equity and
 equity-classed funds and ETFs priced in rupees, in accounts the member is named
 holder of; unlisted shares, hybrid funds, international holdings, anything
 without a price, and a lot bought before 01-02-2018 with no 31-01-2018 price
@@ -383,8 +459,8 @@ what they actually hold.
 Buying back after selling is the person's choice; the card says nothing about
 it.
 
-Losses are floored at zero per bucket rather than set off between heads, so a
-year with losses is overstated. The gains are measured against the rest of the
+Each head is netted within itself and floored at zero, and what falls below
+zero is a capital loss, set off as LOSSES-1 above describes. The gains are measured against the rest of the
 person's income the way the Act does it: the 87A ceiling and the surcharge
 band are tested on total income including them; where other income is below
 the basic exemption, the unused part is set against 111A, then 112, then 112A

@@ -235,8 +235,11 @@ import {
 import { beginOidc, exchangeOidcCode } from "./auth/oidc.ts";
 import {
   staleRatesWarning, RATES_VERIFIED_ON, RATES_SOURCE, saveDeclaration, settle, addTaxPayment,
-  deleteTaxPayment, type TaxPaymentKind,
+  deleteTaxPayment, setFilingDate, type TaxPaymentKind,
 } from "./domain/tax.ts";
+import { saveLossEntry, deleteLossEntry, broughtForwardFor } from "./domain/tax-losses-store.ts";
+import { setForm121, setForm121ForPayer, projectedDepositTds, FORM121_FROM_FY } from "./domain/deposit-tds.ts";
+import { seniorInYear as seniorInTaxYear } from "./domain/ais.ts";
 import { renderTax, TAX_PRINT_CAVEAT } from "./web/pages/tax.ts";
 import { renderCategoryLines } from "./web/pages/category-lines.ts";
 import { renderDisposeAsset, renderAddToAsset } from "./web/pages/portfolio.ts";
@@ -3997,6 +4000,20 @@ export function buildApp(deps: AppDeps): {
                   basisDate: computed?.basisDate ?? null,
                   maturity: computed?.maturity ?? null,
                   rateNotes: computed?.rateNotes ?? [],
+                  // FORM121-1 · This year's interest and likely TDS, for the deposit's holder only.
+                  tds: (() => {
+                    const me = viewer(ctx);
+                    if (!me || !computed) return null;
+                    const fy = fiscalYearOf(todayIST());
+                    const proj = projectedDepositTds(db, me, fy, seniorInTaxYear(getIdentity(db, me)?.dob, fy));
+                    const payer = proj.payers.find((x) => x.deposits.some((d) => d.accountId === account.id));
+                    const line = payer?.deposits.find((d) => d.accountId === account.id);
+                    return payer && line
+                      ? { fy, payer: payer.payer, payerInterest: payer.interest, crosses: payer.crosses,
+                          threshold: proj.threshold, interest: line.interest, tds: line.tds, form121: line.form121,
+                          form121Applies: fy >= FORM121_FROM_FY }
+                      : null;
+                  })(),
                   standing: standing && computed
                     ? { value: standing.value, asOf: standing.asOf, source: standing.source }
                     : null,
@@ -10398,7 +10415,7 @@ export function buildApp(deps: AppDeps): {
     let harvest = null;
     if (me && config.features.tax) {
       try {
-        harvest = ltcgHarvestHint(db, me);
+        harvest = ltcgHarvestHint(db, me, todayIST(), broughtForwardFor(db, me, fiscalYearOf(todayIST())).pools);
       } catch (err) {
         if (!(err instanceof Refusal)) throw err;
       }
@@ -12314,6 +12331,70 @@ export function buildApp(deps: AppDeps): {
         note: field(ctx.body, "note") ?? null,
       });
       return { redirect: `/tax?fy=${fy}`, message: "Recorded. The balance is recalculated." };
+    }),
+  );
+
+  /*
+   * LOSSES-1 · A capital loss brought forward, per year of origin. The
+   * member's own, like a tax payment: written and removed against the viewer.
+   */
+  router.post("/tax/losses", (ctx) =>
+    mutate(ctx, (a) => {
+      const fy = Number(field(ctx.body, "fy"));
+      const origin = Number(field(ctx.body, "origin_fy"));
+      if (!Number.isInteger(fy) || !Number.isInteger(origin)) throw new Refusal("Pick a year.");
+      const money = (name: string, label: string): Paise => {
+        const raw = String(field(ctx.body, name) ?? "").trim();
+        return raw ? amountField(raw, label) : (0 as Paise);
+      };
+      saveLossEntry(db, a.member.id, fy, origin, money("stcl", "Short-term loss"), money("ltcl", "Long-term loss"));
+      return { redirect: `/tax?fy=${fy}#losses`, message: "Saved. The estimate uses your figure for that year." };
+    }),
+  );
+
+  router.post("/tax/losses/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      const fy = Number(field(ctx.body, "fy"));
+      const origin = Number(field(ctx.body, "origin_fy"));
+      if (!Number.isInteger(fy) || !Number.isInteger(origin)) throw new Refusal("Pick a year.");
+      deleteLossEntry(db, a.member.id, fy, origin);
+      return { redirect: `/tax?fy=${fy}#losses`, message: "Removed. The figure worked out here is used again, if there is one." };
+    }),
+  );
+
+  // TAX-5 · The day the return was or will be filed, for 234A and 234B.
+  router.post("/tax/filing-date", (ctx) =>
+    mutate(ctx, (a) => {
+      const fy = Number(field(ctx.body, "fy"));
+      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const raw = String(field(ctx.body, "date") ?? "").trim();
+      setFilingDate(db, a.member.id, fy, raw ? dateField(raw, "Filing date") : null);
+      return { redirect: `/tax?fy=${fy}#interest`, message: raw ? "Saved. Interest is worked to that date." : "Cleared." };
+    }),
+  );
+
+  /*
+   * FORM121-1 · Form 121 given for a tax year, on one deposit or every
+   * deposit at one bank. Only a deposit the member holds; another member's
+   * is refused as missing.
+   */
+  router.post("/tax/form121", (ctx) =>
+    mutate(ctx, (a) => {
+      const fy = Number(field(ctx.body, "fy"));
+      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const filed = field(ctx.body, "filed") === "1";
+      setForm121(db, a.member.id, String(field(ctx.body, "account_id") ?? ""), filed ? fy : null);
+      return { redirect: `/tax?fy=${fy}#form121`, message: filed ? "Marked. Its TDS for the year is taken as nil." : "Unmarked." };
+    }),
+  );
+
+  router.post("/tax/form121/payer", (ctx) =>
+    mutate(ctx, (a) => {
+      const fy = Number(field(ctx.body, "fy"));
+      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const filed = field(ctx.body, "filed") === "1";
+      const n = setForm121ForPayer(db, a.member.id, fy, String(field(ctx.body, "payer") ?? ""), filed);
+      return { redirect: `/tax?fy=${fy}#form121`, message: `${filed ? "Marked" : "Unmarked"} ${n} ${n === 1 ? "deposit" : "deposits"}.` };
     }),
   );
 
