@@ -204,7 +204,7 @@ describe("weekly 18-11 #5 · the Refresh button", () => {
     return decodeURIComponent((res.headers.get("location") ?? "").replace(/\+/g, " "));
   }
 
-  test("on the demo it fetches nothing and says prices come from the midnight run", async () => {
+  test("on the demo it fetches nothing and says prices are the seed's, brought forward while awake", async () => {
     const db = freshDb();
     seedMember(db, "m-ravi", "Ravi");
     fund(db);
@@ -216,6 +216,10 @@ describe("weekly 18-11 #5 · the Refresh button", () => {
         const res = await app.post("/portfolio/refresh", {});
         assert.equal(res.status, 303);
         assert.ok(notice(res).includes(DEMO_REFRESH_NOTICE), notice(res));
+        // TD3-15 · The demo resets to its seed on every start, so a midnight
+        // fetch is not what a visitor sees; the notice must not promise it.
+        assert.doesNotMatch(notice(res), /once a night|at midnight/);
+        assert.match(notice(res), /prices are those of the day that data was made/);
       }
       assert.equal(calls.length, 0);
       assert.deepEqual(app.failures, []);

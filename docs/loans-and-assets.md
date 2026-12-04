@@ -507,8 +507,9 @@ The button fetches at most once every five minutes per household
 (`MANUAL_REFRESH_GAP_MS`): a press sooner than that fetches nothing and says
 when prices were last refreshed and when it can be used again. The last press
 is read from the event log, so a restart does not reset it. With `DEMO_MODE`
-on, the button fetches nothing at all and says so; the demo's prices come from
-the scheduled runs.
+on, the button fetches nothing at all and says so. The demo restores its seed
+on every start, so its prices are those of the day the seed was made, brought
+forward only by the scheduled runs while the machine is awake.
 
 Besides the six-hourly tick, every instance (the demo included) refreshes every
 held price at 00:00 IST each night (`src/portfolio/nightly.ts`), an in-process
