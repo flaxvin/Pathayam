@@ -555,6 +555,11 @@ later that morning changes it.
   Each request is given ten seconds, and a failed one is tried twice more with
   the same exponential backoff as prices. A rate that still fails keeps the
   last one stored, shown with its date and marked stale after five days.
+  A fetched rate more than 20% away from the last one stored for its pair
+  (while that one is under five days old) is not stored either: the run is
+  marked failed on Health with the reason, and the old rate is kept. The first
+  rate for a pair is always taken, and once the last one is stale a large
+  genuine move is taken as the new level.
 - **Where the ECB stops.** The ECB does not publish AED, SAR, QAR, BHD, OMR or
   KWD. The first five are fixed to the US dollar (3.6725, 3.75, 3.64, 0.376 and
   0.3845 to the dollar, `USD_PEGS` in `src/core/currency.ts`), so each is the
