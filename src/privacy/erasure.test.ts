@@ -27,7 +27,8 @@ import { ensureCommitmentEnvelope } from "../domain/commitments.ts";
 import { describeDeparture } from "../domain/departure.ts";
 import { loadEngineInput } from "../engine/repository.ts";
 import { computeBudget, identityResidual } from "../engine/engine.ts";
-import { createSession, getMember } from "../auth/sessions.ts";
+import { createSession, getMember, inviteMember } from "../auth/sessions.ts";
+import { Refusal } from "../core/refusal.ts";
 import {
   requestErasure, cancelErasure, runDueErasures, pendingErasures, householdErased, reapplyErasures,
   FORMER_MEMBER_NAME,
@@ -185,6 +186,16 @@ describe("DPDP · erasing a member", () => {
       queryAll<{ detail: string | null }>(db, `SELECT detail FROM auth_attempts ORDER BY id`).map((r) => r.detail),
       [null, null, "priya@example.com"], "the attempts stay for the rate limit, without the address",
     );
+  });
+
+  test("SEC-N2 · the erased member's placeholder address cannot be invited back", () => {
+    const db = setup();
+    const now = new Date();
+    requestErasure(db, { scope: "member", requestedBy: RAVI }, undefined, now);
+    assert.equal(runDueErasures(db, undefined, new Date(now.getTime() + 49 * HOUR)).completed, 1);
+    const placeholder = getMember(db, RAVI)!.email;
+    assert.throws(() => inviteMember(db, actor, { email: placeholder.toUpperCase() }), Refusal);
+    assert.ok(getMember(db, RAVI)!.removed_at, "still removed");
   });
 
   test("SEC-P3 · lines they imported that never reached the ledger go; approved ones and others' imports stay", () => {
