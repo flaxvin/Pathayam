@@ -58,6 +58,9 @@ describe("0053 · the loan leg carries the principal", () => {
     for (const p of [a1, a2]) {
       execute(db, `UPDATE transactions SET amount = ? WHERE id = ?`, p.amount, p.loan_transaction_id);
     }
+    // The old code memoed every payment "<loan> instalment", prepayments too
+    // (today's code says "prepayment"); 0053 matches on that old memo.
+    execute(db, `UPDATE transactions SET memo = 'Loan A instalment' WHERE memo = 'Loan A prepayment'`);
     execute(db,
       `INSERT INTO transactions (id,account_id,date,amount,memo,cleared,created_at,updated_at)
        VALUES (?,?,?,?,?,1,?,?)`,
