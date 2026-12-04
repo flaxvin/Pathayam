@@ -10741,7 +10741,7 @@ export function buildApp(deps: AppDeps): {
   router.get("/portfolio/equity", (ctx) => {
     requireAssets();
     const me = viewer(ctx);
-    const hidden = memberScope(db, me).instruments;
+    const hidden = memberScope(db, viewer(ctx)).instruments;
     return render(ctx, "Shares from your employer", renderEquity({
       grants: listGrantViews(db, { viewerMemberId: me }),
       accounts: listAssetAccounts(db, { viewerMemberId: me })

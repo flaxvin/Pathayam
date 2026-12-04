@@ -233,6 +233,16 @@ describe("top-down · nothing in the domain went unexercised", () => {
    * the same rule `reachability.test.ts` uses.
    */
   const REACHED_INDIRECTLY: Record<string, string> = {
+    // RSU-1 · Employer shares. The simulated household has no foreign
+    // employer; each is driven end to end in equity-comp.test.ts and over
+    // HTTP in web/equity-screens.test.ts.
+    createGrant: "Driven in equity-comp.test.ts and over HTTP in equity-screens.test.ts.",
+    recordVest: "Driven, with sell-to-cover, in equity-comp.test.ts and equity-screens.test.ts.",
+    deleteVest: "Driven in equity-comp.test.ts, which checks the lot goes with it.",
+    cancelGrant: "Driven in equity-comp.test.ts, which checks the unvested units go.",
+    deleteGrant: "Driven in equity-comp.test.ts, refused while vests exist.",
+    recordForeignDividend: "Driven in equity-comp.test.ts and over HTTP in equity-screens.test.ts.",
+    findOrCreateHolding: "Called by recordPurchase, which the scenario does every month, and by recordVest.",
     // 02-12-2026 regulatory changes: each is driven end to end in its own
     // suite; the household scenario holds no NPS, SGB or cycle change yet.
     changeBillingCycle: "A card's billing-cycle move is driven, with its undo, in " +
