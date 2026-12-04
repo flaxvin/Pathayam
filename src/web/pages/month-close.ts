@@ -405,6 +405,8 @@ export function renderStatementIdentity(
     customerIds?: { axis?: string; hdfc?: string };
     hsbcCardLast6?: string | null;
   } | null,
+  /** TD3-3 · On an instance Flaxvin runs (HOSTED), it is not "your own server". */
+  hosted = false,
 ): SafeHtml {
   return html`
     <section class="card" id="statements">
@@ -418,8 +420,8 @@ export function renderStatementIdentity(
       <p class="notice notice-warning">
         <strong>This is worth understanding before you do it.</strong> Saving
         these is the same as saving your statement passwords, which the app
-        otherwise never keeps. They are stored on your own server, are left out
-        of every export, and never appear in any log — but they are stored.
+        otherwise never keeps. ${storedWhere(hosted)}, are left out of every
+        export, and never appear in any log — but they are stored.
         Everything works without this; you will just be asked for a password
         each time.
       </p>
@@ -514,9 +516,25 @@ export interface GmailKeysView {
   household: { clientId: string; setAt: string; setBy: string | null } | null;
   redirectUri: string;
   origin: string;
+  /**
+   * TD3-3 · Set on an instance Flaxvin runs (HOSTED): where to ask. The member
+   * cannot set SECRETS_KEY there, so the operator's steps are not shown.
+   */
+  hosted?: { contact: string } | null;
 }
 
 const GUIDE = "https://pathayam.app/guides.html#gmail-keys";
+
+/**
+ * TD3-3 · Where a secret is kept, said truthfully for who runs the instance.
+ * A hosted instance's privacy notice says Flaxvin runs it on Fly.io; Settings
+ * telling the same member it is "your own server" contradicted it.
+ */
+function storedWhere(hosted: boolean): string {
+  return hosted
+    ? "They are stored on this instance's server, which Flaxvin Technologies runs for your household on an encrypted disk"
+    : "They are stored on your own server";
+}
 
 const ROUTE_SENTENCE: Record<"member" | "household" | "deployment", string> = {
   member: "Connecting uses your own Google keys.",
@@ -586,7 +604,9 @@ export function renderGmailConnection(
         <strong>What this grants.</strong> Read-only access to your Gmail, used
         only for messages from your banks' own addresses — nothing else is ever
         opened. Only the amounts, dates and merchants are kept; the emails
-        themselves are not. The access is stored on your own server, left out of
+        themselves are not. ${keys.hosted
+          ? "The access is stored on this instance's server, which Flaxvin Technologies runs for your household on an encrypted disk"
+          : "The access is stored on your own server"}, left out of
         every export, and deleted the moment you disconnect.
       </p>
 
@@ -651,7 +671,15 @@ export function renderGmailConnection(
                   <p class="faint">Saved ${formatDate(keys.household!.setAt.slice(0, 10))} by ${keys.household!.setBy ?? "a member"}.</p>`)}
                 ${keysForm("household", keys.household)}
               `
-            : html`
+            : keys.hosted
+              ? html`
+                <p class="notice notice-warning">
+                  This instance is not yet set up to store a Google client
+                  secret. Write to <!--email_off--><a href="mailto:${keys.hosted.contact}">${keys.hosted.contact}</a><!--/email_off-->
+                  and we will switch it on; nothing you have saved is affected.
+                </p>
+              `
+              : html`
                 <p class="notice notice-warning">
                   This server has no <code>SECRETS_KEY</code> set, so it will not
                   store a Google client secret. Whoever runs it can set one

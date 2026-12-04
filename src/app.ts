@@ -4613,6 +4613,7 @@ export function buildApp(deps: AppDeps): {
             household: clientView(db, HOUSEHOLD),
             redirectUri: `${config.baseUrl}/gmail/callback`,
             origin: config.baseUrl,
+            hosted: config.hosted ? { contact: config.hosted.grievance.email } : null,
           }),
         )}
 
@@ -4626,7 +4627,7 @@ export function buildApp(deps: AppDeps): {
 
         ${when(!config.demoMode && config.features.forwarding, () => renderForwarding(forwardingView(a.member.id)))}
 
-        ${when(!config.demoMode, () => renderStatementIdentity(maskedIdentity(db, a.member.id)))}
+        ${when(!config.demoMode, () => renderStatementIdentity(maskedIdentity(db, a.member.id), config.hosted !== null))}
         ${when(
           config.demoMode,
           () => html`
