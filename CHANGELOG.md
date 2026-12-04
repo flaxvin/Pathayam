@@ -136,6 +136,15 @@ public surface: a change that breaks one of them is a major version.
   account; the second is the cash of every shared account plus what was
   invested. A line under the net worth parts now gives the gap and its parts:
   spending paid from outside the budget, card balances paid down, and the rest.
+- **A loan settlement says settlement.** Settling a loan wrote "instalment"
+  on the bank line; it now says settlement, and a prepayment says prepayment.
+- **The demo shows what is new.** The demo household now has a dollar and a
+  dirham account (multi-currency is on for the demo), DBS savings available
+  now beside a locked CPF, an NPS and an RD read from a CAS, a PPF and EPF at
+  the government's rate, an SGB and a buyback, a billing-cycle change, a card
+  EMI, a car loan added part-way, UPI Lite, an EPFO transfer, and one
+  read-only AI connection. Seeded on any day, it writes nothing dated after
+  that day, opens the month funded, and its prices and rates are this week's.
 - **A savings account you only watch counts, at its rate.** A savings or
   current account kept as one you only keep an eye on was left out of FIRE
   altogether, and one in another currency was added to net worth as if its
