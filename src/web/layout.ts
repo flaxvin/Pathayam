@@ -376,7 +376,7 @@ function renderBottomNav(path: string, reviewCount: number): SafeHtml {
  * filter of their own (`16`), and a second control saying something adjacent would
  * be two answers to one question.
  */
-const BUDGET_SCOPED = ["/", "/categories", "/overview", "/cards", "/schedules", "/accounts", "/goals", "/months"];
+const BUDGET_SCOPED = ["/", "/categories", "/overview", "/cards", "/schedules", "/forecast", "/accounts", "/goals", "/months"];
 
 function honoursBudget(path: string): boolean {
   return BUDGET_SCOPED.some((p) => (p === "/" ? path === "/" : path.startsWith(p)));
@@ -400,6 +400,7 @@ function renderSidebar(
     { href: "/reports", label: "Reports", icon: "▦" },
     { href: "/query", label: "Query", icon: "⌗" },
     { href: "/schedules", label: "Schedules", icon: "◷" },
+    { href: "/forecast", label: "Forecast", icon: "↗" },
     { href: "/goals", label: "Goals", icon: "◎" },
     { href: "/insurance", label: "Insurance", icon: "☂" },
     { href: "/loans", label: "Loans", icon: "▽" },
