@@ -86,6 +86,9 @@ public surface: a change that breaks one of them is a major version.
   Every row of a CSV ("-12.345") was refused as an amount with too many
   decimals, and a PDF statement was read to two decimals, so 12.345 was staged
   as 12.340.
+- **A loan's name does not repeat itself.** A loan added from lender "Axis
+  Car" with no nickname was named "Axis Car Car loan" everywhere, the import
+  account list included; it is now "Axis Car loan".
 - **An envelope that already holds its target no longer reads "Not funded".**
   Rent holding ₹73,000 against a ₹36,300 monthly target said "Not funded"
   because nothing had been assigned to it this month. It now reads "Covered by
