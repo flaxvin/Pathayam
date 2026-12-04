@@ -1142,11 +1142,61 @@ export function aiTaxEstimate(
               short_term_units: l.shortTermUnits / UNIT_SCALE, next_long_term_on: l.nextLongTermOn,
               suggest_units: l.suggestUnits / UNIT_SCALE, suggest_gain: inr(l.suggestGain),
             })),
+            // LOSSES-1 · The exemption after losses are set off, losses no gain absorbed, and holdings at a loss.
+            realised_112a_after_set_off: inr(p.harvest.realisedAfterSetOff),
+            losses_unabsorbed: inr(p.harvest.unabsorbed), tax_free_room: inr(p.harvest.room),
+            taxable_short_term: inr(p.harvest.taxableShort), taxable_long_term: inr(p.harvest.taxableLong),
+            holdings_at_a_loss: p.harvest.lossLines.map((l) => ({
+              instrument_name: l.instrument, account_name: l.accountName,
+              price: { per_unit: perUnit(l.price), as_of: l.priceAsOf, stale: l.priceStale },
+              sell_units_fifo: l.units / UNIT_SCALE, short_term_loss: inr(l.shortTermLoss), long_term_loss: inr(l.longTermLoss),
+            })),
             excluded: p.harvest.excluded.map((e) => ({ instrument_name: e.instrument, account_name: e.accountName, reason: e.reason })),
             caveat: "Arithmetic at the last stored prices, not advice. Units follow FIFO and stop before any short-term lot. " +
-              "Exit loads, STT and brokerage are not included; losses are not set off between heads; buying back is the person's choice.",
+              "Exit loads, STT and brokerage are not included; capital losses are set off first; buying back is the person's choice.",
           }
         : null,
+      // LOSSES-1 · How the year's capital losses were set off under the lower regime, and what carries forward.
+      capital_losses: (() => {
+        const e = p.estimate ? (p.estimate.better === "old" ? p.estimate.old : p.estimate.new) : null;
+        const w = e?.lossSetOff ?? null;
+        return {
+          this_year: p.gains ? { short_term: inr(p.gains.currentLosses.stcl), long_term: inr(p.gains.currentLosses.ltcl) } : null,
+          brought_forward: (p.lossesBroughtForward?.pools ?? []).map((x) => ({
+            from_year: x.originFy, short_term: inr(x.stcl as Paise), long_term: inr(x.ltcl as Paise),
+            entered_by_member: (p.lossesBroughtForward?.entered ?? []).some((m) => m.originFy === x.originFy),
+          })),
+          set_off: (w?.lines ?? []).map((l) => ({
+            kind: l.kind === "stcl" ? "short-term" : "long-term", from_year: l.originFy, this_year: l.current,
+            against: l.against, amount: inr(l.amount),
+          })),
+          carried_forward: (w?.carryForward ?? []).map((c) => ({
+            from_year: c.originFy, short_term: inr(c.stcl as Paise), long_term: inr(c.ltcl as Paise), last_year_usable: c.originFy + 8,
+          })),
+        };
+      })(),
+      // TAX-5 · Interest under 234A/B/C (s423-425 from tax year 2026-27), on the lower regime's figure.
+      interest: p.interest
+        ? {
+            s234c: inr(p.interest.s234c), s234b: inr(p.interest.s234b?.interest ?? (0 as Paise)),
+            s234a: inr(p.interest.s234a?.interest ?? (0 as Paise)), total: inr(p.interest.total),
+            worked_to: p.interest.until, filing_date_given: p.interest.untilFiling,
+            section_labels: Object.fromEntries((["234A", "234B", "234C"] as const).map((x) => [x, sectionLabel(fy, x)])),
+          }
+        : null,
+      // FORM121-1 · Likely TDS on the member's own deposit interest, by bank, and the Form 121 hint.
+      deposit_tds: p.depositTds && on(opts, "deposits")
+        ? {
+            threshold: inr(p.depositTds.threshold), projected_tds: inr(p.depositTds.tds),
+            banks: p.depositTds.payers.map((b) => ({
+              bank: b.payer, interest: inr(b.interest), over_threshold: b.crosses, tds: inr(b.tds),
+              deposits_with_form_121: b.deposits.filter((d) => d.form121).length, deposits: b.deposits.length,
+            })),
+          }
+        : null,
+      form_121_hint: on(opts, "deposits") ? (p.form121Hint ?? null) : null,
+      // TAX-6 · The year's dates (tax years under the 2025 Act only).
+      deadlines: (p.deadlines ?? []).map((d) => ({ date: d.date, what: d.what, section: d.section })),
       rates_verified_on: p.ratesVerifiedOn,
       caveat: "An estimate from what is recorded here, not a filing. Check with the department's own calculator.",
     };

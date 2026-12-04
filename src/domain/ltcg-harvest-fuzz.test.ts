@@ -82,7 +82,9 @@ test(`HARVEST-1 fuzz: the suggested sale realises the suggested gain, within the
 
     const before = capitalGainsTaxFor(db, 2026, "m");
     const hint = ltcgHarvestHint(db, "m", TODAY);
-    assert.ok(hint.suggestedGain <= hint.unused, `seed ${seed}: suggested over unused`);
+    // LOSSES-1 · The room is the unused exemption plus any loss a new long-term gain would absorb.
+    assert.ok(hint.suggestedGain <= hint.room, `seed ${seed}: suggested over the room`);
+    assert.ok(hint.room >= hint.unused, `seed ${seed}: room below unused`);
     for (const line of hint.lines) {
       if (line.suggestUnits <= 0) continue;
       assert.ok(line.suggestUnits <= line.longTermUnits, `seed ${seed}: suggests short-term units`);

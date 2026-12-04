@@ -49,6 +49,9 @@ import {
 import { homeLoanInterestFor } from "../domain/home-loan-interest.ts";
 import { capitalGainsTaxFor, type GainsTax } from "../domain/capital-gains-tax.ts";
 import { ltcgHarvestHint, type HarvestHint } from "../domain/ltcg-harvest.ts";
+import { broughtForwardFor } from "../domain/tax-losses-store.ts";
+import { taxInterest, taxYearDeadlines } from "../domain/tax-interest.ts";
+import { projectedDepositTds, form121Hint } from "../domain/deposit-tds.ts";
 import { accountBalances, creditOutstanding } from "../engine/repository.ts";
 import { fxPosition } from "../domain/revalue.ts";
 import { cardFunding } from "../engine/engine.ts";
@@ -586,12 +589,17 @@ export function taxPageModel(
     }
   }
 
+  // LOSSES-1 · Capital losses brought into the year: the member's own
+  // figures per year of origin, else what the app's earlier years carry.
+  const lossesBroughtForward = broughtForwardFor(db, memberId, fy);
+  const gainsWithLosses = gains ? { ...gains, broughtForward: lossesBroughtForward.pools } : null;
+
   // HARVEST-1 · Only the year in progress has an exemption left to use, and
   // only its prices mean anything for a sale that has not happened yet.
   let harvest: HarvestHint | null = null;
   if (fy === fiscalYearOf(todayIST()) && !gainsRefusal) {
     try {
-      harvest = ltcgHarvestHint(db, memberId);
+      harvest = ltcgHarvestHint(db, memberId, todayIST(), lossesBroughtForward.pools);
     } catch (err) {
       if (!(err instanceof Refusal)) throw err;
     }
@@ -632,7 +640,7 @@ export function taxPageModel(
   // is a debt-fund gain was told to "enter a gross income" and shown nothing.
   if ((gross > 0 || (gains?.addToSlabIncome ?? 0) > 0 || (gains?.specialRateTax ?? 0) > 0)
       && !staleRatesWarning(fy) && !gainsRefusal && !slabsRefusal) {
-    estimate = estimateTax(fy, gross, { ...stored, s24b, ...fromAisDeductions, ageBand }, gains);
+    estimate = estimateTax(fy, gross, { ...stored, s24b, ...fromAisDeductions, ageBand }, gainsWithLosses);
     settlement = { old: settle(estimate.old, paid), new: settle(estimate.new, paid) };
     // TAX-3 · Section 208 tests the year's tax after TDS, not before.
     const liability = Math.max(
@@ -650,12 +658,32 @@ export function taxPageModel(
     }
   }
 
+  // TAX-5 · Interest under 234A/B/C (s423-425), on the lower regime's figure.
+  const advanceRules = ADVANCE_TAX_RULES[fy] ?? ADVANCE_TAX_RULES[2025]!;
+  const lower = estimate ? (estimate.better === "old" ? estimate.old.total : estimate.new.total) : null;
+  const interest = estimate && lower !== null
+    ? taxInterest({
+        fy, tax: lower, tds: paid.tds,
+        advance: payments.filter((x) => x.kind === "advance"),
+        selfAssessment: payments.filter((x) => x.kind === "self-assessment"),
+        threshold: advanceRules.threshold, instalments: advanceRules.instalments,
+        advanceExempt: ageBand === "senior" || ageBand === "very-senior",
+        filingDate: stored.filingDate ?? null,
+      })
+    : null;
+
+  // FORM121-1 · TDS the member's banks are likely to deduct from deposit interest.
+  const depositTds = projectedDepositTds(db, memberId, fy, seniorInYear(getIdentity(db, memberId)?.dob, fy));
+  const form121 = form121Hint(fy, lower as Paise | null, depositTds);
+
   // TAX-AIS · Offered into the form only when asked, and saved only when the form is.
   const aisApplied = applyAis && fromAis !== null;
   const offered = aisApplied ? applyAisSuggestion({ gross, tds: paid.tds }, fromAis) : null;
 
   return {
     fy, gross, ledgerIncome, ledgerIncomeAccounts, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
+    lossesBroughtForward, interest, filingDate: stored.filingDate ?? null, depositTds, form121Hint: form121,
+    deadlines: taxYearDeadlines(fy),
     applyPolicies: apply,
     fromAis, applyAis: aisApplied,
     aisSplit: aisSplit ? { salary: aisSplit.salary, other: aisSplit.other, senior } : null,

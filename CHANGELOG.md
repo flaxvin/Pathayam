@@ -34,6 +34,24 @@ public surface: a change that breaks one of them is a major version.
   can be changed from their sign-in. They sign in the same ways anyone does. A
   viewer counts towards a plan's member limit.
 
+- **Capital losses count in the tax estimate.** A short-term loss is now set
+  against any capital gain and a long-term one against long-term gains, in
+  whichever order leaves the least tax, and what is left carries into the next
+  eight tax years. Losses brought forward come from your last return, entered
+  per year, or from the sales recorded here in earlier years. The tax-free
+  gains card measures the ₹1,25,000 exemption after set-off, and lists
+  holdings at a loss while some gain is still taxable.
+- **Interest for paying late or short is worked out.** 234C on each advance-tax
+  instalment, 234B where less than 90% was paid in advance, and 234A once a
+  filing date after 31 July is saved, shown as s425, s424 and s423 from tax
+  year 2026-27. The Tax page also lists the year's dates: the four
+  instalments, the return's due date and the last day for a belated or
+  revised return.
+- **Form 121 on your deposits.** Deposit interest is projected for the tax year
+  and added up by bank, with the TDS likely once a bank passes ₹50,000
+  (₹1,00,000 for a senior citizen). Mark a Form 121 as given on a deposit, or
+  for a whole bank, and its TDS for that year is nil. When your estimate is
+  nil and a bank would still deduct, the Tax page says so.
 - **Guides and the website cover the new features.** A new part of the
   guides, *Money in other currencies*, walks through switching the module on,
   an account in another currency day to day, and transfers, revaluing and

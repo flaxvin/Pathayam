@@ -3632,6 +3632,47 @@ ALTER TABLE insurance_policies ADD COLUMN contact TEXT;
 `,
   },
   {
+    name: "0087-capital-losses-carry-forward-a-filing-date-and-form-121",
+    sql: `
+--------------------------------------------------------------------------------
+-- LOSSES-1, TAX-5, FORM121-1 · Three things the tax estimate needs to know
+-- that nothing stored could tell it.
+--
+-- tax_loss_carry_forward · A capital loss brought into tax year fy from the
+-- year it arose (origin_fy), as the person's last return carried it
+-- (Schedule CFL), short- and long-term. The Act carries a capital loss for
+-- eight tax years (s111 of the Income-tax Act, 2025; old s74). The app also
+-- works these out from its own earlier years; a row here is the person's
+-- figure for that origin year and replaces the app's. One member's, never
+-- shown to another, like tax_declarations.
+--
+-- tax_declarations.filing_date · The day the return was, or will be, filed:
+-- interest for filing late (s423; old 234A) runs from the day after the due
+-- date to this day, and interest on a shortfall of advance tax (s424; old
+-- 234B) runs to it. Null is not known, and nothing is charged for it.
+--
+-- deposit_terms.form121_fy · The tax year a Form 121 (s393(6); it replaced
+-- 15G and 15H from tax year 2026-27) was given to the bank for this deposit,
+-- so the deposit's projected TDS that year is nil. Form 121 is per payer and
+-- per year, so a later year asks again.
+--------------------------------------------------------------------------------
+CREATE TABLE tax_loss_carry_forward (
+  member_id  TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  fy         INTEGER NOT NULL,
+  origin_fy  INTEGER NOT NULL,
+  stcl       INTEGER NOT NULL DEFAULT 0 CHECK (stcl >= 0),
+  ltcl       INTEGER NOT NULL DEFAULT 0 CHECK (ltcl >= 0),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (member_id, fy, origin_fy),
+  CHECK (origin_fy < fy)
+);
+
+ALTER TABLE tax_declarations ADD COLUMN filing_date TEXT;
+
+ALTER TABLE deposit_terms ADD COLUMN form121_fy INTEGER;
+`,
+  },
+  {
     name: "0093-an-nps-scheme-keeps-its-identity-when-renamed",
     sql: `
 --------------------------------------------------------------------------------
@@ -3653,3 +3694,4 @@ CREATE INDEX idx_nps_scheme_balances_key ON nps_scheme_balances (account_id, sch
 `,
   },
 ];
+
