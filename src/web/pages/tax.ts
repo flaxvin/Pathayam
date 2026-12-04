@@ -29,6 +29,7 @@ import type { BroughtForward } from "../../domain/tax-losses-store.ts";
 import { lastYearUsable, type GainHead } from "../../domain/tax-losses.ts";
 import type { TaxInterest, Deadline, MonthlyInterest } from "../../domain/tax-interest.ts";
 import type { DepositTdsProjection } from "../../domain/deposit-tds.ts";
+import { GRANT_KIND_LABELS, unitsText, type ForeignIncome } from "../../domain/equity-comp.ts";
 
 export interface TaxPageProps {
   /** PLAN-1 · Omitted is everything on. */
@@ -106,6 +107,8 @@ export interface TaxPageProps {
   form121Hint?: string | null;
   /** TAX-6 · The year's dates. */
   deadlines?: Deadline[];
+  /** RSU-1 · Perquisite on employee shares, and foreign dividends, for the year. */
+  foreignIncome?: ForeignIncome | null;
 }
 
 /**
@@ -574,6 +577,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
       : html``}
 
     ${lossesSection(p)}
+    ${p.foreignIncome && p.features?.assets !== false ? foreignIncomeCard(p.fy, p.foreignIncome) : html``}
 
     ${p.harvest && p.features?.assets !== false ? harvestCard(p.harvest) : html``}
 
@@ -659,7 +663,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
         <li><strong>Losses under other heads</strong>, and clubbing. Capital losses are set off and carried forward; a let-out house's loss, and its rent, are not here at all.</li>
         <li><strong>Home loan interest beyond the plain case.</strong> Interest before a house is finished (claimed in five parts afterwards), the ₹30,000 limit on a loan taken before April 1999 or for repairs, and a joint loan's split between borrowers — each needs the figure entered by hand.</li>
         <li><strong>TDS line by line.</strong> It is one figure, as entered or offered from your AIS; nothing is read from ${formLabel(p.fy, "16")} or ${formLabel(p.fy, "26AS")}, and the AIS's TCS, its tax payments and its demands and refunds are not read.</li>
-        <li><strong>Anything foreign</strong> beyond the gain on a sale — foreign income, dividends, Schedule FA, or relief under a treaty. A foreign share's gain is taxed as the Act taxes an unlisted one: slab rates up to 24 months, s112 after.</li>
+        <li><strong>Relief for tax paid abroad.</strong> Foreign dividends and the perquisite on shares that vested are shown (and added if you choose), with the tax withheld abroad, but the credit for it under a tax treaty, claimed with Form 67, is not worked out or taken off. Other foreign income is not here. A foreign share's gain is taxed as the Act taxes an unlisted one: slab rates up to 24 months, s112 after. Schedule FA has its own helper under Portfolio.</li>
         <li><strong>Presumptive schemes</strong> under 44AD or 44ADA.</li>
       </ul>
     </section>
@@ -1359,6 +1363,93 @@ function deadlinesSection(p: TaxPageProps): SafeHtml {
         audit. The Finance Bill, 2026 proposed allowing a revised return up to twelve months after the
         year; that is not shown until it is confirmed. A date the department extends is not known here.
       </p>
+    </section>
+  `;
+}
+
+/**
+ * RSU-1 · Shares from an employer and dividends on foreign shares. The
+ * perquisite is shown and not added unless asked, because an employer's
+ * Form 16 already has it in salary; adding it twice is the usual mistake.
+ */
+function foreignIncomeCard(fy: number, f: ForeignIncome): SafeHtml {
+  if (f.perquisiteLines.length === 0 && f.dividendLines.length === 0 && f.unplaced === 0) return html``;
+  const form16 = formLabel(fy, "16");
+  return html`
+    <section class="card" id="foreign-income">
+      <h2>Shares from your employer, and foreign dividends</h2>
+      ${when(f.perquisiteLines.length > 0, () => html`
+        <h3>Perquisite on shares that vested</h3>
+        <p>
+          The fair market value on the day, less anything you paid, is salary.
+          It is converted at SBI's TT buying rate on the last day of the month
+          before the vest. Your employer usually reports it in ${form16} already,
+          so it is in your gross above unless you left it out.
+        </p>
+        <div class="table-scroll">
+        <table>
+          <thead><tr><th>Vested</th><th>Grant</th><th class="amount">Units</th><th class="amount">Perquisite</th></tr></thead>
+          <tbody>
+            ${f.perquisiteLines.map((l) => html`
+              <tr>
+                <td>${formatDate(l.vestDate)}</td>
+                <td>${l.employer} ${GRANT_KIND_LABELS[l.kind]}<div class="faint">${l.rateNote}</div></td>
+                <td class="amount">${unitsText(l.units)}</td>
+                <td class="amount">${formatPaise(l.perquisite)}</td>
+              </tr>`)}
+          </tbody>
+          <tfoot>${row("Perquisite for the year", f.perquisite, { strong: true })}</tfoot>
+        </table></div>
+      `)}
+      ${when(f.dividendLines.length > 0, () => html`
+        <h3>Dividends on foreign shares</h3>
+        <p>
+          Taxed at your slab rate. Converted at SBI's TT buying rate on the last
+          day of the month before each was paid.
+        </p>
+        <div class="table-scroll">
+        <table>
+          <thead><tr><th>Paid</th><th>Share</th><th class="amount">Gross</th><th class="amount">Tax withheld abroad</th></tr></thead>
+          <tbody>
+            ${f.dividendLines.map((l) => html`
+              <tr>
+                <td>${formatDate(l.date)}</td>
+                <td>${l.instrument}<div class="faint">${l.rateNote}</div></td>
+                <td class="amount">${formatPaise(l.gross)}</td>
+                <td class="amount">${l.withheld === null ? html`<span class="faint">not recorded</span>` : formatPaise(l.withheld)}</td>
+              </tr>`)}
+          </tbody>
+          <tfoot>
+            <tr><td colspan="2"><strong>For the year</strong></td>
+              <td class="amount"><strong>${formatPaise(f.dividends)}</strong></td>
+              <td class="amount"><strong>${formatPaise(f.withheld)}</strong></td></tr>
+          </tfoot>
+        </table></div>
+        <p class="field-hint">
+          Tax withheld abroad can usually be claimed as a credit under the tax
+          treaty with that country, by filing Form 67 before your return. This
+          estimate does not work that credit out or take it off.
+        </p>
+      `)}
+      ${when(f.unplaced > 0, () => html`
+        <p class="notice">
+          ${f.unplaced} ${f.unplaced === 1 ? "item is" : "items are"} in an account with no holder named, so
+          ${f.unplaced === 1 ? "it is" : "they are"} in nobody's estimate. Name the holder on the account.
+        </p>
+      `)}
+      <form method="post" action="/tax/foreign-income" class="stack">
+        <input type="hidden" name="fy" value="${String(fy)}">
+        <label class="row" style="gap:.5rem;margin-top:.5rem">
+          <input type="checkbox" name="add_perquisite" value="1" ${f.choices.addPerquisite ? "checked" : ""}>
+          Add the perquisite to my income. Tick only if it is not already in ${form16} or in the gross above.
+        </label>
+        <label class="row" style="gap:.5rem;margin-top:.5rem">
+          <input type="checkbox" name="add_dividends" value="1" ${f.choices.addDividends ? "checked" : ""}>
+          Add foreign dividends to my income
+        </label>
+        <button class="button" type="submit" style="margin-top:.75rem">Recalculate</button>
+      </form>
+      <p class="faint">Added to the gross for the estimate: ${formatPaise(f.added)}.</p>
     </section>
   `;
 }

@@ -108,6 +108,11 @@ answer 404 when the viewer may not see the entity
 | `POST /portfolio/instrument/:id/listed` | Whether a bond is listed on an exchange, from its holding page; decides its capital gains rate. |
 | `POST /portfolio/instrument/:id/identifier` | A share's or ETF's ISIN and NSE symbol or BSE code, from its holding page, so its closing price is fetched from the exchanges' end-of-day files. |
 | `GET /portfolio/allocation` | By class, region and currency. |
+| `GET` and `POST /portfolio/equity`, `/portfolio/equity/:id/vest`; `POST /portfolio/equity/:id/cancel`, `/portfolio/equity/:id/delete`, `/portfolio/equity/vest/:id/delete` | Employer shares: RSU, ESOP and ESPP grants, their schedule, vests with sell-to-cover, unvested value (not in net worth). |
+| `GET` and `POST /portfolio/rates/sbi`, `POST /portfolio/rates/sbi/delete` | SBI TT buying rates, entered by hand or pasted. |
+| `GET` and `POST /portfolio/:id/foreign-dividend` | A foreign share's dividend with the tax withheld abroad. |
+| `GET /portfolio/schedule-fa` | Schedule FA helper for a calendar year: initial, peak and closing values, dividends, proceeds, foreign account balances; printable. |
+| `POST /tax/foreign-income` | Whether the estimate adds the perquisite and foreign dividends. |
 | `GET /portfolio/valuations`, `POST` | Update every hand-valued account in one pass. |
 | `GET /portfolio/asset/new`, `GET /portfolio/asset/:id/revalue` and their `POST`s | |
 | `GET`/`POST /portfolio/asset/:id/dispose` | Record a hand-valued asset as sold or gone, with where the proceeds landed. |

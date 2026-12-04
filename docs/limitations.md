@@ -134,7 +134,9 @@ not a substitute for an accountant.
 **What it does not model**, each of which changes the answer: marginal relief
 on surcharge, so a figure just over ₹50 lakh, ₹1 crore, ₹2 crore or ₹5 crore
 is overstated; losses under heads other than capital gains, and a let-out
-house's loss and rent; clubbing; foreign income and treaty relief; and
+house's loss and rent; clubbing; foreign income other than employer shares and foreign
+dividends, and the treaty credit for tax withheld abroad (Form 67 is named,
+not computed); and
 presumptive schemes under 44AD and 44ADA.
 
 **Capital losses are set off and carried forward (LOSSES-1).** A short-term
@@ -714,3 +716,24 @@ other software are CSV and JSON.
 
 **English only.** Indian number formatting (lakh, crore) is used throughout for
 figures.
+
+## Employer shares and Schedule FA (RSU-1)
+
+- **SBI's TT buying rates are typed in.** There is no free feed; until they
+  are, figures use the ECB reference rate and say so.
+- **No US price history.** Alpha Vantage, when a key is set, gives today's
+  quote only; without a key prices are entered by hand. A Schedule FA peak
+  is therefore searched over the prices you have, and marked approximate.
+- **Schedule FA's rate rule is unverified.** The helper converts each figure
+  at SBI's rate for that figure's date; the ITR instructions could not be read
+  from a primary source to confirm it.
+- **Initial value** is what the units held cost, at the rate when acquired.
+  Units sold before the year are left in it, with a note.
+- **Not in the helper:** country, entity address and nature of entity; interest
+  credited to a foreign account; foreign property, insurance and other
+  tables. A split or bonus makes the rebuilt unit counts before it unreliable,
+  and the page says so.
+- **An ESOP's exercise price** is not paid from a bank account by the app;
+  record that transfer yourself.
+- Grants are not offered to the AI tools; the vested lots are, as any holding.
+
