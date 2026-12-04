@@ -13,6 +13,7 @@
  * from the request, and nothing else changed.
  */
 
+import { foreignIncomeForYear } from "../domain/equity-comp.ts";
 import type { DB } from "../db/db.ts";
 import { queryAll, queryOne } from "../db/db.ts";
 import type { Paise } from "../core/money.ts";
@@ -545,6 +546,8 @@ export function portfolioData(
  */
 export function taxPageModel(
   db: DB, memberId: string, fy: number, applyPolicies: boolean, applyAis = false,
+  /** RSU-1 · False with the assets module off: no holdings, so nothing foreign is added. */
+  withHoldings = true,
 ): TaxPageProps {
   const stored = getDeclaration(db, memberId, fy);
   // INSURANCE-1 · What the member's policies come to; filled in only when asked.
@@ -632,15 +635,24 @@ export function taxPageModel(
   // ENGINE-P2 · The old regime's age table, from the date of birth in Settings.
   const ageBand = ageBandInYear(getIdentity(db, memberId)?.dob, fy);
 
+  // RSU-1 · The perquisite on shares that vested, and dividends on foreign
+  // shares, as the member chose to add them (perquisite off by default: it is
+  // usually in Form 16 already, and so in the gross).
+  const foreignIncome = withHoldings ? foreignIncomeForYear(db, fy, memberId) : null;
+  const estimateGross = (gross + (foreignIncome?.added ?? 0)) as Paise;
+  const perquisiteSalary = foreignIncome?.choices.addPerquisite ? foreignIncome.perquisite : 0;
+
   let estimate = null;
   let advance: AdvanceInstalment[] = [];
   let advanceSeniorExempt: string | null = null;
   let settlement = null;
   // WEALTH-9 · Slab-rated gains are income too: a member whose only income
   // is a debt-fund gain was told to "enter a gross income" and shown nothing.
-  if ((gross > 0 || (gains?.addToSlabIncome ?? 0) > 0 || (gains?.specialRateTax ?? 0) > 0)
+  if ((estimateGross > 0 || (gains?.addToSlabIncome ?? 0) > 0 || (gains?.specialRateTax ?? 0) > 0)
       && !staleRatesWarning(fy) && !gainsRefusal && !slabsRefusal) {
-    estimate = estimateTax(fy, gross, { ...stored, s24b, ...fromAisDeductions, ageBand }, gainsWithLosses);
+    const salaryPart = "salary" in fromAisDeductions && fromAisDeductions.salary != null
+      ? { salary: (fromAisDeductions.salary + perquisiteSalary) as Paise } : {};
+    estimate = estimateTax(fy, estimateGross, { ...stored, s24b, ...fromAisDeductions, ...salaryPart, ageBand }, gainsWithLosses);
     settlement = { old: settle(estimate.old, paid), new: settle(estimate.new, paid) };
     // TAX-3 · Section 208 tests the year's tax after TDS, not before.
     const liability = Math.max(
@@ -681,7 +693,7 @@ export function taxPageModel(
   const offered = aisApplied ? applyAisSuggestion({ gross, tds: paid.tds }, fromAis) : null;
 
   return {
-    fy, gross, ledgerIncome, ledgerIncomeAccounts, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
+    fy, gross, ledgerIncome, ledgerIncomeAccounts, foreignIncome, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
     lossesBroughtForward, interest, filingDate: stored.filingDate ?? null, depositTds, form121Hint: form121,
     deadlines: taxYearDeadlines(fy),
     applyPolicies: apply,

@@ -165,11 +165,16 @@ export function memberScope(db: DB, viewerMemberId: string | null): MemberScope 
   const lots = ids(db,
     `SELECT l.id FROM lots l JOIN holdings h ON h.id = l.holding_id
       WHERE h.account_id IN ${HIDDEN_ACCOUNTS}`, v);
+  // RSU-1 · An employer's share named only on a private grant is as private
+  // as a holding of it: its name says where somebody works.
   const instruments = ids(db,
     `SELECT i.id FROM instruments i
-      WHERE EXISTS (SELECT 1 FROM holdings h WHERE h.instrument_id = i.id)
+      WHERE (EXISTS (SELECT 1 FROM holdings h WHERE h.instrument_id = i.id)
+             OR EXISTS (SELECT 1 FROM equity_grants g WHERE g.instrument_id = i.id))
         AND NOT EXISTS (SELECT 1 FROM holdings h WHERE h.instrument_id = i.id
-                         AND h.account_id NOT IN ${HIDDEN_ACCOUNTS})`, v);
+                         AND h.account_id NOT IN ${HIDDEN_ACCOUNTS})
+        AND NOT EXISTS (SELECT 1 FROM equity_grants g WHERE g.instrument_id = i.id
+                         AND g.account_id NOT IN ${HIDDEN_ACCOUNTS})`, v, v);
   const loans = ids(db, `SELECT id FROM loans WHERE account_id IN ${HIDDEN_ACCOUNTS}`, v);
   const familyLoans = ids(db,
     `SELECT id FROM family_loans WHERE account_id IN ${HIDDEN_ACCOUNTS}`, v);
