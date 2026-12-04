@@ -115,6 +115,8 @@ export function renderPortfolio(opts: {
           <button class="button-small" type="submit">Refresh prices</button>
         </form>
         <a class="button" href="/portfolio/allocation">Allocation</a>
+        <a class="button" href="/portfolio/equity">Employer shares</a>
+        <a class="button" href="/portfolio/schedule-fa">Schedule FA</a>
         <!--
           Three exports, three questions: holdings is what you hold, lots is what
           each parcel cost and when — the one a capital-gains return is built
@@ -785,6 +787,9 @@ export function renderHoldingDetail(opts: {
         <a class="button" href="/portfolio/add?instrument=${v.instrument.id}&account=${v.holding.account_id}">Buy more</a>
         <a class="button" href="/portfolio/${v.holding.id}/split">Split or bonus</a>
         <a class="button" href="/portfolio/${v.holding.id}/merge">Merger</a>
+        ${v.instrument.currency !== "INR"
+          ? html`<a class="button" href="/portfolio/${v.holding.id}/foreign-dividend">Dividend</a>`
+          : html``}
         <a class="button button-primary" href="/portfolio/${v.holding.id}/sell">Sell units</a>
       </div>
     </div>
