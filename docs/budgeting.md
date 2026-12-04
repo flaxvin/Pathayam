@@ -518,6 +518,26 @@ paid on 5 Nov. A
 schedule on a tracking account does not move cash. The same rule holds in every
 scope, and a budget's projection takes only that budget's accounts and cards.
 
+The calendar also counts interest a deposit pays out, on each payout date, and
+re-prices a loan's instalments from a rate change recorded ahead.
+
+### The cash-flow forecast
+
+`/forecast` takes the calendar's items and follows each Budget account on its
+own for 3, 6 or 12 months: its lowest point and the day of it, the first day it
+goes below zero or below a floor you choose, and where it ends. Insurance
+premiums and your own advance-tax instalments still due are added. An item the
+app cannot place on one account (a card's bill, deposit interest, a premium,
+advance tax, a schedule with no account) moves the total only, and the page
+says how much that is.
+
+A **what-if** is a named list of changes laid over the forecast and compared
+with it: a one-off or recurring amount in or out, something taken out from a
+date, a schedule's amount changed from a date (a salary rise), a loan
+prepayment (keeping the instalment, or lowering it), or a new loan. It is kept
+until removed, is private to whoever made it unless shared with the household,
+and never posts a transaction or changes a schedule, loan or account.
+
 ## Rules that build a value
 
 A rule's text actions (`setMemo`, `setPayee`) may interpolate `{field}` from
