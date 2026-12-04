@@ -44,12 +44,13 @@ import { DatabaseSync } from "node:sqlite";
 import type { DB } from "../db/db.ts";
 import { execute, newId, queryAll, queryOne, transact, ensureHousehold } from "../db/db.ts";
 import type { Actor } from "../core/events.ts";
-import { nowIST } from "../core/dates.ts";
+import { nowIST, formatDateTime } from "../core/dates.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
-import { getMember, memberCount, removeMember } from "../auth/sessions.ts";
+import { getMember, listMembers, memberCount, removeMember } from "../auth/sessions.ts";
 import { describeDeparture, settleDeparture, type DepartureResolution } from "../domain/departure.ts";
 import { ERASURE_NOTICE_HOURS } from "./settings.ts";
 import { noSecurityLog, type SecurityLog } from "./security-log.ts";
+import type { OutboundMessage } from "../mail/outbound.ts";
 
 export type ErasureScope = "member" | "household";
 
@@ -86,6 +87,39 @@ export function pendingErasures(db: DB): ErasureRequest[] {
 
 export function getErasure(db: DB, id: string): ErasureRequest | null {
   return queryOne<ErasureRequest>(db, `SELECT * FROM erasure_requests WHERE id = ?`, id);
+}
+
+/** SEC-P4 · How recent a sign-in must be to ask for a household erasure without a password. */
+export const FRESH_SIGN_IN_MINUTES = 10;
+
+/**
+ * SEC-P4 · Whether a session counts as a fresh sign-in: made in the last
+ * FRESH_SIGN_IN_MINUTES. For a member who signs in only with Google or the
+ * household's own provider, there is no password to ask for, so signing in
+ * again is the proof that the person at the keyboard is them.
+ */
+export function freshSignIn(sessionCreatedAt: string, now: Date = new Date()): boolean {
+  return Date.parse(sessionCreatedAt) >= now.getTime() - FRESH_SIGN_IN_MINUTES * 60_000;
+}
+
+/**
+ * SEC-P4 · The email every current member gets when a household erasure is
+ * asked for, so nobody learns of it only from a banner they may not open the
+ * app to see. Names the person who asked and when it runs; nothing else.
+ */
+export function householdErasureNotices(db: DB, request: ErasureRequest, baseUrl: string): OutboundMessage[] {
+  const asker = getMember(db, request.requested_by)?.name ?? "A member";
+  const link = `${baseUrl.replace(/\/+$/, "")}/settings/privacy#household-erasure`;
+  return listMembers(db).filter((m) => m.allowed && !m.email.endsWith("@erased.invalid")).map((m) => ({
+    to: m.email,
+    subject: "Your Pathayam household is due to be erased",
+    text:
+      `${asker} asked on ${formatDateTime(request.requested_at)} for everything in your household's ` +
+      `Pathayam to be erased: every member, account and figure.\n\n` +
+      `It will run on ${formatDateTime(request.due_at)}. Until then any member can cancel it:\n${link}\n\n` +
+      `If you expected this, there is nothing to do. If you did not, sign in and cancel it, ` +
+      `then talk to the rest of your household.\n`,
+  }));
 }
 
 /** Once the household has been erased, the instance serves nothing but a note saying so. */
