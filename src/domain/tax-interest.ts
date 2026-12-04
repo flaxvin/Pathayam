@@ -188,3 +188,35 @@ export function taxInterest(i: InterestInput): TaxInterest {
     total: (s234c + (s234b?.interest ?? 0) + (s234a?.interest ?? 0)) as Paise,
   };
 }
+
+export interface Deadline {
+  date: IsoDate;
+  what: string;
+  /** The section, under the Income-tax Act, 2025. */
+  section: string;
+}
+
+/**
+ * TAX-6 · The year's dates, each read on incometaxindia.gov.in on 03-12-2026:
+ * the advance-tax instalments (s408(1), /w/section-408-6: not less than 15%,
+ * 45%, 75% and the whole by 15 June, 15 September, 15 December and 15 March);
+ * the return's due date for a person whose accounts need no audit, 31 July
+ * (s263(1), Table, "any other assessee", /w/section-263-72); and a belated or
+ * revised return within nine months of the year's end (s263(4) and (5), the
+ * same page). The e-filing portal's FAQ says the Finance Bill, 2026 proposed
+ * twelve months for a revised return; that was not confirmed as enacted, so
+ * the Act's nine months stand here. Only for tax years under the 2025 Act;
+ * an empty list before it.
+ */
+export function taxYearDeadlines(fy: number): Deadline[] {
+  if (fy < 2026) return [];
+  const next = fy + 1;
+  return [
+    { date: `${fy}-06-15`, what: "Advance tax: 15% of the year's tax, less TDS", section: "408(1)" },
+    { date: `${fy}-09-15`, what: "Advance tax: 45%", section: "408(1)" },
+    { date: `${fy}-12-15`, what: "Advance tax: 75%", section: "408(1)" },
+    { date: `${next}-03-15`, what: "Advance tax: the whole", section: "408(1)" },
+    { date: filingDueDate(fy), what: "Return due, where no audit is needed", section: "263(1)" },
+    { date: `${next}-12-31`, what: "Last day for a belated return, or to revise one", section: "263(4), 263(5)" },
+  ];
+}
