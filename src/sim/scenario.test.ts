@@ -233,6 +233,14 @@ describe("top-down · nothing in the domain went unexercised", () => {
    * the same rule `reachability.test.ts` uses.
    */
   const REACHED_INDIRECTLY: Record<string, string> = {
+    // EPF-2 / NRI-1 · Driven with their undo in epf.test.ts and nri-accounts.test.ts,
+    // and over HTTP in web/epf-nri-routes.test.ts; the scenario household holds no
+    // EPF with member IDs and no NRI account.
+    addEpfMemberId: "Driven in epf.test.ts and epf-nri-routes.test.ts.",
+    removeEpfMemberId: "Driven with its undo in epf.test.ts.",
+    setEpfMemberIdTransferred: "Driven in epf.test.ts and epf-nri-routes.test.ts.",
+    setEpfSettings: "Driven in epf.test.ts, which checks the PF interest it decides.",
+    setResidenceTag: "Driven with its undo in nri-accounts.test.ts and over HTTP in epf-nri-routes.test.ts.",
     // 02-12-2026 regulatory changes: each is driven end to end in its own
     // suite; the household scenario holds no NPS, SGB or cycle change yet.
     changeBillingCycle: "A card's billing-cycle move is driven, with its undo, in " +
