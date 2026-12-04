@@ -402,6 +402,8 @@ function renderSidebar(
     { href: "/schedules", label: "Schedules", icon: "◷" },
     { href: "/goals", label: "Goals", icon: "◎" },
     { href: "/insurance", label: "Insurance", icon: "☂" },
+    // LEDGERS-1 · Chit funds, domestic help and gifts; offered when any is on.
+    { href: "/ledgers", label: "Ledgers", icon: "▤" },
     { href: "/loans", label: "Loans", icon: "▽" },
     { href: "/portfolio", label: "Portfolio", icon: "△" },
     { href: "/net-worth", label: "Net worth", icon: "◈" },
