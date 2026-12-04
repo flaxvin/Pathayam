@@ -122,7 +122,8 @@ export function renderChits(opts: {
     ${opts.chits.length === 0
       ? html`<div class="card empty-state"><p>No chits recorded yet.</p></div>`
       : html`<section class="card">
-          <div class="table-scroll"><table>
+          <div class="table-scroll">
+          <table>
             <thead><tr><th>Chit</th><th class="num">Value</th><th class="num">Paid</th><th class="num">Received</th><th>Standing</th></tr></thead>
             <tbody>${opts.chits.map(({ chit, summary }) => html`
               <tr>
@@ -178,7 +179,8 @@ export function renderChit(opts: { chit: Chit; summary: ChitSummary; members: Na
 
     <section class="card">
       <h2>Month by month</h2>
-      <div class="table-scroll"><table>
+      <div class="table-scroll">
+          <table>
         <thead><tr><th>#</th><th>Month</th><th class="num">Dividend</th><th class="num">Due</th><th class="num">Paid</th><th class="no-print"></th></tr></thead>
         <tbody>${s.schedule.map((r) => html`
           <tr>
@@ -383,7 +385,8 @@ export function renderHelper(opts: {
     <section class="card">
       <h2>Ledger</h2>
       ${lines.length === 0 ? html`<p class="faint">Nothing yet.</p>` : html`
-        <div class="table-scroll"><table>
+        <div class="table-scroll">
+          <table>
           <thead><tr><th>Date</th><th>What</th><th class="num">Amount</th><th class="no-print"></th></tr></thead>
           <tbody>${lines.map((l) => html`
             <tr><td>${formatDate(l.date)}</td><td>${l.what}${when(l.note, () => html` <span class="faint">${l.note}</span>`)}</td>
@@ -469,7 +472,8 @@ export function renderGifts(opts: {
       : html`
         <section class="card">
           <h2>By family</h2>
-          <div class="table-scroll"><table>
+          <div class="table-scroll">
+          <table>
             <thead><tr><th>Family or person</th><th>Received</th><th>Given</th><th>Last</th></tr></thead>
             <tbody>${opts.parties.map((p) => {
               const last = [p.lastGiven, p.lastReceived].filter((g): g is Gift => g !== null)
@@ -485,7 +489,8 @@ export function renderGifts(opts: {
         </section>
         <section class="card">
           <h2>Every gift</h2>
-          <div class="table-scroll"><table>
+          <div class="table-scroll">
+          <table>
             <thead><tr><th>Date</th><th>Who</th><th>Occasion</th><th>Gift</th></tr></thead>
             <tbody>${opts.gifts.map((g) => html`<tr>
               <td>${formatDate(g.date)}</td>
