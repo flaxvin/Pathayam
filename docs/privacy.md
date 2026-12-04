@@ -153,6 +153,15 @@ shown and written to the event log; lines shown as not read on the review
 screen have any run of six or more digits cut to its last four. The plan
 between review and confirmation stays in memory, as for every CAS.
 
+### Days in India
+
+A member's stays in India and their answers on the residence screen are
+theirs alone, like the tax declaration: read and written only by member id,
+nothing in the household's activity log, in their own export only, and erased
+with them. Stays are not kept on the public demo. An account's NRE, NRO or
+FCNR tag and an EPF's member IDs follow the account: a private account's are
+its holder's.
+
 ### Event visibility
 
 `eventVisibility(db, viewerMemberId)` returns a predicate over logged events.

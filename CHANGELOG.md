@@ -7,6 +7,22 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **EPF across employers, and NRI accounts and residence.** An EPF's page now
+  lists its member IDs, one per employer, with the dates, the UAN and the
+  passbook's employee, employer and pension shares. A past employer's member
+  ID not yet transferred is flagged, and so are two UANs that need merging.
+  Say whether the register is your own share and the page works out the PF
+  interest that is taxable because your contributions passed ₹2,50,000 in the
+  year (₹5,00,000 where no employer contributes). A bank account or deposit
+  can be marked NRE, NRO or FCNR, and a new screen, *Days in India*, counts
+  each member's days from the stays they enter and applies the residence
+  tests in section 6, year by year, with the clause behind each step. The tax
+  estimate reads both: NRE interest is exempt while you live outside India
+  under FEMA, FCNR interest while you are non-resident or not ordinarily
+  resident, NRO interest is taxable with the bank's TDS noted, and a
+  non-resident's estimate drops the 87A rebate and the senior tables. EPFO's
+  new withdrawal rules (approved 19-11-2026) are not shown, because they have
+  not been notified yet.
 - **Guides and the website cover the new features.** A new part of the
   guides, *Money in other currencies*, walks through switching the module on,
   an account in another currency day to day, and transfers, revaluing and

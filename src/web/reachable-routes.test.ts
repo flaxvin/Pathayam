@@ -43,6 +43,8 @@ const NOT_FROM_A_FORM: Record<string, string> = {
   "/accounts/:id/cards/:cardId/close": "accounts.ts:893 — two parameters, which the prefix match cannot follow.",
   "/categories/:id/reorder": "manage.ts builds the action through the reorder() helper, from a variable.",
   "/groups/:id/reorder": "manage.ts, the same reorder() helper.",
+  "/accounts/:id/deposit/epf-ids/:mid/transferred": "epf-nri-panels.ts — two parameters, which the prefix match cannot follow.",
+  "/accounts/:id/deposit/epf-ids/:mid/delete": "epf-nri-panels.ts — two parameters, the same.",
 };
 
 function pageSources(): string {
