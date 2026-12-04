@@ -172,6 +172,21 @@ describe("DPDP · erasing a member", () => {
     assert.ok(kinds.includes("erasure-requested") && kinds.includes("erasure-completed"));
   });
 
+  test("SEC-N1 · sign-in attempts no longer carry their address", () => {
+    const db = setup();
+    for (const detail of ["ravi@example.com", "Ravi@Example.com", "priya@example.com"]) {
+      execute(db, `INSERT INTO auth_attempts (source, at, outcome, detail) VALUES ('203.0.113.9', ?, 'bad-password', ?)`,
+        nowIST(), detail);
+    }
+    const now = new Date();
+    requestErasure(db, { scope: "member", requestedBy: RAVI }, undefined, now);
+    assert.equal(runDueErasures(db, undefined, new Date(now.getTime() + 49 * HOUR)).completed, 1);
+    assert.deepEqual(
+      queryAll<{ detail: string | null }>(db, `SELECT detail FROM auth_attempts ORDER BY id`).map((r) => r.detail),
+      [null, null, "priya@example.com"], "the attempts stay for the rate limit, without the address",
+    );
+  });
+
   test("SEC-P3 · lines they imported that never reached the ledger go; approved ones and others' imports stay", () => {
     const db = setup();
     const account = createAccount(db, actor, {
