@@ -49,6 +49,8 @@ import { accountBalances, envelopeSpendBetween } from "../engine/repository.ts";
 import { queryAll } from "../db/db.ts";
 import { hiddenAccountIds, DERIVED_VALUE_SUBTYPES, type HolderScope } from "./accounts.ts";
 import { getDepositTerms } from "./deposits.ts";
+import { rateOn } from "./fx.ts";
+import { convertMinor, isCurrency } from "../core/currency.ts";
 import {
   listValuableAccounts, listHoldings, viewHolding, valuationInBase,
   type AssetSubtype,
@@ -65,6 +67,10 @@ import { getNpsAccount, latestNpsSnapshot, looksLikeNps, npsExitSplit, type NpsS
  */
 const DRAWABLE_NOW: ReadonlySet<string> = new Set([
   "investment", "deposit", "commodity", "fixed-deposit", "recurring-deposit",
+  // DEMO-2 · A savings or current account kept only to watch is money in a
+  // bank, as drawable as the budget accounts above. It was in no list, so it
+  // dropped out of FIRE without a line saying so.
+  "savings", "current",
 ]);
 
 /** Real money, genuinely part of the plan, genuinely locked until 58-60. */
@@ -411,8 +417,13 @@ export function fireProjection(
        */
       const valuation = valuationInBase(db, account, asOf, baseCurrency);
       if (valuation) value = valuation.value;
-      else if (!DERIVED_VALUE_SUBTYPES.has(account.subtype)) value = balances.get(account.id)?.working ?? 0;
-      else continue;
+      else if (!DERIVED_VALUE_SUBTYPES.has(account.subtype)) {
+        value = balances.get(account.id)?.working ?? 0;
+        // DEMO-2 · A tracking account's balance is in its own currency.
+        if (value !== 0 && account.currency && account.currency !== baseCurrency && isCurrency(account.currency)) {
+          value = convertMinor(value, account.currency, baseCurrency, rateOn(db, account.currency, baseCurrency, asOf)?.rate ?? 1);
+        }
+      } else continue;
     }
     // A liability ("other liability") is not a corpus, and not a negative one.
     if (value <= 0) continue;
