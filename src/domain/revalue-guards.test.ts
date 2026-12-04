@@ -17,6 +17,7 @@ import { recordFxRate } from "./assets.ts";
 import { revalueAccount } from "./revalue.ts";
 import { execute } from "../db/db.ts";
 import { Refusal } from "../core/refusal.ts";
+import { parseRate, MAX_TYPED_RATE } from "../core/currency.ts";
 
 const actor = { memberId: RAVI, source: "ui" as const };
 
@@ -44,5 +45,17 @@ describe("td 03-12 · Revalue rows and rates", () => {
     // Its memo can still be edited.
     updateTransaction(db, actor, t.id, { memo: "December" });
     assert.equal(getTransaction(db, t.id)!.memo, "December");
+  });
+
+  test("a revalue rate that makes the balance too large is refused, not a server error", () => {
+    const { db, usd } = household();
+    assert.throws(() => revalueAccount(db, actor, usd.id, { date: "2026-12-02", rate: 1e20 }), (e: unknown) =>
+      e instanceof Refusal && /too large to hold/.test(e.message));
+  });
+
+  test("a typed rate above the cap is not a rate", () => {
+    assert.equal(parseRate("100000000000000000000"), null);
+    assert.equal(parseRate(String(MAX_TYPED_RATE + 1)), null);
+    assert.equal(parseRate("52,000.5"), 52000.5);
   });
 });
