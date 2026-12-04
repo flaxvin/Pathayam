@@ -177,10 +177,42 @@ export const mfapi: Provider = {
  * those are left for the household to classify.
  */
 export function assetClassFromSchemeCategory(category: string | null | undefined): "equity" | "debt" | null {
-  const head = (category ?? "").split("-")[0]!.trim().toLowerCase();
+  const group = schemeCategoryGroup(category);
+  return group === "equity" || group === "debt" ? group : null;
+}
+
+export type SchemeGroup = "equity" | "debt" | "hybrid" | "life-cycle" | "solution-oriented" | "other";
+
+/**
+ * CASJAN-6 · The SEBI group a scheme's AMFI category falls in.
+ *
+ * SEBI's circular HO/24/13/15(2)2026-IMD-RAC4/I/5764/2026 of 26-02-2026
+ * (sebi.gov.in, read 03-12-2026) groups schemes as Equity, Debt, Hybrid, Life
+ * Cycle Funds and Other, and discontinues Solution Oriented schemes, which
+ * are to be merged into similar ones. A Life Cycle Fund is "an open ended
+ * fund with attributes of predetermined maturity and glide path", with the
+ * maturity in its name ("Life Cycle Fund 2045"): its equity share falls as
+ * that year nears, so like a hybrid it settles no tax class by its category,
+ * and the household says. How AMFI words the new group in its category
+ * string is not yet seen, so a category or a name that says "life cycle" is
+ * enough.
+ */
+export function schemeCategoryGroup(category: string | null | undefined, name?: string | null): SchemeGroup | null {
+  const text = (category ?? "").toLowerCase();
+  const head = text.split("-")[0]!.trim();
+  if (/life\s*-?\s*cycle/.test(text) || /\blife\s*-?\s*cycle\s+fund\b/i.test(name ?? "")) return "life-cycle";
   if (head === "equity scheme") return "equity";
   if (head === "debt scheme") return "debt";
+  if (head === "hybrid scheme") return "hybrid";
+  if (head === "solution oriented scheme") return "solution-oriented";
+  if (head === "other scheme") return "other";
   return null;
+}
+
+/** CASJAN-6 · The maturity year a Life Cycle Fund carries in its name, by SEBI's rule. */
+export function lifeCycleMaturityYear(name: string): number | null {
+  const m = /\blife\s*-?\s*cycle\s+fund\s*[-–]?\s*(20\d{2})\b/i.exec(name);
+  return m ? Number(m[1]) : null;
 }
 
 /**
