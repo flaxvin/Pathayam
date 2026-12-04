@@ -86,6 +86,10 @@ public surface: a change that breaks one of them is a major version.
   Every row of a CSV ("-12.345") was refused as an amount with too many
   decimals, and a PDF statement was read to two decimals, so 12.345 was staged
   as 12.340.
+- **An envelope that already holds its target no longer reads "Not funded".**
+  Rent holding ₹73,000 against a ₹36,300 monthly target said "Not funded"
+  because nothing had been assigned to it this month. It now reads "Covered by
+  its balance".
 - **No "13 years of spending" on day one.** A new household with one card
   spend read "more than 13 years of typical spending already assigned" and
   "about 443.8 months of typical spending" unassigned: one day's spending
