@@ -538,6 +538,71 @@ rate given on the form, else the stored rate on or before the trade date. With
 neither, the purchase or sale is refused rather than booked at 1: a $1,000
 purchase is never ₹1,000.
 
+### Shares from an employer (RSU-1)
+
+Portfolio → **Employer shares** (`/portfolio/equity`) keeps RSU, stock option
+(ESOP) and ESPP grants. A grant is the units, the grant date, when vesting
+starts, a cliff, how often units vest after it and over how long (a one-year
+cliff, then every three months over four years is 12, 3 and 48). The schedule
+is worked out in whole shares; the last date takes whatever rounding left.
+Unvested units are listed with their value at the latest price and rate, and
+are **not counted in net worth** until they vest. "Left the company" marks the
+rest forfeited.
+
+**A vest** asks for the date, the units, the fair market value per unit your
+employer used (payslip, Form 16 or the broker's release note: for a share not
+listed in India the Rules take a merchant banker's value, so the app does not
+work one out), and any units sold to cover the tax. It records:
+
+- the **perquisite**, (FMV less any exercise or purchase price) × units, in
+  rupees. Per incometaxindia.gov.in ("Taxation of Employee Stock Option Plan",
+  read 04-12-2026) that is the salary perquisite, the same FMV is the cost of
+  acquisition, and the holding period runs from allotment.
+- a **lot** of the units kept, at the FMV, so the portfolio, net worth and
+  capital gains read it like any purchase.
+- a **sale of the units sold to cover**, from this vest's units only (older
+  lots are untouched), at the sale price less the FMV: usually a tiny
+  short-term gain.
+
+The rupee rate is SBI's telegraphic transfer buying rate on the last day of
+the month before the vest: Income-tax Rules 2026 r.206 (salary row) and
+r.207(3), the same table as r.115 of the 1962 Rules. A rate typed on the form
+(the one your employer used) wins. A vest can be deleted while its lot is
+untouched.
+
+**SBI rates** (`/portfolio/rates/sbi`). SBI publishes its TT buying rates in a
+daily PDF with no free feed, so they are entered by hand, one at a time or as
+a pasted list of `date, rate` lines, and kept apart from the reference rates
+the daily job fetches (`tt_buying_rates`). A day with no SBI rate (a holiday)
+takes the one up to a week before. With none, the stored reference rate is
+used and every figure that rests on it says so. This works the same with
+FEATURE_MULTI_CURRENCY on or off.
+
+**A dividend on a foreign share** (holding page → Dividend) takes the gross and
+the tax withheld abroad in the share's currency, and converts both at the
+rate for the last day of the month before it was paid (r.206, dividends).
+
+**On the tax page** a card lists the year's perquisite and foreign dividends
+with the tax withheld abroad. The perquisite is shown and **not added** by
+default, because it is normally in Form 16 (Form 130 from tax year 2026-27)
+and so already in the gross; a tick adds it. Foreign dividends are added by
+default, with a tick to leave them out. The credit for tax withheld abroad
+under a tax treaty, claimed by filing Form 67, is named and not computed.
+
+**Schedule FA** (`/portfolio/schedule-fa`, printable). Schedule FA asks for
+foreign assets in the calendar year, not the financial year: the ITR-2 form
+for 2026 asks for "the calendar year ending as on 31st December, 2025". For
+each foreign share the helper gives the date acquired, the initial value
+(what the units held cost, at the rate when acquired), the peak and closing
+value, dividends and sale proceeds; for each foreign-currency account with no
+holdings, its peak and closing balance. Units held on any day are rebuilt from
+lots and each sale's parcels. The peak is searched over every stored price in
+the year, so without daily prices it is approximate, and the page says so,
+with a list of what is missing. Each figure is converted at SBI's rate for its
+own date where entered, else the reference rate, labelled. We could not read
+the ITR instructions' rate rule from a primary source, so the page asks you
+to check it.
+
 ### Returns
 
 XIRR is computed from the dated cash flows of a holding or the portfolio: each
