@@ -849,12 +849,21 @@ export function harvestCard(h: HarvestHint): SafeHtml {
       <p>
         Long-term gains on listed shares and equity funds are exempt up to
         <strong>${formatPaise(h.exemption)}</strong> a year (s${sec(h.fy, "112A")}). So far in
-        ${formatTaxYear(h.fy)} you have realised <strong>${formatPaise(h.realised)}</strong> of them,
-        which leaves <strong>${formatPaise(h.unused)}</strong> unused.
+        ${formatTaxYear(h.fy)} you have realised <strong>${formatPaise(h.realised)}</strong> of them${h.realisedAfterSetOff !== h.realised
+          ? html`, ${formatPaise(h.realisedAfterSetOff)} after capital losses are set off`
+          : html``}, which leaves <strong>${formatPaise(h.unused)}</strong> unused.
         ${h.daysLeft >= 0
           ? html`<strong>${h.daysLeft}</strong> ${h.daysLeft === 1 ? "day" : "days"} to ${formatDate(h.fyEnd)}; what is unused then does not carry over.`
           : html``}
       </p>
+      ${when(h.unabsorbed > 0, () => html`
+        <p data-testid="harvest-unabsorbed">
+          You also have <strong>${formatPaise(h.unabsorbed)}</strong> of capital losses that no gain has
+          absorbed yet. A long-term gain realised now would take them first, so up to
+          <strong>${formatPaise(h.room)}</strong> could be realised this year without tax.
+          A loss not used is still carried forward, so this only brings its use earlier.
+        </p>
+      `)}
       ${when(h.unplaced !== 0, () => html`
         <div class="notice notice-warning">
           ${formatPaise(h.unplaced)} of this year's gains could not be placed (see Capital gains above).
@@ -902,7 +911,7 @@ export function harvestCard(h: HarvestHint): SafeHtml {
             </div>
             <p class="field-hint">
               Taken together the suggestions realise ${formatPaise(h.suggestedGain)}, within what
-              is left. Each counts lots held more than ${h.longTermMonths} months, and is the
+              is left${h.unabsorbed > 0 ? " and the losses beside it" : ""}. Each counts lots held more than ${h.longTermMonths} months, and is the
               number of units a sale here would take oldest first — so it stops before any
               short-term lot, and takes a long-term lot at a loss in its turn.
             </p>
@@ -914,11 +923,42 @@ export function harvestCard(h: HarvestHint): SafeHtml {
           ${h.excluded.map((e) => html`<li><strong>${e.instrument}</strong> <span class="faint">(${e.accountName})</span>: ${e.reason}.</li>`)}
         </ul>
       `)}
+      ${when(h.lossLines.length > 0, () => html`
+        <h3>Holdings at a loss</h3>
+        <p>
+          ${formatPaise(h.taxableShort)} of short-term and ${formatPaise(h.taxableLong)} of long-term gains
+          are still taxable this year after set-off. Selling a holding at a loss before 31 March would set
+          that loss against them: a short-term loss against any gain, a long-term one against long-term
+          gains only.
+        </p>
+        <div class="table-scroll">
+          <table data-testid="loss-harvest">
+            <thead><tr><th scope="col">Holding</th><th scope="col" class="amount">Price</th><th scope="col" class="amount">Sell, oldest first</th>
+              <th scope="col" class="amount">Short-term loss</th><th scope="col" class="amount">Long-term loss</th></tr></thead>
+            <tbody>
+              ${h.lossLines.map((l) => html`
+                <tr>
+                  <td>${l.instrument}<br><span class="faint">${l.accountName}</span></td>
+                  <td class="amount">₹${formatPrice(l.price)}<br><span class="faint">${formatDate(l.priceAsOf)}</span>
+                    ${when(l.priceStale, () => html`<span class="chip chip-warning">stale</span>`)}</td>
+                  <td class="amount">${showUnits(l.units, l.kind)}</td>
+                  <td class="amount">${l.shortTermLoss > 0 ? formatPaise(l.shortTermLoss) : html`<span class="faint">—</span>`}</td>
+                  <td class="amount">${l.longTermLoss > 0 ? formatPaise(l.longTermLoss) : html`<span class="faint">—</span>`}</td>
+                </tr>`)}
+            </tbody>
+          </table>
+        </div>
+        <p class="field-hint">
+          The units are what a sale here takes, oldest lots first, to reach the deepest loss; earlier lots
+          at a gain come with it and are netted in. Buying the same holding back is your choice and the
+          app says nothing about it.
+        </p>
+      `)}
       <ul class="checks harvest-caveats">
         <li><strong>An estimate, not advice.</strong> Whether to sell, and whether to buy back, is your choice.</li>
         <li><strong>At the last stored price${anyStale ? ", and some are stale" : ""}.</strong> The price on the day you sell will differ; each row shows its price's date.</li>
         <li><strong>Exit loads, STT and brokerage are not included.</strong></li>
-        <li><strong>Losses are not set off between heads.</strong> A short-term loss could absorb these gains; that is not modelled.</li>
+        <li><strong>Losses are set off first</strong>, this year's and those brought forward, highest rate first and against these gains last.</li>
         <li><strong>Only holdings in accounts you are named holder of.</strong> Unlisted shares, hybrid funds, international holdings and anything without a price are never suggested.</li>
       </ul>
     </section>
