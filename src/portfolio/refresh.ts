@@ -28,7 +28,7 @@ import { queryAll, queryOne, execute } from "../db/db.ts";
 import type { Actor } from "../core/events.ts";
 import { Refusal } from "../core/refusal.ts";
 import { todayIST, nowIST, type IsoDate } from "../core/dates.ts";
-import { recordPrice, recordFxRate, listInstruments, listHoldings, type Instrument } from "../domain/assets.ts";
+import { recordPrice, recordFetchedFxRate, listInstruments, listHoldings, type Instrument } from "../domain/assets.ts";
 import { parseIdentifier, canPrice } from "./bhavcopy.ts";
 import {
   PROVIDERS, quotaFor, jitterMs, backoffMs, fetchFxRate,
@@ -414,17 +414,21 @@ async function refreshFx(
       continue;
     }
     outcome.attempted++;
-    const rate = await fetchFxRate(pair.currency, "INR", { fetchImpl: opts.fetchImpl, timeoutMs: budget.timeoutMs() });
-    logFetch(db, null, "frankfurter", rate);
-
+    let rate = await fetchFxRate(pair.currency, "INR", { fetchImpl: opts.fetchImpl, timeoutMs: budget.timeoutMs() });
     if (rate.ok) {
-      recordFxRate(db, {
+      // SEC (td 03-12) · A rate more than a fifth from the last is kept out.
+      const refused = recordFetchedFxRate(db, {
         base: pair.currency, quote: "INR",
         // The provider interface speaks micro-rupees; fx_rates stores a plain
         // multiplier.
         rate: rate.price / 1_000_000,
         asOf: rate.asOf, source: rate.source,
       });
+      if (refused) rate = { ok: false, reason: "unparseable", message: refused, source: rate.source };
+    }
+    logFetch(db, null, "frankfurter", rate);
+
+    if (rate.ok) {
       outcome.updated++;
     } else {
       outcome.failed++;
