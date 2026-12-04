@@ -67,6 +67,17 @@ public surface: a change that breaks one of them is a major version.
   the calendar year, and each foreign account's peak and closing balance, and
   says what is missing. SBI's rates are entered by hand, since SBI has no free
   feed.
+- **A cash-flow forecast, with what-ifs.** The new Forecast screen follows each
+  account day by day for the next 3, 6 or 12 months, from your schedules (SIPs
+  included), loan instalments, card bills by billing cycle, deposit interest,
+  insurance premiums and your advance tax. It shows each account's lowest
+  point and warns when one is heading below zero or below a floor you choose.
+  Save a named what-if (a salary change from a date, a one-off or a new
+  monthly cost, a loan prepayment, a new loan, something taken out) and see it
+  beside the forecast. A what-if never touches your records and stays yours
+  unless you share it. The cashflow calendar now counts interest a deposit
+  pays out, and a loan rate change recorded ahead moves the instalments from
+  its date. AI connections can read the forecast too.
 - **Guides and the website cover the new features.** A new part of the
   guides, *Money in other currencies*, walks through switching the module on,
   an account in another currency day to day, and transfers, revaluing and

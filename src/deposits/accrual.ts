@@ -403,3 +403,47 @@ export function checkTerms(input: {
     startDate: input.startDate, maturityDate, payout, rateSource,
   };
 }
+
+/**
+ * FORECAST-1 · The interest a periodic-payout deposit pays out, dated, between
+ * `from` and `to` inclusive.
+ *
+ * A deposit paying out is worth its principal (depositValueOn), so the
+ * interest has to show up somewhere else: in the account it lands in, on the
+ * day it lands. Each payout date is a compounding date counted from the start,
+ * as `grow` counts them, and pays `principal × rate × months ÷ 12`. The last
+ * stretch before maturity, when it is not a whole period, pays simple interest
+ * for its days on an actual/365 basis, the broken-period rule `grow` uses.
+ *
+ * A bank paying monthly often pays a little less than a twelfth of the yearly
+ * interest (it discounts the quarterly figure). That is not guessed at here;
+ * docs/limitations.md says so.
+ */
+export function payoutsBetween(
+  terms: DepositTerms, principal: Paise, from: IsoDate, to: IsoDate,
+): { date: IsoDate; amount: Paise }[] {
+  if (terms.payout !== "periodic" || terms.compounding === "simple") return [];
+  if (terms.kind !== "fd" && terms.kind !== "other") return [];
+  if (principal <= 0 || terms.rateBp <= 0) return [];
+  const step = PERIOD_MONTHS[terms.compounding];
+  const r = terms.rateBp / 10_000;
+  const end = terms.maturityDate && terms.maturityDate < to ? terms.maturityDate : to;
+  const out: { date: IsoDate; amount: Paise }[] = [];
+  let previous = terms.startDate;
+  for (let k = 1; k < 2_000; k++) {
+    let date = addMonthsToDate(terms.startDate, k * step);
+    let amount: Exact = (principal * r * step) / 12;
+    if (terms.maturityDate && date >= terms.maturityDate) {
+      // The broken period to maturity, paid with the principal on the day.
+      date = terms.maturityDate;
+      const days = daysBetween(previous, date);
+      amount = days > 0 ? (principal * r * days) / 365 : 0;
+      if (date === addMonthsToDate(terms.startDate, k * step)) amount = (principal * r * step) / 12;
+    }
+    if (date > end) break;
+    if (date >= from && amount > 0) out.push({ date, amount: roundPaise(amount) });
+    if (terms.maturityDate && date >= terms.maturityDate) break;
+    previous = date;
+  }
+  return out;
+}
