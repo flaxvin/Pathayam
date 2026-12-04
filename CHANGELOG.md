@@ -26,6 +26,9 @@ public surface: a change that breaks one of them is a major version.
   sign-in or lockout with the address it came from and never the email typed,
   and every CSV (search results, net worth, the portfolio files, a loan's
   schedule) by its path.
+- **Your devices names the browser.** Settings listed each signed-in device
+  by its raw browser identification string; it now reads as, for example,
+  "Chrome on Android".
 - **A failed morning rate run is tried again at the next start.** The
   catch-up at start looked at the last run whatever its result, so a 04:00 run
   that failed was not retried until the next morning.

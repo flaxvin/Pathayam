@@ -31,7 +31,7 @@ import {
   actorFor, setTheme, listMembers, memberCount, inviteMember, createSession,
   startImpersonation, stopImpersonation, setImpersonationWrites, listSessions,
   revokeSession, recordAuthAttempt, isRateLimited, findMemberByEmail, getMember,
-  removeMember, revokeAllSessions,
+  removeMember, revokeAllSessions, describeDevice,
   type AuthContext,
 } from "./auth/sessions.ts";
 import { securityLog, noSecurityLog } from "./privacy/security-log.ts";
@@ -4831,7 +4831,7 @@ export function buildApp(deps: AppDeps): {
             (s) => html`
               <div class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border)">
                 <div>
-                  <div>${s.user_agent ?? "Unknown device"}</div>
+                  <div>${describeDevice(s.user_agent)}</div>
                   <div class="faint">Last seen ${formatDate(s.last_seen_at.slice(0, 10))}</div>
                 </div>
                 ${s.id === a.session.id
