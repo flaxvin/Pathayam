@@ -237,7 +237,14 @@ self-hosted install has none of them unless its operator turns them on.
   with its own button, and the erasure requests.
 - **Erasure.** A member can ask to be erased, or ask for the whole household
   to be. Either waits 48 hours, cancellable by the member (or, for the
-  household, any member). A departure balance is settled the way the member
+  household, any member). Asking for the household needs the member's
+  password, or for a member with none (Google or the household's own
+  sign-in) a sign-in in the last 10 minutes; a wrong password counts towards
+  the same lockout as at sign-in. Every member then sees a banner on every
+  page and, where the instance can send mail (`AppDeps.mail`,
+  `src/mail/outbound.ts`), is emailed; the security log records
+  `erasure-notified` with how many were emailed, or that mail is not
+  configured. A departure balance is settled the way the member
   chose when asking, as Remove settles it ([Departure](#departure)); if it no
   longer fits when due, the request waits and says why. Erasing a member
   deletes their sessions, credentials, Gmail and AI connections and logs,

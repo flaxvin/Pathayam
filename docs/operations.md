@@ -598,8 +598,13 @@ fly ssh console -a <app> -C "sqlite3 /data/pathayam.sqlite \
 ### Erasure requests
 
 A member asks from Settings → Your privacy, for themselves or for the whole
-household. A request waits 48 hours, during which any member sees a banner for
-a household request and can cancel it; then the hourly job runs it. Rule 8(2)'s
+household. A household request needs the member's password, or a sign-in in
+the last 10 minutes for a member without one. A request waits 48 hours, during
+which any member sees a banner on every page for a household request and can
+cancel it; then the hourly job runs it. Each member is also emailed about a
+household request when the app is given a mail sender (`AppDeps.mail`); the
+app has no outbound mail transport of its own, so without one the email is
+skipped and `security_log` shows `erasure-notified … mail not configured`. Rule 8(2)'s
 48-hour notice applies by law only to the large platforms in its Third
 Schedule; we use the same period as a cancel window.
 
