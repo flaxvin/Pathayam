@@ -275,3 +275,60 @@ describe("HARVEST-1 · tax-free long-term gains", () => {
     assert.throws(() => ltcgHarvestHint(db, "m", "2031-06-01"), /not in this app/);
   });
 });
+
+describe("LOSSES-1 · the hint with losses set off", () => {
+  /** A short-held sale this year at `perShare` on 1,000 shares bought at ₹100 on 2026-05-01. */
+  function shortSale(db: DB, bank: string, account: string, name: string, perShare: number) {
+    const id = stock(db, name);
+    buy(db, bank, account, id, "2026-05-01", 1_000, 100);
+    const holding = listHoldings(db, account).find((h) => h.instrument_id === id)!;
+    recordSale(db, ravi, { holdingId: holding.id, date: "2026-07-01", units: units(1_000), price: price(perShare), toAccountId: bank });
+  }
+
+  test("a short-term loss with no other gain is left over, and widens what can be realised tax-free", () => {
+    const { db, bank } = household();
+    const d = demat(db);
+    realise(db, bank, d, 150_000);
+    shortSale(db, bank, d, "Loss Co", 50); // ₹50,000 short-term loss
+    const h = ltcgHarvestHint(db, "m", TODAY);
+    // Set against the 112A gain (nothing else to take it): ₹1,00,000 left, ₹25,000 of the exemption unused.
+    assert.equal(h.realised, rupees(150_000));
+    assert.equal(h.realisedAfterSetOff, rupees(100_000));
+    assert.equal(h.unused, rupees(25_000));
+    assert.equal(h.unabsorbed, 0);
+    assert.equal(h.room, rupees(25_000));
+  });
+
+  test("a loss brought forward with nothing to absorb it adds to the room", () => {
+    const { db } = household();
+    const h = ltcgHarvestHint(db, "m", TODAY, [{ originFy: 2023, stcl: rupees(40_000), ltcl: rupees(10_000) }]);
+    assert.equal(h.unused, rupees(125_000));
+    assert.equal(h.unabsorbed, rupees(50_000));
+    assert.equal(h.room, rupees(175_000));
+  });
+
+  test("with a taxable short-term gain, a holding at a loss is listed with the sale that realises it", () => {
+    const { db, bank } = household();
+    const d = demat(db);
+    shortSale(db, bank, d, "Gain Co", 300); // ₹2,00,000 short-term gain, taxable
+    const s = stock(db, "Down Co");
+    buy(db, bank, d, s, "2024-01-01", 100, 100); // long-term, +₹2,000 at ₹120
+    buy(db, bank, d, s, "2026-06-01", 1_000, 200); // short-term, −₹80,000 at ₹120
+    priced(db, s, 120);
+    const h = ltcgHarvestHint(db, "m", TODAY);
+    assert.equal(h.taxableShort, rupees(200_000));
+    const line = h.lossLines.find((l) => l.instrument === "Down Co")!;
+    assert.equal(line.units, units(1_100));
+    assert.equal(line.shortTermLoss, rupees(80_000));
+    assert.equal(line.longTermLoss, 0);
+  });
+
+  test("nothing taxable left: no loss lines", () => {
+    const { db, bank } = household();
+    const d = demat(db);
+    const s = stock(db, "Down Co");
+    buy(db, bank, d, s, "2026-06-01", 1_000, 200);
+    priced(db, s, 120);
+    assert.deepEqual(ltcgHarvestHint(db, "m", TODAY).lossLines, []);
+  });
+});
