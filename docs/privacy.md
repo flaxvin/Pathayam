@@ -244,7 +244,8 @@ self-hosted install has none of them unless its operator turns them on.
   statement identity, tax figures and forwarding address, the lines they
   imported that never reached the ledger (waiting in Review, dismissed, or from
   an undone import) and the file names of their imports, replaces their name
-  and address with "Former member" and a placeholder (in the event log too),
+  and address with "Former member" and a placeholder (in the event log too,
+  and blanks the address on their recent sign-in attempts),
   and keeps every ledger row, so the household's figures and every undo are
   unchanged. Erasing the household empties the database except the request
   and the security log, and the instance then lets nobody in.

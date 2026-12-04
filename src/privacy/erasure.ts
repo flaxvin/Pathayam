@@ -301,6 +301,12 @@ function pseudonymise(db: DB, memberId: string, email: string, name: string): vo
     FORMER_MEMBER_NAME, placeholder, memberId,
   );
   /*
+   * SEC-N1 (td 03-12) · A sign-in attempt keeps the address typed, for the
+   * lockout count, until the seven-day prune. Theirs is blanked now: the
+   * attempt and its outcome stay for the rate limit, without saying whose.
+   */
+  execute(db, `UPDATE auth_attempts SET detail = NULL WHERE lower(detail) = lower(?)`, email);
+  /*
    * SEC-2 (td 03-12) · A personal budget is made under its member's name, and
    * every other member reads that name on the household screen and from the
    * AI. Still called by it, it is renamed with them; a name somebody chose
