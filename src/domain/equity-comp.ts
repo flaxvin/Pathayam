@@ -312,7 +312,7 @@ export function createGrant(
     appendEvent(db, actor, {
       entity: "equity-grant", entityId: id, action: "create",
       after: { ...grant },
-      summary: `Added a grant of ${formatUnits(grant.units)} ${GRANT_KIND_LABELS[grant.kind]} units from ${employer}`,
+      summary: `Added a grant of ${unitsText(grant.units)} ${GRANT_KIND_LABELS[grant.kind]} units from ${employer}`,
     });
     return grant;
   });
@@ -394,7 +394,7 @@ export function previewVest(db: DB, input: VestInput): VestPreview {
   const vested = vestsFor(db, grant.id).reduce((s, v) => s + v.units, 0);
   if (vested + input.units > grant.units) {
     throw new Refusal(
-      `Only ${formatUnits(grant.units - vested)} units of this grant are still to vest.`,
+      `Only ${unitsText(grant.units - vested)} units of this grant are still to vest.`,
     );
   }
   if (grant.exercise_price > input.fmv) {
@@ -493,8 +493,8 @@ export function recordVest(db: DB, actor: Actor, input: VestInput): Vest {
       entity: "equity-grant", entityId: grant.id, action: "vest",
       after: { ...vest },
       summary:
-        `${formatUnits(input.units)} ${instrument.name} units vested on ${formatDate(input.date)}: ` +
-        `perquisite ${formatPaise(p.perquisite)}` + (cover > 0 ? `, ${formatUnits(cover)} sold to cover tax` : ""),
+        `${unitsText(input.units)} ${instrument.name} units vested on ${formatDate(input.date)}: ` +
+        `perquisite ${formatPaise(p.perquisite)}` + (cover > 0 ? `, ${unitsText(cover)} sold to cover tax` : ""),
     });
     return vest;
   });
@@ -523,7 +523,7 @@ export function deleteVest(db: DB, actor: Actor, vestId: string): void {
     if (vest.cover_event_id) execute(db, `DELETE FROM holding_events WHERE id = ?`, vest.cover_event_id);
     appendEvent(db, actor, {
       entity: "equity-grant", entityId: vest.grant_id, action: "delete-vest", before: { ...vest },
-      summary: `Deleted the vest of ${formatUnits(vest.units)} units on ${formatDate(vest.vest_date)}`,
+      summary: `Deleted the vest of ${unitsText(vest.units)} units on ${formatDate(vest.vest_date)}`,
     });
   });
 }
@@ -1022,4 +1022,7 @@ function faAccount(
   };
 }
 
-export { formatUnits };
+/** Units for a sentence: whole shares without the ".000". */
+export function unitsText(u: Milliunits): string {
+  return formatUnits(u).replace(/\.0+$/, "").replace(/(\.\d*?)0+$/, "$1");
+}
