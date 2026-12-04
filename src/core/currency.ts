@@ -264,16 +264,32 @@ export function formatIn(minor: number, code: CurrencyCode): string {
   return code === "INR" ? formatRupees(minor) : formatForeign(minor, code);
 }
 
-/** Spoken form, for screen readers: "1,234 US dollars 50 cents" style. */
+/** UI-14 · Currency names that do not take an "s" for more than one. */
+const SPOKEN_PLURALS: Record<string, string> = {
+  "Euro": "euros", "Pound sterling": "pounds sterling", "Icelandic króna": "Icelandic krónur",
+  "Swedish krona": "Swedish kronor", "Norwegian krone": "Norwegian kroner", "Danish krone": "Danish kroner",
+  "Romanian leu": "Romanian lei", "Bulgarian lev": "Bulgarian leva", "Brazilian real": "Brazilian reais",
+  "Turkish lira": "Turkish lira", "Israeli new shekel": "Israeli new shekels",
+};
+const UNINFLECTED = /(yen|won|yuan|baht|ringgit|rupiah|rand|forint|złoty)$/;
+
+/** The currency's name for this many whole units: "1 US dollar", "2,000 US dollars". */
+function spokenName(name: string, one: boolean): string {
+  if (one || UNINFLECTED.test(name)) return name === "Euro" ? "euro" : name;
+  return SPOKEN_PLURALS[name] ?? `${name}s`;
+}
+
+/**
+ * Spoken form, for screen readers: "2,000 US dollars", "12.50 US dollars",
+ * "500.250 Kuwaiti dinars".
+ *
+ * UI-14 · It said "2000 US dollar" (no grouping, no plural) and "500 Kuwaiti
+ * dinar and 250 thousandths". The figure is read as written on screen, with
+ * the currency named in words.
+ */
 export function speakForeign(minor: number, code: CurrencyCode): string {
-  const exp = exponentOf(code);
   const negative = minor < 0;
-  const abs = Math.round(Math.abs(minor));
-  const unit = 10 ** exp;
-  const whole = Math.trunc(abs / unit);
-  const frac = abs - whole * unit;
-  const name = currencyInfo(code).name;
-  const parts = [`${whole} ${name}`];
-  if (frac !== 0) parts.push(`and ${frac} hundredths`.replace("hundredths", exp === 3 ? "thousandths" : "hundredths"));
-  return `${negative ? "minus " : ""}${parts.join(" ")}`;
+  const figure = formatForeign(Math.abs(minor), code, { symbol: false });
+  const one = Math.round(Math.abs(minor)) === 10 ** exponentOf(code);
+  return `${negative ? "minus " : ""}${figure} ${spokenName(currencyInfo(code).name, one)}`;
 }
