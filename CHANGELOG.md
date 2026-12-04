@@ -136,6 +136,11 @@ public surface: a change that breaks one of them is a major version.
   account; the second is the cash of every shared account plus what was
   invested. A line under the net worth parts now gives the gap and its parts:
   spending paid from outside the budget, card balances paid down, and the rest.
+- **A savings account you only watch counts, at its rate.** A savings or
+  current account kept as one you only keep an eye on was left out of FIRE
+  altogether, and one in another currency was added to net worth as if its
+  figure were rupees: S$42,000 counted as ₹42,000. FIRE now counts it as
+  available now, and both pages carry a foreign one at the rate for the day.
 - **Docker Compose passes every setting through.** compose.yaml did not list
   `LOCAL_LOGIN`, the `OIDC_*` settings, `AI_WRITE`, `HOSTED`, the grievance
   contact, `SECURITY_LOG_DAYS` or `ACME_DNS_PROVIDER`, so setting them in

@@ -407,9 +407,23 @@ export function netWorthStatement(
      * asset; the register still holds the history either way.
      */
     const stated = valuationInBase(db, account, asOf, baseCurrency);
-    const value = stated ? stated.value : working;
+    /*
+     * DEMO-2 · A tracking account's ledger is its own currency (FW1), so a
+     * Singapore savings account watched here holds S$ in `working`. It was
+     * added to the rupee total as typed: S$42,000 counted as ₹42,000. Carried
+     * at the rate for the date instead, as a hand valuation already was.
+     */
+    let converted: { value: number; stale: boolean } = { value: working, stale: false };
+    if (!stated && working !== 0 && account.currency !== base && isCurrency(account.currency)) {
+      rates.note(account.currency);
+      const rate = rateOn(db, account.currency, base, asOf);
+      converted = rate
+        ? { value: convertMinor(working, account.currency, base, rate.rate), stale: rate.stale }
+        : { value: convertMinor(working, account.currency, base, 1), stale: true };
+    }
+    const value = stated ? stated.value : converted.value;
     const lineAsOf = stated ? stated.asOf : asOf;
-    const lineStale = stated ? stated.stale : false;
+    const lineStale = stated ? stated.stale : converted.stale;
     // DEPOSITS · A figure computed from a deposit's terms is changed where the
     // terms are, on the account; a hand valuation where it was typed.
     const href = stated && stated.source === "hand"
