@@ -206,6 +206,8 @@ export function renderMonthClose(view: MonthCloseView): SafeHtml {
           </table>
         </div>
 
+        ${reconcileSaved(view)}
+
         <p class="notice notice-info">${view.netWorth!.reading}</p>
         <p class="field-hint">
           Closing takes a dated snapshot, so the trend stays real rather than
@@ -731,4 +733,51 @@ export function renderCardDigitAsks(
       `)}
     </section>
   `;
+}
+
+/**
+ * P-6 · "You spent ₹37,960 more than came in" above and "Money you actually
+ * saved ₹39,940" here were both right and read as a contradiction. The first
+ * is this budget's income against this budget's spending; the second is the
+ * change in every shared account's cash plus what went into investments. One
+ * line says by how much they differ and why: spending a member paid from their
+ * own account, card balances paid down (which net worth counts as debt
+ * repaid), and the rest — money in accounts outside this budget, and money
+ * that is neither income nor spending, such as a loan paid in or a sale.
+ */
+export function reconcileSaved(view: MonthCloseView): SafeHtml {
+  const change = view.netWorth;
+  if (!change) return html``;
+  const saved = change.parts.find((p) => p.key === "saved")?.value ?? change.moneySaved;
+  const gap = saved - view.outcome.net;
+  if (gap === 0) return html``;
+  const outside = view.outcome.paidFromOutside;
+  const cards = change.cardsRepaid;
+  const rest = gap - outside + cards;
+  const money = (p: number) => formatPaise(Math.abs(p) as Paise);
+  const reasons: SafeHtml[] = [];
+  if (outside !== 0) {
+    reasons.push(html`${money(outside)} of this budget's spending was paid from
+      accounts outside it, so it never left this budget's money`);
+  }
+  if (cards !== 0) {
+    reasons.push(cards > 0
+      ? html`${money(cards)} went to paying card balances down, which counts above as debt repaid`
+      : html`card balances grew by ${money(cards)}: spent, but not yet paid from the bank`);
+  }
+  if (rest !== 0) {
+    reasons.push(rest > 0
+      ? html`${money(rest)} is money that reached shared accounts outside this budget, or money
+          that is neither income nor spending, such as a loan paid in or a sale`
+      : html`shared accounts outside this budget, and money that is neither income nor spending,
+          took ${money(rest)} the other way`);
+  }
+  return html`
+    <p class="field-hint" data-reconcile>
+      Why this is not the same as what came in less what went out
+      (${view.outcome.net >= 0 ? "" : "−"}${money(view.outcome.net)}): money saved is the change in
+      the cash of every shared account plus what went into investments, so it is
+      ${money(gap)} ${gap > 0 ? "more" : "less"}.
+      ${reasons.map((r, i) => html`${i === 0 ? "" : "; "}${r}`)}.
+    </p>`;
 }
