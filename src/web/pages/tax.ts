@@ -1051,7 +1051,8 @@ function foreignIncomeCard(fy: number, f: ForeignIncome): SafeHtml {
           before the vest. Your employer usually reports it in ${form16} already,
           so it is in your gross above unless you left it out.
         </p>
-        <div class="table-scroll"><table>
+        <div class="table-scroll">
+        <table>
           <thead><tr><th>Vested</th><th>Grant</th><th class="amount">Units</th><th class="amount">Perquisite</th></tr></thead>
           <tbody>
             ${f.perquisiteLines.map((l) => html`
@@ -1071,7 +1072,8 @@ function foreignIncomeCard(fy: number, f: ForeignIncome): SafeHtml {
           Taxed at your slab rate. Converted at SBI's TT buying rate on the last
           day of the month before each was paid.
         </p>
-        <div class="table-scroll"><table>
+        <div class="table-scroll">
+        <table>
           <thead><tr><th>Paid</th><th>Share</th><th class="amount">Gross</th><th class="amount">Tax withheld abroad</th></tr></thead>
           <tbody>
             ${f.dividendLines.map((l) => html`
