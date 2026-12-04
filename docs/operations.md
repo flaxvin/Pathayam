@@ -475,6 +475,12 @@ it. Keep the three together.
 
 ## Updating
 
+Take a backup first: **Back up now** on the health page, or let the scheduled
+job run, and check that it verified. There is no way down: an older build
+refuses a database a newer one has migrated, so going back a version means
+restoring that backup (see [Restoring](#restoring)) and running the older
+build against it. Anything entered after the backup is lost.
+
 ```bash
 git pull
 docker compose build pathayam
