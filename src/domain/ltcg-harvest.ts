@@ -33,8 +33,19 @@
  * not track the equity ratio), international holdings, anything with no
  * price, and a pre-2018 lot with no 31 January 2018 price, are listed as
  * excluded with the reason, never guessed at. Exit loads, STT and brokerage
- * are not in the figures, and loss set-off between heads is not modelled
- * (docs/limitations.md). It is arithmetic, not advice.
+ * are not in the figures (docs/limitations.md). It is arithmetic, not advice.
+ *
+ * ## Losses (LOSSES-1)
+ *
+ * The exemption applies to the 112A gain left after capital losses are set
+ * off (s108, s111; `tax-losses.ts`), so what is unused is measured on that,
+ * with losses set off highest rate first and against 112A last. A loss left
+ * over after every gain this year (this year's own or brought forward in
+ * time) would absorb a new long-term gain too, so it adds to how much can be
+ * realised without tax. And where gains are still taxable after set-off,
+ * each holding standing at a loss is listed with the units a sale here would
+ * take, oldest first, to realise the most of that loss: a short-term loss
+ * set against any gain, a long-term one against long-term gains only.
  */
 
 import type { DB } from "../db/db.ts";
@@ -48,6 +59,7 @@ import { latestPrice, lotsFor } from "./assets.ts";
 import {
   GRANDFATHERED_BEFORE, capitalGainsTaxFor, gainsRulesOn, grandfatheredValue,
 } from "./capital-gains-tax.ts";
+import { DEFAULT_ORDER, inTime, setOff, type LossPool } from "./tax-losses.ts";
 
 export interface HarvestLine {
   holdingId: string;
@@ -76,6 +88,21 @@ export interface HarvestLine {
   suggestProceeds: Paise;
 }
 
+/** LOSSES-1 · A holding standing at a loss, and the FIFO sale that realises the most of it. */
+export interface LossHarvestLine {
+  instrument: string;
+  accountName: string;
+  kind: string;
+  price: MicroRupees;
+  priceAsOf: IsoDate;
+  priceStale: boolean;
+  /** Units to sell, oldest first, to reach the deepest loss. */
+  units: Milliunits;
+  /** The loss that sale would realise, split by term; positive figures. */
+  shortTermLoss: Paise;
+  longTermLoss: Paise;
+}
+
 export interface HarvestExcluded {
   instrument: string;
   accountName: string;
@@ -93,12 +120,23 @@ export interface HarvestHint {
   exemption: Paise;
   /** s112A gain realised so far this year, losses within the head netted. */
   realised: Paise;
+  /** LOSSES-1 · The same after capital losses are set off; the exemption applies to this. */
+  realisedAfterSetOff: Paise;
   unused: Paise;
+  /** LOSSES-1 · Capital losses left after every gain so far, which a new long-term gain would also absorb. */
+  unabsorbed: Paise;
+  /** `unused` plus `unabsorbed`: long-term gain that could be realised this year without tax. */
+  room: Paise;
+  /** LOSSES-1 · Gains still taxable after set-off and the exemption: short-term and long-term. */
+  taxableShort: Paise;
+  taxableLong: Paise;
+  /** LOSSES-1 · Holdings at a loss, listed only while some gain is still taxable. */
+  lossLines: LossHarvestLine[];
   /** Gains this year the engine could not place; some may be 112A. */
   unplaced: Paise;
   lines: HarvestLine[];
   excluded: HarvestExcluded[];
-  /** All suggestions together; never more than `unused`. */
+  /** All suggestions together; never more than `room`. */
   suggestedGain: Paise;
 }
 
@@ -166,7 +204,9 @@ function bestPrefix(
  * `today`. Throws the gains engine's Refusal for a year whose rules are not in
  * the app.
  */
-export function ltcgHarvestHint(db: DB, memberId: string, today: IsoDate = todayIST()): HarvestHint {
+export function ltcgHarvestHint(
+  db: DB, memberId: string, today: IsoDate = todayIST(), broughtForward: readonly LossPool[] = [],
+): HarvestHint {
   const fy = fiscalYearOf(today);
   const rules = gainsRulesOn(today);
   const months = rules.longTermMonths.listedEquity;
@@ -175,7 +215,20 @@ export function ltcgHarvestHint(db: DB, memberId: string, today: IsoDate = today
   const gains = capitalGainsTaxFor(db, fy, memberId);
   const exemption = rules.equityLongExemption;
   const realised = (gains.special?.s112a ?? Math.max(0, gains.buckets.equityLong)) as Paise;
-  const unused = Math.max(0, exemption - gains.exemptionUsed) as Paise;
+  // LOSSES-1 · Set this year's and brought-forward losses off first; 112A takes them last.
+  const sum = (head: "equityLong" | "equityShort" | "otherLong") =>
+    Math.max(0, gains.byPeriod.reduce((t, p) => t + p[head], 0));
+  const setOffResult = setOff(fy, {
+    slab: gains.slabRatedGain, s111a: sum("equityShort"), s112: sum("otherLong"), s112a: sum("equityLong"),
+  }, gains.currentLosses, inTime(fy, broughtForward), DEFAULT_ORDER);
+  const after = setOffResult.gains;
+  const realisedAfterSetOff = after.s112a as Paise;
+  const unused = Math.max(0, exemption - realisedAfterSetOff) as Paise;
+  const unabsorbed = setOffResult.left.reduce((t, p) => t + p.stcl + p.ltcl, 0) as Paise;
+  const room = (unused + unabsorbed) as Paise;
+  const taxableShort = (after.slab + after.s111a) as Paise;
+  const taxableLong = (after.s112 + Math.max(0, after.s112a - exemption)) as Paise;
+  const lossLines: LossHarvestLine[] = [];
 
   const soleMember = (queryAll<{ n: number }>(
     db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`,
@@ -240,6 +293,34 @@ export function ltcgHarvestHint(db: DB, memberId: string, today: IsoDate = today
       continue;
     }
     const shortLots = lots.slice(longLots.length);
+
+    /*
+     * LOSSES-1 · The FIFO prefix with the lowest running gain: a sale here
+     * takes lots oldest first, so the loss it can realise is the deepest
+     * point of that running total. Gain is linear within a lot, so the
+     * lowest point is at a lot's end.
+     */
+    if (taxableShort + taxableLong > 0) {
+      let run = 0, short = 0, long = 0, units = 0;
+      let best = { gain: 0, units: 0, short: 0, long: 0 };
+      let known = true;
+      for (const lot of lots) {
+        const part = partOf(db, r.instrument_id, lot, lot.units, quote.price, today);
+        if (!part) { known = false; break; }
+        run += part.gain;
+        units += lot.units;
+        if (heldMoreThanMonths(lot.tradeDate, today, months)) long += part.gain; else short += part.gain;
+        if (run < best.gain) best = { gain: run, units, short, long };
+      }
+      if (known && best.gain < 0) {
+        lossLines.push({
+          instrument: r.instrument, accountName: r.account_name, kind: r.kind,
+          price: quote.price, priceAsOf: quote.asOf, priceStale: quote.stale, units: best.units,
+          // Each term's net; a term that nets to a gain realises no loss of its own.
+          shortTermLoss: Math.max(0, -best.short) as Paise, longTermLoss: Math.max(0, -best.long) as Paise,
+        });
+      }
+    }
     const sum = (k: "proceeds" | "cost" | "gain") => parts.reduce((s, p) => s + p![k], 0) as Paise;
     lines.push({
       holdingId: r.holding_id, instrumentId: r.instrument_id, instrument: r.instrument,
@@ -262,7 +343,7 @@ export function ltcgHarvestHint(db: DB, memberId: string, today: IsoDate = today
    * it: the holding with the most long-term gain first (fewest sales), each
    * taking what it can of what is left. Together they never exceed `unused`.
    */
-  let left: number = unused;
+  let left: number = room;
   for (const line of [...lines].sort((a, b) => b.longTermGain - a.longTermGain)) {
     if (left <= 0) break;
     const best = bestPrefix(db, line.instrumentId, line.lots, line.price, today, left, line.step);
@@ -274,10 +355,11 @@ export function ltcgHarvestHint(db: DB, memberId: string, today: IsoDate = today
 
   return {
     fy, today, fyEnd, daysLeft: daysBetween(today, fyEnd), longTermMonths: months,
-    exemption, realised, unused,
+    exemption, realised, realisedAfterSetOff, unused, unabsorbed, room, taxableShort, taxableLong,
+    lossLines: lossLines.sort((a, b) => (b.shortTermLoss + b.longTermLoss) - (a.shortTermLoss + a.longTermLoss)),
     unplaced: gains.buckets.unclassified,
     lines: lines.map(({ lots: _l, step: _s, ...line }) => line),
     excluded,
-    suggestedGain: (unused - left) as Paise,
+    suggestedGain: (room - left) as Paise,
   };
 }

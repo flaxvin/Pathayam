@@ -25,6 +25,10 @@ import type { HomeLoanInterest } from "../../domain/home-loan-interest.ts";
 import type { PolicyTaxSuggestion } from "../../domain/insurance.ts";
 import { renderPolicySuggestion } from "./insurance.ts";
 import type { AisSummary } from "../../domain/ais.ts";
+import type { BroughtForward } from "../../domain/tax-losses-store.ts";
+import { lastYearUsable, type GainHead } from "../../domain/tax-losses.ts";
+import type { TaxInterest, Deadline, MonthlyInterest } from "../../domain/tax-interest.ts";
+import type { DepositTdsProjection } from "../../domain/deposit-tds.ts";
 
 export interface TaxPageProps {
   /** PLAN-1 · Omitted is everything on. */
@@ -91,6 +95,17 @@ export interface TaxPageProps {
   aisError?: string | null;
   /** Why uploading is off here (the demo), or null. */
   aisDisabled?: string | null;
+  /** LOSSES-1 · Capital losses brought into the year, entered and worked out. */
+  lossesBroughtForward?: BroughtForward;
+  /** TAX-5 · Interest under 234A/B/C on the lower regime's figure; null with no estimate. */
+  interest?: TaxInterest | null;
+  /** TAX-5 · The filing date saved for the year, or null. */
+  filingDate?: string | null;
+  /** FORM121-1 · Projected TDS on deposit interest, by bank. */
+  depositTds?: DepositTdsProjection | null;
+  form121Hint?: string | null;
+  /** TAX-6 · The year's dates. */
+  deadlines?: Deadline[];
 }
 
 /**
@@ -170,6 +185,11 @@ function regimeCard(fy: number, e: RegimeEstimate, isBetter: boolean): SafeHtml 
           </tbody>
         </table>
       </div>
+      ${e.lossSetOff && e.lossSetOff.lines.length > 0
+        ? html`<p class="field-hint" data-testid="loss-set-off-note">Capital gains here are after
+            ${formatPaise(e.lossSetOff.lines.reduce((t, l) => t + l.amount, 0) as Paise)} of capital losses set off;
+            the working is under <a href="#losses">Capital losses</a>.</p>`
+        : html``}
       ${e.regime === "old" ? ageBandNote(e) : html``}
       ${e.regime === "new" && (e.chapterViA === 0)
         ? html`<p class="field-hint">The new regime allows no 80C, 80D, HRA or interest on a home you live in. Anything entered for those is ignored here, by design; employer NPS is not.</p>`
@@ -553,6 +573,8 @@ export function renderTax(p: TaxPageProps): SafeHtml {
         `
       : html``}
 
+    ${lossesSection(p)}
+
     ${p.harvest && p.features?.assets !== false ? harvestCard(p.harvest) : html``}
 
     ${paidSection(p)}
@@ -603,9 +625,9 @@ export function renderTax(p: TaxPageProps): SafeHtml {
               </table>
             </div>
             <p class="field-hint">
-              Paying late or short costs interest — under section ${sec(p.fy, "234C")} on each
-              instalment, and under 234B if less than 90% is paid by the year's end.
-              This app names them and does not work them out. Income under 44AD
+              Paying late or short costs interest: under section ${sec(p.fy, "234C")} on each
+              instalment, and under ${sec(p.fy, "234B")} if less than 90% is paid by the year's end.
+              Both are worked out under <a href="#interest">Interest</a> below. Income under 44AD
               or 44ADA is paid in one instalment by 15 March, which is not
               modelled here.
             </p>
@@ -619,6 +641,12 @@ export function renderTax(p: TaxPageProps): SafeHtml {
         `
       : html``}
 
+    ${interestSection(p)}
+
+    ${p.features?.deposits !== false ? form121Section(p) : html``}
+
+    ${deadlinesSection(p)}
+
     <section class="card">
       <h2>What this does not do</h2>
       <p>
@@ -628,10 +656,8 @@ export function renderTax(p: TaxPageProps): SafeHtml {
       </p>
       <ul class="checks">
         <li><strong>Marginal relief on surcharge</strong>, so a figure just over ₹50 lakh, ₹1 crore, ₹2 crore or ₹5 crore is overstated. (Marginal relief just over the new regime's ₹12 lakh rebate limit is worked out, and shown as its own line. The old regime has none: its ₹5 lakh limit is a cliff.)</li>
-        <li><strong>Losses set off between heads.</strong> A long-term loss can only go against a long-term gain, and this nets nothing — each bucket is floored at zero, so a year with losses is overstated.</li>
-        <li><strong>Losses</strong> set off or carried forward, and clubbing. A let-out house's loss, and its rent, are not here at all.</li>
+        <li><strong>Losses under other heads</strong>, and clubbing. Capital losses are set off and carried forward; a let-out house's loss, and its rent, are not here at all.</li>
         <li><strong>Home loan interest beyond the plain case.</strong> Interest before a house is finished (claimed in five parts afterwards), the ₹30,000 limit on a loan taken before April 1999 or for repairs, and a joint loan's split between borrowers — each needs the figure entered by hand.</li>
-        <li><strong>Interest for paying late or short</strong> — 234A, 234B and 234C.</li>
         <li><strong>TDS line by line.</strong> It is one figure, as entered or offered from your AIS; nothing is read from ${formLabel(p.fy, "16")} or ${formLabel(p.fy, "26AS")}, and the AIS's TCS, its tax payments and its demands and refunds are not read.</li>
         <li><strong>Anything foreign</strong> beyond the gain on a sale — foreign income, dividends, Schedule FA, or relief under a treaty. A foreign share's gain is taxed as the Act taxes an unlisted one: slab rates up to 24 months, s112 after.</li>
         <li><strong>Presumptive schemes</strong> under 44AD or 44ADA.</li>
@@ -823,12 +849,21 @@ export function harvestCard(h: HarvestHint): SafeHtml {
       <p>
         Long-term gains on listed shares and equity funds are exempt up to
         <strong>${formatPaise(h.exemption)}</strong> a year (s${sec(h.fy, "112A")}). So far in
-        ${formatTaxYear(h.fy)} you have realised <strong>${formatPaise(h.realised)}</strong> of them,
-        which leaves <strong>${formatPaise(h.unused)}</strong> unused.
+        ${formatTaxYear(h.fy)} you have realised <strong>${formatPaise(h.realised)}</strong> of them${h.realisedAfterSetOff !== h.realised
+          ? html`, ${formatPaise(h.realisedAfterSetOff)} after capital losses are set off`
+          : html``}, which leaves <strong>${formatPaise(h.unused)}</strong> unused.
         ${h.daysLeft >= 0
           ? html`<strong>${h.daysLeft}</strong> ${h.daysLeft === 1 ? "day" : "days"} to ${formatDate(h.fyEnd)}; what is unused then does not carry over.`
           : html``}
       </p>
+      ${when(h.unabsorbed > 0, () => html`
+        <p data-testid="harvest-unabsorbed">
+          You also have <strong>${formatPaise(h.unabsorbed)}</strong> of capital losses that no gain has
+          absorbed yet. A long-term gain realised now would take them first, so up to
+          <strong>${formatPaise(h.room)}</strong> could be realised this year without tax.
+          A loss not used is still carried forward, so this only brings its use earlier.
+        </p>
+      `)}
       ${when(h.unplaced !== 0, () => html`
         <div class="notice notice-warning">
           ${formatPaise(h.unplaced)} of this year's gains could not be placed (see Capital gains above).
@@ -876,7 +911,7 @@ export function harvestCard(h: HarvestHint): SafeHtml {
             </div>
             <p class="field-hint">
               Taken together the suggestions realise ${formatPaise(h.suggestedGain)}, within what
-              is left. Each counts lots held more than ${h.longTermMonths} months, and is the
+              is left${h.unabsorbed > 0 ? " and the losses beside it" : ""}. Each counts lots held more than ${h.longTermMonths} months, and is the
               number of units a sale here would take oldest first — so it stops before any
               short-term lot, and takes a long-term lot at a loss in its turn.
             </p>
@@ -888,11 +923,42 @@ export function harvestCard(h: HarvestHint): SafeHtml {
           ${h.excluded.map((e) => html`<li><strong>${e.instrument}</strong> <span class="faint">(${e.accountName})</span>: ${e.reason}.</li>`)}
         </ul>
       `)}
+      ${when(h.lossLines.length > 0, () => html`
+        <h3>Holdings at a loss</h3>
+        <p>
+          ${formatPaise(h.taxableShort)} of short-term and ${formatPaise(h.taxableLong)} of long-term gains
+          are still taxable this year after set-off. Selling a holding at a loss before 31 March would set
+          that loss against them: a short-term loss against any gain, a long-term one against long-term
+          gains only.
+        </p>
+        <div class="table-scroll">
+          <table data-testid="loss-harvest">
+            <thead><tr><th scope="col">Holding</th><th scope="col" class="amount">Price</th><th scope="col" class="amount">Sell, oldest first</th>
+              <th scope="col" class="amount">Short-term loss</th><th scope="col" class="amount">Long-term loss</th></tr></thead>
+            <tbody>
+              ${h.lossLines.map((l) => html`
+                <tr>
+                  <td>${l.instrument}<br><span class="faint">${l.accountName}</span></td>
+                  <td class="amount">₹${formatPrice(l.price)}<br><span class="faint">${formatDate(l.priceAsOf)}</span>
+                    ${when(l.priceStale, () => html`<span class="chip chip-warning">stale</span>`)}</td>
+                  <td class="amount">${showUnits(l.units, l.kind)}</td>
+                  <td class="amount">${l.shortTermLoss > 0 ? formatPaise(l.shortTermLoss) : html`<span class="faint">—</span>`}</td>
+                  <td class="amount">${l.longTermLoss > 0 ? formatPaise(l.longTermLoss) : html`<span class="faint">—</span>`}</td>
+                </tr>`)}
+            </tbody>
+          </table>
+        </div>
+        <p class="field-hint">
+          The units are what a sale here takes, oldest lots first, to reach the deepest loss; earlier lots
+          at a gain come with it and are netted in. Buying the same holding back is your choice and the
+          app says nothing about it.
+        </p>
+      `)}
       <ul class="checks harvest-caveats">
         <li><strong>An estimate, not advice.</strong> Whether to sell, and whether to buy back, is your choice.</li>
         <li><strong>At the last stored price${anyStale ? ", and some are stale" : ""}.</strong> The price on the day you sell will differ; each row shows its price's date.</li>
         <li><strong>Exit loads, STT and brokerage are not included.</strong></li>
-        <li><strong>Losses are not set off between heads.</strong> A short-term loss could absorb these gains; that is not modelled.</li>
+        <li><strong>Losses are set off first</strong>, this year's and those brought forward, highest rate first and against these gains last.</li>
         <li><strong>Only holdings in accounts you are named holder of.</strong> Unlisted shares, hybrid funds, international holdings and anything without a price are never suggested.</li>
       </ul>
     </section>
@@ -1024,5 +1090,275 @@ function renderAisSummary(p: TaxPageProps, s: AisSummary): SafeHtml {
       <input type="hidden" name="fy" value="${p.fy}">
       <button class="button-small button-danger" type="submit">Forget this AIS</button>
     </form>
+  `;
+}
+
+const HEAD_LABEL: Record<GainHead, string> = {
+  slab: "slab-rated short-term gains",
+  s111a: "listed equity, short-term",
+  s112: "gold, property and the rest, long-term",
+  s112a: "listed equity, long-term",
+};
+
+function headLabel(fy: number, head: GainHead): string {
+  const section = head === "s111a" ? `, s${sec(fy, "111A")}` : head === "s112" ? `, s${sec(fy, "112")}` : head === "s112a" ? `, s${sec(fy, "112A")}` : "";
+  return `${HEAD_LABEL[head]}${section}`;
+}
+
+/** "2023-24", the short form of a year a loss came from. */
+function yearSpan(fy: number): string {
+  return `${fy}-${String((fy + 1) % 100).padStart(2, "0")}`;
+}
+
+/**
+ * LOSSES-1 · Capital losses: how this year's and earlier years' were set off,
+ * what carries into next year, and the figures brought forward, by year.
+ */
+function lossesSection(p: TaxPageProps): SafeHtml {
+  const bf = p.lossesBroughtForward;
+  const e = p.estimate ? (p.estimate.better === "old" ? p.estimate.old : p.estimate.new) : null;
+  const w = e?.lossSetOff ?? null;
+  const current = p.gains?.currentLosses ?? null;
+  const origins = [...new Set([...(bf?.entered ?? []), ...(bf?.derived ?? [])].map((x) => x.originFy))].sort();
+  const entered = new Map((bf?.entered ?? []).map((x) => [x.originFy, x]));
+  const derived = new Map((bf?.derived ?? []).map((x) => [x.originFy, x]));
+  const choices = Array.from({ length: 8 }, (_, i) => p.fy - 1 - i);
+  return html`
+    <section class="card" id="losses">
+      <h2>Capital losses</h2>
+      <p>
+        A short-term capital loss is set off against any capital gain, a long-term one only against
+        long-term gains (section ${sec(p.fy, "70")}), and what is left is carried into the next
+        ${8} tax years on the same terms (${sec(p.fy, "74")}). The Act does not say which gain a loss
+        comes off first, so the estimate tries each order and keeps the one with the least tax:
+        a loss goes against gains taxed at 20% or your slab rate before 12.5%, and against
+        long-term listed equity last, because of its ₹1,25,000 exemption.
+      </p>
+      ${current && (current.stcl > 0 || current.ltcl > 0)
+        ? html`<p>This year's own losses: ${formatPaise(current.stcl)} short-term and ${formatPaise(current.ltcl)} long-term.</p>`
+        : html``}
+      ${w && w.lines.length > 0 ? html`
+        <h3>Set off this year${p.estimate?.better ? html` <span class="faint">(${p.estimate.better} regime)</span>` : html``}</h3>
+        <div class="table-scroll">
+          <table data-testid="loss-working">
+            <thead><tr><th>Loss</th><th>Set against</th><th class="amount">Amount</th></tr></thead>
+            <tbody>
+              ${w.lines.map((l) => html`
+                <tr>
+                  <td>${l.kind === "stcl" ? "Short-term" : "Long-term"}, ${l.current ? "this year's" : html`from ${yearSpan(l.originFy)}`}</td>
+                  <td>${headLabel(p.fy, l.against)}</td>
+                  <td class="amount">${formatPaise(l.amount)}</td>
+                </tr>`)}
+            </tbody>
+          </table>
+        </div>` : html``}
+      ${w && w.carryForward.length > 0 ? html`
+        <h3>Carried into ${formatTaxYear(p.fy + 1)}</h3>
+        <div class="table-scroll">
+          <table data-testid="loss-carry-forward">
+            <thead><tr><th>From</th><th class="amount">Short-term</th><th class="amount">Long-term</th><th>Last year it can be used</th></tr></thead>
+            <tbody>
+              ${w.carryForward.map((c) => html`
+                <tr><td>${yearSpan(c.originFy)}</td><td class="amount">${formatPaise(c.stcl as Paise)}</td>
+                  <td class="amount">${formatPaise(c.ltcl as Paise)}</td><td>${yearSpan(lastYearUsable(c.originFy))}</td></tr>`)}
+            </tbody>
+          </table>
+        </div>
+        <p class="field-hint">A loss is carried forward only if that year's return is filed by its due date.</p>` : html``}
+
+      <h3>Brought forward into ${formatTaxYear(p.fy)}</h3>
+      ${origins.length > 0 ? html`
+        <div class="table-scroll">
+          <table data-testid="loss-brought-forward">
+            <thead><tr><th>From</th><th class="amount">Worked out here</th><th class="amount">Your figure</th><th></th></tr></thead>
+            <tbody>
+              ${origins.map((o) => {
+                const d = derived.get(o);
+                const m = entered.get(o);
+                return html`
+                  <tr>
+                    <td>${yearSpan(o)}</td>
+                    <td class="amount">${d ? html`${formatPaise(d.stcl as Paise)} short<br>${formatPaise(d.ltcl as Paise)} long` : html`<span class="faint">—</span>`}</td>
+                    <td class="amount">${m ? html`<strong>${formatPaise(m.stcl as Paise)} short<br>${formatPaise(m.ltcl as Paise)} long</strong>` : html`<span class="faint">—</span>`}</td>
+                    <td>${m ? html`
+                      <form method="post" action="/tax/losses/delete" class="no-print">
+                        <input type="hidden" name="fy" value="${p.fy}"><input type="hidden" name="origin_fy" value="${o}">
+                        <button class="button-small" type="submit">Remove</button>
+                      </form>` : html``}</td>
+                  </tr>`;
+              })}
+            </tbody>
+          </table>
+        </div>` : html`<p class="muted">None worked out from earlier years here, and none entered.</p>`}
+      ${(bf?.notes.length ?? 0) > 0 ? html`<ul>${bf!.notes.map((n) => html`<li class="faint">${n}</li>`)}</ul>` : html``}
+      <p class="field-hint">
+        Worked out from the sales recorded here in earlier years (2024-25 on), as if each loss
+        year's return was filed on time and nothing else was brought into it. Your last return's
+        schedule of losses carried forward is the figure to use: enter it per year, and it
+        replaces the one worked out here for that year. Enter zero for a year with none.
+      </p>
+      <form method="post" action="/tax/losses" class="no-print">
+        <input type="hidden" name="fy" value="${p.fy}">
+        <div class="row" style="gap:1rem;flex-wrap:wrap;align-items:flex-end">
+          <div class="field">
+            <label for="loss-origin">Year the loss arose</label>
+            <select id="loss-origin" name="origin_fy">
+              ${choices.map((y) => html`<option value="${y}">${yearSpan(y)}</option>`)}
+            </select>
+          </div>
+          <div class="field">
+            <label for="loss-stcl">Short-term, still unused</label>
+            <input id="loss-stcl" name="stcl" inputmode="decimal" placeholder="0.00">
+          </div>
+          <div class="field">
+            <label for="loss-ltcl">Long-term, still unused</label>
+            <input id="loss-ltcl" name="ltcl" inputmode="decimal" placeholder="0.00">
+          </div>
+        </div>
+        <button type="submit">Save this year's figure</button>
+      </form>
+    </section>
+  `;
+}
+
+function monthlyRow(label: string, m: MonthlyInterest | null): SafeHtml {
+  if (!m) return html``;
+  return html`
+    <tr>
+      <td>${label}<br><span class="faint">${m.months} ${m.months === 1 ? "month" : "months"} from ${formatDate(m.from)} to ${formatDate(m.to)}, 1% a month on ${formatPaise(m.firstShortfall)} at the start</span></td>
+      <td class="amount">${formatPaise(m.interest)}</td>
+    </tr>`;
+}
+
+/** TAX-5 · Interest under 234C, 234B and 234A, and the filing date. */
+function interestSection(p: TaxPageProps): SafeHtml {
+  const i = p.interest;
+  if (!i) return html``;
+  return html`
+    <section class="card" id="interest">
+      <h2>Interest</h2>
+      ${i.total > 0
+        ? html`<p>On these figures, <strong>${formatPaise(i.total)}</strong> of interest is added to what is owed.</p>`
+        : html`<p>On these figures, no interest is due for paying late or short.</p>`}
+      <div class="table-scroll">
+        <table data-testid="interest-table">
+          <tbody>
+            ${i.instalments.filter((x) => x.interest > 0).map((x) => html`
+              <tr>
+                <td>Section ${sec(p.fy, "234C")}, ${formatDate(x.date)}<br>
+                  <span class="faint">${x.cumulativePct}% due ${formatPaise(x.due)}, paid ${formatPaise(x.paid)}: ${x.months === 1 ? "1%" : "3%"} on ${formatPaise(x.shortfall)}</span></td>
+                <td class="amount">${formatPaise(x.interest)}</td>
+              </tr>`)}
+            ${monthlyRow(`Section ${sec(p.fy, "234B")}, less than 90% paid in advance`, i.s234b)}
+            ${monthlyRow(`Section ${sec(p.fy, "234A")}, filed after ${formatDate(i.dueDate)}`, i.s234a)}
+            ${row("Interest in all", i.total, { strong: true })}
+          </tbody>
+        </table>
+      </div>
+      <p class="field-hint">
+        Worked on the ${p.estimate?.better === "old" ? "old" : "new"} regime's figure less TDS. Each shortfall is
+        taken down to a multiple of ₹100 and part of a month counts as a month (Rule 119A).
+        ${i.untilFiling
+          ? html`Section ${sec(p.fy, "234B")} runs to the filing date below.`
+          : html`With no filing date, ${sec(p.fy, "234B")} is worked as if the return is filed on ${formatDate(i.dueDate)}.`}
+        No ${sec(p.fy, "234C")} is due on a shortfall caused by a capital gain or dividend that arose after an
+        instalment, if its tax is paid in the instalments left; that is not applied here, so a year with a
+        late gain may show too much.
+      </p>
+      <form method="post" action="/tax/filing-date" class="no-print">
+        <input type="hidden" name="fy" value="${p.fy}">
+        <div class="row" style="gap:1rem;flex-wrap:wrap;align-items:flex-end">
+          <div class="field">
+            <label for="filing-date">Return filed, or to be filed, on</label>
+            <input id="filing-date" name="date" value="${p.filingDate ? formatDate(p.filingDate) : ""}" placeholder="DD-MM-YYYY">
+          </div>
+          <button type="submit">Save the date</button>
+        </div>
+        <p class="field-hint">Leave it empty and save to clear it.</p>
+      </form>
+    </section>
+  `;
+}
+
+/** FORM121-1 · Projected TDS on deposit interest, by bank, with Form 121 per deposit. */
+function form121Section(p: TaxPageProps): SafeHtml {
+  const t = p.depositTds;
+  if (!t || t.payers.length === 0) return html``;
+  const newAct = p.fy >= 2026;
+  return html`
+    <section class="card" id="form121">
+      <h2>TDS on deposit interest</h2>
+      ${p.form121Hint ? html`<div class="notice notice-warning" data-testid="form121-hint">${p.form121Hint}</div>` : html``}
+      <p>
+        A bank deducts 10% from interest on your deposits once what it pays or credits you in the year
+        passes ${formatPaise(t.threshold)}${t.senior === true ? " (the line for a senior citizen)" : ""},
+        counting all your deposits there together.
+        ${newAct ? html`A Form 121 given to the bank for the year stops it (section ${sec(p.fy, "197A")}).` : html``}
+      </p>
+      <div class="table-scroll">
+        <table data-testid="deposit-tds">
+          <thead><tr><th>Bank and deposit</th><th class="amount">Interest this year</th><th class="amount">TDS likely</th>${newAct ? html`<th>Form 121</th>` : html``}</tr></thead>
+          <tbody>
+            ${t.payers.map((b) => html`
+              <tr>
+                <td><strong>${b.payer}</strong>${b.crosses ? html` <span class="chip chip-warning">over the line</span>` : html``}</td>
+                <td class="amount"><strong>${formatPaise(b.interest)}</strong></td>
+                <td class="amount"><strong>${formatPaise(b.tds)}</strong></td>
+                ${newAct ? html`<td>
+                  <form method="post" action="/tax/form121/payer" class="no-print">
+                    <input type="hidden" name="fy" value="${p.fy}"><input type="hidden" name="payer" value="${b.payer}">
+                    <input type="hidden" name="filed" value="${b.deposits.every((d) => d.form121) ? "0" : "1"}">
+                    <button class="button-small" type="submit">${b.deposits.every((d) => d.form121) ? "Unmark all" : "Given for all"}</button>
+                  </form></td>` : html``}
+              </tr>
+              ${b.deposits.map((d) => html`
+                <tr>
+                  <td class="faint">${d.name}</td>
+                  <td class="amount">${formatPaise(d.interest)}</td>
+                  <td class="amount">${d.form121 ? html`<span class="faint">nil, Form 121</span>` : formatPaise(d.tds)}</td>
+                  ${newAct ? html`<td>
+                    <form method="post" action="/tax/form121" class="no-print">
+                      <input type="hidden" name="fy" value="${p.fy}"><input type="hidden" name="account_id" value="${d.accountId}">
+                      <input type="hidden" name="filed" value="${d.form121 ? "0" : "1"}">
+                      <button class="button-small" type="submit">${d.form121 ? "Unmark" : "Given"}</button>
+                    </form></td>` : html``}
+                </tr>`)}
+            `)}
+          </tbody>
+        </table>
+      </div>
+      <p class="field-hint">
+        Projected from each fixed and recurring deposit's terms for the whole year; deposits you
+        are named holder of only. Savings-bank interest is not counted. The bank's own name comes from
+        the account's institution, or the account's name where none is set. TDS is not extra tax: it is
+        credited against what you owe, and any excess comes back as a refund after you file.
+      </p>
+    </section>
+  `;
+}
+
+/** TAX-6 · The year's dates, with their sections. */
+function deadlinesSection(p: TaxPageProps): SafeHtml {
+  const d = p.deadlines ?? [];
+  if (d.length === 0) return html``;
+  return html`
+    <section class="card" id="deadlines">
+      <h2>Dates for ${formatTaxYear(p.fy)}</h2>
+      <div class="table-scroll">
+        <table data-testid="deadlines">
+          <thead><tr><th>By</th><th>What</th><th>Section</th></tr></thead>
+          <tbody>
+            ${d.map((x) => html`<tr><td>${formatDate(x.date)}</td><td>${x.what}</td><td class="faint">s${x.section}</td></tr>`)}
+          </tbody>
+        </table>
+      </div>
+      <p class="field-hint">
+        From the Income-tax Act, 2025 as published on
+        <a href="https://www.incometaxindia.gov.in/w/section-408-6" rel="noopener noreferrer" target="_blank">incometaxindia.gov.in</a>
+        (sections 408 and 263), read 03-12-2026. The return date is for someone whose accounts need no
+        audit. The Finance Bill, 2026 proposed allowing a revised return up to twelve months after the
+        year; that is not shown until it is confirmed. A date the department extends is not known here.
+      </p>
+    </section>
   `;
 }

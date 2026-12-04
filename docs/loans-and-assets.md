@@ -962,6 +962,17 @@ gross figure there. That screen asks for gross rather than deriving it for
 exactly this reason: what arrived in the accounts this app can see is not the
 same thing as taxable income.
 
+**TDS and Form 121 (FORM121-1).** For a fixed or recurring deposit with terms,
+the tax page projects the interest accruing in the tax year and adds it up by
+bank (the account's institution, or its name). Past ₹50,000 at one bank
+(₹1,00,000 for a senior citizen) it shows 10% as likely TDS, and the deposit's
+own page tells its holder the same. A Form 121 given to the bank for a tax
+year (s393(6), which replaced 15G and 15H from 2026-27) is marked on the tax
+page, per deposit or for every deposit at a bank, and makes that deposit's
+projected TDS nil for that year. It is stored on the terms
+(`deposit_terms.form121_fy`, migration 0087). The limits are in
+[limitations.md](limitations.md#tax).
+
 **Do not also state a valuation on a deposit you track this way.** A stated
 figure overrides the balance (B56), so the interest transactions stop counting.
 `accountDrifts` reports it if it happens.
