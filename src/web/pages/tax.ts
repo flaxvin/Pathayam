@@ -25,6 +25,7 @@ import type { HomeLoanInterest } from "../../domain/home-loan-interest.ts";
 import type { PolicyTaxSuggestion } from "../../domain/insurance.ts";
 import { renderPolicySuggestion } from "./insurance.ts";
 import type { AisSummary } from "../../domain/ais.ts";
+import { renderResidenceTax, type ResidenceTaxProps } from "./residence.ts";
 
 export interface TaxPageProps {
   /** PLAN-1 · Omitted is everything on. */
@@ -91,6 +92,8 @@ export interface TaxPageProps {
   aisError?: string | null;
   /** Why uploading is off here (the demo), or null. */
   aisDisabled?: string | null;
+  /** NRI-1/2, EPF-2 · Residence, NRE/NRO/FCNR interest and PF interest over the limit. */
+  residenceTax?: ResidenceTaxProps | null;
 }
 
 /**
@@ -286,6 +289,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
       : html`<p class="muted">Enter a gross income to see an estimate.</p>`}
 
     ${renderAis(p)}
+    ${p.residenceTax ? renderResidenceTax(p.residenceTax) : html``}
 
     <!--
       PRINT-1 · The one form that prints. Its inputs are the figures the
