@@ -425,6 +425,29 @@ not read. The download URLs and columns were verified on 13-11-2026; if an
 exchange changes them, the fetch fails with a stated reason and the last price
 stays.
 
+## Gold jewellery and the ledgers
+
+**No gold rate is fetched.** The 24-carat rate a gram is typed, or taken from
+the latest SafeGold statement, so a piece's worth is only as fresh as that
+rate. Purity is the karat over 24, not a hallmark's fineness, and nothing is
+deducted for what a jeweller keeps back when buying a piece.
+
+**A piece without a purchase payment has no photo.** Photos are attachments on
+a transaction; a piece added without "Paid from" has none to attach to.
+
+**Chits are counted conservatively.** After winning, the instalments to come
+count at the full amount until each month's dividend is recorded, so the
+liability and the cost a year are the most they can be. Any charges the
+company makes beyond the commission are not modelled, except through the prize
+that reached you.
+
+**Domestic help pay is a monthly salary.** Pay falls due in full on each pay
+day after the start; a part month at the start or end is not pro-rated, and
+leave is recorded as a deduction rather than worked out from days.
+
+**The AI tools do not read chits, domestic help or gifts.** Net worth, which
+counts chits, and the portfolio, which holds jewellery, do.
+
 ## Currency
 
 **Rupee by default.** `FEATURE_MULTI_CURRENCY` is off unless set. With it off,
