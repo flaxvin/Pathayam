@@ -29,8 +29,9 @@
  *
  * ## What is deliberately not modelled
  *
- * Marginal relief on surcharge, clubbing, set-off and carry-forward of
- * losses, presumptive income, foreign income and relief under a treaty.
+ * Marginal relief on surcharge, clubbing, losses under heads other than
+ * capital gains (capital losses are set off and carried forward, LOSSES-1),
+ * presumptive income, foreign income and relief under a treaty.
  * (Marginal relief on the new regime's 87A cliff is modelled — TAX-4, below.) Each of those changes the answer and none of them is
  * here. The screen lists them, because an estimate that hides what it ignores
  * is the kind that gets trusted too far.
