@@ -140,3 +140,26 @@ describe("every page carries its own link preview", () => {
     assert.equal(png.readUInt32BE(20), 630);
   });
 });
+
+describe("TD3-1 · what the pricing page says runs on an on-demand plan is true", () => {
+  const faq = flat(page("pricing.html").split('id="faq-ondemand"')[1]!.split("</details>")[0]!);
+
+  test("it does not promise scheduled work runs whether or not anyone is using the app", () => {
+    // Every job is a timer inside the process; a stopped machine runs none.
+    assert.doesNotMatch(faq, /runs on both, whether or not anyone/);
+    assert.doesNotMatch(faq, /the digest/, "the digest is worked out when a page opens, not scheduled");
+  });
+
+  test("it says work runs while awake, and that on demand is woken at least hourly", () => {
+    assert.match(faq, /runs whenever the container is awake/);
+    assert.match(faq, /wake it at least once an hour/);
+  });
+
+  test("and something does wake it: an hourly workflow asks each listed instance for /healthz", () => {
+    const wake = readFileSync(".github/workflows/wake.yml", "utf8");
+    assert.match(wake, /cron: '\d+ \* \* \* \*'/, "not hourly");
+    assert.match(wake, /\/healthz/);
+    assert.match(wake, /secrets\.WAKE_URLS \|\| vars\.WAKE_URLS/);
+    assert.doesNotMatch(wake, /echo[^\n]*\$(url|base)\b/, "the run log must not print an instance's address");
+  });
+});

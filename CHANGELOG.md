@@ -26,6 +26,15 @@ public surface: a change that breaks one of them is a major version.
   sign-in or lockout with the address it came from and never the email typed,
   and every CSV (search results, net worth, the portfolio files, a loan's
   schedule) by its path.
+- **On-demand instances are woken every hour.** Every scheduled job (the
+  backup and its restore check, price and exchange-rate refreshes, and an
+  erasure whose 48 hours are up) runs inside the app, so a machine stopped for
+  being idle ran none of them, though the pricing page said scheduled work ran
+  whether or not anyone was using the app. A scheduled workflow now asks each
+  on-demand instance listed in `WAKE_URLS` for `/healthz` once an hour, and the
+  pricing page says what happens: the work runs while the container is awake,
+  and we wake it at least hourly. A start within six hours of a verified backup
+  no longer takes another, so hourly wakes do not pile up copies.
 - **Docker Compose passes every setting through.** compose.yaml did not list
   `LOCAL_LOGIN`, the `OIDC_*` settings, `AI_WRITE`, `HOSTED`, the grievance
   contact, `SECURITY_LOG_DAYS` or `ACME_DNS_PROVIDER`, so setting them in
