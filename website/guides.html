@@ -808,7 +808,7 @@ envelope, filing a purchase into another budget, and paying another budget’s
 card. They depend on one figure meaning the same thing on both sides.</p>
 <div class="note"><b>Rates every morning.</b> At 04:00 IST the app fetches rates
 for every currency in use, one at a time with retries. If the server was off at
-four, it catches up a minute after it starts. A rate that could not be fetched
+four, or that run failed, it tries again a minute after it starts. A rate that could not be fetched
 keeps its last value, with its date. A household with nothing foreign makes no
 request at all.</div>
           </article>

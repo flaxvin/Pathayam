@@ -30,13 +30,14 @@
  */
 
 import type { DB } from "../db/db.ts";
+import { queryOne } from "../db/db.ts";
 import type { Config } from "../config.ts";
 import { recordFxRate } from "../domain/assets.ts";
 import { baseCurrency, currenciesInUse } from "../domain/fx.ts";
 import { currencyInfo, isCurrency } from "../core/currency.ts";
 import { backoffMs, fetchFxRate, isPublishedDate } from "./providers.ts";
 import { lastIstAt } from "./nightly.ts";
-import { lastJobRun, recordJobRun } from "../ops/backup.ts";
+import { recordJobRun } from "../ops/backup.ts";
 
 export const FX_JOB = "fx-rates";
 export const FX_HOUR_IST = 4;
@@ -175,10 +176,17 @@ async function fetchAllFromBase(
  * since then. Read at start, so a box that was off at four catches up.
  */
 export function fxRunMissed(db: DB, now: Date = new Date()): boolean {
-  const last = lastJobRun(db, FX_JOB);
-  if (!last.lastRun) return true;
+  // TD3 nit · The last *successful* run, as the comment above says. Reading
+  // the last run whatever its status meant a four o'clock run that failed
+  // (the provider down) was not retried when the box next started.
+  const last = queryOne<{ started_at: string }>(
+    db,
+    `SELECT started_at FROM job_runs WHERE job = ? AND status = 'ok' ORDER BY started_at DESC LIMIT 1`,
+    FX_JOB,
+  );
+  if (!last) return true;
   const due = lastIstAt(now, FX_HOUR_IST);
   // job_runs stores IST timestamps with an offset, which Date parses exactly.
-  const ran = new Date(last.lastRun);
+  const ran = new Date(last.started_at);
   return Number.isNaN(ran.getTime()) || ran.getTime() < due.getTime();
 }
