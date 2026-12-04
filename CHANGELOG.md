@@ -86,6 +86,9 @@ public surface: a change that breaks one of them is a major version.
   Every row of a CSV ("-12.345") was refused as an amount with too many
   decimals, and a PDF statement was read to two decimals, so 12.345 was staged
   as 12.340.
+- **Screen readers hear foreign amounts as written.** "$2,000" was read as
+  "2000 US dollar" and KWD 500.250 as "500 Kuwaiti dinar and 250 thousandths".
+  They are now "2,000 US dollars" and "500.250 Kuwaiti dinars".
 - **A loan's name does not repeat itself.** A loan added from lender "Axis
   Car" with no nickname was named "Axis Car Car loan" everywhere, the import
   account list included; it is now "Axis Car loan".
