@@ -1198,9 +1198,11 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
      * RATES-1 · ₹5,000 a month into the PPF, before the 5th so the month's
      * interest counts it.
      */
-    if (live(4)) {
+    // From Priya's own account, where her salary leaves something over, and
+    // only when it does: the joint account runs close in the early months.
+    if (live(4) && balanceOn(acc.priyaSavings, day(month, 1)) >= rupees(1_50_000)) {
       did("createTransfer", () => createTransfer(db, actor, {
-        fromAccountId: acc.savings, toAccountId: acc.ppf, amount: rupees(5_000) as Paise,
+        fromAccountId: acc.priyaSavings, toAccountId: acc.ppf, amount: rupees(5_000) as Paise,
         date: day(month, 4), memo: "PPF deposit",
       }));
     }
@@ -1909,7 +1911,9 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
       }
     }
     if (ix % 6 === 5) {
-      did("snapshotNetWorth", () => snapshotNetWorth(db, actor, day(month, 28)));
+      // Never after the day the demo is made: seeded on 04-12, the 28th is still to come.
+      const on = day(month, 28) > today ? today : day(month, 28);
+      did("snapshotNetWorth", () => snapshotNetWorth(db, actor, on));
     }
 
     monthsBuilt.push(month);
