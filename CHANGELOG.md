@@ -5,7 +5,13 @@ HTTP API in [docs/API.md](docs/API.md), the configuration in
 [docs/operations.md](docs/operations.md) and the database migrations are the
 public surface: a change that breaks one of them is a major version.
 
+## Unreleased
+
+- **Settings shows the version.** The About card under Settings now reads "Pathayam" and the version number, with a link to that version's release notes on GitHub, so anyone can tell which release their instance runs without opening `/healthz`. A view-only member sees the same line on their Settings.
+
 ## 2.9.3 · 05-12-2026
+
+[#49](https://github.com/flaxvin/Pathayam/pull/49)
 
 - **Every merge has a version.** The build now reports 2.9.3 from `/healthz` and the Health screen; it said 1.0.0 since October. Each merge to main since 1.0.0 has its own version and release, worked out under Semantic Versioning, and this changelog is split by version. [docs/versions.md](docs/versions.md) lists every version with its pull request and merge commit. From now on every merge bumps the version in package.json and src/version.ts.
 
