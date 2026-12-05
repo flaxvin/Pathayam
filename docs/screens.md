@@ -29,6 +29,8 @@ answer 404 when the viewer may not see the entity
 | `GET /accounts/:id` | Register with running balance. |
 | `POST /accounts/:id/edit`, `/close`, `/reopen` | |
 | `POST /accounts/:id/deposit`, `POST /accounts/:id/deposit/remove` | A deposit's terms, on its account page: what they make it worth today ("computed from terms" or "valued by hand"), its maturity, and forms to change or remove them. |
+| `POST /accounts/:id/deposit/epf-ids`, `/accounts/:id/deposit/epf-ids/:mid/transferred`, `/accounts/:id/deposit/epf-ids/:mid/delete`, `/accounts/:id/deposit/epf-settings` | EPF-2 · On an EPF's page: its member IDs (employer, dates, transferred or not, passbook shares), flagged when a balance was left untransferred or there is more than one UAN; and whether the register is the member's own share, for the taxable interest over ₹2,50,000 (₹5,00,000 with no employer contribution). |
+| `POST /accounts/:id/residence` | NRI-1 · *Held as* on a savings, current or deposit account: NRE, NRO or FCNR, read by the tax estimate. Behind the tax module. |
 | `GET /accounts/:id/reconcile`, `POST` | Reconcile against a bank balance; on a card, loan, EMI or liability account, against what the statement says you owe (with an "It's in credit" tick, or the statement's `Cr`). |
 | `GET /accounts/:id/cards`, `POST`, `POST /accounts/:id/cards/:cardId/close` | Physical cards on a credit account. |
 | `GET /accounts/:id/statement`, `POST` | Record a card statement. |
@@ -155,8 +157,11 @@ Each register has its own flag (`FEATURE_CHIT_FUNDS`, `FEATURE_DOMESTIC_HELP`, `
 
 | Route | Purpose |
 |---|---|
-| `GET`/`POST /tax` | Income tax estimate for the signed-in member, per financial year (`fy`). Both regimes side by side, 80C/80D/HRA, home loan interest under 24(b) carried from loans marked as for a house lived in (with an override), TDS, the balance to pay or refund under each regime, and the advance-tax instalments with what has been paid against each. Capital gains for 2024-25 are split by sale date at 23-07-2024. For the year in progress, a card (`#harvest`, HARVEST-1) shows the s112A exemption still unused, the long-term lots of each listed equity holding of the member's own at the latest stored price, and the units that could be sold FIFO without crossing the exemption; unlisted, hybrid, international and unpriced holdings are listed as left out. Refuses a year whose rates the app does not carry. |
+| `GET`/`POST /tax` | Income tax estimate for the signed-in member, per financial year (`fy`). Both regimes side by side, 80C/80D/HRA, home loan interest under 24(b) carried from loans marked as for a house lived in (with an override), TDS, the balance to pay or refund under each regime, and the advance-tax instalments with what has been paid against each. Capital gains for 2024-25 are split by sale date at 23-07-2024. For the year in progress, a card (`#harvest`, HARVEST-1) shows the s112A exemption still unused, the long-term lots of each listed equity holding of the member's own at the latest stored price, and the units that could be sold FIFO without crossing the exemption; unlisted, hybrid, international and unpriced holdings are listed as left out, and holdings at a loss are listed while a gain is still taxable after set-off. Further cards: capital losses (set off, carried forward, brought forward), interest under 234A, 234B and 234C with the filing date, TDS on deposit interest by bank with Form 121, the year's dates with their sections, employer shares and foreign dividends, and residence (with NRE, NRO and FCNR accounts and PF interest over the limit). Refuses a year whose rates the app does not carry. |
 | `POST /tax/payments`, `/tax/payments/:id/delete` | Record or remove an advance or self-assessment tax payment of the member's own. |
+| `POST /tax/losses`, `/tax/losses/delete` | LOSSES-1 · The member's own capital loss brought into the year from an earlier one (short-term and long-term, still unused), replacing the app's own figure for that year of origin. The *Capital losses* card shows this year's losses, the set-off under the lower regime and what carries forward. |
+| `POST /tax/filing-date` | TAX-5 · The day the return was or will be filed, for 234A and 234B on the *Interest* card. Needs the year's declaration saved first. |
+| `POST /tax/form121`, `/tax/form121/payer` | FORM121-1 · Mark a Form 121 as given for the year on one deposit, or on every deposit at a bank; the *TDS on deposit interest* card then shows that deposit's likely TDS as nil. |
 | `GET`/`POST /tax/residence`, `POST /tax/residence/stays`, `/tax/residence/stays/:id/delete` | NRI-2 · *Days in India*: the member's own stays in India (arrived, left), the answers the residence tests ask, and year by year the days, the four-year look-back and the result (resident, RNOR or non-resident) with the clause of section 6 each step rests on. Reached from the residence card on `/tax`. The estimate uses a year's result once the answers are saved. |
 | `POST /tax/ais`, `/tax/ais/delete` | TAX-AIS · Read the member's own Annual Information Statement PDF (`statement`, optional `password`, `fy`) into figures for that year, replacing any earlier import; or forget them. Refused for another PAN than the member's saved one, a year other than `fy`, a year without slabs, and on the demo. `GET /tax?from=ais` fills the form's gross income and TDS from it (raising, never lowering; nothing saved until the form is). |
 
@@ -231,7 +236,9 @@ button: `GET /tax`, `GET /reports` (loan interest and realised gains by
 financial year), `GET /months` and `GET /months/:month/close`,
 `GET /net-worth`, `GET /loans/:id` (the schedule in full), `GET /handbook`
 (the family handbook, each entry kept whole on its page) and `GET /forecast`
-(the what-if forms are left off; the day-by-day list prints open).
+(the what-if forms are left off; the day-by-day list prints open), and
+`GET /portfolio/schedule-fa` (with the caveat that it is working figures, not a
+filing).
 
 - Black on white whatever the theme. Charts keep the light theme's colours so
   their series stay distinguishable.

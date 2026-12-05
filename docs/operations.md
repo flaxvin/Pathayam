@@ -175,11 +175,12 @@ on-demand instance for `/healthz` once an hour. Fly's proxy starts the machine
 for the request; housekeeping runs a minute after start and the privacy run
 ninety seconds after, before Fly stops it again.
 
-List the instances in the repository secret (or variable) `WAKE_URLS`, one
-base address per line: every on-demand hosted instance, and the demo, which
-is on demand too. Always-on instances never stop and need no entry. Prefer the
-secret for customer instances, since an address can name a household; the run
-log names each instance by its place in the list only. Check: the workflow's
+List the instances in the repository secret `WAKE_URLS`, one base address per
+line: every on-demand hosted instance, and the demo, which is on demand too.
+Always-on instances never stop and need no entry. It is a secret, never a
+repository variable, since an address can name a household and a variable is
+readable by everyone with access to the repository; the run log names each
+instance by its place in the list only. Check: the workflow's
 latest run in the Actions tab shows "instance N answered" for each entry.
 
 ## Signing in
@@ -375,13 +376,13 @@ any case.
 |---|---|---|---|---|---|
 | `FEATURE_LOANS` | on | off | on | on | `/loans`, the prepayment calculator, converting a card purchase to EMI, loan interest on Reports, the MCP `loans` and `loan_schedule` tools. |
 | `FEATURE_FAMILY_LOANS` | on | off | on | on | `/family`, lending within the family. |
-| `FEATURE_ASSETS` | on | off | on | on | `/portfolio` (CAS and SafeGold imports, gold jewellery, valuations, allocation), `/net-worth`, `/fire`, the net-worth tile on Overview, price refreshes (no outbound calls at all), and the MCP `portfolio`, `realised_gains`, `net_worth` and `financial_independence` tools. |
+| `FEATURE_ASSETS` | on | off | on | on | `/portfolio` (CAS and SafeGold imports, gold jewellery, employer shares, SBI rates and the Schedule FA helper, valuations, allocation), `/net-worth`, `/fire`, the net-worth tile on Overview, price refreshes (no outbound calls at all), and the MCP `portfolio`, `realised_gains`, `net_worth` and `financial_independence` tools. |
 | `FEATURE_DEPOSITS` | on | on | on | on | Deposit terms on accounts (`/accounts/:id/deposit`), maturities on Overview. A deposit is then worth its balance. |
 | `FEATURE_INSURANCE` | on | on | on | on | `/insurance`, renewals on Overview, the 80C/80D suggestion on Tax, the MCP `insurance` tool. |
 | `FEATURE_GOALS` | on | on | on | on | `/goals`, the MCP `goals` tool. |
-| `FEATURE_TAX` | on | on | on | on | `/tax`, the MCP `tax_estimate` tool. |
+| `FEATURE_TAX` | on | on | on | on | `/tax` (with Days in India at `/tax/residence`), an account's NRE, NRO or FCNR tag, the MCP `tax_estimate` tool. |
 | `FEATURE_REPORTS` | on | on | on | on | `/reports`, `/query` and `/query.csv`. Search stays, at `/search`, without the CSV. |
-| `FEATURE_SCHEDULES` | on | on | on | on | `/schedules`, "Will you make it?" and schedules due on Overview, the MCP `cashflow` tool. |
+| `FEATURE_SCHEDULES` | on | on | on | on | `/schedules`, `/forecast` and its what-ifs, "Will you make it?" and schedules due on Overview, the MCP `cashflow` and `forecast` tools. |
 | `FEATURE_RULES` | on | on | on | on | `/rules` and the rule suggestions on Review. Rules already saved still categorise imports. |
 | `FEATURE_ATTACHMENTS` | on | on | on | on | Receipts on a transaction. |
 | `FEATURE_IMPORT_CSV` | on | on | on | on | Bank CSV import. |
