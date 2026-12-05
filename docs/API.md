@@ -822,7 +822,7 @@ These return `403` to any token. Use a browser session instead.
 | GET/POST | `/settings/password` | Set or change your own password. Changing one requires the current password. |
 | GET | `/privacy/notice` · POST `/privacy/notice/accept` | Hosted only (404 otherwise): the privacy notice, and accepting it. Every page sends a member here until they have accepted the current version. |
 | GET | `/settings/privacy` | Hosted only: each consent with its own way to withdraw it, and erasure requests. |
-| POST | `/settings/privacy/erasure` · `/settings/privacy/erasure/:id/cancel` | Hosted only: ask for your own or the household's erasure (`scope`, `confirm=1`, `resolution` when a balance is outstanding), runs after 48 hours; or cancel one. |
+| POST | `/settings/privacy/erasure` · `/settings/privacy/erasure/:id/cancel` | Hosted only: ask for your own or the household's erasure (`scope`, `confirm=1`, `resolution` when a balance is outstanding), runs after 48 hours; or cancel one. A view-only member may ask for, and cancel, only their own; the household's is refused to them. |
 
 ### Public and first-run pages
 
