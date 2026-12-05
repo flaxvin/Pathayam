@@ -50,7 +50,8 @@ Signing in from the app is OAuth 2.1 with PKCE ([API.md](API.md#connecting-an-ai
 [security.md](security.md)). The consent page names the app and where it sends
 the member back to. An app connected this way holds an access token that lasts
 an hour and renews itself; a token made on the page expires after 30, 90 or
-365 days. Either is ended from the page with **Disconnect**.
+365 days. Either is ended from the page with **Disconnect**. A view-only
+member cannot connect one, and making a member view only disconnects theirs.
 
 ## Tools
 

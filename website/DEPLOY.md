@@ -137,6 +137,15 @@ It seals stored Google client secrets and Gmail refresh tokens (Gmail on every
 plan with the household's own Google keys). The demo has one; `DEMO_MODE`
 refuses Gmail regardless. See [docs/operations.md](../docs/operations.md#on-flyio).
 
+An instance that stops when idle wakes only when someone opens it, so the
+hourly wake workflow (`.github/workflows/wake.yml`) calls each one's
+`/healthz` to let its scheduled work run. It reads the `WAKE_URLS` repository
+secret (Settings → Secrets and variables → Actions → Secrets → New repository
+secret, never a variable): one base address per line, each hosted household
+and `https://demo.pathayam.app` included. Until it is set, the workflow wakes
+nothing and logs a warning. See
+[docs/operations.md](../docs/operations.md#waking-on-demand-instances).
+
 Recommended response headers for the static site:
 
 ```
