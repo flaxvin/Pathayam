@@ -15,6 +15,8 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- **Settings shows the version.** The About card under Settings reads "Pathayam" and the version number, with a link to that version's release notes on GitHub, so anyone can tell which release their instance runs without opening `/healthz`. A view-only member sees the same line.
+
 ## 2.9.3 · 05-12-2026
 
 - **Every merge has a version.** The build now reports 2.9.3 from `/healthz` and the Health screen; it said 1.0.0 since October. Each merge to main since 1.0.0 has its own version and release, worked out under Semantic Versioning, and this changelog is split by version. [docs/versions.md](docs/versions.md) lists every version with its pull request and merge commit. From now on every merge bumps the version in package.json and src/version.ts.

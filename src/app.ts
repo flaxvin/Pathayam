@@ -12,7 +12,7 @@ import { prettyJsonChunks, batched } from "./core/json-stream.ts";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { DB } from "./db/db.ts";
 import { queryAll, queryOne, execute, newId , transact } from "./db/db.ts";
-import { VERSION } from "./version.ts";
+import { VERSION, RELEASE_URL } from "./version.ts";
 import { devLoginModulePresent, type Config } from "./config.ts";
 import { pathAvailable, FEATURE_NAMES, FEATURE_ENV } from "./features.ts";
 import {
@@ -4837,11 +4837,23 @@ export function buildApp(deps: AppDeps): {
           </div>`)}
       </section>
       <section class="card">
+        <h2>About</h2>
+        ${renderVersionLine()}
+      </section>
+      <section class="card">
         <form method="post" action="/signout">
           <button class="button-danger" type="submit">Sign out of this device</button>
         </form>
       </section>
     `;
+  }
+
+  /** SET-VER · Which release this instance runs, linked to its release notes. */
+  function renderVersionLine() {
+    return html`<p class="faint" id="app-version">
+      Pathayam ${VERSION} ·
+      <a href="${RELEASE_URL}" rel="noopener" target="_blank">What's new in this version</a>
+    </p>`;
   }
 
   router.get("/settings", (ctx) => {
@@ -5165,6 +5177,7 @@ export function buildApp(deps: AppDeps): {
 
         <section class="card">
           <h2>About</h2>
+          ${renderVersionLine()}
           <p class="faint">
             <a href="/terms">Terms of service</a> ·
             <a href="/privacy">Privacy policy</a>
