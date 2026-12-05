@@ -148,6 +148,7 @@ export const CLIENT_SCRIPT = String.raw`
     });
     root.querySelectorAll("[data-reveal]").forEach(applyReveal);
     revealPrintButtons(root);
+    queueStart();
   }
 
   // ---------------------------------------------------------------------------
@@ -1335,7 +1336,9 @@ export const CLIENT_SCRIPT = String.raw`
       event.preventDefault();
       window.location.href = "/search";
     }
-    if (event.key.toLowerCase() === "a" && !event.metaKey && !event.ctrlKey && !event.altKey) {
+    // REVIEW-1 · On the review queue, "a" accepts the row in hand.
+    if (event.key.toLowerCase() === "a" && !event.metaKey && !event.ctrlKey && !event.altKey &&
+        !document.querySelector("[data-review-queue]")) {
       window.location.href = "/add";
     }
   });
@@ -1376,6 +1379,115 @@ export const CLIENT_SCRIPT = String.raw`
           '<form method="dialog"><button type="submit">Close</button></form>';
       });
   });
+
+  // ---------------------------------------------------------------------------
+  // REVIEW-1 · The review queue by keyboard
+  //
+  // One row is "in hand" (marked, focused, scrolled into view). Keys act on it
+  // by pressing its own buttons, so every key does exactly what a tap would,
+  // through the same form and the same retry. Without this script the cards
+  // are plain forms. After a page swap the server marks the row to resume on
+  // (data-queue-start), so the hand moves on to the next row by itself.
+  // ---------------------------------------------------------------------------
+  var queueIndex = 0;
+
+  function queueItems() {
+    return Array.prototype.slice.call(document.querySelectorAll("[data-queue-item]"));
+  }
+
+  function queueHold(index, focus) {
+    var items = queueItems();
+    if (items.length === 0) return;
+    queueIndex = Math.max(0, Math.min(index, items.length - 1));
+    items.forEach(function (item, i) {
+      item.classList.toggle("is-current", i === queueIndex);
+      if (i === queueIndex) item.setAttribute("aria-current", "true");
+      else item.removeAttribute("aria-current");
+    });
+    var item = items[queueIndex];
+    if (focus !== false) item.focus({ preventScroll: true });
+    item.scrollIntoView({ block: "nearest" });
+  }
+
+  function queueStart() {
+    if (!document.querySelector("[data-review-queue]")) return;
+    var keys = document.querySelector("[data-queue-keys]");
+    if (keys) keys.hidden = false;
+    var items = queueItems();
+    var start = 0;
+    items.forEach(function (item, i) {
+      if (item.hasAttribute("data-queue-start")) start = i;
+    });
+    queueHold(start, items.length > 0 && document.activeElement === document.body);
+  }
+
+  function queuePress(selector) {
+    var item = queueItems()[queueIndex];
+    var button = item && item.querySelector(selector);
+    if (button) button.click();
+  }
+
+  document.addEventListener("click", function (event) {
+    var skip = event.target.closest ? event.target.closest("[data-queue-skip]") : null;
+    if (skip) {
+      event.preventDefault();
+      queueHold(queueIndex + 1);
+      return;
+    }
+    var item = event.target.closest ? event.target.closest("[data-queue-item]") : null;
+    if (item) {
+      var at = queueItems().indexOf(item);
+      if (at !== queueIndex) queueHold(at, false);
+    }
+  });
+
+  document.addEventListener("keydown", function (event) {
+    if (!document.querySelector("[data-review-queue]")) return;
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    var target = event.target;
+    var typing = target && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName || "");
+    if (typing) {
+      if (event.key === "Escape" && target.closest("[data-queue-item]")) {
+        target.blur();
+        queueHold(queueIndex);
+      }
+      return;
+    }
+    var item = queueItems()[queueIndex];
+    switch (event.key) {
+      case "j": case "ArrowDown": case "x":
+        event.preventDefault(); queueHold(queueIndex + 1); break;
+      case "k": case "ArrowUp":
+        event.preventDefault(); queueHold(queueIndex - 1); break;
+      case "a": case "Enter":
+        if (target && target.tagName === "BUTTON") return;
+        event.preventDefault(); queuePress("[data-queue-accept]"); break;
+      case "e": {
+        var box = item && item.querySelector("[data-queue-envelope]");
+        if (box) { event.preventDefault(); box.focus(); box.select(); }
+        break;
+      }
+      case "t": {
+        var transfer = item && item.querySelector("[data-queue-transfer]");
+        if (transfer) {
+          event.preventDefault();
+          transfer.open = true;
+          var select = transfer.querySelector("select");
+          if (select) select.focus();
+        }
+        break;
+      }
+      case "s": event.preventDefault(); queuePress("[data-queue-split]"); break;
+      case "d": event.preventDefault(); queuePress("[data-queue-dismiss]"); break;
+      case "u": {
+        var undo = document.querySelector("[data-queue-undo]");
+        if (undo) { event.preventDefault(); undo.click(); }
+        break;
+      }
+    }
+  });
+
+  queueStart();
 
   // Last, so everything it calls is defined: claim, show and send the queue.
   outboxStart();
