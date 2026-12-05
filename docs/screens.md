@@ -46,8 +46,12 @@ answer 404 when the viewer may not see the entity
 |---|---|
 | `GET /review` | Everything awaiting a decision: staged rows, duplicates, uncategorised, overspent, unfunded cards, proposed rules. Imported rows are shown 200 at a time (`?page=N`). |
 | `POST /review/approve`, `/review/merge`, `/review/reject` | Act on one staged row; `page` returns to that page of Review. |
+| `GET /review/queue` | The review queue: imported rows one card at a time, keys to act, filters (`account`, `source`, `payee`, `min`, `max`, `direction`, `from`, `to`), 200 a page. |
+| `POST /review/queue/act`, `POST /review/queue/undo` | Accept, split, transfer, merge, keep both or dismiss one row; undo the member's last queue action. |
+| `POST /review/bulk` | Approve the filtered set: first a confirmation listing the rows, then with `confirm=1` and their `ids` (at most 200). |
 | `GET /import` | CSV paste, PDF upload, saved profiles, batch history. |
-| `POST /import`, `POST /import/pdf`, `POST /import/map` | |
+| `POST /import`, `POST /import/pdf`, `POST /import/map` | With `preview=1` (the forms send it) the file is kept as a preview and nothing is imported; without it, imported at once. |
+| `GET /import/preview/:id`, `POST /import/preview/:id/confirm`, `/discard` | Check before importing: what the file would add, its first rows, and the button that imports it. The uploader's only. |
 | `POST /import/budget-app` | A YNAB or Actual Budget export, after `POST /import` recognised it and asked which account each of its accounts is (and, when every date reads both ways, which comes first). Transactions only: budget assignments are not imported, and the screen says why. |
 | `POST /import/undo` | Undo an entire batch. |
 | `POST /import/profiles/:id/delete` | |

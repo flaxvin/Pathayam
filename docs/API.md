@@ -622,9 +622,15 @@ only (out of a token's reach).
 | GET | `/review` | R | The review queue. Imported rows 200 at a time: `?page=N`. |
 | POST | `/review/approve` · `/review/reject` · `/review/merge` | W | Act on one staged item (`staged_id`); an optional `page` redirects back to that page of Review. |
 | POST | `/review/ai/:id/approve` · `/review/ai/:id/reject` | W | Decide on a change one of the member's own AI connections suggested (`AI_WRITE=standard`). Approving makes it as the member; another member's is 404. Not reachable by an AI connection's token. |
-| GET/POST | `/import` | R/W | CSV paste import. At most 20,000 rows per import (2,000 on the demo); a larger file is a 422 and nothing is staged. |
-| POST | `/import/pdf` | W | Statement-PDF upload. |
-| POST | `/import/map` | W | Save a column mapping. |
+| GET | `/review/queue` | R | The review queue one row at a time, 200 a page: filters `account`, `source` (`csv`, `pdf`, `email`, `sms`, `api`), `payee`, `min`, `max` (rupees, either sign), `direction` (`out`, `in`), `from`, `to` (`YYYY-MM-DD`), `page`, and `at` (the row to start on). |
+| POST | `/review/queue/act` | W | `staged_id` and `action`: `accept` or `split` (with `envelope`, an envelope's name), `transfer` (with `transfer_account`), `merge`, `keep`, `dismiss`. Filter fields as `f_<name>` return to the same filtered queue. |
+| POST | `/review/queue/undo` | W | `key`: undo the member's last queue action (a whole batch approval at once). Another member's key is 404; rows changed since are a 422 pointing to Activity. |
+| POST | `/review/bulk` | W | Approve the filtered set (`f_<name>` filters, optional `category_id`). Without `confirm=1` it answers a confirmation page and writes nothing; with `confirm=1` and `ids` (at most 200) it approves those rows still eligible. |
+| GET/POST | `/import` | R/W | CSV paste import. At most 20,000 rows per import (2,000 on the demo); a larger file is a 422 and nothing is staged. With `preview=1` the file is kept as a preview and the answer redirects to it; nothing is imported. |
+| POST | `/import/pdf` | W | Statement-PDF upload. `preview=1` as for `/import`. |
+| POST | `/import/map` | W | Save a column mapping. With `preview=1` the mapping is saved when the preview is confirmed. |
+| GET | `/import/preview/:id` | R | What importing the previewed file would do: counts and its first rows, worked out by running the import and rolling it back. The uploader's only; anyone else's is 404. |
+| POST | `/import/preview/:id/confirm` · `/import/preview/:id/discard` | W | Import the previewed file, or let it go. |
 | POST | `/import/budget-app` | W | Import a YNAB or Actual Budget export: `csv`, `account_<n>` (an account id or `skip`, one per account in the file, in order), and `date_order` when every date reads both ways. Transactions only. |
 | POST | `/import/undo` | W | Undo an import batch. |
 | POST | `/import/profiles/:id/delete` | W | Delete a saved mapping. |

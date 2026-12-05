@@ -4026,6 +4026,41 @@ CREATE INDEX idx_gifts_person ON gifts(family, person);
 `,
   },
   {
+    name: "0092-an-import-is-previewed-before-anything-is-written",
+    sql: `
+--------------------------------------------------------------------------------
+-- REVIEW-3 · An uploaded statement is read, counted and shown before any of
+-- it is written.
+--
+-- Importing a CSV or PDF used to stage its rows at once, and two things went
+-- further than Review: an auto-approve rule posted its rows straight into the
+-- ledger, and a row matched by the bank's reference marked a ledger row
+-- cleared. Nobody saw the counts until afterwards.
+--
+-- A preview holds the rows exactly as read (payload_json: the records, the
+-- unreadable rows, and what to do on confirmation, such as a column mapping
+-- to remember), for the member who uploaded the file and nobody else. Its
+-- counts are worked out by running the import and rolling it back, so they
+-- are what confirming will do. Confirming imports it and deletes the row;
+-- discarding deletes it; one left alone is deleted after a day. It is not
+-- household data: not exported, not counted by backup, and erased with its
+-- member.
+--------------------------------------------------------------------------------
+CREATE TABLE import_previews (
+  id           TEXT PRIMARY KEY,
+  member_id    TEXT NOT NULL REFERENCES members(id),
+  account_id   TEXT NOT NULL REFERENCES accounts(id),
+  source       TEXT NOT NULL CHECK (source IN ('csv', 'pdf')),
+  adapter      TEXT NOT NULL,
+  file_name    TEXT,
+  row_count    INTEGER NOT NULL,
+  payload_json TEXT NOT NULL,
+  created_at   TEXT NOT NULL
+);
+CREATE INDEX idx_import_previews_member ON import_previews (member_id, created_at);
+`,
+  },
+  {
     name: "0093-an-nps-scheme-keeps-its-identity-when-renamed",
     sql: `
 --------------------------------------------------------------------------------

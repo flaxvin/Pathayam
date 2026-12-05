@@ -284,6 +284,7 @@ function deletePersonalRows(db: DB, memberId: string): void {
   run(`DELETE FROM settings_kv WHERE key = 'handbook.note.' || ?`);
   // FORECAST-1 · Their own what-ifs; a shared one stays with the household.
   run(`DELETE FROM forecast_scenarios WHERE member_id = ? AND visibility = 'private'`);
+  run(`DELETE FROM import_previews WHERE member_id = ?`);
 }
 
 function pseudonymise(db: DB, memberId: string, email: string, name: string): void {
