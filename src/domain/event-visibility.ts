@@ -43,6 +43,8 @@ const HOUSEHOLD_ENTITIES = new Set([
   "household", "member", "settings", "session", "impersonation", "api-token", "ai-connection",
   "gmail", "statement-identity", "digest", "backup", "recompute", "prices",
   "category-order", "group-order", "held", "net-worth", "cas-import", "month-close",
+  // LEDGERS-1 · The day's gold rate is a market figure, nobody's own.
+  "gold-rate",
 ]);
 
 /** Kinds whose id is not a row but names what they are about, and is judged alone. */
@@ -63,6 +65,9 @@ const TABLES: Record<string, string> = {
   "insurance-policy": "insurance_policies",
   // RSU-1 · A grant follows the broker account its shares land in.
   "equity-grant": "equity_grants",
+  // LEDGERS-1 · A chit's months and a helper's entries are logged under the
+  // chit or the helper, so the parent row decides.
+  jewellery: "jewellery", chit: "chits", helper: "helpers", gift: "gifts",
 };
 
 export function eventVisibility(db: DB, viewerMemberId: string | null): EventVisibility {

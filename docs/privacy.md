@@ -13,8 +13,11 @@ individual accounts.
 
 ## Visibility
 
-`accounts`, `loans`, `family_loans` and `insurance_policies` each carry
-`visibility` (`household` or `private`) and `holder_member_id`. The predicate is identical everywhere:
+`accounts`, `loans`, `family_loans`, `insurance_policies`, `chits`, `helpers`
+and `gifts` each carry `visibility` (`household` or `private`) and
+`holder_member_id`. A chit's months and a helper's entries are private with
+their parent. A piece of gold jewellery is private through the commodity
+account it is held in. The predicate is identical everywhere:
 
 ```sql
 (visibility <> 'private' OR holder_member_id IS ?)
