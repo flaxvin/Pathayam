@@ -125,9 +125,15 @@ describe("top-down · thirty-six months of a household of four", () => {
 
 describe("top-down · the household changes shape", () => {
   test("four to begin with, two after the departures, three after the return", () => {
-    assert.equal(listMembers(db).length, 3, "Ravi, Priya and Anil are here at the end");
+    // FAMILY-2 · Arjun joins at the end, view only: in the household, not a fifth participant.
+    const present = listMembers(db);
+    assert.deepEqual(
+      present.filter((m) => m.role !== "viewer").map((m) => m.name).sort(), ["Anil", "Priya", "Ravi"],
+      "Ravi, Priya and Anil are here at the end",
+    );
+    assert.deepEqual(present.filter((m) => m.role === "viewer").map((m) => m.name), ["Arjun"]);
     assert.equal(
-      listMembers(db, { includeRemoved: true }).length, 4,
+      listMembers(db, { includeRemoved: true }).length, 5,
       "and Meera is still on the books, because removal is a state (F1.6)",
     );
   });
@@ -234,32 +240,22 @@ describe("top-down · nothing in the domain went unexercised", () => {
    * the same rule `reachability.test.ts` uses.
    */
   const REACHED_INDIRECTLY: Record<string, string> = {
-    // RSU-1 · Employer shares. The simulated household has no foreign
-    // employer; each is driven end to end in equity-comp.test.ts and over
-    // HTTP in web/equity-screens.test.ts.
-    createGrant: "Driven in equity-comp.test.ts and over HTTP in equity-screens.test.ts.",
-    recordVest: "Driven, with sell-to-cover, in equity-comp.test.ts and equity-screens.test.ts.",
+    // RSU-1 · Priya's grant, its vests and a dividend are in the scenario; taking
+    // a vest or a grant back out is driven in equity-comp.test.ts.
     deleteVest: "Driven in equity-comp.test.ts, which checks the lot goes with it.",
     cancelGrant: "Driven in equity-comp.test.ts, which checks the unvested units go.",
     deleteGrant: "Driven in equity-comp.test.ts, refused while vests exist.",
-    recordForeignDividend: "Driven in equity-comp.test.ts and over HTTP in equity-screens.test.ts.",
     findOrCreateHolding: "Called by recordPurchase, which the scenario does every month, and by recordVest.",
-    // EPF-2 / NRI-1 · Driven with their undo in epf.test.ts and nri-accounts.test.ts,
-    // and over HTTP in web/epf-nri-routes.test.ts; the scenario household holds no
-    // EPF with member IDs and no NRI account.
-    addEpfMemberId: "Driven in epf.test.ts and epf-nri-routes.test.ts.",
+    // EPF-2 · Priya's member IDs are in the scenario; taking one off is driven
+    // with its undo in epf.test.ts.
     removeEpfMemberId: "Driven with its undo in epf.test.ts.",
-    setEpfMemberIdTransferred: "Driven in epf.test.ts and epf-nri-routes.test.ts.",
-    setEpfSettings: "Driven in epf.test.ts, which checks the PF interest it decides.",
-    setResidenceTag: "Driven with its undo in nri-accounts.test.ts and over HTTP in epf-nri-routes.test.ts.",
-    // LEDGERS-1 · Jewellery, chits, domestic help and gifts are driven end to
-    // end, undo and privacy included, in domain/ledgers.test.ts and
-    // web/ledgers-routes.test.ts; the household scenario keeps none yet.
+    // LEDGERS-1 · The household keeps jewellery, a chit, a helper and gifts;
+    // selling and deleting are driven, undo and privacy included, in
+    // domain/ledgers.test.ts and web/ledgers-routes.test.ts.
+    jewelleryAccountFor: "Called by addJewellery, which makes the owner's jewellery account on first use.",
     ...Object.fromEntries([
-      "addJewellery", "updateJewellery", "sellJewellery", "deleteJewellery", "jewelleryAccountFor", "setGoldRate",
-      "createChit", "updateChit", "deleteChit", "recordChitMonth", "recordChitWin",
-      "createHelper", "updateHelper", "deleteHelper", "addHelperEntry", "deleteHelperEntry",
-      "createGift", "updateGift", "deleteGift",
+      "sellJewellery", "deleteJewellery", "updateChit", "deleteChit",
+      "deleteHelper", "deleteHelperEntry", "deleteGift",
     ].map((fn) => [fn, "Driven in domain/ledgers.test.ts and web/ledgers-routes.test.ts (LEDGERS-1)."])),
     // REVIEW-3 · The scenario imports through ingest() directly; the preview
     // is a step in front of it that only the upload routes take.
@@ -309,16 +305,8 @@ describe("top-down · nothing in the domain went unexercised", () => {
     setBudgetCurrency: "Every budget in the simulated household is kept in rupees, with " +
       "its dollar and dirham accounts inside rupee budgets; a budget in another currency " +
       "is driven by budget-currency.test.ts and foreign-account.test.ts.",
-    createScenario: "A what-if never touches the ledger, so the simulated household has nothing to gain from one; " +
-      "forecast.test.ts and forecast-routes.test.ts drive it, with its undo and its privacy.",
-    updateScenario: "A what-if never touches the ledger, so the simulated household has nothing to gain from one; " +
-      "forecast.test.ts and forecast-routes.test.ts drive it, with its undo and its privacy.",
-    deleteScenario: "A what-if never touches the ledger, so the simulated household has nothing to gain from one; " +
-      "forecast.test.ts and forecast-routes.test.ts drive it, with its undo and its privacy.",
-    addScenarioChange: "A what-if never touches the ledger, so the simulated household has nothing to gain from one; " +
-      "forecast.test.ts and forecast-routes.test.ts drive it, with its undo and its privacy.",
-    removeScenarioChange: "A what-if never touches the ledger, so the simulated household has nothing to gain from one; " +
-      "forecast.test.ts and forecast-routes.test.ts drive it, with its undo and its privacy.",
+    deleteScenario: "The scenario keeps its what-if for the demo to show; forecast.test.ts and " +
+      "forecast-routes.test.ts drive deleting one, with its undo and its privacy.",
   };
 
   test("every mutating domain function is called by the scenario", () => {
