@@ -15,13 +15,13 @@ does, not how it came to do it.
 | [privacy.md](privacy.md) | Budgets, visibility, how access is enforced, view-only members, the family handbook, and the DPDP controls on hosted instances. |
 | [security.md](security.md) | Authentication, authorisation, transport, input handling. |
 | [screens.md](screens.md) | Every route the application serves, and what prints. |
-| [operations.md](operations.md) | Deployment, configuration, backup, restore, health, the daily exchange rates, the government rate table, hosted instances and the DPDP Rules. |
+| [operations.md](operations.md) | Deployment, configuration, backup, restore, health, the daily exchange rates, the government rate table, hosted instances, waking on-demand instances with the `WAKE_URLS` secret, and the DPDP Rules. |
 | [testing.md](testing.md) | Running the suite; what is covered and what is not. |
 | [limitations.md](limitations.md) | Known constraints and unsupported cases, including the tax estimate's rules and limits (the Annual Information Statement, capital losses set off and carried forward, interest under 234A, 234B and 234C, Form 121, residence, the tax-free gains card, tax year 2026-27), the forecast and multi-currency. |
 | [API.md](API.md) | HTTP API and personal access tokens. |
 | [ai.md](ai.md) | Connecting Claude, ChatGPT, Gemini and other MCP clients: tools, masking, the access log. |
 | [dev/01-engine-derivation.md](dev/01-engine-derivation.md) | Derivation of the accounting identity. Cited from the engine source. |
-| [dev/02-proposed-features.md](dev/02-proposed-features.md) | Seven requested features, sized against the code. An assessment; one of them (richer recurrence rules, §3) has since been built. |
+| [dev/02-proposed-features.md](dev/02-proposed-features.md) | Seven requested features, sized against the code. An assessment; two of them (richer recurrence rules, §3, and multi-currency envelopes, §7b) have since been built. |
 
 ## Conventions
 
