@@ -137,8 +137,8 @@ v1.0.0 · 0 runtime dependencies · 93 migrations · 341 routes
   the 80C / 80D they suggest for the tax estimate. A family handbook lists
   every account, investment and policy with its nominee and where its papers
   are, flags what has no nominee, and prints as an "If I'm not around"
-  document. A parent or grown child can be added view only, to see net worth
-  and the handbook and nothing of the budget. The tax estimate, reports,
+  document. A parent or grown child can be added view only, to see net worth,
+  investments and the handbook and nothing of the budget. The tax estimate, reports,
   month close, net worth, a loan's schedule, the forecast, the handbook and
   the Schedule FA helper print as documents.
 - **Ownership.** One SQLite file in an open format, a complete export and no

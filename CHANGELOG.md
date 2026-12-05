@@ -7,6 +7,14 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Waking on-demand instances, set up in two places.** The README's hosting
+  section and the operations guide now walk through the `WAKE_URLS` repository
+  secret (a secret, never a variable): one base address per line, the demo
+  included. Until it is set, the hourly wake workflow wakes nothing and logs a
+  warning. The website, guides and reference docs were checked page by page
+  against the current build: the terms no longer disclaim tax figures that are
+  now worked out, the data model lists every table, and the pages that mention
+  members say what a view-only member can and cannot do.
 - **A view-only member can erase their own data.** On a hosted plan they ask
   from Settings, under Your privacy, and can cancel within the 48 hours, as any
   member can; that is also how they withdraw their acceptance of the privacy
