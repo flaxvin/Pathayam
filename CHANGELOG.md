@@ -5,7 +5,19 @@ HTTP API in [docs/API.md](docs/API.md), the configuration in
 [docs/operations.md](docs/operations.md) and the database migrations are the
 public surface: a change that breaks one of them is a major version.
 
-## Unreleased
+## 2.9.3 · 05-12-2026
+
+- **Every merge has a version.** The build now reports 2.9.3 from `/healthz` and the Health screen; it said 1.0.0 since October. Each merge to main since 1.0.0 has its own version and release, worked out under Semantic Versioning, and this changelog is split by version. From now on every merge bumps the version in package.json and src/version.ts.
+
+## 2.9.2 · 05-12-2026
+
+[#48](https://github.com/flaxvin/Pathayam/pull/48)
+
+- **Fixes from an outside issue list.** A loan's rate preview ("Work out what it does") no longer records the rate change; minting a token cannot happen twice on a lost answer; Gmail API refusals are a clear 400, not a 500; `.env.example` lists every variable compose.yaml reads.
+
+## 2.9.1 · 05-12-2026
+
+[#47](https://github.com/flaxvin/Pathayam/pull/47)
 
 - **Waking on-demand instances, set up in two places.** The README's hosting
   section and the operations guide now walk through the `WAKE_URLS` repository
@@ -15,6 +27,11 @@ public surface: a change that breaks one of them is a major version.
   against the current build: the terms no longer disclaim tax figures that are
   now worked out, the data model lists every table, and the pages that mention
   members say what a view-only member can and cannot do.
+
+## 2.9.0 · 05-12-2026
+
+[#46](https://github.com/flaxvin/Pathayam/pull/46)
+
 - **A view-only member can erase their own data.** On a hosted plan they ask
   from Settings, under Your privacy, and can cancel within the 48 hours, as any
   member can; that is also how they withdraw their acceptance of the privacy
@@ -23,6 +40,36 @@ public surface: a change that breaks one of them is a major version.
   the family handbook, employer shares, jewellery, the three household
   ledgers, EPF member IDs, residence and the new tax figures among what an
   instance holds.
+
+## 2.8.1 · 05-12-2026
+
+[#45](https://github.com/flaxvin/Pathayam/pull/45)
+
+- **The AI snapshot keeps only what the handbook is missing.** The analysis
+  summary (`/export/analysis.json` and the `snapshot` tool) now carries just
+  the handbook's gaps: what has no nominee, or nowhere recorded for its papers
+  or a contact. The values were already under accounts, net worth and
+  insurance, and the whole book is the `family_handbook` tool, so a 36-month
+  summary still fits in a chat. Docker Compose and `.env.example` pass the
+  three ledger switches through.
+- **Guides and the website cover the December features.** Nine new guides,
+  with a new part, *Family and household*: the family handbook, adding a
+  parent or grown child view only, chit funds, domestic help and gifts, where
+  the money is heading (the forecast and its what-ifs), employer shares and
+  Schedule FA, gold jewellery, capital losses carried forward, interest and
+  the year's dates, and living abroad with NRE, NRO and FCNR accounts and days
+  in India. The import, review, CAS, deposit, settings and plan guides cover the
+  preview, the keyboard queue, alert and statement merges, the late-2026 CAS
+  changes, Form 121 and EPF member IDs. The features page gains Forecast and
+  Family sections and the new tax rows; the home page, pricing, privacy policy,
+  API guide, README and docs say what shipped, the tax guide no longer lists
+  losses and 234A, 234B and 234C as left out, and the module count reads
+  twenty-three.
+
+## 2.8.0 · 05-12-2026
+
+[#44](https://github.com/flaxvin/Pathayam/pull/44)
+
 - **Ready for the January CAS.** The bank deposits a depository CAS can carry
   from January 2027 are read under more headings, in Account Aggregator's own
   words and dates, and a maturity amount is never taken for a balance. A
@@ -49,7 +96,6 @@ public surface: a change that breaks one of them is a major version.
   handbook, and nothing of its budgets, envelopes or transactions, and nothing
   can be changed from their sign-in. They sign in the same ways anyone does. A
   viewer counts towards a plan's member limit.
-
 - **Capital losses count in the tax estimate.** A short-term loss is now set
   against any capital gain and a long-term one against long-term gains, in
   whichever order leaves the least tax, and what is left carries into the next
@@ -129,7 +175,6 @@ public surface: a change that breaks one of them is a major version.
   The gift register keeps gifts given and received at weddings and functions,
   summed by family so a return gift can be matched, and a transaction's page
   can record itself as a gift. Any of them can be private to whoever holds it.
-
 - **A faster way through Review.** The review queue shows imported rows one
   card at a time, with an envelope box that completes as you type and large
   buttons that work on a phone. On a keyboard, `a` accepts, `e` picks the
@@ -149,26 +194,11 @@ public surface: a change that breaks one of them is a major version.
   would file, which match a transaction you have, which look like duplicates,
   which came in before and which could not be read, with the first rows.
   Nothing reaches Review or your ledger until you choose Import.
-- **The AI snapshot keeps only what the handbook is missing.** The analysis
-  summary (`/export/analysis.json` and the `snapshot` tool) now carries just
-  the handbook's gaps: what has no nominee, or nowhere recorded for its papers
-  or a contact. The values were already under accounts, net worth and
-  insurance, and the whole book is the `family_handbook` tool, so a 36-month
-  summary still fits in a chat. Docker Compose and `.env.example` pass the
-  three ledger switches through.
-- **Guides and the website cover the December features.** Nine new guides,
-  with a new part, *Family and household*: the family handbook, adding a
-  parent or grown child view only, chit funds, domestic help and gifts, where
-  the money is heading (the forecast and its what-ifs), employer shares and
-  Schedule FA, gold jewellery, capital losses carried forward, interest and
-  the year's dates, and living abroad with NRE, NRO and FCNR accounts and days
-  in India. The import, review, CAS, deposit, settings and plan guides cover the
-  preview, the keyboard queue, alert and statement merges, the late-2026 CAS
-  changes, Form 121 and EPF member IDs. The features page gains Forecast and
-  Family sections and the new tax rows; the home page, pricing, privacy policy,
-  API guide, README and docs say what shipped, the tax guide no longer lists
-  losses and 234A, 234B and 234C as left out, and the module count reads
-  twenty-three.
+
+## 2.7.0 · 05-12-2026
+
+[#43](https://github.com/flaxvin/Pathayam/pull/43)
+
 - **Erasing the whole household needs proof it is you.** On a hosted plan it
   took one click and a tick from any open session, such as a computer left
   signed in. It now asks for your password, or, if you sign in with Google or
@@ -322,6 +352,11 @@ public surface: a change that breaks one of them is a major version.
   01-01-2026 and the ECB stopped publishing the lev, so the morning run failed
   for it every day and every entry needed a rate typed. The lev is now worked
   out from its fixed 1.95583 to the euro and that morning's euro rate.
+
+## 2.6.1 · 03-12-2026
+
+[#42](https://github.com/flaxvin/Pathayam/pull/42)
+
 - **Guides and the website cover the new features.** A new part of the
   guides, *Money in other currencies*, walks through switching the module on,
   an account in another currency day to day, and transfers, revaluing and
@@ -343,6 +378,11 @@ public surface: a change that breaks one of them is a major version.
   the stored figure, such as 84.0714585203; it now reads 84.0715, as Settings
   already did, on the account's figures, each row and the Revalue field. The
   stored rate is unchanged.
+
+## 2.6.0 · 03-12-2026
+
+[#40](https://github.com/flaxvin/Pathayam/pull/40)
+
 - **Tax year 2026-27, Sovereign Gold Bonds and buybacks.** The Tax page, the AI
   tool and the gains report now call the year from 01-04-2026 "Tax year
   2026-27", as the Income-tax Act, 2025 does, and keep "FY 2025-26 (AY
@@ -368,12 +408,10 @@ public surface: a change that breaks one of them is a major version.
   keeps its own rate. The rate field lists this quarter's post-office rates.
   Migration 0083 adds `deposit_terms.rate_source`. How to add a quarter is in
   docs/operations.md.
-
 - **Money from EPFO is a transfer out of your EPF.** A bank credit that says
   EPFO or EPF WITHDRAWAL waits in Review as a proposed transfer from your EPF
   account, with the reason, instead of counting as income. It is proposed only
   when there is exactly one EPF account, and never approved on its own.
-
 - **SafeGold says what digital gold is.** A short note on the SafeGold import
   and holding: SEBI said on 08-11-2025 that digital gold is not regulated by
   SEBI, and gold ETFs and Electronic Gold Receipts are. The add-holding form
@@ -405,7 +443,6 @@ public surface: a change that breaks one of them is a major version.
   read with confidence is listed on the review as not read, with the reason,
   rather than guessed. A statement with only NPS and deposits no longer needs
   an investment account. Migration 0082.
-
 - **FIRE follows the NPS exit rules.** It used to count the whole NPS at
   sixty. Tier II now counts as available now, and of Tier I only the lump-sum
   share counts: up to 80% (60% for a government employee), all of it up to
@@ -422,6 +459,10 @@ public surface: a change that breaks one of them is a major version.
   `GRIEVANCE_NAME` and `GRIEVANCE_EMAIL`. docs/operations.md has the processors
   and a breach runbook. Self-hosted installs are unchanged.
 
+## 2.5.0 · 03-12-2026
+
+[#41](https://github.com/flaxvin/Pathayam/pull/41)
+
 - **Cookie disclosure.** The privacy policy and terms now say that Cloudflare's
   bot detection, which is on for the website and demo, may set the
   `cf_clearance` security cookie. It is not used for analytics, and Pathayam
@@ -433,67 +474,37 @@ public surface: a change that breaks one of them is a major version.
   today's rate and name the rates, marking a stale one and counting a missing
   one at 1, as net worth always has. Spending insights are written in each
   envelope's own currency.
-
 - **An account's currency can be changed while it is empty.** With
   multi-currency on, the account's page offers it until the first transaction,
   opening balance, schedule, statement or imported row goes in, and says why
   once it can't. The server refuses it too, and the change can be undone.
-
-- **Refunds are not spending, and not income.** A refund filed to an envelope
-  takes back that envelope's spending in its month (never below nothing), on
-  Reports' "Income and spending" and the Overview's "Spent this month" and
-  runway, as FIRE and the buffer already did. ₹50,000 bought on a card and
-  refunded to it showed ₹50,000 spent; a refund into the bank was counted as
-  income. The month close counts them the same way: a card refund was
-  "came in", which overstated income and the savings rate.
-
-- **Investing is not spending, everywhere.** Units bought through the
-  portfolio and filed to an envelope were left out of FIRE and the buffer but
-  counted as spending on Reports, the Overview (and its runway) and the month
-  close. ₹1,00,000 in, ₹30,000 of groceries and a ₹50,000 SIP now reads Out
-  ₹30,000 and net saved ₹70,000, and the runway is measured on ₹30,000 a month.
-
-- **A very long import no longer takes Review down.** One import brings in at
-  most 20,000 rows (2,000 on the demo); a longer file is turned away before
-  anything is added, with the limit and a suggestion to split it by date
-  range. Review shows imported rows 200 at a time with previous and next
-  links, and approving or dismissing a row returns to the same page. A
-  98,000-row CSV had held the server for about 9 s and made a 257 MB Review
-  page for every member.
-
 - **No advance-tax instalments for seniors.** When the date of birth in
   Settings makes you 60 or over in the year, the Tax page no longer lists four
   instalments and what you are "short" of each. It says, in one sentence, that
   a resident senior citizen with no business income pays no advance tax.
-
 - **Senior citizens' slabs under the old regime.** With a date of birth saved
   in Settings, the old regime's estimate uses the table for 60 to 79 (nothing
   on the first ₹3,00,000) or for 80 and over (nothing on the first ₹5,00,000),
   and the card says which one it used. A 61-year-old with ₹8,00,000 taxable is
   now shown ₹72,800 rather than ₹75,400, and the lower regime is chosen on the
   right figures.
-
 - **A quote mark inside a CSV narration no longer swallows rows.** A
   narration such as `12" PIZZA` opened a quoted field mid-cell, and a later
   quoted cell such as `"CAFE, KOCHI"` closed it, so every row in between was
   imported as one long narration without a word. Each row now stays its own.
-
 - **pathayam.app shows a preview when shared.** Every page has a title that
   names it ("Pricing · Pathayam"), a canonical address, and Open Graph and
   Twitter card tags with one preview image, so a link pasted into a chat or
   Product Hunt shows a card instead of a bare address.
-
 - **The terms say how to cancel.** They said to cancel from within the app,
   which has no billing screen. Cancelling a hosted plan is done by writing to
   support@pathayam.app.
-
 - **Annual plans save at least four months, as the pricing page says.** Four
   annual prices sat a few rupees above eight months at the monthly price, so
   "4+ months free" was not quite true. Solo on demand is now ₹1,989 a year,
   Household ₹3,989 on demand and ₹5,429 always on, and Power ₹8,789 on
   demand. The terms said annual was charged at ten months' price, which
   matched no plan; they now say what the pricing page does.
-
 - **Fixes from the 1 December review.** Settings no longer lists a device
   whose session has already run out; it used to stay there until the nightly
   tidy-up, a day or two later. The forwarding receiver ends a message only at
@@ -511,13 +522,11 @@ public surface: a change that breaks one of them is a major version.
   longer hold up an import: patterns now run on a time budget for each row and
   each import, a slow one is left out for the rest of that import, and the
   import says how many rows went to Review without it.
-
 - **The demo keeps up with the calendar.** The public demo restored the
   database baked into it at its last deploy, so a month later it opened on an
   empty month with a negative Ready to Assign and the previous month asking to
   be closed. On the first start in a new month it now seeds itself again and
   keeps that copy for the rest of the month.
-
 - **Spending from another member's private account adds up.** When a member
   pays for the household from their own private account and files it to a
   household envelope, the budget counted it but Explain, Reports, Query and the
@@ -525,13 +534,11 @@ public surface: a change that breaks one of them is a major version.
   budget and ₹2,400 everywhere else. Each now shows one unnamed line per source,
   such as "₹3,610 spent from another member's private account", with no payee,
   account or day, so the figures reconcile and the account stays private.
-
 - **No XIRR on a portfolio under a year old.** A portfolio four days old
   showed "XIRR -85.13%" for a dip of 1.5%, because XIRR stretches a few days'
   movement into a year's. Until the money has been in for a year, Portfolio and
   each holding show the return since the first purchase instead, and XIRR takes
   over from the anniversary.
-
 - **Smaller fixes from the 01-12 review.** An account saved without a name
   now says "Give the account a name." rather than naming the form field. One
   transaction above ₹100 crore, on Add, the edit form or a transfer, is
@@ -547,7 +554,6 @@ public surface: a change that breaks one of them is a major version.
   hybrid and index funds still wait to be classified.
   Review no longer offers a bank's ATM withdrawal as the twin of a transfer
   you typed to a deposit, and a transfer it does offer is named as one.
-
 - **A large household's data reads without holding up the server.** The
   analysis snapshot (the AI connection's snapshot and
   `/export/analysis.json`) worked out each budget's whole history again for
@@ -567,7 +573,6 @@ public surface: a change that breaks one of them is a major version.
   Categories page no longer lists every envelope inside each envelope's row
   for merging; **Merge…** opens a page with the one list instead. With 158
   envelopes the page was 2 MB, and is now about 630 KB.
-
 - **Accounts and budgets in other currencies (off unless switched on).** With
   `FEATURE_MULTI_CURRENCY` on, each budget has a currency, picked when it is
   opened, and an account can be in a different one from its budget: a dollar
@@ -581,11 +586,39 @@ public surface: a change that breaks one of them is a major version.
   tools, analysis.json and the CSV download say which currency each figure is
   in. Yen are whole and the Gulf dinars have three decimals. With the module
   off, nothing you see changes. Migrations 0079 and 0080.
-
 - **Exchange rates every morning.** Rates for every currency in use are fetched
   at 04:00 IST, one request at a time with retries, and caught up a minute after
   start if the server was off at four. Foreign holdings get them whether or not
   multi-currency is on; a household with nothing foreign makes no request.
+
+## 2.4.0 · 03-12-2026
+
+[#39](https://github.com/flaxvin/Pathayam/pull/39)
+
+- **Refused now (inside 2.x, decided with 2.0.0):** a `BACKUP_DIR` that is, or sits above, the folder holding the database stops the app at start-up; one import takes at most 20,000 rows (2,000 on the demo) and a larger one is a 422 with nothing staged.
+- **Refunds are not spending, and not income.** A refund filed to an envelope
+  takes back that envelope's spending in its month (never below nothing), on
+  Reports' "Income and spending" and the Overview's "Spent this month" and
+  runway, as FIRE and the buffer already did. ₹50,000 bought on a card and
+  refunded to it showed ₹50,000 spent; a refund into the bank was counted as
+  income. The month close counts them the same way: a card refund was
+  "came in", which overstated income and the savings rate.
+- **Investing is not spending, everywhere.** Units bought through the
+  portfolio and filed to an envelope were left out of FIRE and the buffer but
+  counted as spending on Reports, the Overview (and its runway) and the month
+  close. ₹1,00,000 in, ₹30,000 of groceries and a ₹50,000 SIP now reads Out
+  ₹30,000 and net saved ₹70,000, and the runway is measured on ₹30,000 a month.
+- **A very long import no longer takes Review down.** One import brings in at
+  most 20,000 rows (2,000 on the demo); a longer file is turned away before
+  anything is added, with the limit and a suggestion to split it by date
+  range. Review shows imported rows 200 at a time with previous and next
+  links, and approving or dismissing a row returns to the same page. A
+  98,000-row CSV had held the server for about 9 s and made a 257 MB Review
+  page for every member.
+
+## 2.3.1 · 02-12-2026
+
+[#38](https://github.com/flaxvin/Pathayam/pull/38)
 
 - **Faster pages on a long history.** Every page counts what needs review
   for the sidebar, and three of the queries behind it read far more of the
@@ -594,6 +627,10 @@ public surface: a change that breaks one of them is a major version.
   investment purchases and card EMI instalments. On a synthetic household of
   55,000 transactions the Overview fell from about 1.7 s to 0.6 s and an
   ordinary page from 250 ms to 150 ms. Nothing shown changes.
+
+## 2.3.0 · 26-11-2026
+
+[#35](https://github.com/flaxvin/Pathayam/pull/35)
 
 - **Fixes from a weekly review (#35).** The evening price refresh runs again:
   the midnight run had marked each day done at 00:00, so funds (after 23:00
@@ -607,8 +644,28 @@ public surface: a change that breaks one of them is a major version.
   25-11-2026"; an envelope's *Explain this number* gives the envelope's share
   of a split row; Portfolio shows XIRR 0.00% rather than -0.00%.
 
+## 2.2.3 · 26-11-2026
+
+[#37](https://github.com/flaxvin/Pathayam/pull/37)
+
 - **A new website (#37).** pathayam.app has one shared design across every
   page. The guides, the API reference and the legal pages keep their content.
+
+## 2.2.2 · 25-11-2026
+
+[#36](https://github.com/flaxvin/Pathayam/pull/36)
+
+- **Demo back on demand** after launch week.
+
+## 2.2.1 · 21-11-2026
+
+[#34](https://github.com/flaxvin/Pathayam/pull/34)
+
+- **Website, guides and README** cover the 18-11 pass and decisions 1 to 6.
+
+## 2.2.0 · 21-11-2026
+
+[#33](https://github.com/flaxvin/Pathayam/pull/33)
 
 - **The tax estimate treats AIS income as the Act does (#33).** With an AIS
   imported for the year, the saved gross income is split into salary (at least
@@ -621,20 +678,17 @@ public surface: a change that breaks one of them is a major version.
   (savings interest, up to ₹10,000) otherwise; the page says when no date of
   birth is saved. The new regime allows neither. Nothing new is stored. A
   member who also typed 80TTA into "Other deductions" should take it out.
-
 - **Reports count card spending (#33).** "Income and spending" now measures
   Out as envelope spending, the same figure as the Overview's "Spent this
   month": a card purchase counts on the day it was made and paying the card
   is not counted again, so Net saved is no longer overstated. In is
   unchanged, and the card says what each line counts.
-
 - **A card EMI's processing fee counts in its cost (#33).** The fee and its
   GST, still charged to the card, are also recorded against the plan as a
   charge, so the plan's "Total cost of borrowing" matches what the conversion
   said (₹3,234.82 on a ₹36,000, nine-month plan at 16% with a ₹299 fee, where
   it showed ₹2,882). Outstanding, net worth and spending are unchanged.
   Plans converted earlier keep their old total. No migration.
-
 - **Prices every night, and a calmer Refresh button (#33).** Every instance,
   the demo included, refreshes every held price at 00:00 IST, within the same
   daily limits as any other refresh, and fetches nothing with
@@ -645,11 +699,14 @@ public surface: a change that breaks one of them is a major version.
   exchanges now list under a new ISIN, usually after a split, is no longer
   priced at the post-split close against pre-split units: its holding page
   asks for the units to be checked and the new ISIN put in.
-
 - **"Back up now" waits ten minutes (#33).** A press within ten minutes of the
   newest backup takes no new copy and says when the last one was taken and
   when another can be, so repeated presses neither push out earlier days
   (self-host) nor pile up copies (hosted plans).
+
+## 2.1.4 · 21-11-2026
+
+[#32](https://github.com/flaxvin/Pathayam/pull/32)
 
 - **Fixes from a fresh review (#32).** A payee rule pattern built from many
   optional or bounded repeats (`\w{0,20}` eight times) is refused when saved,
@@ -663,6 +720,28 @@ public surface: a change that breaks one of them is a major version.
   estimate leaves out the tax-free gains list when `FEATURE_ASSETS` is off,
   as the Tax page does.
 
+## 2.1.3 · 21-11-2026
+
+[#30](https://github.com/flaxvin/Pathayam/pull/30)
+
+- **No test counts.** The README, website, changelog and docs no longer state a number of tests.
+
+## 2.1.2 · 17-11-2026
+
+[#31](https://github.com/flaxvin/Pathayam/pull/31)
+
+- **Demo always on for launch week.** `min_machines_running = 1` on the demo.
+
+## 2.1.1 · 15-11-2026
+
+[#29](https://github.com/flaxvin/Pathayam/pull/29)
+
+- **Website, guides and demo for #27 and #28.** Three new guides (AIS, tax-free gains, keyless share prices), and the demo household gets an invented AIS.
+
+## 2.1.0 · 14-11-2026
+
+[#28](https://github.com/flaxvin/Pathayam/pull/28)
+
 - **Tax-free long-term gains left this year.** The Tax page shows, for the
   year in progress, how much of the ₹1,25,000 s112A exemption the member has
   used on long-term listed equity, what is left, and the days to 31 March; and
@@ -672,7 +751,6 @@ public surface: a change that breaks one of them is a major version.
   holdings and anything without a price are listed as left out, never
   suggested. Portfolio links to it, and the AI connector's `tax_estimate`
   carries it as `ltcg_harvest`. No migration.
-
 - **The tax estimate reads your Annual Information Statement.** On the Tax
   page, upload your own AIS PDF (it opens with your saved PAN and date of
   birth): TDS by deductor, salary, interest from savings and deposits,
@@ -685,7 +763,6 @@ public surface: a change that breaks one of them is a major version.
   "Tax Year" heading included), and anything not recognised is listed as not read, TCS lines among them: tax collected at
   source is never counted as TDS. Refused on the demo. Migration 0077. See
   [docs/limitations.md](docs/limitations.md#tax).
-
 - **Indian shares and ETFs priced without a key.** A rupee share or ETF given
   its ISIN or its NSE symbol or BSE scrip code (new fields on the add form, and
   a "Where its price comes from" card on its holding page,
@@ -699,6 +776,11 @@ public surface: a change that breaks one of them is a major version.
   set up for it. The equity refresh now runs after 18:00 IST, once the files
   are out. New: `BHAVCOPY_PRICES` (default `true`). No migration.
 
+## 2.0.0 · 14-11-2026
+
+[#27](https://github.com/flaxvin/Pathayam/pull/27)
+
+- **Breaking: `POST /move` refuses to take an envelope below zero** unless the request also sends the "Allow it to go below zero" box (`allow_below_zero=1`). A client that moved more than an envelope held now gets a refusal instead of an overdrawn envelope. This is why the major version changes.
 - **A top-down pass through the app (#27).** 31 fixes from a review of every
   screen, and ten decisions taken with it. A private loan's payment envelope
   lives in its holder's own budget (moved by `setLoanVisibility`, and at
@@ -716,16 +798,10 @@ public surface: a change that breaks one of them is a major version.
   The demo household now carries an AIS, a tax-free gains suggestion,
   exchange-priced holdings and a private loan.
 
-- **Forwarding address.** Each member can have an address
-  (`<route>.<token>@INBOUND_DOMAIN`) to forward bank mail to with a filter;
-  alerts and statements land in Review as they arrive, through the Gmail
-  import's own path. Only known bank senders with a valid DKIM signature are
-  read; locked statements wait, sealed, for a password; everything forwarded
-  is purged at 90 days. A receive-only SMTP server with no dependencies
-  (`src/mx`, `fly.mx.toml`, compose profile `mail`) hands each message over
-  signed with `INBOUND_SECRET`. New: `FEATURE_FORWARDING` (on for selfhost, off
-  in the hosted presets), `INBOUND_DOMAIN`, `INBOUND_ROUTE`, `INBOUND_SECRET`,
-  migration 0074. See [docs/forwarding.md](docs/forwarding.md).
+## 1.7.0 · 12-11-2026
+
+[#26](https://github.com/flaxvin/Pathayam/pull/26)
+
 - **Let's Encrypt, renewed on its own.** The mail receiver gets a certificate
   for `MX_TLS_ACME_DOMAIN` and offers `STARTTLS` with it, so forwarded bank mail
   no longer crosses the internet in clear. A self-hosted app facing the
@@ -745,6 +821,87 @@ public surface: a change that breaks one of them is a major version.
   unsigned hand-off before reading its body and reads four at once. New:
   `MX_MEMORY_BYTES`, `MX_MAX_CONNECTIONS`, `MX_MAX_CONNECTIONS_PER_IP`,
   `MX_SESSION_SECONDS`, `MX_PROXY_PROTOCOL`, `MX_CHECK_RECIPIENTS`.
+
+## 1.6.1 · 08-11-2026
+
+[#25](https://github.com/flaxvin/Pathayam/pull/25)
+
+- **Encryption at rest, described accurately.** The privacy page and docs say the hosted volume is encrypted at rest and what the audit log records.
+
+## 1.6.0 · 08-11-2026
+
+[#23](https://github.com/flaxvin/Pathayam/pull/23)
+
+- **Forwarding address.** Each member can have an address
+  (`<route>.<token>@INBOUND_DOMAIN`) to forward bank mail to with a filter;
+  alerts and statements land in Review as they arrive, through the Gmail
+  import's own path. Only known bank senders with a valid DKIM signature are
+  read; locked statements wait, sealed, for a password; everything forwarded
+  is purged at 90 days. A receive-only SMTP server with no dependencies
+  (`src/mx`, `fly.mx.toml`, compose profile `mail`) hands each message over
+  signed with `INBOUND_SECRET`. New: `FEATURE_FORWARDING` (on for selfhost, off
+  in the hosted presets), `INBOUND_DOMAIN`, `INBOUND_ROUTE`, `INBOUND_SECRET`,
+  migration 0074. See [docs/forwarding.md](docs/forwarding.md).
+
+## 1.5.1 · 08-11-2026
+
+[#24](https://github.com/flaxvin/Pathayam/pull/24), [#21](https://github.com/flaxvin/Pathayam/pull/21)
+
+- **A professional company voice.** The website, README and docs are rewritten in one voice, and Pathayam is presented as a product of Flaxvin Technologies. Includes #21: the README names the licence and links the demo.
+
+## 1.5.0 · 08-11-2026
+
+[#22](https://github.com/flaxvin/Pathayam/pull/22)
+
+- **Gmail on every plan.** A member or the household can bring their own Google OAuth client (Settings → Gmail), sealed with the new optional `SECRETS_KEY`. New: `FEATURE_GMAIL_BYO`, migration 0073.
+
+## 1.4.0 · 08-11-2026
+
+[#20](https://github.com/flaxvin/Pathayam/pull/20)
+
+- **AI connections can make changes the member allows.** `AI_WRITE` (`off` by default, `standard`, `full`) and a per-connection "Allow changes" opt-in let an AI file, split and memo transactions, and suggest new ones in Review. Every change is traced with source `ai` and can be undone for the day.
+
+## 1.3.1 · 08-11-2026
+
+[#19](https://github.com/flaxvin/Pathayam/pull/19)
+
+- **Pricing page.** Customised plans are available on request.
+
+## 1.3.0 · 07-11-2026
+
+[#17](https://github.com/flaxvin/Pathayam/pull/17)
+
+- **Plans and modules.** `PLAN` (selfhost, solo, household, power) picks a preset; 18 `FEATURE_*` flags, `MAX_MEMBERS` and `BACKUP_RETENTION_DAYS` override it. A module that is off answers 404 and nothing links to it. With nothing set, nothing changes.
+
+## 1.2.1 · 07-11-2026
+
+[#18](https://github.com/flaxvin/Pathayam/pull/18)
+
+- **Website covers Connect an AI.** API reference, a new guide, features, privacy and terms pages, and the in-app privacy page describe AI connections.
+
+## 1.2.0 · 07-11-2026
+
+[#15](https://github.com/flaxvin/Pathayam/pull/15)
+
+- **Connect an AI.** A read-only MCP server at `POST /mcp`, OAuth 2.1 sign-in for Claude, ChatGPT and Gemini, masking of account numbers, UPI IDs and PAN per connection, an access log, the Connect an AI page at `/tokens/ai`, and `GET /export/analysis.json`. Migrations 0070 and 0071. New: `FEATURE_AI`.
+
+## 1.1.1 · 07-11-2026
+
+[#16](https://github.com/flaxvin/Pathayam/pull/16)
+
+- **Test fix.** A card-digits check that failed whenever a page happened to contain the same two characters no longer blocks the deploy.
+
+## 1.1.0 · 07-11-2026
+
+[#14](https://github.com/flaxvin/Pathayam/pull/14)
+
+- **Weekly pass of 04-11-2026, and real-statement readers.** 19 fixes and 24 recommended changes: refunds and employer NPS under 80CCD(2) in the tax estimate, unlisted shares taxed under s112, card EMI and loan statement readers, a SafeGold reader, and card statements that ask for the card's last digits.
+
+## 1.0.1 · 29-10-2026
+
+[#13](https://github.com/flaxvin/Pathayam/pull/13)
+
+- **Fresh-eyes fixes.** 17 fixes across security, imports, the engine and the UI: the DNS-rebinding Host check now applies to bearer requests, one member can no longer make another's account private, a card refund printed `Cr` imports as a refund, and Gmail fetches after a long gap read the whole gap.
 
 ## 1.0.0 · 24-10-2026
 

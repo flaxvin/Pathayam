@@ -12,11 +12,12 @@ A product of [Flaxvin Technologies](https://flaxvin.tech).
 harvest, then drawn from carefully through the year.
 
 ```
-v1.0.0 · 0 runtime dependencies · 93 migrations · 341 routes
+v2.9.3 · 0 runtime dependencies · 93 migrations · 341 routes
 ```
 
-**Status: production-ready.** 1.0.0 is the first stable release; see
-[CHANGELOG.md](CHANGELOG.md).
+**Status: production-ready.** Every merge to main is a release, numbered under
+[Semantic Versioning](https://semver.org/); see [CHANGELOG.md](CHANGELOG.md)
+and the [releases](https://github.com/flaxvin/Pathayam/releases).
 
 ![The budget screen: the month grid, Ready to Assign, credit-card payment envelopes, and the in-app digest](docs/screenshots/budget.png)
 
