@@ -319,9 +319,10 @@ self-hosted install has none of them unless its operator turns them on.
   for that connection. Disconnecting withdraws it.
 - **One place to take it back.** Settings → Your privacy lists each consent
   with its own button, and the erasure requests.
-- **Erasure.** A member can ask to be erased, or ask for the whole household
-  to be. Either waits 48 hours, cancellable by the member (or, for the
-  household, any member). Asking for the household needs the member's
+- **Erasure.** A member can ask to be erased, or a full member can ask for
+  the whole household to be. Either waits 48 hours, cancellable by the member
+  (or, for the household, any full member; a view-only member can neither ask
+  for nor cancel the household's). Asking for the household needs the member's
   password, or for a member with none (Google or the household's own
   sign-in) a sign-in in the last 10 minutes; a wrong password counts towards
   the same lockout as at sign-in. Every member then sees a banner on every
