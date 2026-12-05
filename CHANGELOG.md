@@ -7,6 +7,25 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **A faster way through Review.** The review queue shows imported rows one
+  card at a time, with an envelope box that completes as you type and large
+  buttons that work on a phone. On a keyboard, `a` accepts, `e` picks the
+  envelope, `t` makes it a transfer, `s` splits, `x` skips, `d` dismisses and
+  `u` undoes. Filters narrow it by account, where the rows came from, payee,
+  amount and date, and the filtered rows can be approved together after one
+  confirmation that lists them and their total. One Undo takes a whole batch
+  back.
+- **A bank alert and its statement line become one.** When the statement for
+  money an email or SMS alert already recorded arrives, Review offers the pair
+  as one merge instead of a new row to approve twice. Merging keeps the
+  envelope and notes you gave the alert and takes the statement's date and
+  description. It is never done without you, and it can be undone in
+  Activity. Undoing a dismissal in Activity now brings the row back too.
+- **See what an import will do first.** A CSV or statement PDF is read and
+  counted before anything is written: how many rows are new, which your rules
+  would file, which match a transaction you have, which look like duplicates,
+  which came in before and which could not be read, with the first rows.
+  Nothing reaches Review or your ledger until you choose Import.
 - **Guides and the website cover the new features.** A new part of the
   guides, *Money in other currencies*, walks through switching the module on,
   an account in another currency day to day, and transfers, revaluing and
