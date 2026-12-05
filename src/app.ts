@@ -40,7 +40,7 @@ import {
 } from "./privacy/consent.ts";
 import {
   requestErasure, cancelErasure, pendingErasures, householdErased,
-  freshSignIn, householdErasureNotices, FRESH_SIGN_IN_MINUTES,
+  freshSignIn, householdErasureNotices, FRESH_SIGN_IN_MINUTES, getErasure,
 } from "./privacy/erasure.ts";
 import {
   renderNoticePage, renderPrivacySettings, renderGmailConsent, renderErased, aiConsentLine,
@@ -327,7 +327,7 @@ function needsPasswordLink(db: DB, config: Config, memberId: string): boolean {
   return !singleSignOnConfigured(config) && passwordSignInOffered(db, config) && !hasPassword(db, memberId);
 }
 
-const LEGAL_UPDATED = "4 December 2026";
+const LEGAL_UPDATED = "5 December 2026";
 import { loadRules } from "./import/pipeline.ts";
 import {
   testRule, type Rule, type RuleSubject, extractNarrationFields, CONDITION_FIELDS, OPERATORS, LIST_OPERATORS, patternProblem,
@@ -364,7 +364,7 @@ import {
   buildHandbook, setHandbookDetails, setHandbookNote, handbookNote,
 } from "./domain/handbook.ts";
 import { renderHandbook, renderHandbookAccountForm } from "./web/pages/handbook.ts";
-import { viewOnlyMayRead, viewOnlyMayWrite, VIEW_ONLY_REFUSAL } from "./auth/view-only.ts";
+import { viewOnlyMayRead, viewOnlyMayWrite, VIEW_ONLY_REFUSAL, VIEW_ONLY_HOUSEHOLD_ERASURE } from "./auth/view-only.ts";
 import {
   setGoldRate, goldRate, addJewellery, updateJewellery, sellJewellery, deleteJewellery,
   listJewellery, canSeeJewellery, gramsToMg,
@@ -4678,6 +4678,7 @@ export function buildApp(deps: AppDeps): {
         ? "password"
         : freshSignIn(a.session.created_at, deps.clock?.() ?? new Date()) ? "fresh" : "stale",
       mailOn: Boolean(deps.mail),
+      viewOnly: isViewOnly(a.member),
       requestedByName: (id) => getMember(db, id)?.name ?? "A member",
     }));
   });
@@ -4685,6 +4686,10 @@ export function buildApp(deps: AppDeps): {
   router.post("/settings/privacy/erasure", (ctx) => {
     requireHosted();
     refuseInDemo(config, "Erasing data");
+    // FAMILY-2 · A viewer erases their own data, never the household's.
+    if (field(ctx.body, "scope") === "household" && isViewOnly(auth(ctx).member)) {
+      throw new HttpError(403, VIEW_ONLY_HOUSEHOLD_ERASURE);
+    }
     if (field(ctx.body, "scope") === "household") proveItIsThem(ctx);
     const response = mutate(ctx, (a) => {
       if (a.impersonating) throw new HttpError(403, "Only the member themselves can ask for an erasure.");
@@ -4756,6 +4761,10 @@ export function buildApp(deps: AppDeps): {
     requireHosted();
     return mutate(ctx, (a) => {
       if (a.impersonating) throw new HttpError(403, "Only a member themselves can cancel an erasure.");
+      // FAMILY-2 · Whether the household is erased is for its full members.
+      if (isViewOnly(a.member) && getErasure(db, ctx.params.id!)?.scope === "household") {
+        throw new HttpError(403, VIEW_ONLY_HOUSEHOLD_ERASURE);
+      }
       cancelErasure(db, ctx.params.id!, a.member.id,
         { record: (kind, entry) => logSecurity(ctx, kind, entry?.memberId ?? null, entry?.detail ?? null) });
       return { redirect: "/settings/privacy", message: "Cancelled. Nothing will be erased." };
