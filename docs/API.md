@@ -69,6 +69,10 @@ again. Only a SHA-256 hash is stored, so the database cannot give it back even
 to the server (F30.4). Copy it straight away. If you lose it, revoke it and mint
 a new one.
 
+A view-only member cannot mint a token or connect an AI app. Making a member
+view only revokes the tokens and AI connections they had, and a token found in
+a viewer's name is refused.
+
 A token looks like:
 
 ```
