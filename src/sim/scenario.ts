@@ -2343,31 +2343,22 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
       did("addStay", () => addStay(db, anil.id, opened, day(months[DEPARTURE_AT]!, 8), today));
       did("addStay", () => addStay(db, anil.id, day(months[DEPARTURE_AT + 3]!, 18), day(months[DEPARTURE_AT + 3]!, 30), today));
       did("addStay", () => addStay(db, anil.id, day(months[RETURN_AT]!, 2), null, today));
-      // An NRE deposit opened from Dubai, still running to maturity.
+      /*
+       * An NRE deposit opened from Dubai with his savings, left to run to
+       * maturity now he is back. Resident again, its interest is taxable and
+       * crosses the line at which SBI deducts tax, while his salary alone
+       * leaves him no tax to pay: his tax page suggests Form 121 (FORM121-1).
+       */
       const nreOpened = day(months[DEPARTURE_AT + 2]!, 10);
       const nreFd = did("createAccount", () => createAccount(db, actor, {
-        name: "Federal Bank NRE FD", kind: "tracking", subtype: "fixed-deposit", institution: "Federal Bank",
-        last4: "4471", openingBalance: rupees(6_00_000), openingDate: nreOpened, holderMemberId: anil.id,
+        name: "SBI NRE FD", kind: "tracking", subtype: "fixed-deposit", institution: "SBI",
+        last4: "4471", openingBalance: rupees(12_00_000), openingDate: nreOpened, holderMemberId: anil.id,
       })).id;
       did("setDepositTerms", () => setDepositTerms(db, actor, nreFd, {
-        kind: "fd", principal: rupees(6_00_000) as Paise, rateBp: 700,
+        kind: "fd", principal: rupees(12_00_000) as Paise, rateBp: 730,
         startDate: nreOpened, maturityDate: day(addMonths(monthOf(nreOpened), 24), 10),
       }, nreOpened));
       did("setResidenceTag", () => setResidenceTag(db, actor, nreFd, "nre"));
-      /*
-       * FORM121-1 · His gratuity, put in an ordinary deposit once he was back.
-       * Its interest crosses the line at which SBI deducts tax, while his
-       * salary alone leaves him no tax to pay: his tax page suggests Form 121.
-       */
-      const backOn = day(months[Math.min(RETURN_AT + 1, MONTHS - 1)]!, 15);
-      const sbiFd = did("createAccount", () => createAccount(db, actor, {
-        name: "SBI FD (gratuity)", kind: "tracking", subtype: "fixed-deposit", institution: "SBI",
-        last4: "8820", openingBalance: rupees(12_00_000), openingDate: backOn, holderMemberId: anil.id,
-      })).id;
-      did("setDepositTerms", () => setDepositTerms(db, actor, sbiFd, {
-        kind: "fd", principal: rupees(12_00_000) as Paise, rateBp: 730,
-        startDate: backOn, maturityDate: day(addMonths(monthOf(backOn), 24), 15),
-      }, backOn));
       if (knownYear) {
         did("saveDeclaration", () => saveDeclaration(db, anil.id, fy, {
           gross: rupees(6_72_000) as Paise, s80c: rupees(45_000) as Paise,
@@ -2428,24 +2419,29 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
 
     // ---------------------------- LEDGERS-1 · jewellery, a chit, help, gifts
     did("setGoldRate", () => setGoldRate(db, actor, { rate: rupees(12_950) as Paise, asOf: recentWeekday() }));
+    /*
+     * Each keeps their own: Priya's bangles are hers alone, and Ravi's chain
+     * and kada his, so the signed-in member opens the register on two pieces
+     * valued at the day's rate, and nobody else's appear in his totals.
+     */
     did("addJewellery", () => addJewellery(db, actor, {
       name: "Wedding bangles (pair)", karat: 22, grossMg: 32_400, netMg: 31_800, kept: "locker",
-      ownerMemberId: priya.id, visibility: "household", purchaseDate: `${addMonths(start, -60)}-14`,
+      ownerMemberId: priya.id, visibility: "private", purchaseDate: `${addMonths(start, -60)}-14`,
       cost: rupees(98_000) as Paise, makingCharges: rupees(9_500) as Paise, note: "Locker 214",
-    }));
-    const necklace = did("addJewellery", () => addJewellery(db, actor, {
-      name: "Temple necklace", karat: 22, grossMg: 41_200, netMg: 36_500, kept: "home",
-      ownerMemberId: null, visibility: "household", purchaseDate: `${months[18]!}-21`,
-      cost: rupees(2_42_000) as Paise, makingCharges: rupees(26_000) as Paise,
     }));
     did("addJewellery", () => addJewellery(db, actor, {
       name: "Gold chain", karat: 18, grossMg: 12_000, netMg: 12_000, kept: "home",
       ownerMemberId: ravi.id, visibility: "private", purchaseDate: `${addMonths(start, -30)}-03`,
       cost: rupees(41_000) as Paise,
     }));
+    const kada = did("addJewellery", () => addJewellery(db, actor, {
+      name: "Kada", karat: 22, grossMg: 26_500, netMg: 25_900, kept: "home",
+      ownerMemberId: ravi.id, visibility: "private", purchaseDate: `${months[18]!}-21`,
+      cost: rupees(1_71_000) as Paise, makingCharges: rupees(14_000) as Paise,
+    }));
     // Moved to the locker after the festival.
-    did("updateJewellery", () => updateJewellery(db, actor, necklace.id, {
-      name: "Temple necklace", karat: 22, grossMg: 41_200, netMg: 36_500, kept: "locker",
+    did("updateJewellery", () => updateJewellery(db, actor, kada.id, {
+      name: "Kada", karat: 22, grossMg: 26_500, netMg: 25_900, kept: "locker",
     }));
 
     {
