@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guides · Pathayam</title>
-<meta name="description" content="57 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, investments, backups and troubleshooting.">
+<meta name="description" content="66 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
 <link rel="canonical" href="https://pathayam.app/guides.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pathayam">
 <meta property="og:title" content="Guides · Pathayam">
-<meta property="og:description" content="57 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, investments, backups and troubleshooting.">
+<meta property="og:description" content="66 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
 <meta property="og:url" content="https://pathayam.app/guides.html">
 <meta property="og:image" content="https://pathayam.app/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -18,7 +18,7 @@
 <meta property="og:locale" content="en_IN">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Guides · Pathayam">
-<meta name="twitter:description" content="57 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, investments, backups and troubleshooting.">
+<meta name="twitter:description" content="66 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
 <meta name="twitter:image" content="https://pathayam.app/img/og.png">
 <meta name="twitter:image:alt" content="Pathayam: know where every rupee goes, before you spend it. Beside it, the budget screen.">
 <link rel="stylesheet" href="fonts.css">
@@ -74,10 +74,11 @@
       <h1 class="banner__title">How to use Pathayam</h1>
       <div class="banner__side">
         <p class="banner__lede">
-          57 guides covering every screen in the app, in the order you’ll need
+          66 guides covering every screen in the app, in the order you’ll need
           them, including <a href="#connect-ai">asking Claude, ChatGPT or
-          Gemini about your own figures</a>. Start at the top if you’re new, or go
-          straight to the topic you need.
+          Gemini about your own figures</a>, the <a href="#handbook">family
+          handbook</a> and <a href="#forecast">where your money is heading</a>.
+          Start at the top if you’re new, or go straight to the topic you need.
         </p>
         <div class="actions">
           <a class="btn btn--primary" href="demo.html">Open the demo</a>
@@ -133,6 +134,7 @@
             <li><a href="#query">Query and export</a></li>
             <li><a href="#print">Print a report</a></li>
             <li><a href="#schedules">Schedules and cashflow</a></li>
+            <li><a href="#forecast">Where the money is heading</a></li>
             <li><a href="#goals">Savings goals</a></li>
           <li class="rail-part">Asking an AI</li>
             <li><a href="#connect-ai">Connect Claude, ChatGPT or Gemini</a></li>
@@ -140,6 +142,7 @@
             <li><a href="#portfolio">Portfolio</a></li>
             <li><a href="#cas-nps">NPS and deposits from a CAS</a></li>
             <li><a href="#share-prices">Prices for Indian shares without a key</a></li>
+            <li><a href="#employer-shares">Employer shares and Schedule FA</a></li>
             <li><a href="#valuations">Hand-valued assets</a></li>
             <li><a href="#allocation">Allocation</a></li>
             <li><a href="#networth">Net worth</a></li>
@@ -149,9 +152,17 @@
             <li><a href="#sgb-buyback">Gold bonds and buybacks</a></li>
             <li><a href="#ais">Read your AIS into the tax estimate</a></li>
             <li><a href="#tax-free-gains">Use your tax-free gains before 31 March</a></li>
+            <li><a href="#tax-losses">Capital losses carried forward</a></li>
+            <li><a href="#tax-interest">Interest and the year&rsquo;s dates</a></li>
+            <li><a href="#nri">NRE, NRO, FCNR and days in India</a></li>
             <li><a href="#insurance">Keep an insurance register</a></li>
             <li><a href="#assets-life">Gold, property and the like</a></li>
+            <li><a href="#jewellery">Gold jewellery</a></li>
             <li><a href="#deposits">Give a deposit its terms</a></li>
+          <li class="rail-part">Family and household</li>
+            <li><a href="#handbook">The family handbook</a></li>
+            <li><a href="#view-only">Add someone view only</a></li>
+            <li><a href="#ledgers">Chit funds, domestic help and gifts</a></li>
           <li class="rail-part">Running it</li>
             <li><a href="#activity">Activity and undo</a></li>
             <li><a href="#health">Backups and health</a></li>
@@ -859,6 +870,19 @@ land in Review like any import: transfers between two accounts you brought acros
 arrive as transfers, splits stay split, and envelopes are matched by name where one
 exists. Only transactions come across. The other app’s budget assignments were
 worked out against its own balances and months, and are never imported.</p>
+<h4>See what an import will do first</h4>
+<p>A CSV, a statement PDF or a file whose columns you have just named is not
+imported the moment you send it. The next page shows what importing it would do:
+how many rows are new and will wait in Review, how many a rule would file for you,
+how many match something you already have (and whether they would be merged or
+offered as a merge), possible duplicates, rows already imported or dismissed, and
+any row that could not be read, with the reason. The first ten rows are listed
+with what will happen to each. <strong>Import these rows</strong> brings them in;
+<strong>Discard the file</strong> forgets it. Until you choose, nothing of the file
+is in your books or your Activity. A preview you leave is deleted after a day,
+and Review lists any that are waiting for you under <em>Waiting for your
+go-ahead</em>. Rows fetched from Gmail, forwarded alerts and a YNAB or Actual
+export do not preview: they go straight to Review as before.</p>
 <h4>Very long files</h4>
 <p>One import brings in at most 20,000 rows (2,000 on the public demo). A longer
 file is turned away before anything is added, with a message saying so: split it
@@ -890,7 +914,11 @@ read it.</p>
     through.</li>
   <li><strong>Possible duplicates</strong>: the same purchase arriving twice, once
     from an alert and once from the statement. Five separate tiers of matching decide
-    how confident the app is; you merge or keep both.</li>
+    how confident the app is; you merge or keep both. When a bank alert you already
+    filed meets its statement line days later (&ldquo;Swiggy&rdquo; and
+    &ldquo;UPI-SWIGGY LIMITED&rdquo;, same amount), merging keeps the envelope, split
+    and notes you gave the alert and takes the statement&rsquo;s date and
+    details.</li>
   <li><strong>Overspent categories and unfunded cards</strong>: the two things most
     worth acting on, so they appear here as well as on the budget screen.</li>
   <li><strong>Own transfers and card payments</strong>: an imported row that is money
@@ -901,6 +929,20 @@ read it.</p>
   <li><strong>Money you are owed</strong>: anything marked reimbursable stays listed
     until it comes back.</li>
 </ul>
+<h4>Working through a statement quickly</h4>
+<p><strong>Open the review queue</strong> on Review shows one row at a time, as a
+card with an envelope box that completes names as you type. Accept, split,
+mark as a transfer, skip or dismiss it, and the next row is in hand. On a keyboard,
+<kbd>j</kbd> and <kbd>k</kbd> (or the arrow keys) move, <kbd>a</kbd> or Enter
+accepts, <kbd>e</kbd> goes to the envelope, <kbd>t</kbd> marks a transfer,
+<kbd>s</kbd> splits, <kbd>x</kbd> skips, <kbd>d</kbd> dismisses and <kbd>u</kbd>
+undoes. Without a keyboard, each card is a plain form that fits a phone screen.</p>
+<p>Filters narrow the queue by account, where a row came from (statement, email
+alert, SMS, another app), payee, amount and dates. <strong>Approve these</strong>
+then approves the filtered rows together, up to 200 at a time, after a
+confirmation listing them and their total; suspected duplicates and rows that need
+a decision are left for you, and the confirmation says how many. One
+<strong>Undo</strong> takes back the whole batch.</p>
 <div class="note">Uncategorised income never appears here. In an envelope budget, income waits in
 Ready to Assign until you give it a job, and the app has already put it there, so
 there is nothing to categorise.</div>
@@ -1512,6 +1554,35 @@ a schedule spends from takes the schedule along to the one that remains.</p>
               </figure>
             </div>
           </article>
+          <article class="guide" id="forecast">
+            <h3>Where the money is heading</h3>
+<p>The calendar on Schedules shows the coming weeks for the household as a whole.
+<strong>Forecast</strong> follows each of your budget accounts on its own, day by day,
+for the next 3, 6 or 12 months, from your schedules, loan instalments (with any rate
+change you have dated ahead), card bills, deposit interest paid out, insurance
+premiums and your own advance-tax instalments still to pay.</p>
+<ul>
+  <li><strong>Each account&rsquo;s lowest point</strong>, and the day it falls, so the
+    month the salary account runs thin is visible in March, not on the day.</li>
+  <li><strong>A floor of your own.</strong> Set one and the page warns of the first
+    day any account would go below it, as well as below zero.</li>
+  <li><strong>What it cannot place.</strong> A card bill, deposit interest, a premium
+    or a schedule that names no account changes the total only, and the page says
+    how much that is.</li>
+</ul>
+<h4>What if</h4>
+<p>Start a what-if and lay changes over the forecast: a one-off amount in or out
+(a laptop in June), a recurring one (school fees every quarter), something taken
+away from a date, a schedule&rsquo;s amount changed from a date (a salary rise),
+a loan prepayment that keeps the instalment or lowers it, or a new loan. The page
+sets it beside the forecast without it, account by account. A what-if is kept until
+you remove it, is yours alone unless you share it with the household, and never
+records a transaction or changes a schedule, loan or account.</p>
+<div class="note">A forecast is arithmetic on what the app already expects. Spending
+that has no schedule is not in it, so the real lowest point will usually be lower.
+Monthly deposit interest is worked as a twelfth of the year&rsquo;s, which a bank
+may pay slightly differently.</div>
+          </article>
           <article class="guide" id="goals">
             <h3>Savings goals</h3>
 <p>Each goal gets <strong>its own envelope</strong>, created and kept in step by the
@@ -1774,6 +1845,30 @@ with confidence is listed under <em>Not read</em> with the reason, and long
 numbers in those lines are cut to their last four digits. A statement with only
 NPS and deposits, and no funds, no longer needs an investment account to
 import.</div>
+<h4>A deposit you typed in without its number</h4>
+<p>A fixed deposit added by hand often has no account number. When the statement
+lists a deposit whose last four digits match nothing, but one of yours at the same
+bank agrees on the principal, the maturity date or the amount, the review offers to
+link the two: your account takes the digits and nothing is added. Say it is a
+different deposit and it is added instead. If two of yours fit equally, neither is
+guessed; the review names both and asks you to add the digits to the right one.</p>
+<h4>What changed on statements in late 2026</h4>
+<ul>
+  <li><strong>Folios with nothing left.</strong> A fund sold out of long ago keeps
+    appearing on every statement. Folios at zero units with nothing new are folded
+    away at the end of the review.</li>
+  <li><strong>NPS schemes under their new names.</strong> From 1 December 2026 PFRDA
+    names schemes as the pension fund, &ldquo;NPS&rdquo; and a name, with no A to E
+    code. Old and new names are both read, the statement still lands in the same NPS
+    account, and the review shows &ldquo;Was &hellip;&rdquo; beside a renamed
+    scheme.</li>
+  <li><strong>Fund mergers.</strong> SEBI has discontinued retirement and
+    children&rsquo;s solution-oriented funds and is merging them into similar
+    schemes. A merger on the statement moves your lots into the new scheme at the
+    merger&rsquo;s ratio, each keeping its cost and purchase date, with no sale and
+    no gain recorded. A merger that does not add up is shown for you to check. A
+    Life Cycle Fund is named on the review with its maturity year.</li>
+</ul>
           </article>
           <article class="guide" id="share-prices">
             <h3>Prices for Indian shares without a key</h3>
@@ -1834,6 +1929,51 @@ on the server. Mutual funds were already priced without one, from their scheme
 code.</div>
 <p>A share you have marked as not listed is never looked up in the files, and an ISIN
 that already belongs to another instrument is refused rather than quietly moved.</p>
+          </article>
+          <article class="guide" id="employer-shares">
+            <h3>Shares from your employer, and Schedule FA</h3>
+<p>RSUs, stock options and ESPP shares live under Portfolio &rarr; <strong>Employer
+shares</strong>. Add a grant with its units, grant date, cliff, how often it vests
+and over how long (a one-year cliff, then every three months over four years), and
+the schedule is worked out in whole shares. Units not yet vested are listed with
+what they would be worth today, and are <strong>not counted in net worth</strong>
+until they vest. <em>Left the company</em> marks the rest forfeited.</p>
+<h4>When shares vest</h4>
+<p>Record the vest with the date, the units and the fair market value your employer
+used (it is on the payslip, Form 16 or the broker&rsquo;s release note). The app
+records:</p>
+<ul>
+  <li><strong>the perquisite</strong>, the value less anything you paid, in rupees,
+    for the tax estimate;</li>
+  <li><strong>a lot</strong> of the shares you kept, at that value, so portfolio, net
+    worth and capital gains read them like any purchase;</li>
+  <li><strong>the shares sold to cover the tax</strong>, as a sale from this vest
+    alone, usually with a tiny short-term gain.</li>
+</ul>
+<p>The rupee rate is SBI&rsquo;s telegraphic transfer buying rate on the last day of the
+month before the vest, as the Income-tax Rules ask. SBI publishes these in a daily
+PDF with no feed, so enter them under <strong>SBI rates</strong>, one at a time or
+pasted as a list of dates and rates. Where none is entered, the day&rsquo;s reference
+rate is used and every figure that rests on it says so. A rate typed on the vest
+form wins.</p>
+<h4>Foreign dividends, and the tax page</h4>
+<p>A dividend on a foreign share takes the gross and the tax withheld abroad, and
+converts both at the rate the Rules give for dividends. On the Tax page a card
+lists the year&rsquo;s perquisite and foreign dividends. The perquisite is shown and
+not added, because it is normally in your Form 16 already; tick it to add it.
+Foreign dividends are added unless you untick them. The credit for tax withheld
+abroad, claimed with Form 67, is named and not worked out.</p>
+<h4>Schedule FA</h4>
+<p>The return asks for foreign assets over the calendar year, not the financial
+year. The <strong>Schedule FA helper</strong> gives, for each foreign share, the date
+acquired, the initial value, the peak and closing value, dividends and sale
+proceeds, and for an account in another currency its peak and closing balance.
+It prints.</p>
+<div class="note"><b>Check the helper&rsquo;s figures before you file.</b> The peak is
+searched over the prices stored in the year, so without daily prices it is
+approximate, and the page lists what is missing. Each figure is converted at
+SBI&rsquo;s rate for its own date where you entered one. We could not confirm the
+return instructions&rsquo; rate rule from a primary source, and the page says so.</div>
           </article>
           <article class="guide" id="valuations">
             <h3>Hand-valued assets</h3>
@@ -2022,18 +2162,20 @@ regime’s estimate, less all three, is shown as a balance to pay or a refund.</
 <p>Where the year’s tax under the lower regime, less TDS, is ₹10,000 or more, the
 four <b>advance tax</b> instalments are shown (15%, 45%, 75% and 100% of it by
 15 June, 15 September, 15 December and 15 March), with what you had paid by each
-date and any shortfall. Paying late or short costs interest under 234B and 234C;
-the screen names them and does not work them out. Nothing is scheduled or
-reminded. If the date of birth saved in Settings makes you 60 or over this year,
+date and any shortfall. Paying late or short costs interest under 234B and 234C,
+which the page works out (see <a href="#tax-interest">Interest and the
+year&rsquo;s dates</a>). Nothing is scheduled or reminded. If the date of birth saved in Settings makes you 60 or over this year,
 the page says instead that a resident senior citizen with no business income pays
 no advance tax. If you do have business income, advance tax is still due.</p>
 <div class="note"><b>An estimate, not a return, and not advice.</b> It is arithmetic
 on figures you enter. It files nothing and it is not a substitute for an
 accountant. Marginal relief just over the new regime’s ₹12 lakh rebate limit is worked
 out and shown as its own line, and so is marginal relief on the surcharge just over ₹50 lakh,
-₹1 crore, ₹2 crore or ₹5 crore. The screen lists what it leaves out (losses
-set off or carried forward, interest under 234A, 234B and 234C, TDS line by line,
-foreign income, presumptive schemes), so you know its limits.</div>
+₹1 crore, ₹2 crore or ₹5 crore. Capital losses are set off and carried forward,
+and interest under 234A, 234B and 234C is worked out. The screen lists what it
+still leaves out (surcharge relief where capital gains alone cross a line, losses
+under other heads, TDS line by line, the credit for tax paid abroad, presumptive
+schemes), so you know its limits.</div>
 <p>Under the old regime the slabs depend on your age. If the date of birth saved in
 Settings (with your statement passwords) makes you 60 to 79 at any time in the
 year, nothing is due on the first ₹3,00,000; at 80 or over, nothing on the first
@@ -2265,6 +2407,76 @@ on it, so check that once.</p>
 <p>The card needs investments switched on, so it appears when you run Pathayam
 yourself and on the hosted Household and Power plans, not on Solo.</p>
           </article>
+          <article class="guide" id="tax-losses">
+            <h3>Capital losses, set off and carried forward</h3>
+<p>A loss on a sale is no longer left out. On the Tax page, <strong>Capital
+losses</strong> shows this year&rsquo;s short-term and long-term losses, how they
+were set off, and what carries into next year.</p>
+<ul>
+  <li><strong>The Act&rsquo;s rules.</strong> A short-term loss goes against any capital
+    gain; a long-term loss only against long-term gains. What is left is carried
+    forward for eight tax years on the same terms.</li>
+  <li><strong>The order that saves most.</strong> The Act fixes no order, so the
+    estimate tries each one under each regime and keeps the least tax. In practice a
+    loss goes against a gain taxed at your slab or at 20% before one at 12.5%, and
+    against long-term listed equity last, because of its ₹1,25,000 exemption.</li>
+  <li><strong>Losses from earlier years.</strong> Enter what your last return&rsquo;s
+    schedule of losses says is still unused, by the year each loss arose. Without
+    that, the app works them out from the sales recorded here from 2024-25 on,
+    assuming each of those returns was filed on time. A year you enter replaces the
+    app&rsquo;s figure for that year.</li>
+</ul>
+<p>The tax-free gains card now also lists holdings standing at a loss while a gain is
+still taxable this year, as candidates to sell before 31 March.</p>
+<div class="note">A loss is carried forward only if that year&rsquo;s return is filed by
+its due date. The page says so; it cannot check it for you.</div>
+          </article>
+          <article class="guide" id="tax-interest">
+            <h3>Interest and the year&rsquo;s dates</h3>
+<p>When advance tax was paid late or short, the <strong>Interest</strong> card works
+out what is added:</p>
+<ul>
+  <li><strong>234C</strong>: 3% on the shortfall at each of the first three instalments
+    and 1% at March&rsquo;s, with the Act&rsquo;s allowance when 12% was paid by June or 36%
+    by September.</li>
+  <li><strong>234B</strong>: 1% a month from 1 April after the year, where less than 90%
+    of the tax was paid in advance, until the self-assessment tax you record.</li>
+  <li><strong>234A</strong>: 1% a month from 1 August on tax unpaid, when the return is
+    filed after 31 July. Save the date you filed, or plan to, under the card.</li>
+</ul>
+<p>Each shortfall is rounded down to ₹100 and part of a month counts as a month, as
+the department&rsquo;s rules say. Without a filing date, 234B is worked as if you file
+on 31 July.</p>
+<p>Below it, <strong>Dates</strong> lists the year&rsquo;s four advance-tax instalments,
+the return&rsquo;s due date of 31 July for anyone whose accounts need no audit, and the
+last day for a belated or revised return, each with its section.</p>
+<div class="note">The relief for a shortfall caused by a capital gain or dividend that
+came after an instalment is named, not applied, so 234C can be overstated in a year
+with a late gain. A due date the department extends is not known to the app.</div>
+          </article>
+          <article class="guide" id="nri">
+            <h3>Living abroad: NRE, NRO, FCNR and days in India</h3>
+<p>For a member who lives or has lived outside India, two things change what the
+estimate says.</p>
+<h4>Days in India</h4>
+<p>From the residence card on the Tax page, open <strong>Days in India</strong>.
+Enter each stay (the day you arrived and the day you left) and answer the questions
+the residence tests ask: whether you are an Indian citizen, whether you left for a
+job abroad, your Indian income and whether you are taxed elsewhere. Year by year, the
+page shows your days, the four years before, and the result (resident, not
+ordinarily resident, or non-resident) with the part of section 6 each step rests on.
+Once the answers are saved, the estimate uses each year&rsquo;s result: a
+non-resident gets no 87A rebate, no senior-citizen slabs and no 80TTB.</p>
+<h4>NRE, NRO and FCNR accounts</h4>
+<p>On an account&rsquo;s page, under <strong>Held as</strong>, mark it NRE, NRO or FCNR.
+NRE interest is then treated as exempt while you are resident outside India under
+FEMA, FCNR interest as exempt while you are non-resident or not ordinarily resident,
+and NRO interest as taxable, with the bank&rsquo;s TDS noted.</p>
+<div class="note"><b>An estimate from the days you enter.</b> The Act does not say how
+a day is counted; here both the day of arrival and the day of departure count. Your
+answers apply to every year. Treaty rates, tie-breakers and days on a ship are not
+modelled, and the result is a guide for a conversation with your accountant.</div>
+          </article>
           <article class="guide" id="insurance">
             <h3>Keep an insurance register</h3>
 <p><strong>Insurance</strong> is one list of what the household is insured for, what
@@ -2326,6 +2538,31 @@ stated figure would override the balance and silently stop the interest counting
 Give it its terms instead and it values itself, and then Revalue is offered (see
 the next guide).</p>
           </article>
+          <article class="guide" id="jewellery">
+            <h3>Gold jewellery</h3>
+<p>Portfolio &rarr; <strong>Gold jewellery</strong> keeps each piece with its karat
+(24, 22, 18 or 14), gross and net weight in grams, whose it is, where it is kept (at
+home, in a bank locker, or pledged against a loan), what it cost and the making
+charges within that.</p>
+<ul>
+  <li><strong>Valued at the day&rsquo;s gold rate.</strong> Type the 24-carat rate a
+    gram, with its date. A piece is worth its net weight times the rate times its
+    karat over 24. If a SafeGold statement the whole household can see is newer, its
+    rate is used, and the page says which. A rate more than a week old is marked.</li>
+  <li><strong>Part of your portfolio.</strong> Each piece counts as gold in net worth,
+    allocation and capital gains, held in an account for its owner. Making charges
+    are part of its cost.</li>
+  <li><strong>Selling or exchanging.</strong> Record what it fetched, or the credit
+    given in an exchange, and the gain is realised; the piece stays in the register,
+    marked sold.</li>
+  <li><strong>A photo.</strong> Say which account paid for it when you add it, and
+    attach the photo or bill to that payment.</li>
+</ul>
+<div class="note">Nothing fetches an Indian gold rate for you, so the value is only as
+current as the rate you last typed. Purity is taken as karat over 24, not the
+hallmark&rsquo;s exact fineness, and no buy-back deduction is assumed. Weights and
+karat cannot be edited once saved: delete the piece and add it again.</div>
+          </article>
           <article class="guide" id="deposits">
             <h3>Give a deposit its terms</h3>
 <p>A fixed or recurring deposit, a PPF or an EPF does not need a figure typed in
@@ -2370,6 +2607,23 @@ Schedules (beside the projected balance, not in it, because the money stays in t
 until it is moved), and on the Overview’s <em>Due soon</em> in its last two weeks.
 Nothing is posted for you: record the money where it lands, then close the account,
 or set new terms if it was renewed. No interest is assumed after maturity.</p>
+<h4>TDS on the interest, and Form 121</h4>
+<p>For each fixed and recurring deposit with terms, the tax year&rsquo;s interest is
+worked out and added up by bank. Where a bank&rsquo;s total passes ₹50,000
+(₹1,00,000 for a senior citizen, by the date of birth in Settings), the deposit&rsquo;s
+page and the Tax page show 10% of it as likely TDS. From tax year 2026-27, Form 121
+replaces 15G and 15H: mark one as given on a deposit, or on every deposit at a bank,
+for the year, and its likely TDS is nil. When your estimated tax is nil and a bank
+still crosses the line on a deposit not marked, the Tax page says so.</p>
+<h4>An EPF across employers</h4>
+<p>An EPF account&rsquo;s page lists its member IDs, one for each employer under your
+UAN, with joining and leaving dates, whether the balance has been transferred, and
+the employee, employer and pension shares from the passbook. A member ID you left
+without transferring is flagged, and so is more than one UAN: one person should have
+one, and EPFO merges them on request. Tick that the register holds only your own contributions, and
+interest on contributions over ₹2,50,000 a year (₹5,00,000 with no employer
+contribution) is shown as taxable on the account and the Tax page, for you to add to
+your income.</p>
 <div class="note">Each change to the terms is one entry in Activity and undoes from
 there. A private deposit’s terms and maturity are seen only by its holder. A
 retirement balance created in Portfolio cannot take terms; track a PPF or EPF you
@@ -2383,6 +2637,95 @@ want computed as an <em>Other asset</em> tracking account instead.</div>
                 <figcaption>A fixed deposit valued from its terms, with its maturity.</figcaption>
               </figure>
             </div>
+          </article>
+          <h2 class="guide-part" id="part-family-and-household">Family and household</h2>
+          <article class="guide" id="handbook">
+            <h3>The family handbook</h3>
+<p>If you could not be here tomorrow, would your family know what you hold, who is
+nominated and where the papers are? The <strong>Family handbook</strong>, under More,
+gathers it on one page: every bank account, deposit, investment, property,
+insurance policy, loan and card, grouped, with who holds it and what it is worth
+today.</p>
+<ol class="steps">
+  <li><div><strong>Fill in the details.</strong> Each row opens a short form for the
+    <em>nominee</em>, <em>where the papers are</em> and <em>whom to contact</em> (the
+    branch, the agent, the registrar). A fund folio nominated differently from its
+    account can carry its own nominee. A policy takes the same details on its
+    insurance form.</div></li>
+  <li><div><strong>Close the gaps.</strong> Savings and current accounts, deposits,
+    investments, retirement and gold accounts, and life policies with no nominee are
+    flagged, and the count is at the top. A missing nominee is the most common reason
+    a family struggles to claim money; updating one is usually a form at the branch or
+    a few steps in the bank&rsquo;s app.</div></li>
+  <li><div><strong>Leave a note.</strong> Each member can write a note to the family:
+    the will, the locker key, the accountant&rsquo;s number. Every member can read the
+    notes, and the form says so.</div></li>
+  <li><div><strong>Print it.</strong> The page prints as an &ldquo;If I&rsquo;m not
+    around&rdquo; document. Keep it with your will and look it over once a
+    year.</div></li>
+</ol>
+<div class="note">The handbook lists what its reader can see. Anything another member
+keeps private is in their handbook only. An AI connection sees nominees as initials
+and only whether the papers&rsquo; place and a contact are recorded, never what they
+say.</div>
+          </article>
+          <article class="guide" id="view-only">
+            <h3>Add a parent or grown child, view only</h3>
+<p>Some people in a family want to see where things stand without budgeting with
+you. Add them in Settings &rarr; Members and choose <em>View only: net worth,
+investments and the family handbook</em>, or press <strong>Make view only</strong>
+beside someone already there.</p>
+<ul>
+  <li><strong>What they see:</strong> net worth, the portfolio and each holding,
+    allocation, the family handbook, and their own settings. Budgets, envelopes,
+    account registers, transactions, reports, Activity and Review are closed to
+    them.</li>
+  <li><strong>What they can change:</strong> nothing but their own password, theme
+    and devices.</li>
+  <li><strong>Privacy still holds.</strong> Another member&rsquo;s private accounts are
+    not in their net worth or handbook.</li>
+  <li><strong>No tokens or AI connections</strong>, and no full export: the printed
+    handbook is their copy. Making someone view only takes away any they had.</li>
+</ul>
+<p>A view-only member counts towards your plan&rsquo;s member limit. The household
+always keeps at least one full member. <strong>Let them change things</strong> turns
+a view-only member back into a full one.</p>
+          </article>
+          <article class="guide" id="ledgers">
+            <h3>Chit funds, domestic help and gifts</h3>
+<p>Three small registers sit under <strong>Ledgers</strong> in the menu. None of them
+records a transaction: the money already moved through an account you have. Each
+entry can be the household&rsquo;s or one member&rsquo;s, and private to its holder,
+and every change undoes from Activity.</p>
+<h4>Chit funds</h4>
+<p>Add a chit with its value, the number of members and months, the monthly
+instalment and the foreman&rsquo;s commission. Each month, record what you paid and the
+dividend; type the winning discount and the dividend is worked out for you, or type
+the figure on the receipt. When you win, record the month, your discount and the
+prize you received.</p>
+<ul>
+  <li><strong>In net worth</strong>, what you have paid in is an asset until you win.
+    After, the instalments still to come are a liability, at the full instalment,
+    since later dividends are not known.</li>
+  <li><strong>What it cost or earned.</strong> Once you have won, the page gives a rate
+    a year over every payment and the prize: an early winner has borrowed and sees a
+    cost, a late winner has saved and sees a return.</li>
+</ul>
+<h4>Domestic help</h4>
+<p>Each person has a monthly pay (a raise is a new pay from a date), a pay day and a
+start date. Record pay handed over, advances, advances kept back from pay, bonuses
+and leave deductions. The balance says whether you owe them or they owe you, and
+the advance still outstanding is shown on its own. Name the payee you pay them as,
+and payments to that payee are offered for bringing in as pay handed over.</p>
+<h4>Gift register</h4>
+<p>Record each gift given or received at a wedding or function: the person, their
+family, the occasion, the date, and an amount, an item or both. The register adds
+them up by family, with the latest each way, so you know what was given last time.
+A transaction&rsquo;s page offers to record it as a gift and links the two.</p>
+<div class="note">Each register can be switched off on the server
+(<code>FEATURE_CHIT_FUNDS</code>, <code>FEATURE_DOMESTIC_HELP</code>,
+<code>FEATURE_GIFT_REGISTER</code>). Pay is not pro-rated for part of a month, and
+charges on a chit beyond the commission show only through the prize you record.</div>
           </article>
           <h2 class="guide-part" id="part-running-it">Running it</h2>
           <article class="guide" id="activity">
@@ -2454,7 +2797,10 @@ replaced, and reads the restored copy back before claiming success.</p>
 <ul>
   <li><strong>Members</strong>: the allow-list. Invite by email address; they sign in
     with that address, through Google, your OpenID Connect provider or a password.
-    Removing someone keeps their historical attributions and stops their API tokens.</li>
+    Choose whether they may change things or only view net worth, investments and the
+    family handbook (see <a href="#view-only">Add a parent or grown child, view
+    only</a>). Removing someone keeps their historical attributions and stops their
+    API tokens.</li>
   <li><strong>Password</strong>: set or change your own. Changing one asks for the
     current password and signs your other devices out.</li>
   <li><strong>Overspend model</strong>: the choice described in the overspend guide.
@@ -2477,7 +2823,7 @@ replaced, and reads the restored copy back before claiming success.</p>
   <li><strong>Connect an AI</strong>: under API tokens: the address to give an
     AI app, what is connected, what each connection has read, and Disconnect. See
     <a href="#connect-ai">Connect Claude, ChatGPT or Gemini</a>.</li>
-  <li><strong>Modules</strong>: any of twenty can be switched off on the server,
+  <li><strong>Modules</strong>: any of twenty-three can be switched off on the server,
     and it disappears from every screen rather than appearing greyed out. See
     <a href="#plans">Plans and modules</a>.</li>
 </ul>
@@ -2572,8 +2918,13 @@ modules are <code>FEATURE_LOANS</code>, <code>FEATURE_FAMILY_LOANS</code>,
 <code>FEATURE_IMPORT_BUDGET_APP</code>, <code>FEATURE_GMAIL</code>,
 <code>FEATURE_GMAIL_BYO</code>,
 <code>FEATURE_API_TOKENS</code>, <code>FEATURE_AI</code>,
-<code>FEATURE_FORWARDING</code> and <code>FEATURE_MULTI_CURRENCY</code>. Each takes <code>true</code> or
-<code>false</code>.</p>
+<code>FEATURE_FORWARDING</code>, <code>FEATURE_MULTI_CURRENCY</code>,
+<code>FEATURE_CHIT_FUNDS</code>, <code>FEATURE_DOMESTIC_HELP</code> and
+<code>FEATURE_GIFT_REGISTER</code>. Each takes <code>true</code> or
+<code>false</code>. Some features ride on a module rather than having their own:
+the forecast goes with schedules; employer shares, Schedule FA and gold jewellery
+with investments; NRE, NRO and FCNR tags and Days in India with tax. The family
+handbook is part of every plan.</p>
 <div class="note note--good"><b>Switching a module off hides it and keeps its data.</b> A module that
 is off is not in the navigation, the More page or the command palette, no screen
 links to it, and its pages answer “not found”. What you entered in it is
