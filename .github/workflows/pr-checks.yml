@@ -1,0 +1,56 @@
+name: PR checks
+
+# Runs on every pull request into dev or main. Pull requests merge into dev;
+# dev merges into main as a release (docs/versions.md).
+#
+#  - tests: the whole suite and the type check, as fly.yml runs them before a
+#    deploy. Until this workflow, a pull request had no test run at all, and
+#    dev has no deploy to catch a failure later.
+#  - release: tools/release-check.mjs. Into dev the version must not move and
+#    an app change needs an "Unreleased" changelog line; into main an app
+#    change must raise the version and a docs/website-only release must not.
+#
+# Read-only: no secrets, contents: read. Nothing here deploys; fly.yml and
+# pages.yml only run on pushes to main.
+
+on:
+  pull_request:
+    branches: [dev, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-checks-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Both ends of the pull request, so the check can diff and read files
+          # on each side.
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: >
+          node tools/release-check.mjs
+          --target "${{ github.event.pull_request.base.ref }}"
+          --base "${{ github.event.pull_request.base.sha }}"
+          --head "${{ github.event.pull_request.head.sha }}"
