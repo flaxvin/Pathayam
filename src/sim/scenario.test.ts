@@ -251,6 +251,15 @@ describe("top-down · nothing in the domain went unexercised", () => {
     setEpfMemberIdTransferred: "Driven in epf.test.ts and epf-nri-routes.test.ts.",
     setEpfSettings: "Driven in epf.test.ts, which checks the PF interest it decides.",
     setResidenceTag: "Driven with its undo in nri-accounts.test.ts and over HTTP in epf-nri-routes.test.ts.",
+    // LEDGERS-1 · Jewellery, chits, domestic help and gifts are driven end to
+    // end, undo and privacy included, in domain/ledgers.test.ts and
+    // web/ledgers-routes.test.ts; the household scenario keeps none yet.
+    ...Object.fromEntries([
+      "addJewellery", "updateJewellery", "sellJewellery", "deleteJewellery", "jewelleryAccountFor", "setGoldRate",
+      "createChit", "updateChit", "deleteChit", "recordChitMonth", "recordChitWin",
+      "createHelper", "updateHelper", "deleteHelper", "addHelperEntry", "deleteHelperEntry",
+      "createGift", "updateGift", "deleteGift",
+    ].map((fn) => [fn, "Driven in domain/ledgers.test.ts and web/ledgers-routes.test.ts (LEDGERS-1)."])),
     // 02-12-2026 regulatory changes: each is driven end to end in its own
     // suite; the household scenario holds no NPS, SGB or cycle change yet.
     changeBillingCycle: "A card's billing-cycle move is driven, with its undo, in " +

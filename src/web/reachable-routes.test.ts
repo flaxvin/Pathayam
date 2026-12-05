@@ -46,6 +46,7 @@ const NOT_FROM_A_FORM: Record<string, string> = {
   "/groups/:id/reorder": "manage.ts, the same reorder() helper.",
   "/accounts/:id/deposit/epf-ids/:mid/transferred": "epf-nri-panels.ts — two parameters, which the prefix match cannot follow.",
   "/accounts/:id/deposit/epf-ids/:mid/delete": "epf-nri-panels.ts — two parameters, the same.",
+  "/ledgers/help/:id/entry/:entry/delete": "ledgers.ts renderHelper, each ledger line's Remove — two parameters.",
 };
 
 function pageSources(): string {

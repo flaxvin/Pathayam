@@ -94,6 +94,26 @@ public surface: a change that breaks one of them is a major version.
   non-resident's estimate drops the 87A rebate and the senior tables. EPFO's
   new withdrawal rules (approved 19-11-2026) are not shown, because they have
   not been notified yet.
+- **Gold jewellery.** Portfolio › Gold jewellery records each piece: its
+  karat, gross and net gold weight, whose it is, and whether it is at home, in
+  a locker or pledged against a gold loan. Type the day's 24-carat rate (or
+  let a newer SafeGold statement supply it) and every piece is valued at its
+  net weight times the rate times its karat over 24. Jewellery counts in net
+  worth and the allocation as gold, making charges are part of what a piece
+  cost, and selling one puts the gain on the capital gains statement. A photo
+  of the piece or its bill goes on its purchase payment.
+- **Ledgers: chit funds, domestic help and gifts.** Three small registers under
+  Ledgers in the menu, each with its own module switch. A chit keeps each
+  month's dividend (worked out from the auction discount if you like) and what
+  you paid, the month you won and the prize, and shows what it costs or earns a
+  year; before you win it counts in net worth as what you have paid in, after
+  as the instalments still to come. Domestic help keeps each person's pay,
+  advances and what has been kept back from pay, bonuses and leave, with the
+  balance either way, and brings in payments to their payee from the register.
+  The gift register keeps gifts given and received at weddings and functions,
+  summed by family so a return gift can be matched, and a transaction's page
+  can record itself as a gift. Any of them can be private to whoever holds it.
+
 - **Guides and the website cover the new features.** A new part of the
   guides, *Money in other currencies*, walks through switching the module on,
   an account in another currency day to day, and transfers, revaluing and

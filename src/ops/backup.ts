@@ -119,6 +119,8 @@ export const COUNTED_TABLES = [
   // FORECAST-1 · Saved what-if scenarios. Never the ledger, but the
   // household's own planning, so it travels and restores.
   "forecast_scenarios",
+  // LEDGERS-1 · Gold rates and jewellery, chits, domestic help and gifts.
+  "gold_rates", "jewellery", "chits", "chit_months", "helpers", "helper_entries", "gifts",
 ];
 
 /**
