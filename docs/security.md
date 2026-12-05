@@ -144,6 +144,16 @@ Per-member visibility is described in [privacy.md](privacy.md): visible-entity
 guards on every parameterised route, `viewerMemberId` through every query that
 can return data for a person, and 404 rather than 403.
 
+A view-only member (`members.role = 'viewer'`) is held to an allow-list in
+`src/auth/view-only.ts`, checked before any handler: the reads it names
+(net worth, the portfolio, the handbook, their own settings and privacy page)
+and, of writes, only signing out, accepting the privacy notice, the theme,
+their own password and devices, and on a hosted plan their own erasure and
+its cancellation. Everything else is 403, a bearer token in a viewer's name
+is refused, and making somebody a viewer revokes their tokens and AI
+connections. A module the deployment does not offer answers 404 before any
+of this (`src/features.ts`).
+
 ## Cross-site request forgery
 
 Two independent controls, and a third that keeps the second honest:

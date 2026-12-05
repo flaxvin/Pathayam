@@ -41,7 +41,13 @@ Singapore savings account, so the demo image and demo.pathayam.app run with
 `FEATURE_MULTI_CURRENCY=true`; without it those accounts keep their figures but
 the currency controls are hidden. The seed also connects one AI app for the
 signed-in member, read-only, so the Connect an AI page has a connection to show;
-its tokens are discarded at seeding, so it cannot be used.
+its tokens are discarded at seeding, so it cannot be used. It also fills in
+the December features: the family handbook, a fifth person added view only
+(pick Arjun at sign-in to see the app as a viewer does), employer shares with
+vests and a foreign dividend, EPF member IDs, an NRE deposit with days in
+India and a Form 121 hint, capital losses brought forward, a saved what-if,
+gold jewellery, a chit fund, domestic help and a gift register. Everything in
+it is invented.
 
 The seeder refuses to run against a database that already contains accounts.
 
@@ -175,13 +181,35 @@ on-demand instance for `/healthz` once an hour. Fly's proxy starts the machine
 for the request; housekeeping runs a minute after start and the privacy run
 ninety seconds after, before Fly stops it again.
 
-List the instances in the repository secret `WAKE_URLS`, one base address per
-line: every on-demand hosted instance, and the demo, which is on demand too.
-Always-on instances never stop and need no entry. It is a secret, never a
-repository variable, since an address can name a household and a variable is
-readable by everyone with access to the repository; the run log names each
-instance by its place in the list only. Check: the workflow's
-latest run in the Actions tab shows "instance N answered" for each entry.
+**Set it up once, and again whenever an on-demand instance is added or
+removed.** The workflow wakes nothing until `WAKE_URLS` is set: each hourly run
+then ends with the warning "WAKE_URLS is empty, so no instance was woken."
+
+1. In the GitHub repository, open **Settings → Secrets and variables →
+   Actions**, stay on the **Secrets** tab, and choose **New repository
+   secret** (or edit the existing `WAKE_URLS`).
+2. Name it `WAKE_URLS`. As its value, give one base address per line, with no
+   path: every on-demand hosted instance, and the demo, which is on demand too:
+
+   ```
+   https://household-name.pathayam.app
+   https://demo.pathayam.app
+   ```
+
+   Spaces or commas between addresses also work, and a trailing slash is
+   dropped. Always-on instances never stop and need no entry.
+3. Run the workflow once from the **Actions** tab (*Wake on-demand instances*
+   → *Run workflow*) rather than wait for the next hour.
+
+It must be a **secret, never a repository variable**: an address can name a
+household, and a variable is readable by everyone with access to the
+repository. For the same reason the run log names each instance only by its
+place in the list. Check: the run shows "instance N answered" for every entry.
+An instance that does not answer within a minute (one retry) is reported as an
+error naming its entry number, and the others are still woken. GitHub can
+start a scheduled run some minutes late, and turns schedules off in a
+repository with no activity for 60 days; turn it back on from the Actions tab
+if that happens.
 
 ## Signing in
 
@@ -646,11 +674,11 @@ fly ssh console -a <app> -C "sqlite3 /data/pathayam.sqlite \
 
 ### Erasure requests
 
-A member asks from Settings → Your privacy, for themselves or for the whole
-household. A household request needs the member's password, or a sign-in in
+A member asks from Settings → Your privacy, for themselves or, as a full
+member, for the whole household (a view-only member only for themselves). A household request needs the member's password, or a sign-in in
 the last 10 minutes for a member without one. A request waits 48 hours, during
-which any member sees a banner on every page for a household request and can
-cancel it; then the hourly job runs it. Each member is also emailed about a
+which every member sees a banner on every page for a household request and any
+full member can cancel it; then the hourly job runs it. Each member is also emailed about a
 household request when the app is given a mail sender (`AppDeps.mail`); the
 app has no outbound mail transport of its own, so without one the email is
 skipped and `security_log` shows `erasure-notified … mail not configured`. Rule 8(2)'s

@@ -12,16 +12,21 @@ configured, and two price feeds.
   stripping; production runs `dist/`, compiled by `tsc`.
 - **Runtime dependencies:** none. `package.json` declares `typescript` and
   `@types/node` as development dependencies only.
-- **Size:** ~93,000 lines of TypeScript, plus the test suite alongside it.
+- **Size:** ~117,000 lines of TypeScript, plus the test suite alongside it.
 
 ## Module layout
 
 ```
 src/
   main.ts          entry point: config, database, server
-  app.ts           route table (214 paths, 256 handlers) and middleware
+  app.ts           route table (292 paths, 341 handlers) and middleware
   config.ts        environment parsing and startup safety checks
+  features.ts      plans and modules: which paths a deployment serves
   restore.ts       backup restore CLI
+  seed.ts          a small development household (npm run seed)
+  demo.ts          the demo household, from sim/scenario.ts (npm run demo)
+  demo-boot.ts     the public demo's boot: a fresh copy of the seed each start
+  password-link.ts the npm run password-link CLI
 
   core/            money, dates, events, refusals, ids
   db/              connection, migrations, schema, query helpers
@@ -41,7 +46,10 @@ src/
   mx/              the separate mail receiver (pathayam-mx): SMTP, relay, ACME
   tls/             optional HTTPS listener and its Let's Encrypt certificates
   ai/              MCP server, AI tools and writes, masking, the AI access log
-  auth/            sessions, passwords, OpenID Connect, Google sign-in, API tokens, dev login
+  auth/            sessions, passwords, OpenID Connect, Google sign-in, API tokens,
+                   AI app sign-in (OAuth), view-only access, dev login
+  privacy/         DPDP on hosted instances: notice and consents, erasure,
+                   the security log
   ops/             backup, restore, error recording
   sim/             36-month household simulation
 ```
@@ -73,10 +81,15 @@ resolves parameters, calls one or more domain functions, and renders.
    Failure: `403`.
 4. **Authentication.** Session cookie or bearer token resolved to a member.
    Unauthenticated requests to protected paths redirect to `/signin`.
-5. **Routing.** Exact paths first, then parameterised patterns.
-6. **Handler.** Resolves ids through visibility guards, calls the domain,
+5. **Who may go where.** A path in a module the deployment does not offer
+   answers `404` (`src/features.ts`). A view-only member reaches only the
+   reads and the few writes `src/auth/view-only.ts` allows; anything else is
+   `403`. On a hosted instance a member who has not accepted the current
+   privacy notice is sent to it first.
+6. **Routing.** Exact paths first, then parameterised patterns.
+7. **Handler.** Resolves ids through visibility guards, calls the domain,
    renders or redirects.
-7. **Response.** Security headers applied to every response.
+8. **Response.** Security headers applied to every response.
 
 ### Error handling
 

@@ -585,8 +585,10 @@ export function renderTerms(
         enter and to sales already recorded in your portfolio. It is not a
         computation of what you owe, it is not a return, and it files nothing. It
         does not model marginal relief on surcharge where capital gains alone take
-        income over a surcharge threshold, tax deducted at source, losses set off or
-        carried forward, clubbing, foreign income, or the presumptive schemes —
+        income over a surcharge threshold, tax deducted at source line by line,
+        losses under heads other than capital gains, clubbing, foreign income
+        other than employer shares and foreign dividends, relief for tax paid
+        abroad, or the presumptive schemes —
         the screen lists that, and the list is worth reading before you rely on
         any figure. Rates change with each Finance Act; a year this app has no
         rates for is refused rather than computed with another year's.
