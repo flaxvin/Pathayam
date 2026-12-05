@@ -687,6 +687,21 @@ only (out of a token's reach).
 | POST | `/insurance/:id/paid` | W | Move the next due date on by the premium frequency. Posts no transaction. Optional `back` (a path) to return to. |
 | POST | `/insurance/:id/status` | W | `status` = `lapsed`, `ended` or `active`. A lapsed or ended policy is kept. |
 | POST | `/insurance/:id/delete` | W | Remove a policy recorded by mistake (undoable from Activity). |
+| GET | `/portfolio/jewellery` · `/portfolio/jewellery/:id` | R | Gold jewellery and the day's gold rate, and one piece. A piece in a private account answers 404 to anyone but its owner. |
+| POST | `/portfolio/jewellery/rate` | W | `rate` (rupees a gram of 24-carat gold), `as_of`. Revalues every piece. |
+| POST | `/portfolio/jewellery/new` · `/portfolio/jewellery/:id/edit` | W | `name`, `karat` (24, 22, 18 or 14), `gross` and `net` (grams), `kept` (`home`, `locker`, `pledged`), `pledged_loan_id`, `note`; on new also `purchase_date`, `cost`, `making_charges`, `from_account_id`. Net weight and karat cannot change. |
+| POST | `/portfolio/jewellery/:id/sell` · `/portfolio/jewellery/:id/delete` | W | Sell (`date`, `amount`, `to_account_id`) through the portfolio's sale, or remove a piece recorded by mistake (undoable). |
+| GET | `/ledgers` | R | The ledgers this deployment offers. |
+| GET | `/ledgers/chits` · `/ledgers/chits/:id` | R | Chit funds, and one chit month by month with its cost or return a year. |
+| POST | `/ledgers/chits/new` · `/ledgers/chits/:id/edit` · `/ledgers/chits/:id/delete` | W | `name`, `foreman`, `chit_value`, `members_count`, `months`, `instalment`, `start_month` (YYYY-MM), `commission_pct`. |
+| POST | `/ledgers/chits/:id/month` | W | `month_no`, then `discount` (works out the dividend) or `dividend`, `paid`, `paid_on`. |
+| POST | `/ledgers/chits/:id/win` | W | `month_no`, `bid_discount`, `prize_received`, `prize_date`; `clear=1` removes the win. |
+| GET | `/ledgers/help` · `/ledgers/help/:id` | R | Domestic help, and one person's ledger and balance. |
+| POST | `/ledgers/help/new` · `/ledgers/help/:id/edit` · `/ledgers/help/:id/delete` | W | `name`, `role`, `monthly_pay` (new only), `pay_day`, `started_on`, `ended_on`, `payee_id`. |
+| POST | `/ledgers/help/:id/entry` · `/ledgers/help/:id/entry/:entry/delete` | W | `kind` (`rate`, `paid`, `advance`, `recovery`, `bonus`, `deduction`), `amount`, `date`, `note`. |
+| POST | `/ledgers/help/:id/bring-in` | W | `transaction_id`: a payment to the person's payee, added as pay handed over. |
+| GET | `/ledgers/gifts` · `/ledgers/gifts/:id` | R | Gifts by family and every gift; `q` searches person, family and occasion. |
+| POST | `/ledgers/gifts/new` · `/ledgers/gifts/:id/edit` · `/ledgers/gifts/:id/delete` | W | `direction` (`given`, `received`), `person`, `family`, `occasion`, `date`, `amount` and/or `item`, `transaction_id`. |
 
 ### Portfolio, assets & net worth
 
