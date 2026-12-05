@@ -28,9 +28,9 @@ import { APP_ICON_SVG, APP_ICON_SMALL_SVG } from "./web/icon.ts";
 import { ICON_FILES } from "./web/icon-files.ts";
 import {
   authenticate, parseCookies, sessionCookie, clearedSessionCookie, SESSION_COOKIE,
-  actorFor, setTheme, listMembers, memberCount, inviteMember, createSession,
+  actorFor, setTheme, listMembers, memberCount, inviteMember, setMemberRole, createSession,
   startImpersonation, stopImpersonation, setImpersonationWrites, listSessions,
-  revokeSession, recordAuthAttempt, isRateLimited, findMemberByEmail, getMember,
+  revokeSession, recordAuthAttempt, isRateLimited, findMemberByEmail, getMember, isViewOnly,
   removeMember, revokeAllSessions, describeDevice,
   type AuthContext,
 } from "./auth/sessions.ts";
@@ -68,11 +68,17 @@ import {
 import { fetchGmail } from "./gmail/fetch.ts";
 import { GoogleUnreachable, mailboxAddress } from "./gmail/client.ts";
 import { withIdempotency, IdempotencyConflict } from "./core/idempotency.ts";
+import {
+  projectForecast, compareForecasts, parseMonths, listScenarios, getScenario, createScenario, updateScenario,
+  deleteScenario, addScenarioChange, removeScenarioChange,
+} from "./domain/forecast.ts";
+import { renderForecast } from "./web/pages/forecast.ts";
 import { parseAmount, evaluateAmountExpression, formatPaise, rupees, type Paise } from "./core/money.ts";
 import {
   parseDate, todayIST, nowIST, addDays, addMonths, monthOf, isMonthKey, formatMonth, formatDate,
   formatDateTime, fiscalYearOf, formatFiscalYear, statementPeriodOf, type MonthKey, type IsoDate,
   type WeekdayOrdinal, lastDayOfMonth,
+  isIsoDate,
 } from "./core/dates.ts";
 import { buildBudgetView, reviewCount } from "./web/viewmodel.ts";
 import { cardPaymentsSinceOpening } from "./domain/card-shortfall.ts";
@@ -123,8 +129,13 @@ import { parseBudgetApp, BUDGET_APP_NAMES, type BudgetAppParse } from "./import/
 import { importBudgetApp } from "./import/budget-app-import.ts";
 import {
   ingest, listStaged, approveStaged, approveStagedAsTransfer, rejectStaged, mergeStaged, undoBatch, listBatches, batchUndoDates,
-  countStaged, importRowLimit, REVIEW_PAGE_SIZE,
+  countStaged, importRowLimit, checkImportSize, REVIEW_PAGE_SIZE, type StagedFilter, type StagedRow,
 } from "./import/pipeline.ts";
+import {
+  dryRunIngest, summarise, savePreview, getPreview, listPreviews, deletePreview, confirmPreview, type PreviewExtras,
+} from "./import/preview.ts";
+import { renderReviewQueue, renderBulkConfirm, type QueueData, type QueueEnvelope } from "./web/pages/review-queue.ts";
+import { renderImportPreview, renderWaitingImports } from "./web/pages/import-preview.ts";
 import {
   householdBudgetId, budgetsFor, lastBudget, rememberBudget, ensurePersonalBudget, listBudgets, getBudget,
   personalBudgetFor, budgetCurrencyLock, setBudgetCurrency,
@@ -202,7 +213,7 @@ import {
 } from "./web/pages/analysis.ts";
 import { renderOverview } from "./web/pages/overview.ts";
 import {
-  derivedWorth, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope,
+  derivedWorth, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope, forecastAdvanceTax,
 } from "./web/screen-data.ts";
 import {
   queryTransactions, hiddenSourceRows, hiddenSourceSpending, hiddenSourceSentence, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
@@ -238,11 +249,20 @@ import {
 import { beginOidc, exchangeOidcCode } from "./auth/oidc.ts";
 import {
   staleRatesWarning, RATES_VERIFIED_ON, RATES_SOURCE, saveDeclaration, settle, addTaxPayment,
-  deleteTaxPayment, type TaxPaymentKind,
+  deleteTaxPayment, setFilingDate, type TaxPaymentKind,
 } from "./domain/tax.ts";
+import { saveLossEntry, deleteLossEntry, broughtForwardFor } from "./domain/tax-losses-store.ts";
+import { setForm121, setForm121ForPayer, projectedDepositTds, FORM121_FROM_FY } from "./domain/deposit-tds.ts";
+import { seniorInYear as seniorInTaxYear } from "./domain/ais.ts";
 import { renderTax, TAX_PRINT_CAVEAT } from "./web/pages/tax.ts";
 import { renderCategoryLines } from "./web/pages/category-lines.ts";
 import { renderDisposeAsset, renderAddToAsset } from "./web/pages/portfolio.ts";
+import {
+  getGrant, listGrantViews, createGrant, previewVest, recordVest, cancelGrant, deleteGrant, deleteVest,
+  listTtRates, recordTtRate, deleteTtRate, parseTtRates, recordForeignDividend, scheduleFa,
+  setForeignIncomeChoices, type Grant, type GrantView, type GrantKind, type VestInput,
+} from "./domain/equity-comp.ts";
+import { renderEquity, renderVestForm, renderTtRates, renderForeignDividend, renderScheduleFa } from "./web/pages/equity.ts";
 import { renderFire } from "./web/pages/fire.ts";
 import { fireProjection, DEFAULT_ASSUMPTIONS } from "./domain/fire.ts";
 import { renderActivity } from "./web/pages/activity.ts";
@@ -341,6 +361,31 @@ import {
 } from "./domain/insurance.ts";
 import { renderInsurance, renderPolicy } from "./web/pages/insurance.ts";
 import {
+  buildHandbook, setHandbookDetails, setHandbookNote, handbookNote,
+} from "./domain/handbook.ts";
+import { renderHandbook, renderHandbookAccountForm } from "./web/pages/handbook.ts";
+import { viewOnlyMayRead, viewOnlyMayWrite, VIEW_ONLY_REFUSAL } from "./auth/view-only.ts";
+import {
+  setGoldRate, goldRate, addJewellery, updateJewellery, sellJewellery, deleteJewellery,
+  listJewellery, canSeeJewellery, gramsToMg,
+} from "./domain/jewellery.ts";
+import {
+  createChit, updateChit, deleteChit, getChit, listChits, canSeeChit, recordChitMonth, recordChitWin,
+  chitSummary, dividendFromDiscount, type Chit, type ChitInput,
+} from "./domain/chits.ts";
+import {
+  createHelper, updateHelper, deleteHelper, getHelper, listHelpers, canSeeHelper, addHelperEntry,
+  deleteHelperEntry, helperEntries, helperBalance, payDue, unlinkedPayments, type Helper, type HelperInput,
+} from "./domain/helpers.ts";
+import {
+  createGift, updateGift, deleteGift, getGift, listGifts, canSeeGift, giftSummary, type Gift, type GiftInput,
+} from "./domain/gifts.ts";
+import { renderJewellery, renderPiece } from "./web/pages/jewellery.ts";
+import {
+  renderLedgersHub, renderChits, renderChit, renderHelpers, renderHelper, renderGifts, renderGift,
+  renderGiftFromTransaction,
+} from "./web/pages/ledgers.ts";
+import {
   digestFor, mutedKinds, setMutedKinds, DIGEST_KINDS, type DigestKind,
 } from "./domain/digest.ts";
 import {
@@ -378,6 +423,15 @@ import {
   DEPOSIT_SUBTYPES, type DepositTermsInput,
 } from "./domain/deposits.ts";
 import { checkTerms, READS_REGISTER, type DepositKind } from "./deposits/accrual.ts";
+import {
+  addEpfMemberId, epfAccountFlags, getEpfSettings, isEpfAccount, listEpfMemberIds, pfTaxableInterest,
+  removeEpfMemberId, setEpfMemberIdTransferred, setEpfSettings,
+} from "./domain/epf.ts";
+import { isResidenceTag, residenceTagOf, setResidenceTag, TAGGABLE_SUBTYPES } from "./domain/nri-accounts.ts";
+import {
+  DEFAULT_PROFILE, addStay, deleteStay, getResidencyProfile, listStays, residenceByYear, saveResidencyProfile,
+} from "./domain/residency.ts";
+import { renderResidencePage } from "./web/pages/residence.ts";
 import { canFollowGovernment, governmentRateFor } from "./deposits/rate-lookup.ts";
 import {
   netWorthStatement, snapshotNetWorth, netWorthChange, netWorthHistory,
@@ -386,7 +440,7 @@ import {
 import {
   units as toUnits, price as toUnitPrice, formatUnits, parseUnitPrice, type MicroRupees,
 } from "./portfolio/holdings.ts";
-import { searchSchemes, fetchSchemeCategory, assetClassFromSchemeCategory } from "./portfolio/providers.ts";
+import { searchSchemes, fetchSchemeCategory, assetClassFromSchemeCategory, schemeCategoryGroup, lifeCycleMaturityYear } from "./portfolio/providers.ts";
 import { refreshPrices, MANUAL_REFRESH, manualRefreshTooSoon, DEMO_REFRESH_NOTICE, isinChangeFor } from "./portfolio/refresh.ts";
 import { handleMcp } from "./ai/mcp.ts";
 import { buildTools, MCP_INSTRUCTIONS, MCP_CURRENCY_NOTE, writeInstructions } from "./ai/tools.ts";
@@ -428,6 +482,9 @@ export interface AppDeps {
 // `/privacy` and `/terms` are public because Google's OAuth reviewer fetches
 // both while signed out; a sign-in redirect there fails verification for the
 // restricted `gmail.readonly` scope.
+/** FAMILY-2 · Ways out of viewing as a view-only member: the toggle would only be refused. */
+const IMPERSONATION_EXITS = new Set(["/impersonate/exit", "/signout"]);
+
 const PUBLIC_PATHS = new Set([
   "/signin", "/auth/google", "/auth/google/callback", "/auth/dev", "/healthz",
   "/auth/oidc", "/auth/oidc/callback",
@@ -923,6 +980,14 @@ export function buildApp(deps: AppDeps): {
         // The allow-list is authority for a token as it is for a session
         // (R38.16): removing a member revokes their sessions, and a token
         // they minted must not outlive them either.
+        /*
+         * FAMILY-2 · A viewer has no tokens: making one is refused, and
+         * becoming a viewer revokes those made before. Refused here as well, so
+         * a token that slipped through (a restored backup) reads nothing.
+         */
+        if (member && isViewOnly(member)) {
+          return { status: 403, json: { error: VIEW_ONLY_REFUSAL } };
+        }
         if (member && !member.removed_at && member.allowed) {
           // F30.5 · Attributed to the member, naming the token.
           ctx.locals.token = bearer.token;
@@ -964,6 +1029,22 @@ export function buildApp(deps: AppDeps): {
         return { redirect: `/signin?next=${encodeURIComponent(path)}` };
       }
 
+      /*
+       * FAMILY-2 · A view-only member reads the wealth screens and changes
+       * nothing (src/auth/view-only.ts). Decided here, before any handler,
+       * for the same reason as impersonation below: no route can be the one
+       * that forgets. Viewing as a viewer shows what they see.
+       */
+      const viewOnly = isViewOnly(auth.member) || isViewOnly(auth.viewingAs);
+      if (viewOnly) {
+        const realViewer = isViewOnly(auth.member);
+        const allowed = ctx.method === "GET" || ctx.method === "HEAD"
+          ? viewOnlyMayRead(path)
+          : realViewer ? viewOnlyMayWrite(path) : IMPERSONATION_EXITS.has(path);
+        if (!allowed) throw new HttpError(403, VIEW_ONLY_REFUSAL);
+        if (ctx.method === "GET" && path === "/") return { redirect: "/net-worth" };
+      }
+
       // R38.10: impersonation is read-only unless the toggle was set. The
       // check lives here so no handler can be the one that forgets it.
       // B51: `/impersonate/writes` must pass even in read-only mode — it *is*
@@ -972,7 +1053,7 @@ export function buildApp(deps: AppDeps): {
       // Signing out is the same kind of door: refusing it left a read-only
       // viewer unable to end their own session on a shared device.
       const IMPERSONATION_CONTROLS = new Set(["/impersonate/exit", "/impersonate/writes", "/signout"]);
-      if (ctx.method !== "GET" && !auth.canWrite && !IMPERSONATION_CONTROLS.has(path) && !(isMcpPath(path) && ctx.locals.token)) {
+      if (ctx.method !== "GET" && !auth.canWrite && !viewOnly && !IMPERSONATION_CONTROLS.has(path) && !(isMcpPath(path) && ctx.locals.token)) {
         throw new HttpError(
           403,
           `You're viewing as ${auth.viewingAs.name} in read-only mode. Enable writes first, or exit.`,
@@ -1042,6 +1123,8 @@ export function buildApp(deps: AppDeps): {
 
   function render(ctx: RequestContext, title: string, content: ReturnType<typeof html>, opts: { bare?: boolean; notice?: Parameters<typeof page>[0]["notice"]; print?: Parameters<typeof page>[0]["print"] } = {}): Response {
     const a = ctx.locals.auth as AuthContext | null;
+    // FAMILY-2 · A viewer's chrome offers only what they can open.
+    const viewOnly = !!a && (isViewOnly(a.member) || isViewOnly(a.viewingAs));
     return {
       body: page(
         {
@@ -1060,7 +1143,8 @@ export function buildApp(deps: AppDeps): {
           devMode: config.devLogin,
           demoMode: config.demoMode,
           path: ctx.url.pathname,
-          reviewCount: a ? reviewCount(db, viewer(ctx), { ai: aiEnabled }) : 0,
+          reviewCount: a && !viewOnly ? reviewCount(db, viewer(ctx), { ai: aiEnabled }) : 0,
+          viewOnly,
           notice: opts.notice ?? noticeFrom(ctx),
           bare: opts.bare,
           // DPDP · Every member can cancel a household erasure, so every page says it is coming.
@@ -1082,7 +1166,7 @@ export function buildApp(deps: AppDeps): {
           },
           // 15 · In the chrome, so switching budget works from every screen that
           // shows one budget's money rather than only from the grid.
-          budgets: a
+          budgets: a && !viewOnly
             ? budgetsFor(db, a.member.id).map((b) => ({ id: b.id, name: b.name, kind: b.kind }))
             : [],
           /*
@@ -3816,6 +3900,95 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /*
+   * EPF-2 · An EPF's member IDs and its PF-interest settings. Under
+   * /deposit, so the deposits module gates them; the account goes through
+   * the visibility guard, and a member ID is only ever changed on the
+   * account it belongs to.
+   */
+  const optionalAmount = (body: Record<string, string | string[]>, name: string): Paise | null => {
+    const raw = String(field(body, name) ?? "").trim();
+    return raw ? amountField(raw, name) as Paise : null;
+  };
+  const optionalDate = (raw: string | undefined, name: string): IsoDate | null =>
+    raw && raw.trim() ? dateField(raw, name) : null;
+  function epfIdOn(accountId: string, id: string): void {
+    if (!listEpfMemberIds(db, accountId).some((m) => m.id === id)) {
+      throw new HttpError(404, "That member ID is not on this account.");
+    }
+  }
+
+  router.post("/accounts/:id/deposit/epf-ids", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      const m = addEpfMemberId(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, {
+        memberId: String(field(ctx.body, "member_id") ?? ""),
+        uan: field(ctx.body, "uan") ?? null,
+        employer: field(ctx.body, "employer") ?? null,
+        joinedOn: optionalDate(field(ctx.body, "joined"), "Joined"),
+        leftOn: optionalDate(field(ctx.body, "left"), "Left"),
+        transferred: field(ctx.body, "transferred") === "1",
+        employeeShare: optionalAmount(ctx.body, "employee_share"),
+        employerShare: optionalAmount(ctx.body, "employer_share"),
+        pensionShare: optionalAmount(ctx.body, "pension_share"),
+        sharesAsOf: optionalDate(field(ctx.body, "shares_as_of"), "Passbook date"),
+      });
+      return { redirect: `/accounts/${account.id}#epf`, message: `Added member ID ${m.memberId}.` };
+    }),
+  );
+
+  router.post("/accounts/:id/deposit/epf-ids/:mid/transferred", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      epfIdOn(account.id, ctx.params.mid!);
+      const m = setEpfMemberIdTransferred(
+        db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.mid!,
+        field(ctx.body, "transferred") === "1",
+      );
+      return {
+        redirect: `/accounts/${account.id}#epf`,
+        message: `${m.memberId} is marked ${m.transferred ? "transferred" : "not yet transferred"}.`,
+      };
+    }),
+  );
+
+  router.post("/accounts/:id/deposit/epf-ids/:mid/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      epfIdOn(account.id, ctx.params.mid!);
+      removeEpfMemberId(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.mid!);
+      return { redirect: `/accounts/${account.id}#epf`, message: "Removed the member ID. Undo it from Activity if that was a slip." };
+    }),
+  );
+
+  router.post("/accounts/:id/deposit/epf-settings", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      setEpfSettings(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, {
+        registerOwnShare: field(ctx.body, "register_own_share") === "1",
+        noEmployerContribution: field(ctx.body, "no_employer_contribution") === "1",
+      });
+      return { redirect: `/accounts/${account.id}#epf`, message: "Saved. The PF interest is checked against the limit on that basis." };
+    }),
+  );
+
+  /*
+   * NRI-1 · An account's NRE / NRO / FCNR tag. Gated with the tax module in
+   * features.ts, since it is the tax estimate that reads it.
+   */
+  router.post("/accounts/:id/residence", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      const raw = (field(ctx.body, "tag") ?? "").trim();
+      if (raw && !isResidenceTag(raw)) throw new Refusal("Pick NRE, NRO, FCNR or an ordinary account.");
+      setResidenceTag(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, raw ? raw as "nre" : null);
+      return {
+        redirect: `/accounts/${account.id}#residence`,
+        message: raw ? `${account.nickname || account.name} is marked ${raw.toUpperCase()}.` : `${account.nickname || account.name} is an ordinary account again.`,
+      };
+    }),
+  );
+
   // FX · Settle a foreign account's exchange-rate difference. Gated in features.ts.
   router.post("/accounts/:id/revalue", (ctx) =>
     mutate(ctx, (a) => {
@@ -4025,12 +4198,40 @@ export function buildApp(deps: AppDeps): {
                   basisDate: computed?.basisDate ?? null,
                   maturity: computed?.maturity ?? null,
                   rateNotes: computed?.rateNotes ?? [],
+                  // FORM121-1 · This year's interest and likely TDS, for the deposit's holder only.
+                  tds: (() => {
+                    const me = viewer(ctx);
+                    if (!me || !computed) return null;
+                    const fy = fiscalYearOf(todayIST());
+                    const proj = projectedDepositTds(db, me, fy, seniorInTaxYear(getIdentity(db, me)?.dob, fy));
+                    const payer = proj.payers.find((x) => x.deposits.some((d) => d.accountId === account.id));
+                    const line = payer?.deposits.find((d) => d.accountId === account.id);
+                    return payer && line
+                      ? { fy, payer: payer.payer, payerInterest: payer.interest, crosses: payer.crosses,
+                          threshold: proj.threshold, interest: line.interest, tds: line.tds, form121: line.form121,
+                          form121Applies: fy >= FORM121_FROM_FY }
+                      : null;
+                  })(),
                   standing: standing && computed
                     ? { value: standing.value, asOf: standing.asOf, source: standing.source }
                     : null,
                   today: todayIST(),
                 };
               })()
+            : null,
+          // EPF-2 · An EPF's member IDs, flags and PF-interest settings.
+          epf: config.features.deposits && account.kind === "tracking" && isEpfAccount(db, account.id)
+            ? {
+                accountId: account.id,
+                ids: listEpfMemberIds(db, account.id),
+                flags: epfAccountFlags(db, account.id),
+                settings: getEpfSettings(db, account.id),
+                thisYear: pfTaxableInterest(db, account.id, fiscalYearOf(todayIST())),
+              }
+            : null,
+          // NRI-1 · A bank account or deposit can be NRE, NRO or FCNR. Part of the tax module.
+          residenceTag: config.features.tax && TAGGABLE_SUBTYPES.has(account.subtype)
+            ? { tag: residenceTagOf(db, account.id) }
             : null,
         }),
       );
@@ -4561,8 +4762,73 @@ export function buildApp(deps: AppDeps): {
     });
   });
 
+  function renderViewOnlySettings(ctx: RequestContext, a: AuthContext) {
+    const sessions = listSessions(db, a.member.id).filter((s) => !config.demoMode || s.id === a.session.id);
+    return html`
+      <h1>Settings</h1>
+      <section class="card">
+        <h2>View-only access</h2>
+        <p>
+          You can see the household's net worth, its investments and the family
+          handbook. Budgets, envelopes and transactions are not shown to you, and
+          nothing can be changed from your sign-in. Anyone in the household with
+          full access can change that.
+        </p>
+      </section>
+      ${when(hosted !== null, () => html`
+        <section class="card">
+          <h2>Your privacy</h2>
+          <p><a href="/settings/privacy">Your privacy</a>: what you have agreed to.</p>
+        </section>`)}
+      <section class="card">
+        <h2>Appearance</h2>
+        <form method="post" action="/settings/theme">
+          <div class="field">
+            <label for="theme">Theme</label>
+            <select id="theme" name="theme">
+              ${(["system", "light", "dark"] as Theme[]).map((t) => html`
+                <option value="${t}" ${raw(a.member.theme === t ? "selected" : "")}>
+                  ${t === "system" ? "Follow system" : t === "light" ? "Light" : "Dark"}
+                </option>`)}
+            </select>
+          </div>
+          <button type="submit">Save</button>
+        </form>
+      </section>
+      ${when(passwordSignInOffered(db, config), () => html`
+        <section class="card">
+          <h2>Password</h2>
+          <p><a href="/settings/password">Set or change your password</a></p>
+        </section>`)}
+      <section class="card">
+        <h2>Your devices</h2>
+        ${sessions.map((s) => html`
+          <div class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border)">
+            <div>
+              <div>${s.user_agent ?? "Unknown device"}</div>
+              <div class="faint">Last seen ${formatDate(s.last_seen_at.slice(0, 10))}</div>
+            </div>
+            ${s.id === a.session.id
+              ? html`<span class="chip chip-positive">This device</span>`
+              : html`
+                  <form method="post" action="/sessions/revoke">
+                    <input type="hidden" name="session_id" value="${s.id}">
+                    <button class="button-small" type="submit">Sign out</button>
+                  </form>`}
+          </div>`)}
+      </section>
+      <section class="card">
+        <form method="post" action="/signout">
+          <button class="button-danger" type="submit">Sign out of this device</button>
+        </form>
+      </section>
+    `;
+  }
+
   router.get("/settings", (ctx) => {
     const a = auth(ctx);
+    // FAMILY-2 · A viewer's settings are their own sign-in and appearance only.
+    if (isViewOnly(a.member)) return render(ctx, "Settings", renderViewOnlySettings(ctx, a));
     const members = listMembers(db);
     // F1.6 · Removed is a state, not a deletion.
     const removedMembers = listMembers(db, { includeRemoved: true })
@@ -4721,19 +4987,30 @@ export function buildApp(deps: AppDeps): {
         <section class="card">
           <h2>Household</h2>
           <p class="faint" style="margin-top:-.25rem">
-            Everyone here can do everything. There is no owner and no approval step.
+            Everyone here can do everything, except a view-only member, who sees net
+            worth, investments and the family handbook and changes nothing. There is
+            no owner and no approval step.
           </p>
           ${members.map(
             (m) => html`
               <div class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border)">
                 <div>
                   <strong>${m.name}</strong>
+                  ${when(isViewOnly(m), () => html`<span class="chip">View only</span>`)}
                   <div class="faint">${m.email}</div>
                 </div>
-                <span class="row" style="gap:.4rem">
+                <span class="row" style="gap:.4rem;flex-wrap:wrap;justify-content:flex-end">
                   ${m.id === a.member.id
                     ? html`<span class="chip">You</span>`
                     : html`
+                        ${when(!config.demoMode && !a.impersonating, () => html`
+                          <form method="post" action="/members/${m.id}/role">
+                            <input type="hidden" name="role" value="${isViewOnly(m) ? "member" : "viewer"}">
+                            <button class="button-small" type="submit">
+                              ${isViewOnly(m) ? "Let them change things" : "Make view only"}
+                            </button>
+                          </form>
+                        `)}
                         ${when(
                           config.adminDebug,
                           () => html`
@@ -4831,6 +5108,13 @@ export function buildApp(deps: AppDeps): {
                           ? "They'll need a password: once they're added, make them a password link above."
                           : "They'll be able to sign in with that address."}
                   </p>
+                </div>
+                <div class="field">
+                  <label for="invite-role">What they may do</label>
+                  <select id="invite-role" name="role">
+                    <option value="member" selected>Everything, like you</option>
+                    <option value="viewer">View only: net worth, investments and the family handbook</option>
+                  </select>
                 </div>
                 <button type="submit">Add to the allow-list</button>
               </form>
@@ -5100,7 +5384,9 @@ export function buildApp(deps: AppDeps): {
     return mutate(ctx, (a) => {
       const email = String(requiredField(ctx.body, "email"));
       const returning = !!findMemberByEmail(db, email)?.removed_at;
-      const member = inviteMember(db, actorFor(a), { email }, { maxMembers: config.limits.maxMembers });
+      // FAMILY-2 · View only, or a full member. Absent (an older form, a script) is a full member.
+      const role = field(ctx.body, "role") === "viewer" ? "viewer" : "member";
+      const member = inviteMember(db, actorFor(a), { email, role }, { maxMembers: config.limits.maxMembers });
       /*
        * Somebody added back had their password cleared when they were removed
        * (removeMember). "Can now sign in" would tell the person re-adding them
@@ -5125,6 +5411,29 @@ export function buildApp(deps: AppDeps): {
           : needsLink
             ? `${member.email} is on the allow-list. They have no password yet, so ${linkWay}.`
             : `${member.email} can now sign in.`,
+      };
+    });
+  });
+
+  /*
+   * FAMILY-2 · Make somebody view-only, or let them change things again. Any
+   * full member may, as any may add or remove one (P5: members are peers);
+   * nobody changes their own, so a household cannot lock itself out by a
+   * slip of the thumb, and setMemberRole keeps at least one full member.
+   */
+  router.post("/members/:id/role", (ctx) => {
+    refuseInDemo(config, "Changing what a member may do");
+    return mutate(ctx, (a) => {
+      if (a.impersonating) throw new HttpError(403, "Exit viewing as somebody first.");
+      const id = ctx.params.id!;
+      if (id === a.member.id) throw new HttpError(403, "Ask another member to change what you may do.");
+      const role = field(ctx.body, "role") === "viewer" ? "viewer" : "member";
+      const member = setMemberRole(db, actorFor(a), id, role);
+      return {
+        redirect: "/settings",
+        message: role === "viewer"
+          ? `${member.name} is now view only: net worth, investments and the family handbook, and no changes.`
+          : `${member.name} can change things again.`,
       };
     });
   });
@@ -5513,6 +5822,13 @@ export function buildApp(deps: AppDeps): {
           `)}
         </section>
         `)}
+
+        ${when(
+          // LEDGERS-1 · A cash gift links to the money it came or went in.
+          config.features.giftRegister && !transaction.transfer_pair_id && transaction.amount !== 0
+            && queryOne(db, `SELECT 1 FROM gifts WHERE transaction_id = ? AND deleted_at IS NULL`, transaction.id) === null,
+          () => renderGiftFromTransaction({ transactionId: transaction.id, amount: transaction.amount, date: transaction.date }),
+        )}
 
         <section class="card">
           <h2>History</h2>
@@ -6408,6 +6724,12 @@ export function buildApp(deps: AppDeps): {
         bufferReading: view.buffer.reading,
         month,
         // AIW · Only the reader's own connections' (see pendingSuggestions).
+        waitingImports: (() => {
+          const names = new Map(listAccounts(db, { viewerMemberId: viewer(ctx) }).map((acc) => [acc.id, acc.nickname || acc.name]));
+          return listPreviews(db, auth(ctx).viewingAs.id)
+            .filter((p) => names.has(p.accountId))
+            .map((p) => ({ ...p, accountName: names.get(p.accountId)! }));
+        })(),
         aiSuggestions: aiEnabled
           ? pendingSuggestions(db, viewer(ctx)).map((r) => ({
             id: r.id, app: r.token_name, summary: r.summary, why: r.why, at: r.created_at,
@@ -6571,6 +6893,323 @@ export function buildApp(deps: AppDeps): {
   });
 
   // -------------------------------------------------------------------------
+  // REVIEW-1 · The review queue: one imported row at a time, batch filters,
+  // and a batch approval behind one confirmation. Every action carries a key
+  // of the member's own ("rq:" one row, "rqb:" a batch), so the queue's Undo
+  // takes back exactly the last thing done there, a whole batch included.
+  // -------------------------------------------------------------------------
+  const QUEUE_SOURCES = new Set(["csv", "pdf", "email", "sms", "api"]);
+
+  /** The queue's filter, read from a query string or from a form's f_ fields. */
+  function queueFilter(ctx: RequestContext, get: (name: string) => string | null | undefined): StagedFilter {
+    const text = (name: string) => (get(name) ?? "").trim();
+    const rupeesOf = (name: string): Paise | null => {
+      const raw = text(name);
+      if (raw === "") return null;
+      const value = parseAmount(raw);
+      return value === null ? null : (Math.abs(value) as Paise);
+    };
+    const account = text("account");
+    const source = text("source");
+    const direction = text("direction");
+    const from = text("from");
+    const to = text("to");
+    return {
+      accountId: account && listAccounts(db, { viewerMemberId: viewer(ctx), includeClosed: true })
+        .some((acc) => acc.id === account) ? account : null,
+      source: QUEUE_SOURCES.has(source) ? source as StagedFilter["source"] : null,
+      payee: text("payee").slice(0, 80) || null,
+      minAmount: rupeesOf("min"),
+      maxAmount: rupeesOf("max"),
+      direction: direction === "out" || direction === "in" ? direction : null,
+      from: isIsoDate(from) ? from : null,
+      to: isIsoDate(to) ? to : null,
+    };
+  }
+
+  function queueFilterQuery(f: StagedFilter): string {
+    const q = new URLSearchParams();
+    if (f.accountId) q.set("account", f.accountId);
+    if (f.source) q.set("source", f.source);
+    if (f.payee) q.set("payee", f.payee);
+    if (f.minAmount != null) q.set("min", String(f.minAmount / 100));
+    if (f.maxAmount != null) q.set("max", String(f.maxAmount / 100));
+    if (f.direction) q.set("direction", f.direction);
+    if (f.from) q.set("from", f.from);
+    if (f.to) q.set("to", f.to);
+    return q.toString();
+  }
+
+  function formQueueFilter(ctx: RequestContext): StagedFilter {
+    return queueFilter(ctx, (name) => field(ctx.body, `f_${name}`));
+  }
+
+  function queueUrl(f: StagedFilter, extra: Record<string, string | null> = {}): string {
+    const q = new URLSearchParams(queueFilterQuery(f));
+    for (const [k, v] of Object.entries(extra)) if (v) q.set(k, v);
+    const s = q.toString();
+    return `/review/queue${s ? `?${s}` : ""}`;
+  }
+
+  /** 15 · The envelopes this member may file into, named so each name is one envelope. */
+  function queueEnvelopes(ctx: RequestContext): QueueEnvelope[] {
+    const groups = new Map(
+      queryAll<{ id: string; name: string }>(db, `SELECT id, name FROM category_groups`).map((g) => [g.id, g.name]),
+    );
+    // Visible to this member and not hidden, as listCategories gives them.
+    const usable = listCategories(db, { viewerMemberId: viewer(ctx) })
+      .filter((c) => !c.payment_account_id && !c.commits_to_budget_id);
+    const seen = new Map<string, number>();
+    for (const c of usable) seen.set(c.name.toLowerCase(), (seen.get(c.name.toLowerCase()) ?? 0) + 1);
+    return usable.map((c) => ({
+      id: c.id,
+      label: (seen.get(c.name.toLowerCase()) ?? 0) > 1 ? `${groups.get(c.group_id) ?? "Envelope"} · ${c.name}` : c.name,
+    }));
+  }
+
+  /** What was typed in the envelope box, as an envelope this member may use; empty is none. */
+  function queueEnvelopeOf(ctx: RequestContext, typed: string | null | undefined): string | null {
+    const text = (typed ?? "").trim();
+    if (text === "") return null;
+    const envelopes = queueEnvelopes(ctx);
+    const fold = (s: string) => s.toLowerCase().replace(/\s+/g, " ");
+    const exact = envelopes.find((e) => fold(e.label) === fold(text) || e.id === text);
+    if (exact) return exact.id;
+    throw new HttpError(422, `There is no envelope called "${text}". Pick one from the list as you type.`);
+  }
+
+  function queueKeyPrefix(memberId: string, bulk: boolean): string {
+    return `${bulk ? "rqb" : "rq"}:${memberId}:`;
+  }
+
+  /** The member's last queue action today still in place: what Undo takes back. */
+  function lastQueueAction(memberId: string): QueueData["last"] {
+    const row = queryOne<{ key: string; n: number; summary: string | null }>(
+      db,
+      `SELECT idempotency_key AS key, COUNT(*) AS n,
+              (SELECT summary FROM events e2 WHERE e2.idempotency_key = e.idempotency_key ORDER BY seq LIMIT 1) AS summary
+         FROM events e
+        WHERE actor_member_id = ? AND undo_of_event_id IS NULL AND undone_by_event_id IS NULL
+          AND (substr(idempotency_key, 1, length(?)) = ? OR substr(idempotency_key, 1, length(?)) = ?)
+          AND at >= ?
+        GROUP BY idempotency_key ORDER BY MAX(seq) DESC LIMIT 1`,
+      memberId,
+      queueKeyPrefix(memberId, false), queueKeyPrefix(memberId, false),
+      queueKeyPrefix(memberId, true), queueKeyPrefix(memberId, true),
+      todayIST(),
+    );
+    if (!row) return null;
+    const bulk = row.key.startsWith("rqb:");
+    const rows = bulk
+      ? queryOne<{ n: number }>(db,
+        `SELECT COUNT(*) AS n FROM events WHERE idempotency_key = ? AND entity IN ('transaction', 'transfer') AND action = 'create'`,
+        row.key)?.n ?? 0
+      : 1;
+    return {
+      key: row.key,
+      count: rows,
+      summary: bulk ? `approved ${rows.toLocaleString("en-IN")} rows together` : (row.summary ?? "a change in the queue"),
+    };
+  }
+
+  router.get("/review/queue", (ctx) => {
+    const a = auth(ctx);
+    const filter = queueFilter(ctx, (name) => ctx.query.get(name));
+    const counts = countStaged(db, { viewerMemberId: viewer(ctx), filter });
+    const pages = Math.max(1, Math.ceil(counts.total / REVIEW_PAGE_SIZE));
+    const page = Math.min(reviewPageOf(ctx.query.get("page")) ?? 1, pages);
+    const offset = (page - 1) * REVIEW_PAGE_SIZE;
+    const rows = listStaged(db, { viewerMemberId: viewer(ctx), filter, limit: REVIEW_PAGE_SIZE, offset });
+    const accounts = listAccounts(db, { viewerMemberId: viewer(ctx) })
+      .filter((acc) => !DERIVED_VALUE_SUBTYPES.has(acc.subtype));
+    const names = new Map(listAccounts(db, { viewerMemberId: viewer(ctx), includeClosed: true })
+      .map((acc) => [acc.id, acc.nickname || acc.name]));
+    const sources = new Map(queryAll<{ id: string; source: string }>(
+      db, `SELECT id, source FROM import_batches WHERE id IN (SELECT value FROM json_each(?))`,
+      JSON.stringify([...new Set(rows.map((r) => r.batch_id))]),
+    ).map((b) => [b.id, b.source]));
+    const at = ctx.query.get("at");
+    return render(ctx, "Review queue", renderReviewQueue({
+      rows: rows.map((r) => ({ ...r, accountName: names.get(r.account_id) ?? "", source: sources.get(r.batch_id) ?? "csv" })),
+      total: counts.total, page, pages, offset, filter,
+      filterQuery: queueFilterQuery(filter),
+      envelopes: queueEnvelopes(ctx),
+      accounts: accounts.map((acc) => ({ id: acc.id, name: acc.nickname || acc.name })),
+      startAt: at && rows.some((r) => r.id === at) ? at : null,
+      last: lastQueueAction(a.viewingAs.id),
+      pageSize: REVIEW_PAGE_SIZE,
+    }));
+  });
+
+  router.post("/review/queue/act", (ctx) => {
+    const action = requiredField(ctx.body, "action");
+    const stagedId = requireVisibleStaged(ctx, requiredField(ctx.body, "staged_id"));
+    const filter = formQueueFilter(ctx);
+    const back = queueUrl(filter, { page: field(ctx.body, "page") ?? null, at: field(ctx.body, "next") || null });
+    if (action !== "dismiss") {
+      const guard = confirmImportCheckpoints(
+        ctx, auth(ctx), stagedCheckpointDates(stagedId, action === "merge"), "/review/queue/act", back,
+      );
+      if (guard) return guard;
+    }
+    return mutate(ctx, (a) => {
+      const actor = actorFor(a, "ui", `${queueKeyPrefix(a.viewingAs.id, false)}${newId()}`);
+      const mayUseCategory = (id: string) =>
+        listCategories(db, { includeHidden: true, viewerMemberId: viewer(ctx) }).some((c) => c.id === id);
+      switch (action) {
+        case "accept":
+        case "split": {
+          const categoryId = queueEnvelopeOf(ctx, field(ctx.body, "envelope"));
+          const id = approveStaged(db, actor, stagedId, { categoryId, mayUseCategory });
+          if (learningEnabled(db)) proposeCategoryRules(db, actorFor(a));
+          if (action === "split") {
+            return {
+              redirect: `/transaction/${id}`,
+              message: "Added to your ledger. Divide it below: give each part its envelope and amount.",
+            };
+          }
+          return { redirect: back, message: "Added to your ledger." };
+        }
+        case "keep": {
+          approveStaged(db, actor, stagedId, { mayUseCategory });
+          return { redirect: back, message: "Kept both." };
+        }
+        case "transfer": {
+          const other = requireVisibleAccount(ctx, requiredField(ctx.body, "transfer_account"));
+          const result = approveStagedAsTransfer(db, actor, stagedId, other.id);
+          return {
+            redirect: back,
+            message: result.pairedWith
+              ? `Recorded as a transfer with ${other.name}, matched with its own imported row.`
+              : `Recorded as a transfer with ${other.name}.`,
+          };
+        }
+        case "merge":
+          mergeStaged(db, actor, stagedId);
+          return { redirect: back, message: "Merged into the transaction you already had." };
+        case "dismiss":
+          rejectStaged(db, actor, stagedId);
+          return { redirect: back, message: "Dismissed." };
+        default:
+          throw new HttpError(400, "That is not something the queue can do.");
+      }
+    });
+  });
+
+  router.post("/review/queue/undo", (ctx) => {
+    const a = auth(ctx);
+    const key = requiredField(ctx.body, "key");
+    const me = a.viewingAs.id;
+    if (!key.startsWith(queueKeyPrefix(me, false)) && !key.startsWith(queueKeyPrefix(me, true))) {
+      throw new NotFound("There is nothing of yours to undo there.");
+    }
+    const returnTo = field(ctx.body, "return_to") ?? "";
+    const back = returnTo.startsWith("/review/queue") ? returnTo : "/review/queue";
+    return mutate(ctx, (auth) => {
+      const check = checkUndoByIdempotencyKey(db, key);
+      if (check.events.length === 0) return { redirect: back, message: "That has already been undone." };
+      if (check.events.some((e) => e.actorMemberId !== me)) throw new NotFound("There is nothing of yours to undo there.");
+      if (check.blocked.length > 0) throw new HttpError(422, check.blocked[0]!.reason);
+      if (check.supersededBy.length > 0) {
+        throw new HttpError(422,
+          "Those rows have been changed since, so undoing here would discard that. Undo them from Activity, which shows what would change.");
+      }
+      const actor = actorFor(auth, "ui");
+      const intact = intactCheckpointBalances(db);
+      let results;
+      try {
+        results = undoByIdempotencyKey(db, key, actor);
+      } catch (err) {
+        if (err instanceof UndoRefused) throw new HttpError(422, err.message);
+        throw err;
+      }
+      breakCheckpoints(db, actor, checkpointsMovedSince(db, intact), "an undo changed a transaction dated on or before it");
+      const failed = results.filter((r) => !r.ok);
+      if (failed.length > 0) throw new HttpError(422, failed[0]!.reason ?? "That could not be undone.");
+      return { redirect: back, message: "Undone. The row is back in the queue." };
+    });
+  });
+
+  /** REVIEW-1 · Which rows of a batch approval go, and why the rest wait. */
+  function bulkPlan(ctx: RequestContext, rows: StagedRow[], categoryId: string | null) {
+    const eligible: StagedRow[] = [];
+    const leftOut = { moneyIn: 0, pairs: 0, transfersOrSplits: 0, noEnvelope: 0, overCap: 0 };
+    for (const row of rows) {
+      if (row.duplicate_tier !== null || row.duplicate_of_id !== null) { leftOut.pairs++; continue; }
+      if (row.transfer_account_id || row.splits_json) { leftOut.transfersOrSplits++; continue; }
+      if (categoryId && row.amount >= 0) { leftOut.moneyIn++; continue; }
+      if (!categoryId && row.amount < 0 && !(row.category_id && queueEnvelopes(ctx).some((e) => e.id === row.category_id))) {
+        leftOut.noEnvelope++;
+        continue;
+      }
+      if (eligible.length >= REVIEW_PAGE_SIZE) { leftOut.overCap++; continue; }
+      eligible.push(row);
+    }
+    return { eligible, leftOut };
+  }
+
+  router.post("/review/bulk", (ctx) => {
+    auth(ctx);
+    const filter = formQueueFilter(ctx);
+    const categoryId = requireVisibleCategory(ctx, field(ctx.body, "category_id") || null);
+    if (categoryId && !queueEnvelopes(ctx).some((e) => e.id === categoryId)) {
+      throw new HttpError(422, "That envelope cannot take spending. Pick another.");
+    }
+    const labels = new Map(queueEnvelopes(ctx).map((e) => [e.id, e.label]));
+
+    if (field(ctx.body, "confirm") !== "1") {
+      const rows = listStaged(db, { viewerMemberId: viewer(ctx), filter });
+      const { eligible, leftOut } = bulkPlan(ctx, rows, categoryId);
+      const reconciled = eligible.filter((r) => (queryOne<{ n: number }>(
+        db,
+        `SELECT COUNT(*) AS n FROM reconciliations WHERE account_id = ? AND broken_at IS NULL AND as_of >= ?`,
+        r.account_id, r.date,
+      )?.n ?? 0) > 0).length;
+      return render(ctx, "Approve together", renderBulkConfirm({
+        rows: eligible.map((r) => ({
+          id: r.id, date: r.date, payee: r.proposed_payee, amount: r.amount,
+          envelope: categoryId && r.amount < 0 ? labels.get(categoryId) ?? null
+            : r.category_id ? labels.get(r.category_id) ?? null : null,
+        })),
+        envelopeLabel: categoryId ? labels.get(categoryId) ?? null : null,
+        categoryId,
+        leftOut,
+        filterQuery: queueFilterQuery(filter),
+        reconciled,
+        pageSize: REVIEW_PAGE_SIZE,
+      }));
+    }
+
+    const ids = (field(ctx.body, "ids") ?? "").split(",").filter(Boolean).slice(0, REVIEW_PAGE_SIZE);
+    return mutate(ctx, (a) => {
+      const actor = actorFor(a, "ui", `${queueKeyPrefix(a.viewingAs.id, true)}${newId()}`);
+      const mayUseCategory = (id: string) =>
+        listCategories(db, { includeHidden: true, viewerMemberId: viewer(ctx) }).some((c) => c.id === id);
+      const rows = ids
+        .map((id) => {
+          requireVisibleStaged(ctx, id);
+          return queryOne<StagedRow>(db, `SELECT * FROM staged_transactions WHERE id = ? AND status = 'pending'`, id);
+        })
+        .filter((r): r is StagedRow => r !== null);
+      // Checked again: a row decided, or changed, since the confirmation is left.
+      const { eligible } = bulkPlan(ctx, rows, categoryId);
+      for (const row of eligible) {
+        approveStaged(db, actor, row.id, {
+          categoryId: categoryId && row.amount < 0 ? categoryId : undefined,
+          mayUseCategory,
+        });
+      }
+      const skipped = ids.length - eligible.length;
+      return {
+        redirect: queueUrl(filter),
+        message: `Approved ${eligible.length.toLocaleString("en-IN")} ${eligible.length === 1 ? "row" : "rows"}.` +
+          (skipped > 0 ? ` ${skipped} had changed since and were left.` : "") +
+          " Undo takes the whole batch back.",
+      };
+    });
+  });
+
+  // -------------------------------------------------------------------------
   // S10 · Import
   // -------------------------------------------------------------------------
   function importPage(
@@ -6666,6 +7305,22 @@ export function buildApp(deps: AppDeps): {
       if (recognition.kind === "profile") markProfileUsed(db, recognition.profile.id);
 
       const result = parseWith(recognition.rows, mapping, statementDecimals(accountId));
+
+      // REVIEW-3 · The import form asks for a preview: nothing is staged yet.
+      if (wantsPreview(ctx)) {
+        return {
+          redirect: startPreview(a, {
+            accountId, source: "csv", adapter: "csv", fileName,
+            records: result.records, errors: result.errors, rowsRead: result.rowsRead,
+            extras: {
+              encodingNote,
+              profile: recognition.kind === "guessed" && result.records.length > 0
+                ? { name: `${getAccount(db, accountId)?.name ?? "Statement"} columns`, headers: recognition.headers, mapping }
+                : null,
+            },
+          }),
+        };
+      }
 
       const outcome = ingest(db, actorFor(a, "import", ctx.req.headers["idempotency-key"] as string), {
         accountId, source: "csv", adapter: "csv", fileName,
@@ -6892,6 +7547,23 @@ export function buildApp(deps: AppDeps): {
       );
     }
 
+    // REVIEW-3 · Read and counted, not imported, until the person says so.
+    if (wantsPreview(ctx)) {
+      const reconciles = parsed.reconciliation?.ok
+        ? " It reconciles against the statement's own closing balance."
+        : parsed.reconciliation
+          ? ` It does not reconcile — off by ${formatPaise(Math.abs(parsed.reconciliation.difference))}, ` +
+            `so a row is probably missing. Check before approving.`
+          : "";
+      return {
+        redirect: startPreview(a, {
+          accountId, source: "pdf", adapter: parsed.bank?.id ?? "pdf", fileName: upload.filename,
+          records: parsed.records, errors: parsed.errors, rowsRead: parsed.rowsRead,
+          extras: { note: `${opened}${savedDigits}${reconciles}`.trim() || null },
+        }),
+      };
+    }
+
     const outcome = ingest(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
       accountId,
       source: "pdf",
@@ -6992,6 +7664,20 @@ export function buildApp(deps: AppDeps): {
       // A mapping that read no transaction at all is not one to remember:
       // the next file like this would import the same nothing without asking.
       const worked = result.records.length > 0;
+      // REVIEW-3 · Remembered on confirmation, with the import itself.
+      if (wantsPreview(ctx)) {
+        return {
+          redirect: startPreview(a, {
+            accountId, source: "csv", adapter: "csv", fileName,
+            records: result.records, errors: result.errors, rowsRead: result.rowsRead,
+            extras: {
+              profile: worked
+                ? { name: requiredField(ctx.body, "profile_name"), headers: recognition.rows[mapping.headerRow] ?? [], mapping }
+                : null,
+            },
+          }),
+        };
+      }
       if (worked) {
         saveProfile(db, actorFor(a), {
           name: requiredField(ctx.body, "profile_name"),
@@ -7109,6 +7795,81 @@ export function buildApp(deps: AppDeps): {
       };
     });
   });
+
+  // -------------------------------------------------------------------------
+  // REVIEW-3 · Check before importing. The import forms send preview=1: the
+  // file is read and kept for its uploader, its counts come from running the
+  // import and rolling it back, and only "Import these rows" writes anything.
+  // A POST without it (a script, an older form) imports at once, as before.
+  // -------------------------------------------------------------------------
+  function wantsPreview(ctx: RequestContext): boolean {
+    return field(ctx.body, "preview") === "1";
+  }
+
+  function startPreview(
+    a: AuthContext,
+    input: Parameters<typeof savePreview>[2],
+  ): string {
+    // IMPORT-2 · Refused, in words, before anything is kept.
+    checkImportSize(input.records.length + input.errors.length, importRowLimit(config));
+    return `/import/preview/${savePreview(db, a.viewingAs.id, input)}`;
+  }
+
+  router.get("/import/preview/:id", (ctx) => {
+    const a = auth(ctx);
+    const preview = getPreview(db, ctx.params.id!, a.viewingAs.id);
+    const account = requireVisibleAccount(ctx, preview.accountId);
+    const result = dryRunIngest(db, actorFor(a, "import"), {
+      accountId: preview.accountId, source: preview.source, adapter: preview.adapter,
+      fileName: preview.fileName, records: preview.records, errors: preview.errors,
+      rowsRead: preview.rowsRead, maxRows: importRowLimit(config),
+    });
+    return render(ctx, "Check before importing", renderImportPreview({
+      id: preview.id,
+      accountName: account.nickname || account.name,
+      fileName: preview.fileName,
+      summary: summarise(preview.records, preview.errors, preview.rowsRead, result),
+    }));
+  });
+
+  router.post("/import/preview/:id/confirm", (ctx) =>
+    mutate(ctx, (a) => {
+      const preview = getPreview(db, ctx.params.id!, a.viewingAs.id);
+      requireVisibleAccount(ctx, preview.accountId);
+      const outcome = confirmPreview(
+        db, actorFor(a, "import", ctx.req.headers["idempotency-key"] as string), preview, importRowLimit(config),
+      );
+      const extras: PreviewExtras = preview.extras;
+      if (extras.profile) {
+        saveProfile(db, actorFor(a), {
+          name: extras.profile.name, accountId: preview.accountId,
+          headers: extras.profile.headers, mapping: extras.profile.mapping,
+        });
+      }
+      const toReview = outcome.staged - outcome.autoApproved;
+      const parts = [`${toReview} to review`];
+      if (outcome.autoApproved) parts.push(`${outcome.autoApproved} auto-approved`);
+      if (outcome.duplicates) parts.push(`${outcome.duplicates} possible duplicates`);
+      if (outcome.skipped) parts.push(`${outcome.skipped} already present`);
+      if (outcome.errors) parts.push(`${outcome.errors} rows I couldn't read`);
+      if (outcome.rulesCutShort) parts.push(`${outcome.rulesCutShort} ${SLOW_RULE_NOTE}`);
+      return {
+        redirect: toReview > 0 ? "/review" : "/import",
+        message: `Imported ${outcome.batch.rows_read} rows — ${parts.join(", ")}.` +
+          (extras.profile ? " These columns are remembered for next time." : "") +
+          (extras.note ? ` ${extras.note}` : "") +
+          (extras.encodingNote ? ` ${extras.encodingNote}` : ""),
+      };
+    }),
+  );
+
+  router.post("/import/preview/:id/discard", (ctx) =>
+    mutate(ctx, (a) => {
+      getPreview(db, ctx.params.id!, a.viewingAs.id);
+      deletePreview(db, ctx.params.id!, a.viewingAs.id);
+      return { redirect: "/import", message: "Discarded. Nothing from that file was imported." };
+    }),
+  );
 
   router.post("/import/profiles/:id/delete", (ctx) =>
     mutate(ctx, (a) => {
@@ -8520,6 +9281,125 @@ export function buildApp(deps: AppDeps): {
   );
 
   // -------------------------------------------------------------------------
+  // FORECAST-1 · The cash-flow forecast and its what-if scenarios
+  // -------------------------------------------------------------------------
+  router.get("/forecast", (ctx) => {
+    const scope = budgetParam(ctx);
+    const me = viewer(ctx);
+    const months = parseMonths(ctx.query.get("months"));
+    const floorRaw = ctx.query.get("floor")?.trim() ?? "";
+    const floorParsed = floorRaw ? parseAmount(floorRaw) : 0;
+    const floor = (floorParsed !== null && floorParsed > 0 ? floorParsed : 0) as Paise;
+    const today = todayIST();
+    const advanceTax = config.features.tax && me ? forecastAdvanceTax(db, me, today) : [];
+    const base = { months, floor, budgetId: scope, viewerMemberId: me, advanceTax, today };
+    const forecast = projectForecast(db, base);
+    const asked = ctx.query.get("scenario");
+    const scenario = asked ? getScenario(db, asked, viewer(ctx)) : null;
+    const withScenario = scenario && scenario.changes.length > 0
+      ? projectForecast(db, { ...base, changes: scenario.changes })
+      : null;
+    return render(
+      ctx, "Cash-flow forecast",
+      renderForecast({
+        forecast, withScenario, comparison: withScenario ? compareForecasts(forecast, withScenario) : null,
+        scenarios: listScenarios(db, viewer(ctx)), scenario,
+        canEdit: !!scenario,
+        viewerMemberId: me,
+        floorRupees: floor > 0 ? String(floor / 100) : "",
+        budget: ctx.query.get("budget") ? scope : null,
+        schedules: listSchedules(db, { viewerMemberId: me })
+          .filter(scheduleInScope(db, { budgetId: scope, viewerMemberId: me }))
+          .filter((s) => s.amount !== null && s.enabled === 1)
+          .map((s) => ({ id: s.id, name: s.name, amount: s.amount! })),
+        loans: config.features.loans
+          ? listLoans(db, { viewerMemberId: me }).filter((l) => !l.closed_at)
+            .map((l) => ({ id: l.id, name: l.nickname || l.lender }))
+          : [],
+        today,
+      }),
+      { print: {} },
+    );
+  });
+
+  /** Back to the forecast, showing the scenario just changed. */
+  const forecastHome = (ctx: RequestContext, scenarioId: string | null) => {
+    const q = new URLSearchParams();
+    const months = field(ctx.body, "months") ?? ctx.query.get("months");
+    if (months) q.set("months", String(parseMonths(months)));
+    if (scenarioId) q.set("scenario", scenarioId);
+    const budget = field(ctx.body, "budget");
+    if (budget && budgetsFor(db, viewer(ctx)).some((b) => b.id === budget)) q.set("budget", budget);
+    const s = q.toString();
+    return s ? `/forecast?${s}` : "/forecast";
+  };
+
+  router.post("/forecast/scenarios", (ctx) =>
+    mutate(ctx, (a) => {
+      const s = createScenario(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
+        name: field(ctx.body, "name") ?? "",
+      });
+      return { redirect: forecastHome(ctx, s.id), message: `Started “${s.name}”. Add what changes below.` };
+    }),
+  );
+
+  router.post("/forecast/scenarios/:id/edit", (ctx) =>
+    mutate(ctx, (a) => {
+      const s = updateScenario(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.id!, {
+        name: field(ctx.body, "name") ?? undefined,
+        visibility: field(ctx.body, "visibility") ?? undefined,
+      });
+      return { redirect: forecastHome(ctx, s.id), message: "Saved." };
+    }),
+  );
+
+  router.post("/forecast/scenarios/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      deleteScenario(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.id!);
+      return { redirect: forecastHome(ctx, null), message: "Removed. Undo it from Activity if that was a slip." };
+    }),
+  );
+
+  router.post("/forecast/scenarios/:id/changes", (ctx) =>
+    mutate(ctx, (a) => {
+      const kind = field(ctx.body, "kind") ?? "";
+      const amountRaw = field(ctx.body, "amount");
+      const optionalDate = (name: string) => {
+        const raw = field(ctx.body, name)?.trim();
+        return raw ? dateField(raw, name === "until" ? "The last date" : "The date") : undefined;
+      };
+      const s = addScenarioChange(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.id!, {
+        kind,
+        label: field(ctx.body, "label") ?? undefined,
+        date: optionalDate("date"),
+        until: optionalDate("until"),
+        every: field(ctx.body, "every") ?? undefined,
+        amount: amountRaw !== undefined && amountRaw.trim() !== "" ? Math.abs(transactionAmountField(amountRaw)) : null,
+        direction: field(ctx.body, "direction") ?? undefined,
+        accountId: field(ctx.body, "account_id") || null,
+        item: field(ctx.body, "item") ?? undefined,
+        scheduleId: field(ctx.body, "schedule_id") ?? undefined,
+        loanId: field(ctx.body, "loan_id") ?? undefined,
+        mode: field(ctx.body, "mode") ?? undefined,
+        ratePct: field(ctx.body, "rate") ? Number(field(ctx.body, "rate")) : undefined,
+        months: field(ctx.body, "months") && kind === "new-loan" ? Number(field(ctx.body, "months")) : undefined,
+        firstInstalment: optionalDate("first_instalment"),
+        disbursedOn: optionalDate("disbursed_on"),
+      });
+      return { redirect: forecastHome(ctx, s.id), message: "Added to the what-if." };
+    }),
+  );
+
+  router.post("/forecast/scenarios/:id/remove-change", (ctx) =>
+    mutate(ctx, (a) => {
+      const s = removeScenarioChange(
+        db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), ctx.params.id!, requiredField(ctx.body, "change"),
+      );
+      return { redirect: forecastHome(ctx, s.id), message: "Taken out." };
+    }),
+  );
+
+  // -------------------------------------------------------------------------
   // S9 · Goals (F11)
   // -------------------------------------------------------------------------
   router.get("/goals", (ctx) => {
@@ -9453,6 +10333,9 @@ export function buildApp(deps: AppDeps): {
       endDate: date("end_date", "End date"),
       nominee: field(ctx.body, "nominee") || null,
       covered: field(ctx.body, "covered") || null,
+      // FAMILY-1 · Absent from the body (an older form, a script) keeps what is there.
+      papersKept: field(ctx.body, "papers_kept"),
+      contact: field(ctx.body, "contact"),
       taxGroup: field(ctx.body, "tax_group") || "none",
       senior: field(ctx.body, "senior") === "1",
       categoryId: guardedField(ctx, "category_id", requireVisibleCategory),
@@ -9461,6 +10344,74 @@ export function buildApp(deps: AppDeps): {
       note: field(ctx.body, "note") || null,
     };
   }
+
+  // -------------------------------------------------------------------------
+  // FAMILY-1 · The family handbook
+  // -------------------------------------------------------------------------
+
+  router.get("/handbook", (ctx) => {
+    const a = auth(ctx);
+    // The authenticated member, as everywhere: viewing as somebody is not a
+    // way into what they keep private.
+    const book = buildHandbook(db, viewer(ctx), todayIST(), { policies: config.features.insurance });
+    return render(ctx, "Family handbook", renderHandbook({
+      book,
+      canEdit: a.canWrite && !isViewOnly(a.member) && !a.impersonating,
+      ownNote: handbookNote(db, a.member.id),
+      readerName: a.member.name,
+      shared: listMembers(db).length > 1,
+    }), {
+      print: {
+        caveat: "Values are as recorded in Pathayam on the date above. Confirm each with the " +
+          "institution before acting on it.",
+      },
+    });
+  });
+
+  router.post("/handbook/note", (ctx) =>
+    mutate(ctx, (a) => {
+      if (a.impersonating) throw new HttpError(403, "Only a member can write their own note.");
+      setHandbookNote(db, actorFor(a), a.member.id, field(ctx.body, "note") ?? "");
+      return { redirect: "/handbook", message: "Saved your note." };
+    }),
+  );
+
+  router.get("/handbook/account/:id", (ctx) => {
+    auth(ctx);
+    const account = requireVisibleAccount(ctx, ctx.params.id!);
+    const book = buildHandbook(db, viewer(ctx), todayIST(), { policies: false });
+    const entry = book.sections.flatMap((s) => s.entries).find((e) => e.id === account.id);
+    if (!entry) throw new NotFound("That account is closed, so it is not in the handbook.");
+    return render(ctx, `${entry.name} · handbook`, renderHandbookAccountForm({
+      account: {
+        id: account.id, name: entry.name, kind: entry.kind, institution: entry.institution,
+        holderName: entry.holderName, nominee: entry.nominee, papersKept: entry.papersKept,
+        contact: entry.contact, takesNominee: entry.needsNominee || entry.nominee !== null,
+      },
+      holdings: entry.holdings.map((h) => ({ id: h.id, name: h.name, nominee: h.nominee, papersKept: h.papersKept })),
+    }));
+  });
+
+  router.post("/handbook/account/:id", (ctx) =>
+    mutate(ctx, (a) => {
+      const account = requireVisibleAccount(ctx, ctx.params.id!);
+      const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
+      setHandbookDetails(db, actor, "account", account.id, {
+        nominee: field(ctx.body, "nominee"),
+        papersKept: field(ctx.body, "papers_kept"),
+        contact: field(ctx.body, "contact"),
+      });
+      // Only this account's own holdings: an id from somewhere else in the body is ignored.
+      for (const h of listHoldings(db, account.id)) {
+        const nominee = field(ctx.body, `holding_nominee_${h.id}`);
+        const papersKept = field(ctx.body, `holding_papers_${h.id}`);
+        if (nominee !== undefined || papersKept !== undefined) {
+          setHandbookDetails(db, actor, "holding", h.id, { nominee, papersKept });
+        }
+      }
+      return { redirect: "/handbook", message: "Saved." };
+    }),
+  );
 
   router.get("/insurance", (ctx) => {
     auth(ctx);
@@ -9550,6 +10501,459 @@ export function buildApp(deps: AppDeps): {
       const id = requireVisiblePolicy(ctx);
       deletePolicy(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), id);
       return { redirect: "/insurance", message: "Deleted. Activity can undo it." };
+    }),
+  );
+
+  // -------------------------------------------------------------------------
+  // LEDGERS-1 · Gold jewellery (under the portfolio), chit funds, domestic
+  // help and the gift register. Each id in a URL is checked against the
+  // viewer, and answers 404 when it is somebody else's private one.
+  // -------------------------------------------------------------------------
+
+  const membersNamed = () => listMembers(db).map((m) => ({ id: m.id, name: m.name }));
+  const rupeesField = (ctx: RequestContext, name: string, label: string): number | null => {
+    const raw = field(ctx.body, name);
+    return raw && raw.trim() ? Math.abs(amountField(raw, label)) : null;
+  };
+  const optionalBodyDate = (ctx: RequestContext, name: string, label: string): IsoDate | null => {
+    const raw = field(ctx.body, name);
+    return raw && raw.trim() ? dateField(raw, label) : null;
+  };
+  const wholeField = (ctx: RequestContext, name: string): number | null => {
+    const raw = (field(ctx.body, name) ?? "").trim();
+    if (!raw) return null;
+    if (!/^\d+$/.test(raw)) throw new Refusal(`"${raw}" is not a whole number.`);
+    return Number(raw);
+  };
+  const budgetAccountsNamed = (ctx: RequestContext) =>
+    listAccounts(db, { viewerMemberId: viewer(ctx) }).filter((a) => a.kind === "budget")
+      .map((a) => ({ id: a.id, name: a.nickname || a.name }));
+  const loansNamed = (ctx: RequestContext) =>
+    listLoans(db, { viewerMemberId: viewer(ctx) }).map((l) => ({ id: l.id, name: l.nickname || l.lender }));
+  const idempotencyKey = (ctx: RequestContext) => ctx.req.headers["idempotency-key"] as string;
+  function requireVisibleLoanField(ctx: RequestContext, id: string): string {
+    if (!canSeeLoan(db, id, viewer(ctx))) throw new NotFound("That loan does not exist.");
+    return id;
+  }
+  function requireBudgetAccount(ctx: RequestContext, id: string): string {
+    const account = requireVisibleAccount(ctx, id);
+    if (account.kind !== "budget") throw new Refusal("Pick a bank or cash account in the budget.");
+    return id;
+  }
+  /** Whose it is and who sees it, with the rules every other register applies. */
+  function holderFromForm(a: AuthContext, ctx: RequestContext, before: string | null, noun: string) {
+    const visibility = field(ctx.body, "visibility") === "private" ? "private" as const : "household" as const;
+    let holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
+    refuseForeignPrivate(a, before, holder, visibility, noun);
+    holder = holderOrSoleMember(holder);
+    return { holderMemberId: holder, visibility };
+  }
+
+  // --- Gold jewellery ------------------------------------------------------
+
+  function requireVisiblePiece(ctx: RequestContext): string {
+    const id = ctx.params.id!;
+    if (!canSeeJewellery(db, id, viewer(ctx))) throw new NotFound("That piece does not exist.");
+    return id;
+  }
+
+  function pieceInput(ctx: RequestContext) {
+    return {
+      name: field(ctx.body, "name") ?? "",
+      karat: Number(field(ctx.body, "karat")),
+      grossMg: gramsToMg(field(ctx.body, "gross")) ?? 0,
+      netMg: gramsToMg(field(ctx.body, "net")) ?? 0,
+      kept: field(ctx.body, "kept") ?? "",
+      pledgedLoanId: guardedField(ctx, "pledged_loan_id", requireVisibleLoanField),
+      note: field(ctx.body, "note") || null,
+    };
+  }
+
+  router.get("/portfolio/jewellery", (ctx) => {
+    requireAssets();
+    auth(ctx);
+    return render(ctx, "Gold jewellery", renderJewellery({
+      pieces: listJewellery(db, { viewerMemberId: viewer(ctx) }),
+      rate: goldRate(db),
+      members: membersNamed(),
+      loans: loansNamed(ctx),
+      accounts: budgetAccountsNamed(ctx),
+      today: todayIST(),
+    }));
+  });
+
+  router.post("/portfolio/jewellery/rate", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const rate = rupeesField(ctx, "rate", "Rate") ?? 0;
+      setGoldRate(db, actorFor(a, "ui", idempotencyKey(ctx)), {
+        rate: rate as Paise, asOf: dateField(field(ctx.body, "as_of"), "As of"),
+      });
+      return { redirect: "/portfolio/jewellery", message: "Saved. Every piece is valued at it." };
+    }),
+  );
+
+  router.post("/portfolio/jewellery/new", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const who = holderFromForm(a, ctx, null, "piece");
+      const piece = addJewellery(db, actorFor(a, "ui", idempotencyKey(ctx)), {
+        ...pieceInput(ctx),
+        ownerMemberId: who.holderMemberId,
+        visibility: who.visibility,
+        purchaseDate: dateField(field(ctx.body, "purchase_date"), "Bought on"),
+        cost: (rupeesField(ctx, "cost", "Cost") ?? 0) as Paise,
+        makingCharges: (rupeesField(ctx, "making_charges", "Making charges") ?? 0) as Paise,
+        fromAccountId: guardedField(ctx, "from_account_id", requireBudgetAccount),
+      });
+      return { redirect: `/portfolio/jewellery/${piece.id}`, message: "Added." };
+    }),
+  );
+
+  router.get("/portfolio/jewellery/:id", (ctx) => {
+    requireAssets();
+    const id = requireVisiblePiece(ctx);
+    auth(ctx);
+    const piece = listJewellery(db, { viewerMemberId: viewer(ctx) }).find((p) => p.id === id);
+    if (!piece) throw new NotFound("That piece does not exist.");
+    const loan = piece.pledged_loan_id && canSeeLoan(db, piece.pledged_loan_id, viewer(ctx))
+      ? getLoan(db, piece.pledged_loan_id) : null;
+    // The photo lives on the purchase payment, when the viewer may see it.
+    const purchase = piece.purchase_transaction_id
+      && !memberScope(db, viewer(ctx)).transactions.has(piece.purchase_transaction_id)
+      ? piece.purchase_transaction_id : null;
+    return render(ctx, piece.name, renderPiece({
+      piece: { ...piece, purchase_transaction_id: purchase },
+      rate: goldRate(db),
+      loanName: loan ? loan.nickname || loan.lender : null,
+      loans: loansNamed(ctx),
+      accounts: budgetAccountsNamed(ctx),
+      attachmentCount: purchase && config.features.attachments ? listAttachments(db, purchase).length : 0,
+      today: todayIST(),
+    }));
+  });
+
+  router.post("/portfolio/jewellery/:id/edit", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const id = requireVisiblePiece(ctx);
+      updateJewellery(db, actorFor(a, "ui", idempotencyKey(ctx)), id, pieceInput(ctx));
+      return { redirect: `/portfolio/jewellery/${id}`, message: "Saved." };
+    }),
+  );
+
+  router.post("/portfolio/jewellery/:id/sell", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const id = requireVisiblePiece(ctx);
+      const { realisedGain } = sellJewellery(db, actorFor(a, "ui", idempotencyKey(ctx)), id, {
+        date: dateField(field(ctx.body, "date"), "Sold on"),
+        amount: (rupeesField(ctx, "amount", "Sold for") ?? 0) as Paise,
+        toAccountId: guardedField(ctx, "to_account_id", requireBudgetAccount),
+      });
+      return {
+        redirect: `/portfolio/jewellery/${id}`,
+        message: `Recorded. A ${realisedGain >= 0 ? "gain" : "loss"} of ${formatPaise(Math.abs(realisedGain))}, on the capital gains statement.`,
+      };
+    }),
+  );
+
+  router.post("/portfolio/jewellery/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const id = requireVisiblePiece(ctx);
+      deleteJewellery(db, actorFor(a, "ui", idempotencyKey(ctx)), id);
+      return { redirect: "/portfolio/jewellery", message: "Deleted. Activity can undo it." };
+    }),
+  );
+
+  // --- The ledgers hub -----------------------------------------------------
+
+  router.get("/ledgers", (ctx) => {
+    auth(ctx);
+    const me = viewer(ctx);
+    return render(ctx, "Ledgers", renderLedgersHub({
+      features: config.features,
+      chits: listChits(db, { viewerMemberId: me }).length,
+      helpers: listHelpers(db, { viewerMemberId: me }).length,
+      gifts: listGifts(db, { viewerMemberId: me }).length,
+    }));
+  });
+
+  // --- Chit funds ----------------------------------------------------------
+
+  function requireVisibleChit(ctx: RequestContext): Chit {
+    const id = ctx.params.id!;
+    const chit = canSeeChit(db, id, viewer(ctx)) ? getChit(db, id) : null;
+    if (!chit) throw new NotFound("That chit does not exist.");
+    return chit;
+  }
+
+  function chitInput(a: AuthContext, ctx: RequestContext, before: string | null): ChitInput {
+    const pct = (field(ctx.body, "commission_pct") ?? "").trim();
+    if (pct && !/^\d+(\.\d{1,2})?$/.test(pct)) throw new Refusal("The commission is a percentage, such as 5.");
+    return {
+      name: field(ctx.body, "name") ?? "",
+      foreman: field(ctx.body, "foreman") || null,
+      chitValue: (rupeesField(ctx, "chit_value", "Chit value") ?? 0) as Paise,
+      membersCount: wholeField(ctx, "members_count") ?? 0,
+      months: wholeField(ctx, "months"),
+      instalment: rupeesField(ctx, "instalment", "Instalment") as Paise | null,
+      startMonth: field(ctx.body, "start_month") ?? "",
+      commissionBp: pct ? Math.round(Number(pct) * 100) : 0,
+      note: field(ctx.body, "note") || null,
+      ...holderFromForm(a, ctx, before, "chit"),
+    };
+  }
+
+  router.get("/ledgers/chits", (ctx) => {
+    auth(ctx);
+    return render(ctx, "Chit funds", renderChits({
+      chits: listChits(db, { viewerMemberId: viewer(ctx) }).map((chit) => ({ chit, summary: chitSummary(db, chit) })),
+      members: membersNamed(),
+    }));
+  });
+
+  router.post("/ledgers/chits/new", (ctx) =>
+    mutate(ctx, (a) => {
+      const chit = createChit(db, actorFor(a, "ui", idempotencyKey(ctx)), chitInput(a, ctx, null));
+      return { redirect: `/ledgers/chits/${chit.id}`, message: "Added." };
+    }),
+  );
+
+  router.get("/ledgers/chits/:id", (ctx) => {
+    const chit = requireVisibleChit(ctx);
+    auth(ctx);
+    return render(ctx, chit.name, renderChit({
+      chit, summary: chitSummary(db, chit), members: membersNamed(), today: todayIST(),
+    }));
+  });
+
+  router.post("/ledgers/chits/:id/edit", (ctx) =>
+    mutate(ctx, (a) => {
+      const chit = requireVisibleChit(ctx);
+      updateChit(db, actorFor(a, "ui", idempotencyKey(ctx)), chit.id, chitInput(a, ctx, chit.holder_member_id));
+      return { redirect: `/ledgers/chits/${chit.id}`, message: "Saved." };
+    }),
+  );
+
+  router.post("/ledgers/chits/:id/month", (ctx) =>
+    mutate(ctx, (a) => {
+      const chit = requireVisibleChit(ctx);
+      const discount = rupeesField(ctx, "discount", "Discount");
+      const typed = rupeesField(ctx, "dividend", "Dividend");
+      // A discount typed works the dividend out; a dividend typed is taken as stated.
+      const dividend = discount !== null ? dividendFromDiscount(chit, discount as Paise) : (typed ?? 0);
+      const monthNo = wholeField(ctx, "month_no") ?? 0;
+      recordChitMonth(db, actorFor(a, "ui", idempotencyKey(ctx)), chit.id, {
+        monthNo, dividend: dividend as Paise,
+        paid: rupeesField(ctx, "paid", "Paid") as Paise | null,
+        paidOn: optionalBodyDate(ctx, "paid_on", "Paid on"),
+      });
+      return { redirect: `/ledgers/chits/${chit.id}`, message: `Month ${monthNo} saved; dividend ${formatPaise(dividend)}.` };
+    }),
+  );
+
+  router.post("/ledgers/chits/:id/win", (ctx) =>
+    mutate(ctx, (a) => {
+      const chit = requireVisibleChit(ctx);
+      const actor = actorFor(a, "ui", idempotencyKey(ctx));
+      if (field(ctx.body, "clear") === "1") {
+        recordChitWin(db, actor, chit.id, null);
+        return { redirect: `/ledgers/chits/${chit.id}`, message: "Cleared." };
+      }
+      recordChitWin(db, actor, chit.id, {
+        monthNo: wholeField(ctx, "month_no") ?? 0,
+        bidDiscount: (rupeesField(ctx, "bid_discount", "Discount") ?? 0) as Paise,
+        prizeReceived: rupeesField(ctx, "prize_received", "Prize") as Paise | null,
+        prizeDate: optionalBodyDate(ctx, "prize_date", "Received on"),
+      });
+      return { redirect: `/ledgers/chits/${chit.id}`, message: "Saved." };
+    }),
+  );
+
+  router.post("/ledgers/chits/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      const chit = requireVisibleChit(ctx);
+      deleteChit(db, actorFor(a, "ui", idempotencyKey(ctx)), chit.id);
+      return { redirect: "/ledgers/chits", message: "Deleted. Activity can undo it." };
+    }),
+  );
+
+  // --- Domestic help -------------------------------------------------------
+
+  function requireVisibleHelper(ctx: RequestContext): Helper {
+    const id = ctx.params.id!;
+    const helper = canSeeHelper(db, id, viewer(ctx)) ? getHelper(db, id) : null;
+    if (!helper) throw new NotFound("That person is not in the register.");
+    return helper;
+  }
+
+  const payeesNamed = (ctx: RequestContext) =>
+    listPayees(db, viewer(ctx)).map((p) => ({ id: p.id, name: p.name }));
+
+  function helperInput(a: AuthContext, ctx: RequestContext, before: string | null): HelperInput {
+    return {
+      name: field(ctx.body, "name") ?? "",
+      role: field(ctx.body, "role") || null,
+      payeeId: guardedField(ctx, "payee_id", requireVisiblePayee),
+      payDay: wholeField(ctx, "pay_day") ?? 1,
+      startedOn: dateField(field(ctx.body, "started_on"), "Started"),
+      endedOn: optionalBodyDate(ctx, "ended_on", "Last day"),
+      monthlyPay: rupeesField(ctx, "monthly_pay", "Monthly pay") as Paise | null,
+      note: field(ctx.body, "note") || null,
+      ...holderFromForm(a, ctx, before, "record"),
+    };
+  }
+
+  router.get("/ledgers/help", (ctx) => {
+    auth(ctx);
+    return render(ctx, "Domestic help", renderHelpers({
+      helpers: listHelpers(db, { viewerMemberId: viewer(ctx) }).map((helper) => ({ helper, balance: helperBalance(db, helper) })),
+      members: membersNamed(),
+      payees: payeesNamed(ctx),
+    }));
+  });
+
+  router.post("/ledgers/help/new", (ctx) =>
+    mutate(ctx, (a) => {
+      const helper = createHelper(db, actorFor(a, "ui", idempotencyKey(ctx)), helperInput(a, ctx, null));
+      return { redirect: `/ledgers/help/${helper.id}`, message: "Added." };
+    }),
+  );
+
+  router.get("/ledgers/help/:id", (ctx) => {
+    const helper = requireVisibleHelper(ctx);
+    auth(ctx);
+    const entries = helperEntries(db, helper.id);
+    return render(ctx, helper.name, renderHelper({
+      helper, balance: helperBalance(db, helper), entries,
+      due: payDue(helper, entries, todayIST()),
+      unlinked: unlinkedPayments(db, helper, viewer(ctx)),
+      members: membersNamed(), payees: payeesNamed(ctx), today: todayIST(),
+    }));
+  });
+
+  router.post("/ledgers/help/:id/edit", (ctx) =>
+    mutate(ctx, (a) => {
+      const helper = requireVisibleHelper(ctx);
+      updateHelper(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id, helperInput(a, ctx, helper.holder_member_id));
+      return { redirect: `/ledgers/help/${helper.id}`, message: "Saved." };
+    }),
+  );
+
+  router.post("/ledgers/help/:id/entry", (ctx) =>
+    mutate(ctx, (a) => {
+      const helper = requireVisibleHelper(ctx);
+      addHelperEntry(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id, {
+        kind: field(ctx.body, "kind") ?? "",
+        amount: (rupeesField(ctx, "amount", "Amount") ?? 0) as Paise,
+        date: dateField(field(ctx.body, "date"), "Date"),
+        note: field(ctx.body, "note") || null,
+      });
+      return { redirect: `/ledgers/help/${helper.id}`, message: "Saved." };
+    }),
+  );
+
+  router.post("/ledgers/help/:id/bring-in", (ctx) =>
+    mutate(ctx, (a) => {
+      const helper = requireVisibleHelper(ctx);
+      const transaction = requireVisibleTransaction(ctx, requiredField(ctx.body, "transaction_id"));
+      if (!helper.payee_id || transaction.payee_id !== helper.payee_id || transaction.amount >= 0) {
+        throw new Refusal("That is not a payment to this person's payee.");
+      }
+      addHelperEntry(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id, {
+        kind: "paid", amount: Math.abs(transaction.amount) as Paise, date: transaction.date, transactionId: transaction.id,
+      });
+      return { redirect: `/ledgers/help/${helper.id}`, message: "Brought in as pay handed over." };
+    }),
+  );
+
+  router.post("/ledgers/help/:id/entry/:entry/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      const helper = requireVisibleHelper(ctx);
+      deleteHelperEntry(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id, ctx.params.entry!);
+      return { redirect: `/ledgers/help/${helper.id}`, message: "Removed. Activity can undo it." };
+    }),
+  );
+
+  router.post("/ledgers/help/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      const helper = requireVisibleHelper(ctx);
+      deleteHelper(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id);
+      return { redirect: "/ledgers/help", message: "Deleted. Activity can undo it." };
+    }),
+  );
+
+  // --- Gifts ---------------------------------------------------------------
+
+  function requireVisibleGift(ctx: RequestContext): Gift {
+    const id = ctx.params.id!;
+    const gift = canSeeGift(db, id, viewer(ctx)) ? getGift(db, id) : null;
+    if (!gift) throw new NotFound("That gift is not in the register.");
+    return gift;
+  }
+
+  function giftInput(a: AuthContext, ctx: RequestContext, before: string | null): GiftInput {
+    const transactionId = guardedField(ctx, "transaction_id", (c, id) => requireVisibleTransaction(c, id).id);
+    const who = holderFromForm(a, ctx, before, "gift");
+    /*
+     * A gift linked to a transaction nobody else may see would publish its
+     * amount and date to the household, so it is private to whoever links it.
+     */
+    if (transactionId && memberScope(db, null).transactions.has(transactionId)) {
+      who.visibility = "private";
+      who.holderMemberId = a.member.id;
+    }
+    return {
+      direction: field(ctx.body, "direction") ?? "",
+      person: field(ctx.body, "person") ?? "",
+      family: field(ctx.body, "family") || null,
+      occasion: field(ctx.body, "occasion") || null,
+      date: dateField(field(ctx.body, "date"), "Date"),
+      amount: rupeesField(ctx, "amount", "Amount") as Paise | null,
+      item: field(ctx.body, "item") || null,
+      transactionId,
+      note: field(ctx.body, "note") || null,
+      ...who,
+    };
+  }
+
+  router.get("/ledgers/gifts", (ctx) => {
+    auth(ctx);
+    const search = (ctx.query.get("q") ?? "").slice(0, 80);
+    const gifts = listGifts(db, { viewerMemberId: viewer(ctx), search });
+    return render(ctx, "Gift register", renderGifts({
+      gifts, parties: giftSummary(gifts), members: membersNamed(), search,
+    }));
+  });
+
+  router.post("/ledgers/gifts/new", (ctx) =>
+    mutate(ctx, (a) => {
+      createGift(db, actorFor(a, "ui", idempotencyKey(ctx)), giftInput(a, ctx, null));
+      return { redirect: "/ledgers/gifts", message: "Added to the gift register." };
+    }),
+  );
+
+  router.get("/ledgers/gifts/:id", (ctx) => {
+    const gift = requireVisibleGift(ctx);
+    auth(ctx);
+    return render(ctx, "Gift", renderGift({ gift, members: membersNamed() }));
+  });
+
+  router.post("/ledgers/gifts/:id/edit", (ctx) =>
+    mutate(ctx, (a) => {
+      const gift = requireVisibleGift(ctx);
+      updateGift(db, actorFor(a, "ui", idempotencyKey(ctx)), gift.id, giftInput(a, ctx, gift.holder_member_id));
+      return { redirect: `/ledgers/gifts/${gift.id}`, message: "Saved." };
+    }),
+  );
+
+  router.post("/ledgers/gifts/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      const gift = requireVisibleGift(ctx);
+      deleteGift(db, actorFor(a, "ui", idempotencyKey(ctx)), gift.id);
+      return { redirect: "/ledgers/gifts", message: "Deleted. Activity can undo it." };
     }),
   );
 
@@ -10342,7 +11746,7 @@ export function buildApp(deps: AppDeps): {
     let harvest = null;
     if (me && config.features.tax) {
       try {
-        harvest = ltcgHarvestHint(db, me);
+        harvest = ltcgHarvestHint(db, me, todayIST(), broughtForwardFor(db, me, fiscalYearOf(todayIST())).pools);
       } catch (err) {
         if (!(err instanceof Refusal)) throw err;
       }
@@ -10443,6 +11847,9 @@ export function buildApp(deps: AppDeps): {
         newLots: scheme.newLots,
         invested: scheme.invested,
         unitsDisagreement: scheme.unitsDisagreement,
+        zeroBalance: scheme.zeroBalance,
+        lifeCycle: schemeCategoryGroup(null, scheme.scheme.name) === "life-cycle"
+          ? { year: lifeCycleMaturityYear(scheme.scheme.name) } : null,
         rows: scheme.rows.map((r) => ({
           date: r.row.date,
           kind: r.row.kind,
@@ -10476,6 +11883,8 @@ export function buildApp(deps: AppDeps): {
       // CAS-NPS / CAS-DEP · The NPS holdings and deposits ticked, and the choices beside them.
       const nps = fieldList(ctx.body, "nps").map(Number).filter(Number.isInteger);
       const deposits = fieldList(ctx.body, "deposit").map(Number).filter(Number.isInteger);
+      // CASJAN-1 · A deposit offered as a link that the person chose to add as new.
+      const depositsAsNew = deposits.filter((i) => field(ctx.body, `deposit_as_${i}`) === "new");
       if (chosen.length === 0 && nps.length === 0 && deposits.length === 0) {
         return { redirect: "/portfolio", message: "Nothing was ticked, so nothing was imported." };
       }
@@ -10490,7 +11899,7 @@ export function buildApp(deps: AppDeps): {
 
       const result = applyCasPlan(
         db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), plan, chosen,
-        { nps, deposits, npsTarget, npsSector },
+        { nps, deposits, npsTarget, npsSector, depositsAsNew },
       );
       takePlan(token, a.member.id);
 
@@ -10512,6 +11921,12 @@ export function buildApp(deps: AppDeps): {
       }
       if (result.depositsRevalued) {
         parts.push(`${result.depositsRevalued} ${result.depositsRevalued === 1 ? "deposit" : "deposits"} revalued`);
+      }
+      if (result.mergers) {
+        parts.push(`${result.mergers} ${result.mergers === 1 ? "scheme merger" : "scheme mergers"}, carried across at cost`);
+      }
+      if (result.depositsLinked) {
+        parts.push(`${result.depositsLinked} ${result.depositsLinked === 1 ? "deposit" : "deposits"} linked to ${result.depositsLinked === 1 ? "its" : "their"} account`);
       }
 
       return {
@@ -10859,6 +12274,276 @@ export function buildApp(deps: AppDeps): {
       return {
         redirect: holdingId ? `/portfolio/${encodeURIComponent(requireVisibleHolding(ctx, holdingId))}` : "/portfolio",
         message: "Saved. The price is fetched with the next refresh.",
+      };
+    }),
+  );
+
+  // -------------------------------------------------------------------------
+  // RSU-1 · Shares from an employer, SBI TT buying rates, foreign dividends
+  // and the Schedule FA helper. Above `/portfolio/:id`, which would take
+  // "equity" for a holding id. A grant follows its account's privacy.
+  // -------------------------------------------------------------------------
+  function requireVisibleGrant(ctx: RequestContext, id: string): Grant {
+    const grant = getGrant(db, id);
+    if (!grant) throw new NotFound("That grant does not exist.");
+    requireVisibleAccount(ctx, grant.account_id);
+    return grant;
+  }
+
+  function grantViewFor(ctx: RequestContext, id: string): GrantView {
+    const grant = requireVisibleGrant(ctx, id);
+    const view = listGrantViews(db, { viewerMemberId: viewer(ctx) }).find((g) => g.grant.id === grant.id);
+    if (!view) throw new NotFound("That grant does not exist.");
+    return view;
+  }
+
+  const optionalNumber = (raw: string | undefined): number | null => {
+    const t = (raw ?? "").trim();
+    if (!t) return null;
+    const n = Number(t.replace(/,/g, ""));
+    if (!Number.isFinite(n)) throw new Refusal(`"${t}" isn't a number I can read.`);
+    return n;
+  };
+
+  router.get("/portfolio/equity", (ctx) => {
+    requireAssets();
+    const me = viewer(ctx);
+    const hidden = memberScope(db, viewer(ctx)).instruments;
+    return render(ctx, "Shares from your employer", renderEquity({
+      grants: listGrantViews(db, { viewerMemberId: me }),
+      accounts: listAssetAccounts(db, { viewerMemberId: me })
+        .filter((acc) => acc.subtype === "investment")
+        .map((acc) => ({ id: acc.id, name: acc.nickname || acc.name })),
+      instruments: listInstruments(db)
+        .filter((i) => i.kind === "equity" && !hidden.has(i.id))
+        .map((i) => ({ id: i.id, name: i.name, currency: i.currency, symbol: i.symbol })),
+      priceFeed: Boolean(config.alphaVantageKey),
+      today: todayIST(),
+    }));
+  });
+
+  router.post("/portfolio/equity", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
+      const accountId = visibleAccountField(ctx, "account_id");
+      if (!accountId) throw new Refusal("Choose the account the shares land in.");
+      let instrumentId = field(ctx.body, "instrument_id")?.trim() || null;
+      if (instrumentId) {
+        requireVisibleInstrument(ctx, instrumentId);
+      } else {
+        const name = (field(ctx.body, "share_name") ?? "").trim();
+        if (!name) throw new Refusal("Choose the share, or name a new one.");
+        const currency = (field(ctx.body, "currency") ?? "USD").trim().toUpperCase() || "USD";
+        if (!isCurrency(currency)) throw new Refusal(`"${currency}" isn't a currency code I know.`);
+        const symbol = (field(ctx.body, "symbol") ?? "").trim().toUpperCase() || null;
+        instrumentId = findOrCreateInstrument(db, actor, {
+          name, kind: "equity", symbol, currency,
+          provider: currency !== "INR" && symbol && config.alphaVantageKey ? "alphavantage" : "manual",
+        }).id;
+      }
+      const whole = (name: string, fallback: number): number => optionalNumber(field(ctx.body, name)) ?? fallback;
+      const exercise = optionalNumber(field(ctx.body, "exercise_price"));
+      const grant = createGrant(db, actor, {
+        accountId, instrumentId,
+        kind: (field(ctx.body, "kind") ?? "rsu") as GrantKind,
+        employer: field(ctx.body, "employer") ?? "",
+        grantDate: dateField(field(ctx.body, "grant_date"), "Grant date"),
+        vestStart: field(ctx.body, "vest_start")?.trim() ? dateField(field(ctx.body, "vest_start"), "Vesting starts") : null,
+        units: toUnits(optionalNumber(field(ctx.body, "units")) ?? 0),
+        exercisePrice: exercise ? toUnitPrice(exercise) : 0,
+        cliffMonths: whole("cliff_months", 0),
+        everyMonths: whole("every_months", 3),
+        totalMonths: whole("total_months", 48),
+      });
+      return { redirect: `/portfolio/equity#grant-${grant.id}`, message: "Grant added." };
+    }),
+  );
+
+  function vestInputFrom(get: (name: string) => string | undefined) {
+    return {
+      date: (get("date") ?? "").trim(), units: (get("units") ?? "").trim(), fmv: (get("fmv") ?? "").trim(),
+      rate: (get("rate") ?? "").trim(), coverUnits: (get("cover_units") ?? "").trim(),
+      coverPrice: (get("cover_price") ?? "").trim(),
+    };
+  }
+
+  function parsedVest(grantId: string, f: ReturnType<typeof vestInputFrom>): VestInput {
+    const fmv = parseUnitPrice(f.fmv);
+    if (fmv === null || fmv <= 0) throw new Refusal("Give the fair market value per unit that your employer used.");
+    const coverPrice = f.coverPrice ? parseUnitPrice(f.coverPrice) : null;
+    return {
+      grantId,
+      date: dateField(f.date, "Vest date"),
+      units: toUnits(optionalNumber(f.units) ?? 0),
+      fmv: toUnitPrice(fmv),
+      rate: optionalNumber(f.rate),
+      coverUnits: toUnits(optionalNumber(f.coverUnits) ?? 0),
+      coverPrice: coverPrice ? toUnitPrice(coverPrice) : null,
+    };
+  }
+
+  router.get("/portfolio/equity/:id/vest", (ctx) => {
+    requireAssets();
+    const view = grantViewFor(ctx, ctx.params.id!);
+    const input = vestInputFrom((n) => ctx.query.get(n) ?? undefined);
+    if (!input.date) input.date = todayIST();
+    let preview = null;
+    let error: string | null = null;
+    if (input.units && input.fmv) {
+      try {
+        preview = previewVest(db, parsedVest(view.grant.id, input));
+      } catch (err) {
+        if (!(err instanceof Refusal) && !(err instanceof HttpError)) throw err;
+        error = err.message;
+      }
+    }
+    return render(ctx, "Record a vest", renderVestForm({ view, input, preview, error }));
+  });
+
+  router.post("/portfolio/equity/:id/vest", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const grant = requireVisibleGrant(ctx, ctx.params.id!);
+      const vest = recordVest(
+        db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string),
+        parsedVest(grant.id, vestInputFrom((n) => field(ctx.body, n))),
+      );
+      return {
+        redirect: `/portfolio/equity#grant-${grant.id}`,
+        message: `Vest recorded: perquisite ${formatPaise(vest.perquisite)}.`,
+      };
+    }),
+  );
+
+  router.post("/portfolio/equity/:id/cancel", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const grant = requireVisibleGrant(ctx, ctx.params.id!);
+      cancelGrant(db, actorFor(a), grant.id);
+      return { redirect: "/portfolio/equity", message: "Unvested units marked as forfeited." };
+    }),
+  );
+
+  router.post("/portfolio/equity/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const grant = requireVisibleGrant(ctx, ctx.params.id!);
+      deleteGrant(db, actorFor(a), grant.id);
+      return { redirect: "/portfolio/equity", message: "Grant deleted." };
+    }),
+  );
+
+  router.post("/portfolio/equity/vest/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const row = queryOne<{ grant_id: string }>(db, `SELECT grant_id FROM equity_vests WHERE id = ?`, ctx.params.id!);
+      if (!row) throw new NotFound("That vest does not exist.");
+      requireVisibleGrant(ctx, row.grant_id);
+      deleteVest(db, actorFor(a), ctx.params.id!);
+      return { redirect: "/portfolio/equity", message: "Vest deleted, and its units taken out of the portfolio." };
+    }),
+  );
+
+  router.get("/portfolio/rates/sbi", (ctx) => {
+    requireAssets();
+    auth(ctx);
+    const inUse = listInstruments(db).map((i) => i.currency)
+      .concat(listAccounts(db, { viewerMemberId: viewer(ctx) }).map((acc) => acc.currency))
+      .filter((c) => c !== "INR");
+    return render(ctx, "SBI TT buying rates", renderTtRates({
+      rates: listTtRates(db), currencies: [...new Set(inUse)].sort(), today: todayIST(),
+    }));
+  });
+
+  router.post("/portfolio/rates/sbi", (ctx) =>
+    mutate(ctx, () => {
+      requireAssets();
+      const currency = (field(ctx.body, "currency") ?? "").trim().toUpperCase();
+      const paste = (field(ctx.body, "paste") ?? "").trim();
+      let saved = 0;
+      let skipped: string[] = [];
+      if (paste) {
+        const parsed = parseTtRates(paste);
+        for (const r of parsed.rows) recordTtRate(db, { currency, asOf: r.asOf, rate: r.rate });
+        saved += parsed.rows.length;
+        skipped = parsed.skipped;
+      }
+      const rate = optionalNumber(field(ctx.body, "rate"));
+      if (rate !== null) {
+        recordTtRate(db, { currency, asOf: dateField(field(ctx.body, "as_of"), "Date"), rate });
+        saved++;
+      }
+      if (saved === 0 && skipped.length === 0) throw new Refusal("Enter a rate, or paste a list of them.");
+      return {
+        redirect: "/portfolio/rates/sbi",
+        message: `${saved} rate${saved === 1 ? "" : "s"} saved.` +
+          (skipped.length ? ` ${skipped.length} line${skipped.length === 1 ? "" : "s"} did not read: ${skipped.slice(0, 3).join("; ")}` : ""),
+      };
+    }),
+  );
+
+  router.post("/portfolio/rates/sbi/delete", (ctx) =>
+    mutate(ctx, () => {
+      requireAssets();
+      deleteTtRate(db, String(field(ctx.body, "currency") ?? ""), String(field(ctx.body, "as_of") ?? ""));
+      return { redirect: "/portfolio/rates/sbi", message: "Rate deleted." };
+    }),
+  );
+
+  router.get("/portfolio/schedule-fa", (ctx) => {
+    requireAssets();
+    const a = auth(ctx);
+    const thisYear = Number(todayIST().slice(0, 4));
+    const asked = Number(ctx.query.get("year"));
+    const year = Number.isInteger(asked) && asked >= 2000 && asked <= thisYear ? asked : thisYear - 1;
+    const years = Array.from({ length: 6 }, (_, i) => thisYear - i);
+    return render(
+      ctx, `Schedule FA ${year}`,
+      renderScheduleFa({ fa: scheduleFa(db, year, a.member.id), years, memberName: a.member.name }),
+      { print: { caveat: "Working figures for Schedule FA, not a filing. Check them against your broker's statements." } },
+    );
+  });
+
+  router.get("/portfolio/:id/foreign-dividend", (ctx) => {
+    requireAssets();
+    auth(ctx);
+    const view = viewHolding(db, requireVisibleHolding(ctx, ctx.params.id!));
+    if (!view) throw new NotFound("That holding does not exist.");
+    return render(ctx, `Dividend on ${view.instrument.name}`, renderForeignDividend({
+      holdingId: view.holding.id, instrumentName: view.instrument.name, currency: view.instrument.currency,
+      budgetAccounts: listAccounts(db, { viewerMemberId: viewer(ctx) })
+        .filter((acc) => acc.kind === "budget").map((acc) => ({ id: acc.id, name: acc.nickname || acc.name })),
+      today: todayIST(),
+    }));
+  });
+
+  router.post("/portfolio/:id/foreign-dividend", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const holdingId = requireVisibleHolding(ctx, ctx.params.id!);
+      const view = viewHolding(db, holdingId);
+      if (!view) throw new NotFound("That holding does not exist.");
+      const code = view.instrument.currency;
+      if (!isCurrency(code)) throw new Refusal("This share's currency is not one the app knows.");
+      const minor = (name: string, label: string): number => {
+        const t = (field(ctx.body, name) ?? "").trim();
+        if (!t) return 0;
+        const m = parseMajor(t, code);
+        if (m === null) throw new Refusal(`${label}: "${t}" isn't an amount I can read.`);
+        return m;
+      };
+      const result = recordForeignDividend(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
+        holdingId,
+        date: dateField(field(ctx.body, "date"), "Paid on"),
+        grossMinor: minor("gross", "Dividend"),
+        withheldMinor: minor("withheld", "Tax withheld"),
+        rate: optionalNumber(field(ctx.body, "rate")),
+        toAccountId: visibleAccountField(ctx, "to_account_id"),
+      });
+      return {
+        redirect: `/portfolio/${holdingId}`,
+        message: `Dividend saved: ${formatPaise(result.gross)}, of which ${formatPaise(result.withheld)} was withheld abroad.`,
       };
     }),
   );
@@ -12096,7 +13781,9 @@ export function buildApp(deps: AppDeps): {
     const insurance = config.features.insurance;
     // "from" names what to fill the form in from: policies, the AIS, or both.
     const from = new Set((ctx.query.get("from") ?? "").split(","));
-    const model = taxPageModel(db, a.member.id, fy, insurance && from.has("policies"), from.has("ais"));
+    const model = taxPageModel(
+      db, a.member.id, fy, insurance && from.has("policies"), from.has("ais"), config.features.assets,
+    );
     // PLAN-1 · Without the insurance module there are no policies to suggest from.
     return {
       ...model, fromPolicies: insurance ? model.fromPolicies : undefined, features: config.features,
@@ -12158,6 +13845,19 @@ export function buildApp(deps: AppDeps): {
       });
 
       return { redirect: `/tax?fy=${fy}`, message: "Saved. The estimate is recalculated." };
+    }),
+  );
+
+  // RSU-1 · Whether this member's estimate adds the perquisite and foreign dividends.
+  router.post("/tax/foreign-income", (ctx) =>
+    mutate(ctx, (a) => {
+      const fy = Number(field(ctx.body, "fy"));
+      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      setForeignIncomeChoices(db, a.member.id, fy, {
+        addPerquisite: field(ctx.body, "add_perquisite") === "1",
+        addDividends: field(ctx.body, "add_dividends") === "1",
+      });
+      return { redirect: `/tax?fy=${fy}#foreign-income`, message: "Saved. The estimate is recalculated." };
     }),
   );
 
@@ -12236,6 +13936,57 @@ export function buildApp(deps: AppDeps): {
    * member's own: written against the viewer, and a delete names one of the
    * viewer's rows or finds nothing.
    */
+  /*
+   * NRI-2 · Days in India and the residence tests. Always the signed-in
+   * member's own, like the declaration: there is no member to choose. Stays
+   * are where somebody was, so the public demo does not keep them.
+   */
+  router.get("/tax/residence", (ctx) => {
+    const a = auth(ctx);
+    const today = todayIST();
+    const profile = getResidencyProfile(db, a.member.id);
+    const stays = listStays(db, a.member.id);
+    const current = fiscalYearOf(today);
+    return render(ctx, "Days in India", renderResidencePage({
+      profile, defaults: DEFAULT_PROFILE, stays, today,
+      years: profile || stays.length > 0
+        ? residenceByYear(profile ?? DEFAULT_PROFILE, stays, current - 4, current, today).reverse()
+        : [],
+    }));
+  });
+
+  router.post("/tax/residence", (ctx) =>
+    mutate(ctx, (a) => {
+      const yes = (name: string) => field(ctx.body, name) === "1";
+      saveResidencyProfile(db, a.member.id, {
+        citizen: yes("citizen"), citizenOrPio: yes("citizen_or_pio") || yes("citizen"),
+        employmentAbroad: yes("employment_abroad"), visiting: yes("visiting"),
+        incomeOver15l: yes("income_over_15l"), taxedElsewhere: yes("taxed_elsewhere"),
+        femaOutsideIndia: yes("fema_outside_india"),
+        beforeLog: field(ctx.body, "before_log") === "abroad" ? "abroad" : "india",
+      });
+      return { redirect: "/tax/residence", message: "Saved. Each year is worked out again from these." };
+    }),
+  );
+
+  router.post("/tax/residence/stays", (ctx) =>
+    mutate(ctx, (a) => {
+      refuseInDemo(config, "Recording stays in India");
+      const arrived = String(field(ctx.body, "arrived") ?? "").trim();
+      if (!arrived) throw new Refusal("Give the date you arrived in India.");
+      const leftRaw = String(field(ctx.body, "left") ?? "").trim();
+      addStay(db, a.member.id, dateField(arrived, "Arrived"), leftRaw ? dateField(leftRaw, "Left") : null);
+      return { redirect: "/tax/residence", message: "Added the stay." };
+    }),
+  );
+
+  router.post("/tax/residence/stays/:id/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      deleteStay(db, a.member.id, ctx.params.id!);
+      return { redirect: "/tax/residence", message: "Removed the stay." };
+    }),
+  );
+
   router.post("/tax/payments", (ctx) =>
     mutate(ctx, (a) => {
       const fy = Number(field(ctx.body, "fy"));
@@ -12248,6 +13999,70 @@ export function buildApp(deps: AppDeps): {
         note: field(ctx.body, "note") ?? null,
       });
       return { redirect: `/tax?fy=${fy}`, message: "Recorded. The balance is recalculated." };
+    }),
+  );
+
+  /*
+   * LOSSES-1 · A capital loss brought forward, per year of origin. The
+   * member's own, like a tax payment: written and removed against the viewer.
+   */
+  router.post("/tax/losses", (ctx) =>
+    mutate(ctx, (a) => {
+      const fy = Number(field(ctx.body, "fy"));
+      const origin = Number(field(ctx.body, "origin_fy"));
+      if (!Number.isInteger(fy) || !Number.isInteger(origin)) throw new Refusal("Pick a year.");
+      const money = (name: string, label: string): Paise => {
+        const raw = String(field(ctx.body, name) ?? "").trim();
+        return raw ? amountField(raw, label) : (0 as Paise);
+      };
+      saveLossEntry(db, a.member.id, fy, origin, money("stcl", "Short-term loss"), money("ltcl", "Long-term loss"));
+      return { redirect: `/tax?fy=${fy}#losses`, message: "Saved. The estimate uses your figure for that year." };
+    }),
+  );
+
+  router.post("/tax/losses/delete", (ctx) =>
+    mutate(ctx, (a) => {
+      const fy = Number(field(ctx.body, "fy"));
+      const origin = Number(field(ctx.body, "origin_fy"));
+      if (!Number.isInteger(fy) || !Number.isInteger(origin)) throw new Refusal("Pick a year.");
+      deleteLossEntry(db, a.member.id, fy, origin);
+      return { redirect: `/tax?fy=${fy}#losses`, message: "Removed. The figure worked out here is used again, if there is one." };
+    }),
+  );
+
+  // TAX-5 · The day the return was or will be filed, for 234A and 234B.
+  router.post("/tax/filing-date", (ctx) =>
+    mutate(ctx, (a) => {
+      const fy = Number(field(ctx.body, "fy"));
+      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const raw = String(field(ctx.body, "date") ?? "").trim();
+      setFilingDate(db, a.member.id, fy, raw ? dateField(raw, "Filing date") : null);
+      return { redirect: `/tax?fy=${fy}#interest`, message: raw ? "Saved. Interest is worked to that date." : "Cleared." };
+    }),
+  );
+
+  /*
+   * FORM121-1 · Form 121 given for a tax year, on one deposit or every
+   * deposit at one bank. Only a deposit the member holds; another member's
+   * is refused as missing.
+   */
+  router.post("/tax/form121", (ctx) =>
+    mutate(ctx, (a) => {
+      const fy = Number(field(ctx.body, "fy"));
+      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const filed = field(ctx.body, "filed") === "1";
+      setForm121(db, a.member.id, String(field(ctx.body, "account_id") ?? ""), filed ? fy : null);
+      return { redirect: `/tax?fy=${fy}#form121`, message: filed ? "Marked. Its TDS for the year is taken as nil." : "Unmarked." };
+    }),
+  );
+
+  router.post("/tax/form121/payer", (ctx) =>
+    mutate(ctx, (a) => {
+      const fy = Number(field(ctx.body, "fy"));
+      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const filed = field(ctx.body, "filed") === "1";
+      const n = setForm121ForPayer(db, a.member.id, fy, String(field(ctx.body, "payer") ?? ""), filed);
+      return { redirect: `/tax?fy=${fy}#form121`, message: `${filed ? "Marked" : "Unmarked"} ${n} ${n === 1 ? "deposit" : "deposits"}.` };
     }),
   );
 

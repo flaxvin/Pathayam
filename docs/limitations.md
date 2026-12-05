@@ -24,6 +24,19 @@ envelope.
 
 ## Projections
 
+**The cash-flow forecast is what is scheduled, nothing more.** It projects
+schedules, loan instalments, card bills, deposit interest paid out, insurance
+premiums and the member's own advance tax. Spending nobody scheduled (groceries
+paid by UPI, say) is not in it, so an account with no schedules on it stays
+flat. A card's bill, a deposit's interest, a premium and advance tax are not
+tied to one account and count in the total only. A premium is left out when a
+schedule already pays the policy's envelope, and an overdue premium is not
+projected. Advance tax is the current financial year's instalments from the
+Tax screen's estimate; a 12-month look does not guess the next year's. A loan
+rate change dated ahead applies from the first instalment due on or after its
+date, not part-way through the month. A budget kept in another currency is
+projected in that currency, account by account, without converting.
+
 **The independence projection is arithmetic, not a forecast.** It extrapolates
 a trailing window of spending forward unchanged and applies a fixed real return
 every year. Real markets arrive in a sequence, and retiring into a bad first
@@ -85,6 +98,19 @@ the review; add the terms on the account to have its value worked out.
 **A savings or current account not already here is not added.** Add it under
 Accounts with its last four digits.
 
+**A deposit is linked only on a clear match.** One entered without its account
+number is offered as a link only when the bank and the principal, maturity date
+or amount agree, and only when one account fits. Otherwise it is added as new
+or left for you, so a duplicate is still possible when the figures differ.
+
+**A scheme merger cannot be undone**, and one whose two sides are not both in
+the same statement is not recorded: add it on the holding by hand.
+
+**NPS renames are paired by the fund manager's first word** when no scheme ID
+is printed. A fund house whose new short name is not the first word of its old
+name ("ABSL" for Aditya Birla Sun Life) pairs only when it is the one scheme
+left in that tier.
+
 ## Deposits
 
 **The government rate table is updated by release.** A PPF or EPF can follow
@@ -105,9 +131,15 @@ its maturity value until somebody records what happened to the money. A bank
 pays a savings rate on an overdue deposit and may renew it automatically;
 neither is assumed. Nothing is posted at maturity.
 
-**Interest paid out is not projected.** A deposit paying its interest out is
-worth its principal; the payouts do not appear on the cashflow calendar unless
-they are entered as a schedule.
+**Interest paid out lands in no particular account.** A deposit paying its
+interest out is worth its principal, and each payout appears on the cashflow
+calendar and the forecast on its compounding date, as money coming in. The
+deposit's terms do not say which account the bank pays into, so the forecast
+counts it in the total only. Each payout is a twelfth, a quarter or a half of
+the year's interest (a bank paying monthly often pays slightly less, having
+discounted the quarterly figure), and the last broken period to maturity is
+paid for its days. A payout entered as a schedule as well is counted twice:
+remove one of them.
 
 **A retirement balance created in Portfolio cannot take terms.** Its register
 cannot hold contributions. Track a PPF or EPF whose value should be computed as
@@ -121,13 +153,103 @@ an "Other asset" tracking account instead.
 under the slabs the app carries. It files nothing, it is not advice, and it is
 not a substitute for an accountant.
 
+**Residence is an estimate from the days entered (NRI-2).** The Act does not
+say how a day is counted; both the day of arrival and of departure count here.
+The answers about citizenship, a job abroad, visiting, Indian income over ₹15
+lakh and tax elsewhere are one set per member, applied to every year. Days on a
+foreign-bound ship, treaty tie-breakers and anything a non-resident is taxed
+on beyond the estimate's own changes are not modelled. For a non-resident the
+estimate drops the 87A rebate and its marginal relief, the old regime's senior
+tables and 80TTB, and the unused basic exemption against special-rate gains;
+80TTA is still allowed on savings interest. A treaty rate on NRO interest, the
+TDS actually deducted, and foreign income are not read. NRE and FCNR interest
+is found from lines whose memo or payee says interest, or from a deposit's
+terms; a deposit paying interest out is counted where the payout lands.
+
+**PF interest over the limit is shown, not added (EPF-2).** It is worked out
+only when an EPF's register is the member's own share, and the member adds it
+to their gross income.
+
 **What it does not model**, each of which changes the answer: marginal relief
 on surcharge where capital gains alone take income over ₹50 lakh, ₹1 crore,
 ₹2 crore or ₹5 crore, so such a figure is overstated (relief is worked out
-otherwise); losses set off between heads or carried forward, and a let-out
-house's loss and rent; clubbing; foreign income and treaty relief; presumptive
-schemes under 44AD and 44ADA; and interest under 234A, 234B and 234C, which
-the screen names and does not compute.
+otherwise); losses under heads other than capital gains, and a let-out
+house's loss and rent; clubbing; foreign income other than employer shares and foreign
+dividends, and the treaty credit for tax withheld abroad (Form 67 is named,
+not computed); and
+presumptive schemes under 44AD and 44ADA.
+
+**Capital losses are set off and carried forward (LOSSES-1).** A short-term
+capital loss goes against any capital gain and a long-term one only against
+long-term gains (s108(2) of the Income-tax Act, 2025; old s70); what is left
+is carried into the next eight tax years on the same terms (s111; old s74).
+Both read on incometaxindia.gov.in on 03-12-2026. The Act fixes no order, so
+the estimate tries every one, under each regime, and keeps the least tax (of
+equal tax, the most left to carry): a loss goes against a slab-rated or 20%
+gain before a 12.5% one, and against long-term listed equity last, because of
+its ₹1,25,000 exemption. This year's losses go before brought-forward ones,
+and those oldest first. The working and what carries into next year are on
+the page. Limits of this:
+
+- **Brought-forward losses** are the member's own figures per year of origin
+  (from the last return's schedule of losses), or else worked out from the
+  sales recorded here from 2024-25 on. That chain assumes each loss year's
+  return was filed by its due date (which the Act requires for a loss to be
+  carried), that nothing else was brought into those years, and sets off in a
+  fixed order, highest rate first. A year it cannot work out, or one with
+  gains it could not place, drops what came before rather than carry it past.
+  A year entered by hand replaces the app's figure for that year, never adds.
+- **Gains that could not be placed** take no loss.
+- **The card's rows** show each head's gain as it came; the estimate's tax is
+  on what is left after set-off, and the card says how much was set off.
+- **The new section numbers** for the filing condition (old s80) were not read.
+
+**Interest under 234A, 234B and 234C is worked out (TAX-5).** On the lower
+regime's figure less TDS: 234C (s425) at 3% on each of the first three
+instalments' shortfall and 1% on March's, with nothing for June at 12% paid or
+September at 36%; 234B (s424) at 1% a month from 1 April after the year where
+less than 90% was paid in advance, stopping on what self-assessment tax paid,
+from the month after it is paid; 234A (s423) at 1% a month from 1 August to a
+filing date after 31 July, on what was unpaid by then. Each shortfall is taken
+down to a multiple of ₹100 and part of a month is a month (Rule 119A, as the
+department's page on interest gives it; its number under the Income-tax Rules,
+2026 was not read). Read 03-12-2026: /w/section-424-6, /w/section-425-5 and
+the department's FAQ on interest under sections 423 to 426. Limits: with no
+filing date saved, 234B is worked as if the return is filed on 31 July; a
+filing date is kept with the year's declaration, so it needs one saved first;
+the proviso excusing a shortfall caused by a capital gain or dividend that
+arose after an instalment (s425(4)) is named, not applied, so 234C can be
+overstated in a year with a late gain; a due date the department extends is
+not known here.
+
+**The year's dates (TAX-6).** For tax years under the 2025 Act the page lists
+the four advance-tax instalments (s408(1)), the return's due date for someone
+whose accounts need no audit, 31 July (s263(1)), and the last day for a
+belated or revised return, nine months after the year (s263(4), (5)), each
+read on the section's page on 03-12-2026. The e-filing portal's FAQ says the
+Finance Bill, 2026 proposed twelve months for a revised return; that was not
+confirmed as enacted and is not shown. The 31 August date for non-audit
+business returns is not shown, as the app models no business income.
+
+**Form 121 and TDS on deposit interest (FORM121-1).** For each fixed and
+recurring deposit the member holds, the interest accruing in the tax year is
+projected from its terms and added up by bank (the account's institution, or
+its name where none is set). Where a bank's total passes ₹50,000, or ₹1,00,000
+for a senior citizen by the date of birth in Settings, 10% of it is shown as
+likely TDS (s393(1), Table S. No. 5(ii); the department's TDS FAQ, its
+senior-citizen FAQ, "applies to each bank separately", and its TDS rates for
+tax year 2026-27, read 03-12-2026). A Form 121 (s393(6), replacing 15G and 15H
+from tax year 2026-27; the department's Form 121 FAQ) can be marked as given
+on a deposit, or on every deposit at a bank, for one tax year; that deposit's
+projected TDS is then nil. When the estimate is nil and a bank still crosses
+the line on an unmarked deposit, the Tax page says so, with the condition for
+someone under 60 (income of the kinds the form covers within the amount not
+chargeable to tax) named, not checked. The deposit's own page shows its
+interest and likely TDS to its holder. Limits: savings-bank interest and other
+payers (companies, post-office schemes other than a recorded deposit) are not
+counted; 20% without a PAN is not modelled; interest already credited earlier
+in the year is not read, the year is taken whole; an unknown age uses the
+₹50,000 line.
 
 **Tax year 2026-27 is labelled as the Income-tax Act, 2025 names it
 (TAXYEAR-1).** From the year that began on 01-04-2026 the page, the AI tool and
@@ -360,8 +482,13 @@ is refused rather than given another year's.
 The tax page's "tax-free long-term gains" card (HARVEST-1) is arithmetic on
 stored prices, not advice. Its "sell up to" figure follows the app's FIFO and
 stops before any short-term lot; it uses the last stored price (dated, and
-marked when stale), and leaves out exit loads, STT and brokerage, and any
-short-term loss that could absorb the gain. It covers only listed equity and
+marked when stale), and leaves out exit loads, STT and brokerage. Since
+LOSSES-1 the exemption is measured on the 112A gain left after capital losses
+are set off (highest rate first, 112A last); losses no gain has absorbed add
+to what can be realised without tax; and while gains are still taxable after
+set-off, holdings standing at a loss are listed with the units a sale here
+would take, oldest first, to realise the most of it, split short- and
+long-term. It covers only listed equity and
 equity-classed funds and ETFs priced in rupees, in accounts the member is named
 holder of; unlisted shares, hybrid funds, international holdings, anything
 without a price, and a lot bought before 01-02-2018 with no 31-01-2018 price
@@ -374,8 +501,8 @@ what they actually hold.
 Buying back after selling is the person's choice; the card says nothing about
 it.
 
-Losses are floored at zero per bucket rather than set off between heads, so a
-year with losses is overstated. The gains are measured against the rest of the
+Each head is netted within itself and floored at zero, and what falls below
+zero is a capital loss, set off as LOSSES-1 above describes. The gains are measured against the rest of the
 person's income the way the Act does it: the 87A ceiling and the surcharge
 band are tested on total income including them; where other income is below
 the basic exemption, the unused part is set against 111A, then 112, then 112A
@@ -428,6 +555,29 @@ priced at NSE's close. Debt and other segments' files (bonds, derivatives) are
 not read. The download URLs and columns were verified on 13-11-2026; if an
 exchange changes them, the fetch fails with a stated reason and the last price
 stays.
+
+## Gold jewellery and the ledgers
+
+**No gold rate is fetched.** The 24-carat rate a gram is typed, or taken from
+the latest SafeGold statement, so a piece's worth is only as fresh as that
+rate. Purity is the karat over 24, not a hallmark's fineness, and nothing is
+deducted for what a jeweller keeps back when buying a piece.
+
+**A piece without a purchase payment has no photo.** Photos are attachments on
+a transaction; a piece added without "Paid from" has none to attach to.
+
+**Chits are counted conservatively.** After winning, the instalments to come
+count at the full amount until each month's dividend is recorded, so the
+liability and the cost a year are the most they can be. Any charges the
+company makes beyond the commission are not modelled, except through the prize
+that reached you.
+
+**Domestic help pay is a monthly salary.** Pay falls due in full on each pay
+day after the start; a part month at the start or end is not pro-rated, and
+leave is recorded as a deduction rather than worked out from days.
+
+**The AI tools do not read chits, domestic help or gifts.** Net worth, which
+counts chits, and the portfolio, which holds jewellery, do.
 
 ## Currency
 
@@ -520,6 +670,20 @@ column names are from memory of its export code, not checked against a file
 it produced, so its columns are found by name and most are optional
 [unverified]. An account is never created by an import: one without a
 counterpart is left out until it is added, and the file imported again.
+
+**Only an uploaded CSV or PDF is previewed.** Statements and alerts fetched
+from Gmail, forwarded mail and a YNAB or Actual Budget export are staged in
+Review at once, as before, so an auto-approve rule or a bank-reference match
+acts on those without a preview. A preview works out its counts again each
+time it is opened, which for a file near the 20,000-row limit takes as long as
+the import itself.
+
+**An alert and its statement line are matched on amount, date and a shared
+payee word.** An alert whose merchant shares no word with the statement's
+description (a brand name against a company's legal name) is not offered as a
+merge; the weak tier may still pair them if they are a day apart. An alert
+still waiting in Review when its statement line arrives is queued beside it,
+not merged: approve one and dismiss the other.
 
 **No bank API connections.** There is no consumer open-banking surface in India
 usable by a self-hosted application, and the application does not automate bank
@@ -629,3 +793,24 @@ other software are CSV and JSON.
 
 **English only.** Indian number formatting (lakh, crore) is used throughout for
 figures.
+
+## Employer shares and Schedule FA (RSU-1)
+
+- **SBI's TT buying rates are typed in.** There is no free feed; until they
+  are, figures use the ECB reference rate and say so.
+- **No US price history.** Alpha Vantage, when a key is set, gives today's
+  quote only; without a key prices are entered by hand. A Schedule FA peak
+  is therefore searched over the prices you have, and marked approximate.
+- **Schedule FA's rate rule is unverified.** The helper converts each figure
+  at SBI's rate for that figure's date; the ITR instructions could not be read
+  from a primary source to confirm it.
+- **Initial value** is what the units held cost, at the rate when acquired.
+  Units sold before the year are left in it, with a note.
+- **Not in the helper:** country, entity address and nature of entity; interest
+  credited to a foreign account; foreign property, insurance and other
+  tables. A split or bonus makes the rebuilt unit counts before it unreliable,
+  and the page says so.
+- **An ESOP's exercise price** is not paid from a bank account by the app;
+  record that transfer yourself.
+- Grants are not offered to the AI tools; the vested lots are, as any holding.
+

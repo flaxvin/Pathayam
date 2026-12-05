@@ -1,7 +1,10 @@
 # Import
 
 Every source terminates in the same review queue. Nothing reaches the ledger
-without passing through it.
+without passing through it, with two exceptions decided at import time: a row
+an auto-approve rule files (see Rules), and a `strong` duplicate that marks a
+ledger row cleared (see Duplicate detection). An uploaded CSV or PDF shows both
+in its preview before either happens.
 
 ```
 CSV ┐
@@ -28,7 +31,42 @@ states the limit.
 
 Review shows imported rows 200 at a time (`/review?page=N`), with previous and
 next links. The counts and the badge are the whole queue. Every Approve,
-Dismiss and Merge acts on its own row, and returns to the page it was on.
+Dismiss and Merge acts on its own row, and returns to the page it was on. The
+review queue (below) pages the same way, and a batch approval there takes at
+most 200 rows per confirmation.
+
+## Preview before importing
+
+A CSV pasted or chosen on `/import`, a statement PDF, and a file whose columns
+were just named on the mapping screen are not imported when the form is sent.
+The forms send `preview=1`; the route reads the file, checks the row limit, and
+keeps the parsed rows in `import_previews` (migration 0092) for the member who
+uploaded it, then shows `/import/preview/:id`:
+
+- counts: new rows to review, rows an auto-approve rule would file, rows to
+  merge with what you have (split into those the bank's reference ties to a
+  ledger row, which are marked cleared, and those offered as a merge in
+  Review), possible duplicates, rows already imported or dismissed, rows a
+  rule ignores, and rows that could not be read;
+- the first 10 rows, each with what importing will do to it, and the first
+  unreadable rows with their reasons;
+- "Import these rows" and "Discard the file".
+
+The counts come from running `ingest()` itself inside a transaction that is
+then rolled back (`dryRunIngest` in `src/import/preview.ts`), so they are
+exactly what confirming does, worked out again each time the page is opened.
+While the preview waits, nothing of the file is in `import_batches`,
+`staged_transactions`, `transactions` or the event log. Confirming runs the
+import, saves a column mapping that was guessed or named (deferred until now),
+and deletes the preview. Discarding deletes it. A preview left alone is deleted
+after 24 hours. Review lists the member's waiting previews at the top
+("Waiting for your go-ahead"). A preview is never shown to another member,
+exported or counted by backup, and is erased with its member.
+
+What does not preview: rows fetched from Gmail (alerts and statement PDFs),
+forwarded mail, and a YNAB or Actual Budget export, which has its own account
+step before it imports. Those are staged straight away as before. A `POST
+/import` without `preview=1` (a script, an older page) also imports at once.
 
 ## CSV
 
@@ -338,6 +376,7 @@ account** and against rows already pending in that account.
 | `exact` | Same `source_id`: in the ledger, pending in Review, or dismissed from it. | Skipped. Re-importing a file adds nothing, and a dismissed row stays dismissed. |
 | `strong` | Same amount and the same bank reference, dated within 5 days of each other. | Upgrades the existing transaction automatically, with a note. A reference repeated a month later (a loan or employee number on a standing instruction) is a new transaction, not this. |
 | `manual-vs-imported` | Same amount as a transaction typed by hand, dated within 5 days of it (the counter dates it today; the bank posts it days later). A transfer typed by hand says so in the note ("a ₹5,000 transfer to SBI RD"). | Queued for a decision, "merge" suggested. The typed side keeps its envelope, the imported side brings the bank's payee and reference. |
+| alert and statement | A bank alert in the ledger (source `email` or `sms`) and a statement line (`csv` or `pdf`) for the same amount, dated within 5 days, whose payees share a word of three letters or more ("Swiggy" and "UPI-SWIGGY LIMITED-swiggy@icici"), bank and UPI-handle words aside. An alert with no payee matches only within 2 days. Stored as `probable`. | Queued for a decision, "merge" suggested, and never merged on its own. Merging keeps the alert's envelope, split, notes and payee, and takes the statement's date, raw fields and card. |
 | `probable` | Same amount and the same payee (normalised: `SWIGGY*ORDER123` is Swiggy), dated within 3 days. | Queued for a decision, "merge" suggested. |
 | `weak` | Same amount within 1 day, but a different payee. | Queued at low prominence, "keep both" suggested, since two people often pay the same bill at one restaurant. |
 
@@ -465,6 +504,39 @@ its alert) is reversed the same way: the upgrade's event names the batch, and
 the transaction's cleared flag, memo and raw fields go back to what they were
 before it, unless the transaction changed since, when it is left and listed.
 Undoing a merge on its own, from Activity, returns its imported row to Review.
+An alert-and-statement merge also gets its alert's date and raw fields back.
+Dismissing a row is undone the same way (the row returns to Review), unless it
+was decided again since or its batch was undone. A merged row's `source_id`
+counts as imported, so importing the same statement again does not offer it a
+second time.
+
+## The review queue
+
+`/review/queue` is the same queue as Review's imported rows, one card per row,
+for working through a statement quickly. Each card has an envelope box that
+completes envelope names as you type (only envelopes this member may use; a
+name two groups share is offered as "Group · Name"), a "It's a transfer" list,
+and buttons: Accept, Split (accepts it into the envelope typed, then opens the
+transaction to divide it), Dismiss and Skip; a suspected duplicate has Merge,
+Keep both and Dismiss. With the script, keys act on the row in hand: `j`/`k` or
+the arrows move, `a` or Enter accepts, `e` the envelope, `t` transfer, `s`
+split, `x` skip, `d` dismiss, `u` undo. Without it every card is a plain form.
+After an action the next row is in hand.
+
+Filters narrow the queue by account, where it came from (statement CSV or PDF,
+email alert, SMS, another app), payee or description, amount range (either
+sign, or money in or out only) and dates. "Approve these…" approves the
+filtered set behind one confirmation that lists the rows and their total: with
+an envelope chosen, it goes on every row of money out; without one, each row
+keeps the envelope its rule gave it and money in goes to Ready to Assign. Money
+in under a chosen envelope, suspected duplicates, rows proposed as transfers or
+splits, and money out with no envelope are left, and the confirmation says how
+many. At most 200 rows go per confirmation.
+
+Every queue action carries an idempotency key of the member's own (`rq:` for
+one row, `rqb:` for a batch), and "Undo" on the queue reverses the member's
+last one still in place today with `undoByIdempotencyKey`, a whole batch at
+once. It refuses, pointing to Activity, when those rows were changed since.
 
 Importing the same file again after an undo stages its rows afresh, and they
 can be approved: the undone transactions give up their `source_id` (it is

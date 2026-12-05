@@ -39,6 +39,11 @@ export const FEATURE_ENV = {
   ai: "FEATURE_AI",
   forwarding: "FEATURE_FORWARDING",
   multiCurrency: "FEATURE_MULTI_CURRENCY",
+  // LEDGERS-1 · Three small registers under /ledgers. Gold jewellery is part
+  // of the portfolio and goes with `assets`.
+  chitFunds: "FEATURE_CHIT_FUNDS",
+  domesticHelp: "FEATURE_DOMESTIC_HELP",
+  giftRegister: "FEATURE_GIFT_REGISTER",
 } as const;
 
 export type FeatureName = keyof typeof FEATURE_ENV;
@@ -71,6 +76,7 @@ const EVERYTHING: Features = {
   goals: true, tax: true, reports: true, schedules: true, rules: true,
   attachments: true, importCsv: true, importPdf: true, importBudgetApp: true,
   gmail: true, gmailByo: true, apiTokens: true, ai: true, forwarding: true, multiCurrency: false,
+  chitFunds: true, domesticHelp: true, giftRegister: true,
 };
 
 /*
@@ -122,6 +128,11 @@ export const ALL_FEATURES_OFF: Features = Object.fromEntries(
   FEATURE_NAMES.map((name) => [name, false]),
 ) as Features;
 
+/** LEDGERS-1 · Any of the registers under /ledgers. */
+export function anyLedger(features: Features): boolean {
+  return features.chitFunds || features.domesticHelp || features.giftRegister;
+}
+
 /** Any of the three ways in to the import page. */
 export function anyImport(features: Features): boolean {
   return features.importCsv || features.importPdf || features.importBudgetApp;
@@ -147,13 +158,21 @@ const RULES: Rule[] = [
   { test: under("net-worth.csv"), available: (f) => f.assets },
   { test: under("fire"), available: (f) => f.assets },
   { test: under("accounts", ":id", "deposit"), available: (f) => f.deposits },
+  // NRI-1 · An account's NRE / NRO / FCNR tag is read by the tax estimate.
+  { test: under("accounts", ":id", "residence"), available: (f) => f.tax },
   { test: under("insurance"), available: (f) => f.insurance },
   { test: under("goals"), available: (f) => f.goals },
+  { test: under("ledgers", "chits"), available: (f) => f.chitFunds },
+  { test: under("ledgers", "help"), available: (f) => f.domesticHelp },
+  { test: under("ledgers", "gifts"), available: (f) => f.giftRegister },
+  { test: under("ledgers"), available: anyLedger },
   { test: under("tax"), available: (f) => f.tax },
   { test: under("reports"), available: (f) => f.reports },
   { test: under("query"), available: (f) => f.reports },
   { test: under("query.csv"), available: (f) => f.reports },
   { test: under("schedules"), available: (f) => f.schedules },
+  // FORECAST-1 · The forecast is built on the schedules and their calendar.
+  { test: under("forecast"), available: (f) => f.schedules },
   { test: under("rules"), available: (f) => f.rules },
   { test: under("attachment"), available: (f) => f.attachments },
   { test: under("transaction", ":id", "attach"), available: (f) => f.attachments },

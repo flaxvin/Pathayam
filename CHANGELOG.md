@@ -7,6 +7,132 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Ready for the January CAS.** The bank deposits a depository CAS can carry
+  from January 2027 are read under more headings, in Account Aggregator's own
+  words and dates, and a maturity amount is never taken for a balance. A
+  deposit you typed in or booked from a bank statement without its account
+  number is offered as a link when the bank and its amount or maturity date
+  agree, not added a second time. NPS schemes under PFRDA's new names (from
+  01-12-2026) are read and stay the same schemes, and the review says what each
+  was called. A retirement or children's fund merged into another, as SEBI now
+  requires, carries its units across with their cost and dates instead of
+  showing a sale. Life Cycle Funds are named on the review, folios with nothing
+  left are folded away, and the deposit form says how far the government's
+  known rates reach.
+- **A family handbook.** If the person who keeps the money could not be there
+  tomorrow, their family would need to know what is held, who is nominated and
+  where the papers are. Every account, deposit, investment and insurance policy
+  can now record its nominee, where its papers are kept (a locker, a folder)
+  and whom to call. The new *Family handbook* screen lists everything with its
+  holder and value, flags whatever has no nominee, carries each member's note
+  to the family, and prints as an "If I'm not around" document. It lists only
+  what its reader can see, so a private account stays in its holder's copy.
+  The member export includes it, and the AI sees nominees only as initials.
+- **View-only family members.** A parent or a grown child can now be added
+  view only. They see the household's net worth, investments and the family
+  handbook, and nothing of its budgets, envelopes or transactions, and nothing
+  can be changed from their sign-in. They sign in the same ways anyone does. A
+  viewer counts towards a plan's member limit.
+
+- **Capital losses count in the tax estimate.** A short-term loss is now set
+  against any capital gain and a long-term one against long-term gains, in
+  whichever order leaves the least tax, and what is left carries into the next
+  eight tax years. Losses brought forward come from your last return, entered
+  per year, or from the sales recorded here in earlier years. The tax-free
+  gains card measures the ₹1,25,000 exemption after set-off, and lists
+  holdings at a loss while some gain is still taxable.
+- **Interest for paying late or short is worked out.** 234C on each advance-tax
+  instalment, 234B where less than 90% was paid in advance, and 234A once a
+  filing date after 31 July is saved, shown as s425, s424 and s423 from tax
+  year 2026-27. The Tax page also lists the year's dates: the four
+  instalments, the return's due date and the last day for a belated or
+  revised return.
+- **Form 121 on your deposits.** Deposit interest is projected for the tax year
+  and added up by bank, with the TDS likely once a bank passes ₹50,000
+  (₹1,00,000 for a senior citizen). Mark a Form 121 as given on a deposit, or
+  for a whole bank, and its TDS for that year is nil. When your estimate is
+  nil and a bank would still deduct, the Tax page says so.
+- **Shares from your employer, and Schedule FA.** Portfolio has a new
+  *Employer shares* screen for RSUs, stock options and ESPP purchases: the
+  vesting schedule with its cliff, each vest at the fair market value your
+  employer used, units sold to cover tax, and unvested units shown with their
+  value but kept out of net worth. A vest becomes an ordinary lot, so its cost
+  for capital gains is that FMV. The perquisite is converted at SBI's TT
+  buying rate for the last day of the month before, as the Income-tax Rules
+  require, and the tax page lists it; it is not added unless you tick it,
+  because Form 16 normally has it already. Dividends on foreign shares are
+  recorded with the tax withheld abroad and added to the estimate, with Form
+  67 named for the credit. A printable Schedule FA helper gives each foreign
+  holding's initial, peak and closing value, dividends and sale proceeds for
+  the calendar year, and each foreign account's peak and closing balance, and
+  says what is missing. SBI's rates are entered by hand, since SBI has no free
+  feed.
+- **A cash-flow forecast, with what-ifs.** The new Forecast screen follows each
+  account day by day for the next 3, 6 or 12 months, from your schedules (SIPs
+  included), loan instalments, card bills by billing cycle, deposit interest,
+  insurance premiums and your advance tax. It shows each account's lowest
+  point and warns when one is heading below zero or below a floor you choose.
+  Save a named what-if (a salary change from a date, a one-off or a new
+  monthly cost, a loan prepayment, a new loan, something taken out) and see it
+  beside the forecast. A what-if never touches your records and stays yours
+  unless you share it. The cashflow calendar now counts interest a deposit
+  pays out, and a loan rate change recorded ahead moves the instalments from
+  its date. AI connections can read the forecast too.
+- **EPF across employers, and NRI accounts and residence.** An EPF's page now
+  lists its member IDs, one per employer, with the dates, the UAN and the
+  passbook's employee, employer and pension shares. A past employer's member
+  ID not yet transferred is flagged, and so are two UANs that need merging.
+  Say whether the register is your own share and the page works out the PF
+  interest that is taxable because your contributions passed ₹2,50,000 in the
+  year (₹5,00,000 where no employer contributes). A bank account or deposit
+  can be marked NRE, NRO or FCNR, and a new screen, *Days in India*, counts
+  each member's days from the stays they enter and applies the residence
+  tests in section 6, year by year, with the clause behind each step. The tax
+  estimate reads both: NRE interest is exempt while you live outside India
+  under FEMA, FCNR interest while you are non-resident or not ordinarily
+  resident, NRO interest is taxable with the bank's TDS noted, and a
+  non-resident's estimate drops the 87A rebate and the senior tables. EPFO's
+  new withdrawal rules (approved 19-11-2026) are not shown, because they have
+  not been notified yet.
+- **Gold jewellery.** Portfolio › Gold jewellery records each piece: its
+  karat, gross and net gold weight, whose it is, and whether it is at home, in
+  a locker or pledged against a gold loan. Type the day's 24-carat rate (or
+  let a newer SafeGold statement supply it) and every piece is valued at its
+  net weight times the rate times its karat over 24. Jewellery counts in net
+  worth and the allocation as gold, making charges are part of what a piece
+  cost, and selling one puts the gain on the capital gains statement. A photo
+  of the piece or its bill goes on its purchase payment.
+- **Ledgers: chit funds, domestic help and gifts.** Three small registers under
+  Ledgers in the menu, each with its own module switch. A chit keeps each
+  month's dividend (worked out from the auction discount if you like) and what
+  you paid, the month you won and the prize, and shows what it costs or earns a
+  year; before you win it counts in net worth as what you have paid in, after
+  as the instalments still to come. Domestic help keeps each person's pay,
+  advances and what has been kept back from pay, bonuses and leave, with the
+  balance either way, and brings in payments to their payee from the register.
+  The gift register keeps gifts given and received at weddings and functions,
+  summed by family so a return gift can be matched, and a transaction's page
+  can record itself as a gift. Any of them can be private to whoever holds it.
+
+- **A faster way through Review.** The review queue shows imported rows one
+  card at a time, with an envelope box that completes as you type and large
+  buttons that work on a phone. On a keyboard, `a` accepts, `e` picks the
+  envelope, `t` makes it a transfer, `s` splits, `x` skips, `d` dismisses and
+  `u` undoes. Filters narrow it by account, where the rows came from, payee,
+  amount and date, and the filtered rows can be approved together after one
+  confirmation that lists them and their total. One Undo takes a whole batch
+  back.
+- **A bank alert and its statement line become one.** When the statement for
+  money an email or SMS alert already recorded arrives, Review offers the pair
+  as one merge instead of a new row to approve twice. Merging keeps the
+  envelope and notes you gave the alert and takes the statement's date and
+  description. It is never done without you, and it can be undone in
+  Activity. Undoing a dismissal in Activity now brings the row back too.
+- **See what an import will do first.** A CSV or statement PDF is read and
+  counted before anything is written: how many rows are new, which your rules
+  would file, which match a transaction you have, which look like duplicates,
+  which came in before and which could not be read, with the first rows.
+  Nothing reaches Review or your ledger until you choose Import.
 - **Erasing the whole household needs proof it is you.** On a hosted plan it
   took one click and a tick from any open session, such as a computer left
   signed in. It now asks for your password, or, if you sign in with Google or

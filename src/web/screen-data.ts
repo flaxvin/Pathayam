@@ -13,6 +13,10 @@
  * from the request, and nothing else changed.
  */
 
+import { foreignIncomeForYear } from "../domain/equity-comp.ts";
+import { residenceFor, getResidencyProfile } from "../domain/residency.ts";
+import { taggedInterest } from "../domain/nri-accounts.ts";
+import { pfTaxableInterestFor, uansNeedingMerger } from "../domain/epf.ts";
 import type { DB } from "../db/db.ts";
 import { queryAll, queryOne } from "../db/db.ts";
 import type { Paise } from "../core/money.ts";
@@ -51,6 +55,9 @@ import {
 import { homeLoanInterestFor } from "../domain/home-loan-interest.ts";
 import { capitalGainsTaxFor, type GainsTax } from "../domain/capital-gains-tax.ts";
 import { ltcgHarvestHint, type HarvestHint } from "../domain/ltcg-harvest.ts";
+import { broughtForwardFor } from "../domain/tax-losses-store.ts";
+import { taxInterest, taxYearDeadlines } from "../domain/tax-interest.ts";
+import { projectedDepositTds, form121Hint } from "../domain/deposit-tds.ts";
 import { accountBalances, creditOutstanding } from "../engine/repository.ts";
 import { fxPosition } from "../domain/revalue.ts";
 import { cardFunding } from "../engine/engine.ts";
@@ -61,6 +68,7 @@ import type { CardDue } from "./pages/cards.ts";
 import type { PortfolioRow } from "./pages/portfolio.ts";
 import type { renderOverview } from "./pages/overview.ts";
 import type { TaxPageProps } from "./pages/tax.ts";
+import { advanceTaxStillDue, type AdvanceTaxDue } from "../domain/forecast.ts";
 
 /**
  * What an account is actually worth, when that is not its transaction balance.
@@ -584,6 +592,8 @@ export function portfolioData(
  */
 export function taxPageModel(
   db: DB, memberId: string, fy: number, applyPolicies: boolean, applyAis = false,
+  /** RSU-1 · False with the assets module off: no holdings, so nothing foreign is added. */
+  withHoldings = true,
 ): TaxPageProps {
   const stored = getDeclaration(db, memberId, fy);
   // INSURANCE-1 · What the member's policies come to; filled in only when asked.
@@ -599,7 +609,19 @@ export function taxPageModel(
     .map(({ name, amount }) => ({ name, amount }));
   // WEALTH-6 · A saved declaration is used as saved, ₹0 included; the
   // ledger's receipts are only the starting point before anything is saved.
-  const gross = hasDeclaration(db, memberId, fy) ? stored.gross : ledgerIncome;
+  // NRI-2 · The member's residence for the year, from their days in India,
+  // and their NRE/NRO/FCNR interest. With nothing saved yet, exempt interest
+  // credited in the ledger is taken off the starting figure; a saved figure is
+  // the member's own, and the card says what to leave out.
+  const residence = residenceFor(db, memberId, fy);
+  const residencyProfile = getResidencyProfile(db, memberId);
+  const tagged = taggedInterest(db, memberId, fy, { status: residence?.status ?? null, profile: residencyProfile });
+  const exemptFromLedger = tagged.filter((t) => t.inLedgerIncome && t.treatment === "exempt")
+    .reduce((s, t) => s + t.interest, 0) as Paise;
+  const declared = hasDeclaration(db, memberId, fy);
+  const gross = declared ? stored.gross : Math.max(0, ledgerIncome - exemptFromLedger) as Paise;
+  // EPF-2 · PF interest over the limit, and UANs needing a merger.
+  const pf = pfTaxableInterestFor(db, memberId, fy);
 
   // Capital gains are taxed at their own rates and are scoped to this
   // member's own holdings — the accounts they are named holder of (WEALTH-7).
@@ -628,12 +650,17 @@ export function taxPageModel(
     }
   }
 
+  // LOSSES-1 · Capital losses brought into the year: the member's own
+  // figures per year of origin, else what the app's earlier years carry.
+  const lossesBroughtForward = broughtForwardFor(db, memberId, fy);
+  const gainsWithLosses = gains ? { ...gains, broughtForward: lossesBroughtForward.pools } : null;
+
   // HARVEST-1 · Only the year in progress has an exemption left to use, and
   // only its prices mean anything for a sale that has not happened yet.
   let harvest: HarvestHint | null = null;
   if (fy === fiscalYearOf(todayIST()) && !gainsRefusal) {
     try {
-      harvest = ltcgHarvestHint(db, memberId);
+      harvest = ltcgHarvestHint(db, memberId, todayIST(), lossesBroughtForward.pools);
     } catch (err) {
       if (!(err instanceof Refusal)) throw err;
     }
@@ -666,15 +693,26 @@ export function taxPageModel(
   // ENGINE-P2 · The old regime's age table, from the date of birth in Settings.
   const ageBand = ageBandInYear(getIdentity(db, memberId)?.dob, fy);
 
+  // RSU-1 · The perquisite on shares that vested, and dividends on foreign
+  // shares, as the member chose to add them (perquisite off by default: it is
+  // usually in Form 16 already, and so in the gross).
+  const foreignIncome = withHoldings ? foreignIncomeForYear(db, fy, memberId) : null;
+  const estimateGross = (gross + (foreignIncome?.added ?? 0)) as Paise;
+  const perquisiteSalary = foreignIncome?.choices.addPerquisite ? foreignIncome.perquisite : 0;
+
   let estimate = null;
   let advance: AdvanceInstalment[] = [];
   let advanceSeniorExempt: string | null = null;
   let settlement = null;
   // WEALTH-9 · Slab-rated gains are income too: a member whose only income
   // is a debt-fund gain was told to "enter a gross income" and shown nothing.
-  if ((gross > 0 || (gains?.addToSlabIncome ?? 0) > 0 || (gains?.specialRateTax ?? 0) > 0)
+  if ((estimateGross > 0 || (gains?.addToSlabIncome ?? 0) > 0 || (gains?.specialRateTax ?? 0) > 0)
       && !staleRatesWarning(fy) && !gainsRefusal && !slabsRefusal) {
-    estimate = estimateTax(fy, gross, { ...stored, s24b, ...fromAisDeductions, ageBand }, gains);
+    const salaryPart = "salary" in fromAisDeductions && fromAisDeductions.salary != null
+      ? { salary: (fromAisDeductions.salary + perquisiteSalary) as Paise } : {};
+    estimate = estimateTax(fy, estimateGross, {
+      ...stored, s24b, ...fromAisDeductions, ...salaryPart, ageBand, residentStatus: residence?.status ?? null,
+    }, gainsWithLosses);
     settlement = { old: settle(estimate.old, paid), new: settle(estimate.new, paid) };
     // TAX-3 · Section 208 tests the year's tax after TDS, not before.
     const liability = Math.max(
@@ -686,18 +724,39 @@ export function taxPageModel(
      * advance tax. The app knows the age (Settings) and models no business
      * income, so the instalments and their "short by" give way to one sentence.
      */
-    if (advance.length > 0 && (ageBand === "senior" || ageBand === "very-senior")) {
+    if (advance.length > 0 && (ageBand === "senior" || ageBand === "very-senior")
+        && residence?.status !== "non-resident") {
       advance = [];
       advanceSeniorExempt = (ADVANCE_TAX_RULES[fy] ?? ADVANCE_TAX_RULES[2025]!).seniorExemptSection;
     }
   }
+
+  // TAX-5 · Interest under 234A/B/C (s423-425), on the lower regime's figure.
+  const advanceRules = ADVANCE_TAX_RULES[fy] ?? ADVANCE_TAX_RULES[2025]!;
+  const lower = estimate ? (estimate.better === "old" ? estimate.old.total : estimate.new.total) : null;
+  const interest = estimate && lower !== null
+    ? taxInterest({
+        fy, tax: lower, tds: paid.tds,
+        advance: payments.filter((x) => x.kind === "advance"),
+        selfAssessment: payments.filter((x) => x.kind === "self-assessment"),
+        threshold: advanceRules.threshold, instalments: advanceRules.instalments,
+        advanceExempt: ageBand === "senior" || ageBand === "very-senior",
+        filingDate: stored.filingDate ?? null,
+      })
+    : null;
+
+  // FORM121-1 · TDS the member's banks are likely to deduct from deposit interest.
+  const depositTds = projectedDepositTds(db, memberId, fy, seniorInYear(getIdentity(db, memberId)?.dob, fy));
+  const form121 = form121Hint(fy, lower as Paise | null, depositTds);
 
   // TAX-AIS · Offered into the form only when asked, and saved only when the form is.
   const aisApplied = applyAis && fromAis !== null;
   const offered = aisApplied ? applyAisSuggestion({ gross, tds: paid.tds }, fromAis) : null;
 
   return {
-    fy, gross, ledgerIncome, ledgerIncomeAccounts, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
+    fy, gross, ledgerIncome, ledgerIncomeAccounts, foreignIncome, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
+    lossesBroughtForward, interest, filingDate: stored.filingDate ?? null, depositTds, form121Hint: form121,
+    deadlines: taxYearDeadlines(fy),
     applyPolicies: apply,
     fromAis, applyAis: aisApplied,
     aisSplit: aisSplit ? { salary: aisSplit.salary, other: aisSplit.other, senior } : null,
@@ -710,10 +769,30 @@ export function taxPageModel(
     ratesVerifiedOn: RATES_VERIFIED_ON,
     ratesSource: RATES_SOURCE,
     availableYears: Object.keys(RULES).map(Number).sort((x, y) => y - x),
+    residenceTax: {
+      fy, residence, tagged, exemptFromLedger, declared,
+      pf: pf.map(({ name, estimate: e }) => ({ name, estimate: e })),
+      uans: uansNeedingMerger(db, memberId),
+    },
   };
 }
 
 /** FX2 · An account's own currency. */
 function accountCurrency(db: DB, accountId: string): string {
   return queryOne<{ currency: string }>(db, `SELECT currency FROM accounts WHERE id = ?`, accountId)?.currency ?? "INR";
+}
+
+/**
+ * FORECAST-1 · The member's own advance tax still to pay this financial year,
+ * from the same estimate the Tax page shows. Empty when there is no estimate
+ * (no income saved, rates out of date) or nothing is due; the forecast then
+ * simply has no advance tax in it. Never another member's: tax is personal.
+ */
+export function forecastAdvanceTax(db: DB, memberId: string, today: IsoDate = todayIST()): AdvanceTaxDue[] {
+  try {
+    const model = taxPageModel(db, memberId, fiscalYearOf(today), false);
+    return advanceTaxStillDue(model.advance, today);
+  } catch {
+    return [];
+  }
 }

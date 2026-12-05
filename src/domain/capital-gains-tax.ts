@@ -746,6 +746,15 @@ export interface GainsTax {
    * most years, two in 2024-25 — so a screen can name the rates it used.
    */
   byPeriod: (PeriodGains & { rules: GainsTaxRules })[];
+  /**
+   * LOSSES-1 · This year's own capital losses, from the heads that came out
+   * below zero: short-term (111A and slab-rated) and long-term (112A and 112).
+   * The figures above floor each head at zero; the estimate sets these
+   * against the other heads (`tax-losses.ts`).
+   */
+  currentLosses: { stcl: Paise; ltcl: Paise };
+  /** LOSSES-1 · Slab-rated short-term gains, floored at zero: the part of `addToSlabIncome` a loss can reduce. */
+  slabRatedGain: Paise;
 }
 
 type Head = "equityLong" | "equityShort" | "otherLong";
@@ -824,10 +833,12 @@ export function taxOnGains(fy: number, buckets: GainsBuckets): GainsTax {
     netted(byPeriod.map((p) => ({ gain: p[head], bp: p.rules[bp] })));
 
   /*
-   * A loss in one bucket does not reduce another here. Set-off between heads
-   * has its own rules — short-term loss against either gain, long-term loss
-   * only against long-term — and getting that wrong understates tax. Negative
-   * buckets are floored at zero and the screen says losses are not carried.
+   * A loss in one bucket does not reduce another here: each head is floored
+   * at zero and its loss is reported in `currentLosses`. LOSSES-1 · The
+   * estimate sets those against the other heads, as s108(2) allows (a
+   * short-term loss against any gain, a long-term one only against long-term
+   * gains), because which head a loss comes off depends on the rest of the
+   * person's income.
    */
   const equityLong = tranches("equityLong", "equityLongBp");
   const equityShort = tranches("equityShort", "equityShortBp");
@@ -849,6 +860,14 @@ export function taxOnGains(fy: number, buckets: GainsBuckets): GainsTax {
    */
   const only = periods.length === 1 ? periods[0]!.rules : null;
 
+  // LOSSES-1 · A head whose year nets below zero is a loss of its term.
+  const net = (head: Head): number => byPeriod.reduce((sum, p) => sum + p[head], 0);
+  const lossOf = (n: number): number => Math.max(0, -n);
+  const currentLosses = {
+    stcl: (lossOf(net("equityShort")) + lossOf(buckets.slabRated)) as Paise,
+    ltcl: (lossOf(net("equityLong")) + lossOf(net("otherLong"))) as Paise,
+  };
+
   return {
     fy, buckets, exemptionUsed,
     equityLongTax, equityShortTax, otherLongTax,
@@ -863,6 +882,8 @@ export function taxOnGains(fy: number, buckets: GainsBuckets): GainsTax {
       },
     } : {}),
     byPeriod,
+    currentLosses,
+    slabRatedGain: Math.max(0, buckets.slabRated) as Paise,
   };
 }
 

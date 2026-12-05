@@ -42,8 +42,15 @@ export type CasNpsTier = "I" | "II";
 export type CasNpsClass = "E" | "C" | "G" | "A";
 
 export interface CasNpsScheme {
-  /** As printed, with its line breaks joined: the scheme's identity. */
+  /** As printed, with its line breaks joined. Not its identity: PFRDA renamed every scheme from 01-12-2026. */
   name: string;
+  /**
+   * CASJAN-2 · The scheme's ID, when the statement prints one. The CRAs give
+   * each scheme an ID of the form SM followed by six digits; whether a CAS
+   * prints it is not known (no sample is published), so it is taken only
+   * when it is there.
+   */
+  schemeId?: string | null;
   /** The pension fund manager, when printed. */
   pfm: string | null;
   schemeClass: CasNpsClass | null;
@@ -105,7 +112,12 @@ const MONTHS: Record<string, number> = {
 
 const DATE = /\b(\d{1,2})[-/ ]([A-Za-z]{3,9}|\d{1,2})[-/ ](\d{4})\b/;
 
+/** "2028-06-15": how Account Aggregator data writes a date, and so perhaps a CAS built from it. */
+const ISO_DATE = /\b(\d{4})-(\d{2})-(\d{2})\b/;
+
 function readDate(text: string): IsoDate | null {
+  const iso = ISO_DATE.exec(text);
+  if (iso) return calendarDate(Number(iso[1]), Number(iso[2]), Number(iso[3]));
   const m = DATE.exec(text);
   if (!m) return null;
   const month = /^\d+$/.test(m[2]!) ? Number(m[2]) : MONTHS[m[2]!.slice(0, 3).toLowerCase()];
@@ -170,16 +182,41 @@ const PRAN = /\bPRAN\b\s*(?:ID|No\.?|Number)?\s*:?\s*([0-9Xx*•]{4,16})/i;
 const CRA = /NPS[-\s]*SP\s*:\s*([A-Za-z0-9]+)|\bCRA\s*:\s*([A-Za-z0-9]+)/i;
 
 /** Text that belongs to an NPS holding row, as opposed to page furniture. */
-const NPS_ROW_TEXT = /NPS\s+TRUST|PENSION\s+FUNDS?\b|MANAGEMENT\s+(?:CO(?:MPANY)?\.?\s+)?(?:PRIVATE\s+)?LIMITED|SCHEME\s+[A-Z0-9]\b|\bTIER\s*[-\s]*(?:I{1,2}|[12])\b/i;
+const NPS_ROW_TEXT = /NPS\s+TRUST|\b[A-Z][A-Za-z0-9&.'-]*\s+NPS\s+(?!TRUST\b)\S|\bSM\d{6}\b|PENSION\s+FUNDS?\b|MANAGEMENT\s+(?:CO(?:MPANY)?\.?\s+)?(?:PRIVATE\s+)?LIMITED|SCHEME\s+[A-Z0-9]\b|\bTIER\s*[-\s]*(?:I{1,2}|[12])\b/i;
 const NPS_TIER = /\bTIER\s*[-\s]*(II|I|2|1)\b/i;
+/** CASJAN-2 · A scheme ID: "SM008001". */
+const NPS_SCHEME_ID = /\b(SM\d{6})\b/;
+/**
+ * CASJAN-2 · A scheme name in PFRDA's form from 01-12-2026: the pension fund's
+ * short name, "NPS", then the scheme's own name ("ALPHA NPS Steady Growth",
+ * "ALPHA NPS Steady Growth Tier II"). Circular PFRDA/2026/47/REG-PF/10
+ * (28-08-2026), as amended by PFRDA/2026/52/REG-PF/12 (02-11-2026): "Tier II"
+ * ends a Tier II name and a Tier I name carries no tier at all; the A to E
+ * category code is no longer part of the name. Not "NPS TRUST", the old form.
+ */
+const NPS_NEW_NAME = /^(?!NPS\b)([A-Z][A-Za-z0-9&.'-]*(?:\s+[A-Z][A-Za-z0-9&.'-]*){0,3})\s+NPS\s+(?!TRUST\b)\S/;
 const NPS_CLASS = /\bSCHEME\s+([ECGA])\b/i;
 
 /**
  * A deposits heading: the whole line, and nothing else, says so. "SBI Fixed
  * Deposit Fund" in a folio is not one.
+ *
+ * CASJAN-3 · No depository has published the section's layout (searched
+ * 03-12-2026: NSDL, CDSL, and the news of RBI's statement of 07-10-2026 say
+ * only that deposits come through Account Aggregators from about 01-01-2027).
+ * So the heading may be any of the plain ways of saying it: "Bank Deposits",
+ * "Deposit Accounts", "Fixed Deposits", "Term Deposits", "Bank Deposit
+ * Accounts", "Deposits held with banks", with "as on <date>" or a note of
+ * where it came from ("(through Account Aggregator)") after it.
  */
-const DEPOSIT_START =
-  /^\s*(?:details\s+of\s+)?(?:your\s+)?(?:bank\s+)?deposit(?:s|\s+accounts?)(?:\s+(?:held|details|summary|holdings?|statement))?(?:\s+(?:as\s+on|as\s+of)\s+\S+)?\s*$/i;
+const DEPOSIT_START = new RegExp(
+  String.raw`^\s*(?:summary\s+of\s+|details\s+of\s+)?(?:your\s+)?` +
+  String.raw`(?:(?:bank\s+)?deposit(?:s|\s+accounts?)|(?:fixed|term|recurring)\s+deposits|bank\s+deposit\s+accounts?|deposits\s+(?:held\s+)?with\s+banks?)` +
+  String.raw`(?:\s+(?:held|details|summary|holdings?|statement))?` +
+  // Where it came from, and its date, in either order.
+  String.raw`(?:\s*(?:[-–(]?\s*(?:through|via|from)\s+(?:the\s+)?account\s+aggregators?\s*\)?|(?:as\s+on|as\s+of)\s+\S+)){0,2}\s*$`,
+  "i",
+);
 
 /** The start of something else: a demat account, a folio, an AMC, an ISIN row. */
 const OTHER_SECTION = /^\s*(?:DP\s*Name|BO\s*ID|DP\s*ID|folio\s*(?:no\.?|number)?\s*:)|asset\s+management|mutual\s+fund\s*$|^\s*IN[EF][A-Z0-9]{9}\b/i;
@@ -303,7 +340,11 @@ function readNps(lines: string[], start: number, out: CasNpsAccount[], notRead: 
 
     const parts = cells(line);
     const figures = parts.map((c) => readFigure(c.text)).filter((n): n is number => n !== null);
-    const words = parts.filter((c) => readFigure(c.text) === null).map((c) => c.text);
+    const allWords = parts.filter((c) => readFigure(c.text) === null).map((c) => c.text);
+    // CASJAN-2 · A scheme ID in a column of its own leads the row; it is read
+    // from the row's lines, and is neither the name nor the fund manager.
+    const idCell = /^SM\d{6}$/.test(allWords[0] ?? "");
+    const words = idCell ? allWords.slice(1) : allWords;
     const joined = words.join(" ");
 
     // Column headings, and nothing else on the line.
@@ -311,9 +352,11 @@ function readNps(lines: string[], start: number, out: CasNpsAccount[], notRead: 
       continue;
     }
 
-    const complete = row !== null && (row as RowBuffer).figures.length >= 2 && NPS_TIER.test((row as RowBuffer).name.join(" "));
+    const complete = row !== null && (row as RowBuffer).figures.length >= 2 &&
+      (NPS_TIER.test((row as RowBuffer).name.join(" ")) || NPS_NEW_NAME.test((row as RowBuffer).name.join(" ")));
     const startsRow =
       /^NPS\s*TRUST/i.test(words[0] ?? "") ||
+      idCell || ((row === null || complete) && NPS_NEW_NAME.test(words[0] ?? "")) ||
       (row === null && NPS_ROW_TEXT.test(joined) && /PENSION\s+FUND|SCHEME\s+[ECGA]\b/i.test(joined)) ||
       (complete && words.length > 0 && (NPS_CLASS.test(joined) || /PENSION\s+FUND/i.test(joined)));
 
@@ -350,7 +393,7 @@ function npsTableFollows(lines: string[], at: number): boolean {
   for (let j = at + 1; j < lines.length && j < at + 200; j++) {
     const text = lines[j]!;
     if (ISIN_ROW.test(text)) return false;
-    if (/NPS\s*TRUST|\bTIER\s*[-\s]*(?:I{1,2}|[12])\b/i.test(text)) return true;
+    if (/NPS\s*TRUST|\bTIER\s*[-\s]*(?:I{1,2}|[12])\b/i.test(text) || NPS_NEW_NAME.test(text.trim())) return true;
     if (/portfolio\s+value/i.test(text)) return false;
   }
   return false;
@@ -358,9 +401,14 @@ function npsTableFollows(lines: string[], at: number): boolean {
 
 /** A scheme from its row, or why it could not be read. */
 function buildScheme(row: RowBuffer): CasNpsScheme | string {
-  const name = row.name.join(" ").replace(/\s+/g, " ").trim();
+  const asPrinted = row.name.join(" ").replace(/\s+/g, " ").trim();
+  const schemeId = NPS_SCHEME_ID.exec(row.lines.join(" "))?.[1] ?? null;
+  // The ID, when it is a column of its own, is not part of the name.
+  const name = asPrinted.replace(NPS_SCHEME_ID, "").replace(/^[\s\-–:|]+|[\s\-–:|]+$/g, "").replace(/\s+/g, " ");
+  const newStyle = NPS_NEW_NAME.exec(name);
   const tierMatch = NPS_TIER.exec(name) ?? NPS_TIER.exec(row.lines.join(" "));
-  if (!tierMatch) return "No tier (I or II) is printed for this scheme.";
+  // A name in the new form with no tier is Tier I: the circular gives Tier I no suffix.
+  if (!tierMatch && !newStyle) return "No tier (I or II) is printed for this scheme.";
   if (row.figures.length < 2) return "The units or the NAV is missing.";
   const [units, nav, printed] = row.figures as [number, number, number | undefined];
   const computed = units * nav;
@@ -373,12 +421,13 @@ function buildScheme(row: RowBuffer): CasNpsScheme | string {
   if (value === null || !Number.isSafeInteger(Math.round(units * 10_000)) || !Number.isSafeInteger(Math.round(nav * 1_000_000))) {
     return "A figure is too large to be a real holding.";
   }
-  const tier: CasNpsTier = /^(II|2)$/i.test(tierMatch[1]!) ? "II" : "I";
+  const tier: CasNpsTier = tierMatch && /^(II|2)$/i.test(tierMatch[1]!) ? "II" : "I";
   const pfmText = row.pfm.join(" ").replace(/\s+/g, " ").trim();
   const fromName = /A\/C\s+(.+?PENSION\s+FUNDS?(?:\s+MANAGEMENT)?(?:\s+(?:CO(?:MPANY)?\.?|PRIVATE))*(?:\s+(?:LIMITED|LTD\.?))?)/i.exec(name)?.[1];
   return {
     name,
-    pfm: pfmText !== "" ? pfmText : fromName?.trim() ?? null,
+    schemeId,
+    pfm: pfmText !== "" ? pfmText : fromName?.trim() ?? newStyle?.[1] ?? null,
     schemeClass: (NPS_CLASS.exec(name)?.[1]?.toUpperCase() ?? null) as CasNpsClass | null,
     tier,
     units: Math.round(units * 10_000),
@@ -391,16 +440,20 @@ function buildScheme(row: RowBuffer): CasNpsScheme | string {
 // Bank deposits
 // ---------------------------------------------------------------------------
 
-type DepositField = "bank" | "account" | "type" | "balance" | "principal" | "rate" | "maturity";
+type DepositField = "bank" | "account" | "type" | "balance" | "principal" | "rate" | "maturity" | "ignore";
 
 /** Header words for each column, and the labels a "Label : value" block uses. */
 const FIELD_WORDS: [DepositField, RegExp][] = [
+  // CASJAN-3 · Columns that are not read, kept so their cells are not taken
+  // for the nearest column that is: what the deposit pays at maturity is not
+  // its balance, and a holder's name is not the bank's.
+  ["ignore", /^(?:maturity\s+(?:amount|value)|(?:opening|open|start)\s+date|date\s+of\s+(?:opening|deposit)|(?:account\s+)?holders?(?:\s+name)?|holding|nominee|ifsc|branch|tenure|period|ckyc|status)/i],
   ["principal", /^(?:principal|deposit\s+amount|amount\s+deposited)/i],
   ["balance", /^(?:balance|current\s+(?:balance|value)|closing\s+balance|value|outstanding|market\s+value|amount)/i],
   ["rate", /^(?:(?:interest\s+)?rate|roi|rate\s+of\s+interest)/i],
   ["maturity", /^maturity/i],
   ["type", /^(?:(?:deposit|account)\s+type|type|product)/i],
-  ["account", /^(?:account\s*(?:no\.?|number)?|a\/c\s*(?:no\.?)?)/i],
+  ["account", /^(?:(?:masked\s+)?account\s*(?:no\.?|number)?|(?:masked\s+)?a\/c\s*(?:no\.?)?)/i],
   ["bank", /^(?:bank(?:\s+name)?|institution|fip)/i],
 ];
 
@@ -410,7 +463,9 @@ function fieldOf(label: string): DepositField | null {
   return null;
 }
 
-function depositType(text: string): CasDepositType | null {
+function depositType(raw: string): CasDepositType | null {
+  // Account Aggregator names its kinds TERM_DEPOSIT, RECURRING_DEPOSIT, SAVINGS, CURRENT.
+  const text = raw.replace(/_/g, " ");
   if (/\b(?:fixed|term)\s+deposit|\bFD\b|\bTD\b|\bTDR\b|\bSTDR\b/i.test(text)) return "fd";
   if (/\brecurring|\bRD\b/i.test(text)) return "rd";
   if (/\bsavings?\b|\bSB\b|\bSA\b/i.test(text)) return "savings";
@@ -457,11 +512,11 @@ function readDeposits(lines: string[], start: number, out: CasDeposit[], notRead
     const parts = cells(line);
 
     // "Label : value" pairs, one or several to a line.
-    const pairs = parts.map((c) => /^([A-Za-z/ .]+?)\s*:\s*(.+)$/.exec(c.text)).filter((m): m is RegExpExecArray => m !== null);
+    const pairs = parts.map((c) => /^([A-Za-z/ .()₹%]+?)\s*:\s*(.+)$/.exec(c.text)).filter((m): m is RegExpExecArray => m !== null);
     if (pairs.length > 0 && pairs.length === parts.length) {
       for (const pair of pairs) {
         const field = fieldOf(pair[1]!);
-        if (!field) continue;
+        if (!field || field === "ignore") continue;
         if (field === "bank") closeBlock();
         block ??= { line: "" };
         block[field] = pair[2]!.trim();
@@ -473,8 +528,11 @@ function readDeposits(lines: string[], start: number, out: CasDeposit[], notRead
 
     // A header row: column words, no figures.
     const fields = parts.map((c) => ({ field: fieldOf(c.text), at: c.at }));
-    if (parts.every((c) => readFigure(c.text) === null) && fields.filter((f) => f.field).length >= 2) {
-      header = fields.filter((f): f is { field: DepositField; at: number } => f.field !== null);
+    if (parts.every((c) => readFigure(c.text) === null) &&
+        fields.filter((f) => f.field && f.field !== "ignore").length >= 2) {
+      // A heading this reader does not know is a column too, kept so its cells
+      // are not handed to the nearest one it does.
+      header = fields.map((f) => ({ field: f.field ?? "ignore", at: f.at }));
       continue;
     }
 
@@ -491,7 +549,7 @@ function readDeposits(lines: string[], start: number, out: CasDeposit[], notRead
         // The nearest column heading to where the cell starts.
         let best: { field: DepositField; at: number } | null = null;
         for (const h of header) if (!best || Math.abs(h.at - c.at) < Math.abs(best.at - c.at)) best = h;
-        if (!best) continue;
+        if (!best || best.field === "ignore") continue;
         draft[best.field] = draft[best.field] ? `${draft[best.field]} ${c.text}` : c.text;
       }
     } else {

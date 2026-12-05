@@ -31,6 +31,7 @@ import { accountDrifts, type AccountDrift } from "./account-drift.ts";
 import { familyLoanNetWorth, listFamilyLoans } from "./family-loans.ts";
 import { SIMPLE_TRACKING_SUBTYPES, hiddenAccountIds, type HolderScope } from "./accounts.ts";
 import { getDepositTerms } from "./deposits.ts";
+import { chitNetWorth } from "./chits.ts";
 import {
   listAssetAccounts, listHoldings, viewHolding, holdingValueOn, valuationInBase, ASSET_LABELS,
   ASSET_CLASS_LABELS,
@@ -383,6 +384,16 @@ export function netWorthStatement(
       ...line, asOf, stale: false,
     }));
 
+  /*
+   * LEDGERS-1 · A chit: before winning, what has been paid in is owed back
+   * as the prize; after, the instalments still to come are owed. Its own
+   * holder and flag decide who sees it, as a policy's do.
+   */
+  const chits = chitNetWorth(db, { viewerMemberId: opts.viewerMemberId, asOf });
+  for (const line of chits.assets) {
+    otherAssetLines.push({ label: line.label, accountId: null, value: line.value, asOf, stale: false, href: `/ledgers/chits/${line.chitId}` });
+  }
+
   // B56 · Plain tracking accounts (a fixed deposit, an "other asset" or "other
   // liability") count by their balance, so one created on the accounts form is
   // never orphaned from net worth. Their subtypes belong to no companion table,
@@ -469,7 +480,11 @@ export function netWorthStatement(
     group("Credit cards", cardLines),
     group("Loans", loanLines),
     group("Owed to family", familyLines),
-    group("Other liabilities", otherLiabilityLines),
+    // LEDGERS-1 · With the other liabilities, so a snapshot's parts still sum to its whole.
+    group("Other liabilities", [...otherLiabilityLines, ...chits.liabilities.map((line) => ({
+      label: line.label, accountId: null, value: line.value, asOf, stale: false,
+      href: `/ledgers/chits/${line.chitId}`,
+    }))]),
   ].filter((g) => g.lines.length > 0);
 
   const totalAssets = assetGroups.reduce((sum, g) => sum + g.total, 0);

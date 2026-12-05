@@ -43,6 +43,8 @@ const HOUSEHOLD_ENTITIES = new Set([
   "household", "member", "settings", "session", "impersonation", "api-token", "ai-connection",
   "gmail", "statement-identity", "digest", "backup", "recompute", "prices",
   "category-order", "group-order", "held", "net-worth", "cas-import", "month-close",
+  // LEDGERS-1 · The day's gold rate is a market figure, nobody's own.
+  "gold-rate",
 ]);
 
 /** Kinds whose id is not a row but names what they are about, and is judged alone. */
@@ -50,7 +52,10 @@ const JUDGED_BY_ID = new Set(["assignment", "target", "transfer"]);
 
 /** The table behind each kind of event that is about one row. */
 const TABLES: Record<string, string> = {
-  account: "accounts", "asset-account": "accounts", "deposit-terms": "accounts", category: "categories",
+  account: "accounts", "asset-account": "accounts", "deposit-terms": "accounts",
+  // NRI-1 / EPF-2 · Keyed by the account they are about.
+  "account-residence": "accounts", "epf-settings": "accounts", "epf-member-id": "epf_member_ids",
+  category: "categories",
   "category-group": "category_groups", transaction: "transactions", schedule: "schedules",
   goal: "goals", holding: "holdings", asset: "holdings", instrument: "instruments",
   card: "cards", "card-statement": "card_statements", reconciliation: "reconciliations",
@@ -58,6 +63,11 @@ const TABLES: Record<string, string> = {
   "import-batch": "import_batches", "import-profile": "import_profiles",
   "staged-transaction": "staged_transactions", "even-call": "even_calls",
   "insurance-policy": "insurance_policies",
+  // RSU-1 · A grant follows the broker account its shares land in.
+  "equity-grant": "equity_grants",
+  // LEDGERS-1 · A chit's months and a helper's entries are logged under the
+  // chit or the helper, so the parent row decides.
+  jewellery: "jewellery", chit: "chits", helper: "helpers", gift: "gifts",
 };
 
 export function eventVisibility(db: DB, viewerMemberId: string | null): EventVisibility {
@@ -99,6 +109,14 @@ export function eventVisibility(db: DB, viewerMemberId: string | null): EventVis
       // and the household budget's are everybody's.
       const budget = queryOne<{ member_id: string | null }>(db, `SELECT member_id FROM budgets WHERE id = ?`, id);
       return !!budget && (budget.member_id === null || budget.member_id === viewerMemberId);
+    }
+
+    if (event.entity === "forecast-scenario") {
+      // FORECAST-1 · A private what-if is its maker's; a shared one, everybody's.
+      const row = queryOne<{ member_id: string; visibility: string }>(
+        db, `SELECT member_id, visibility FROM forecast_scenarios WHERE id = ?`, id,
+      );
+      return !!row && (row.visibility === "household" || row.member_id === viewerMemberId);
     }
 
     const table = TABLES[event.entity];

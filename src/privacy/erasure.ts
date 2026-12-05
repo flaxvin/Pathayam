@@ -310,8 +310,16 @@ function deletePersonalRows(db: DB, memberId: string): void {
   run(`DELETE FROM ais_imports WHERE member_id = ?`);
   run(`DELETE FROM tax_declarations WHERE member_id = ?`);
   run(`DELETE FROM tax_payments WHERE member_id = ?`);
+  run(`DELETE FROM tax_loss_carry_forward WHERE member_id = ?`);
+  run(`DELETE FROM member_stays WHERE member_id = ?`);
+  run(`DELETE FROM member_residency WHERE member_id = ?`);
   run(`DELETE FROM digest_mutes WHERE member_id = ?`);
   run(`DELETE FROM review_dismissals WHERE member_id = ?`);
+  // FAMILY-1 · Their note to the family in the handbook is their own words.
+  run(`DELETE FROM settings_kv WHERE key = 'handbook.note.' || ?`);
+  // FORECAST-1 · Their own what-ifs; a shared one stays with the household.
+  run(`DELETE FROM forecast_scenarios WHERE member_id = ? AND visibility = 'private'`);
+  run(`DELETE FROM import_previews WHERE member_id = ?`);
   /*
    * SEC-P3 (td 03-12) · Lines they imported that never reached the ledger —
    * still waiting in Review, dismissed, or from an import that was undone —

@@ -83,6 +83,12 @@ new rate applies (dated today or earlier), because the tenure it needs depends
 on the balance that day, and stretching it early would lower the instalment the
 projection asks for until the date arrives.
 
+The loan page prices what is left at today's rate. The cashflow calendar and
+the forecast look further: a rate change dated ahead re-prices the instalments
+from the first one due on or after its date, keeping the tenure. A what-if
+prepayment on the forecast does the same from its date, and is never
+recorded.
+
 Keeping the instalment stores it (`emi_pinned`), and the projection runs a
 reducing-balance loan down at that instalment, with a smaller last one, rather
 than deriving one from the outstanding over the whole months left. A tenure is a
@@ -356,6 +362,111 @@ usually paid from.
 - The tax page shows the premiums of a member's own policies for the year
   beside the 80C and 80D inputs; see [limitations](limitations.md#tax).
 
+## Family handbook
+
+FAMILY-1 · Every account (a deposit, a loan, a demat or fund folio is one),
+every holding and every insurance policy can record a **nominee**, **where
+the papers are** and **whom to contact**. A holding's own nominee is for a
+folio nominated differently from its account; left empty, the account's
+applies. `/handbook` gathers them into one list grouped as bank accounts,
+deposits, investments, property, insurance, and loans and cards, with what
+each is worth today from the net worth statement, a policy's sum assured, and
+what a loan or card owes.
+
+A savings or current account, a deposit, an investment, retirement or
+commodity account, and a term or other life policy with no nominee is flagged.
+An investment account whose every holding has its own nominee is not. Cash,
+wallets, cards, loans, property and health, vehicle and home policies are
+listed without asking for one.
+
+The details are free text up to 300 characters each, the note up to 4,000.
+Changes are undoable from Activity.
+
+## Ledgers
+
+Three small registers under **Ledgers** in the menu, each behind its own flag
+(on in every preset). None posts a transaction: the money moved through an
+account the register already has. Each entry is the household's or one
+member's, and can be private to its holder, by the same rule as a policy (see
+[privacy](privacy.md)). Every change is an event and undoes from Activity.
+
+### Chit funds
+
+A chit has a value, a number of members and months (a month per member unless
+said otherwise), a full monthly instalment (the value over the members unless
+said otherwise), the month of the first instalment and the foreman's
+commission as a percentage of the value. Each month records the dividend and
+what was paid. Typing that month's winning discount works the dividend out:
+the discount less the commission, shared equally among the members. A figure
+on the company's receipt can be typed instead. Winning records the month, the
+discount you bid and the prize that reached you (the value less your discount,
+unless said otherwise).
+
+- **Net worth.** Before you win, what you have paid in is an asset, under
+  Other assets: the prize is still owed to you. After, the instalments still
+  to come are a liability, under Other liabilities, counted at the full
+  instalment because later dividends are not known.
+- **Cost or return.** Once won, the XIRR of every payment and the prize, with
+  instalments still to come at the full amount on the first of their months.
+  An early winner has borrowed, and it reads as a cost a year; a late winner
+  has saved, and it reads as a return. Before winning there is no rate, since
+  it depends on when you take the prize.
+
+### Domestic help
+
+Each person has a monthly pay that can change (a raise is a new pay from a
+date), a pay day and a start (and, once they leave, a last day). Pay falls due
+on the pay day of each month after the start, at the pay in force then. The
+ledger takes pay handed over, advances, advances kept back from pay, bonuses
+and leave deductions. The balance is pay due plus bonuses, less deductions,
+pay handed over and advances: positive means the household owes them,
+negative that they owe the household. The advance still out (advances less
+what has been kept back) is shown on its own, and a recovery larger than it is
+refused. With a payee named, payments to that payee in the register are
+offered for bringing in as pay handed over, each once.
+
+### Gift register
+
+A gift is given or received, with a person, the family it came from or went
+to, an occasion, a date, and an amount, an item or both. The register sums
+gifts by family (by person when no family is given), ignoring case and
+spacing, with the latest each way. A transaction's page offers to record it as
+a gift and links the two; a gift linked to a private transaction is private to
+whoever links it.
+
+## Gold jewellery
+
+`/portfolio/jewellery` is a register of pieces of gold jewellery: a name, the
+karat (24, 22, 18 or 14), gross weight and net gold weight in grams to three
+decimals, whose it is, where it is kept (at home, in a bank locker, or pledged,
+with the loan it is pledged against), what it cost and the making charges in
+that cost.
+
+- **Built on the portfolio.** Each piece is its own instrument (a commodity, so
+  counted as gold) and holding, with one lot: a gram of net weight is a unit,
+  and the making charges are the lot's fees, so they are part of its cost. The
+  holding sits in a commodity account named for the owner, "Gold jewellery
+  (Priya)", made on first use, one for each owner and privacy. Net worth, the
+  allocation, the lots CSV and the capital gains statement treat a piece as
+  they treat any gold.
+- **The gold rate.** Nothing in the app fetches an Indian gold rate, so the
+  24-carat rate a gram is typed on the page, with its date. When the latest
+  SafeGold statement is newer, its rate is used instead (SafeGold sells
+  24-carat gold), and the page says which. Only a SafeGold holding the whole
+  household can see is used. A piece is worth its net weight times the rate
+  times its karat over 24. Each piece's price is written for the rate's date
+  when a rate is saved, when a piece is added and each night. A rate over a
+  week old is marked.
+- **Selling.** The sale form records the date, what it fetched (or the credit
+  given in an exchange) and, optionally, the account the money went to. It is
+  the portfolio's sale of the whole holding, so the gain is realised and the
+  piece stays in the register, marked sold.
+- **A photo** is an attachment on the purchase payment: recording "Paid from"
+  when adding a piece makes that transaction, and the piece's page links to it.
+- **Weights and karat are fixed** once added, since they set the cost per gram.
+  A piece added wrongly is deleted (which closes its lot, so it leaves net
+  worth) and added again; Activity can put a deleted piece back.
+
 ## Portfolio
 
 ### Instruments and holdings
@@ -542,6 +653,71 @@ rate given on the form, else the stored rate on or before the trade date. With
 neither, the purchase or sale is refused rather than booked at 1: a $1,000
 purchase is never ₹1,000.
 
+### Shares from an employer (RSU-1)
+
+Portfolio → **Employer shares** (`/portfolio/equity`) keeps RSU, stock option
+(ESOP) and ESPP grants. A grant is the units, the grant date, when vesting
+starts, a cliff, how often units vest after it and over how long (a one-year
+cliff, then every three months over four years is 12, 3 and 48). The schedule
+is worked out in whole shares; the last date takes whatever rounding left.
+Unvested units are listed with their value at the latest price and rate, and
+are **not counted in net worth** until they vest. "Left the company" marks the
+rest forfeited.
+
+**A vest** asks for the date, the units, the fair market value per unit your
+employer used (payslip, Form 16 or the broker's release note: for a share not
+listed in India the Rules take a merchant banker's value, so the app does not
+work one out), and any units sold to cover the tax. It records:
+
+- the **perquisite**, (FMV less any exercise or purchase price) × units, in
+  rupees. Per incometaxindia.gov.in ("Taxation of Employee Stock Option Plan",
+  read 04-12-2026) that is the salary perquisite, the same FMV is the cost of
+  acquisition, and the holding period runs from allotment.
+- a **lot** of the units kept, at the FMV, so the portfolio, net worth and
+  capital gains read it like any purchase.
+- a **sale of the units sold to cover**, from this vest's units only (older
+  lots are untouched), at the sale price less the FMV: usually a tiny
+  short-term gain.
+
+The rupee rate is SBI's telegraphic transfer buying rate on the last day of
+the month before the vest: Income-tax Rules 2026 r.206 (salary row) and
+r.207(3), the same table as r.115 of the 1962 Rules. A rate typed on the form
+(the one your employer used) wins. A vest can be deleted while its lot is
+untouched.
+
+**SBI rates** (`/portfolio/rates/sbi`). SBI publishes its TT buying rates in a
+daily PDF with no free feed, so they are entered by hand, one at a time or as
+a pasted list of `date, rate` lines, and kept apart from the reference rates
+the daily job fetches (`tt_buying_rates`). A day with no SBI rate (a holiday)
+takes the one up to a week before. With none, the stored reference rate is
+used and every figure that rests on it says so. This works the same with
+FEATURE_MULTI_CURRENCY on or off.
+
+**A dividend on a foreign share** (holding page → Dividend) takes the gross and
+the tax withheld abroad in the share's currency, and converts both at the
+rate for the last day of the month before it was paid (r.206, dividends).
+
+**On the tax page** a card lists the year's perquisite and foreign dividends
+with the tax withheld abroad. The perquisite is shown and **not added** by
+default, because it is normally in Form 16 (Form 130 from tax year 2026-27)
+and so already in the gross; a tick adds it. Foreign dividends are added by
+default, with a tick to leave them out. The credit for tax withheld abroad
+under a tax treaty, claimed by filing Form 67, is named and not computed.
+
+**Schedule FA** (`/portfolio/schedule-fa`, printable). Schedule FA asks for
+foreign assets in the calendar year, not the financial year: the ITR-2 form
+for 2026 asks for "the calendar year ending as on 31st December, 2025". For
+each foreign share the helper gives the date acquired, the initial value
+(what the units held cost, at the rate when acquired), the peak and closing
+value, dividends and sale proceeds; for each foreign-currency account with no
+holdings, its peak and closing balance. Units held on any day are rebuilt from
+lots and each sale's parcels. The peak is searched over every stored price in
+the year, so without daily prices it is approximate, and the page says so,
+with a list of what is missing. Each figure is converted at SBI's rate for its
+own date where entered, else the reference rate, labelled. We could not read
+the ITR instructions' rate rule from a primary source, so the page asks you
+to check it.
+
 ### Returns
 
 XIRR is computed from the dated cash flows of a holding or the portfolio: each
@@ -605,13 +781,55 @@ a tracking account. A savings or current account not tracked yet is only
 listed: add it under Accounts, as a budget account or one you only watch, and
 the next statement will recognise it.
 
+**A deposit entered without its number.** An FD or RD typed in by hand, or
+made from a bank statement, often has no account number. When the CAS lists a
+deposit whose last four digits match nothing here, but an FD or RD at the same
+bank agrees with it on the principal, the maturity date or the amount, the
+review offers to link the two: the account is given the last four digits (and,
+if it is valued by hand, the statement's balance), and nothing is added. You
+can say it is a different deposit instead, and it is added. When two accounts
+fit equally, neither is guessed: the review names both and asks you to add the
+digits to the right one. A private account of someone else's is never offered.
+
+**Folios with nothing left.** A fund sold out of long ago keeps appearing on
+every statement. A folio that closes at no units and brings nothing new is
+folded away under a closed section at the end of the review; open it to see or
+tick one.
+
+**NPS schemes under their new names.** From 01-12-2026 PFRDA's schemes are
+named "<pension fund> NPS <name>", with "Tier II" at the end for Tier II and
+no tier at all for Tier I, and the A to E category code is no longer in the
+name. Both forms are read; a new-form name with no tier is Tier I, as the
+circular says. A statement with the new names still lands in the same NPS
+account (matched by the PRAN), and each scheme keeps its identity: by the
+scheme ID when the statement prints one (of the form SM and six digits), else
+by the same name, else as the one scheme left in that tier from the same fund
+manager. The review says "Was …" beside a renamed scheme. Two schemes that
+cannot be told apart are not paired by guess.
+
+**Scheme mergers.** SEBI discontinued solution-oriented schemes (retirement and
+children's funds) on 26-02-2026 and has them merged into similar schemes. A CAS
+prints a merger as units leaving one scheme ("Switch Out - Merger") and
+arriving in another ("Switch In - Merger"). The two rows are paired (same fund
+house, within a week, the same amount when there is a choice), and confirming
+the merged scheme moves its lots into the new one at the merger's ratio, each
+keeping what it cost and the date it was bought. No sale is recorded and no
+gain appears: a consolidation of schemes is not a transfer (s.70(1)(zj) of the
+Income-tax Act, 2025). A merger cannot be undone once recorded. One that does
+not add up (the units merged differ from what is recorded, or you already
+hold the new scheme in that account) is shown to check, and a merger row with
+no other side is skipped. A Life Cycle Fund, SEBI's new group, is named on the
+review with its maturity year; its tax class is yours to set on Allocation,
+because its share in equity falls as that year nears.
+
 **Not read.** A line in either section that looks like data but cannot be read
 with confidence (a scheme with no tier, units × NAV that do not make the value
 printed, several figures with no column headings, a deposit with no type or
 account digits) is listed under "Not read" with the reason. Nothing is guessed
 from it. Long numbers in those lines are cut to their last four digits.
 
-**What the layouts rest on** (checked 02-12-2026):
+**What the layouts rest on** (checked 02-12-2026; deposits, NPS names and
+mergers again 03-12-2026):
 
 | Fact | Status | Source |
 |---|---|---|
@@ -619,7 +837,12 @@ from it. Long numbers in those lines are cut to their last four digits.
 | Depositories may include bank deposit accounts in the CAS through Account Aggregators, by 31-12-2026 | Verified | RBI, Statement on Developmental and Regulatory Policies, 07-10-2026 |
 | CDSL NPS section: "NPS-SP : CRA  PRAN ID : …", a transaction block, "HOLDING STATEMENT AS ON …", rows of scheme (wrapped over two lines, ending "SCHEME x - TIER y"), fund manager, units and NAV to four places, closed by "Portfolio Value … as on …" | Second-hand | The fixtures of an independent parser built on real CDSL statements (casparser, adityadhikale, MIT). No official sample is published. |
 | NSDL NPS section | Assumed | Not found. The same reader is used, and one-line rows (scheme, units, NAV, value) are also accepted. |
-| Deposits section: a heading line that says only "Bank Deposits" or "Deposit Accounts", then a table under a header row or "Label : value" blocks; columns bank, account (masked), type, balance, and optionally principal, rate and maturity | Assumed | No format has been published. Check this against the first real January 2027 statement. |
+| Deposits section: a heading line that says only "Bank Deposits", "Deposit Accounts", "Fixed Deposits", "Term Deposits" and the like (with "as on" or "through Account Aggregator" after it), then a table under a header row or "Label : value" blocks; columns bank, account (masked), type, balance, and optionally principal, rate and maturity; columns it does not read (maturity amount, holder, opening date, branch) kept apart | Assumed | No format had been published by 03-12-2026 (NSDL, CDSL and news of the RBI statement searched). Check this against the first real January 2027 statement. |
+| Deposit kinds written as Account Aggregator writes them (TERM_DEPOSIT, RECURRING_DEPOSIT, SAVINGS, CURRENT), and dates as 2028-06-15 | Assumed | The data comes through Account Aggregators; whether the CAS keeps their words is not known. |
+| NPS scheme names: pension fund + "NPS" + name, "Tier II" suffix for Tier II only, no A to E code, from 01-12-2026 | Verified (copy of the circular) | PFRDA circular PFRDA/2026/47/REG-PF/10 (28-08-2026), amended by PFRDA/2026/52/REG-PF/12 (02-11-2026), as reproduced on staffnews.in |
+| NPS scheme ID printed in the CAS, as SM and six digits | Assumed | Not seen in any sample; used only when present. |
+| Life Cycle Funds added; Solution Oriented schemes discontinued and to be merged | Verified | SEBI circular HO/24/13/15(2)2026-IMD-RAC4/I/5764/2026, 26-02-2026 |
+| A merger printed as a pair of "Switch Out/In - Merger" rows | Assumed | Any row whose description says merger, consolidation or amalgamation is read as one; its side from "out"/"in" or the sign of the units. |
 
 ## Net worth
 
@@ -788,6 +1011,35 @@ then. ₹1,00,000 at 7% compounded quarterly for a year is 1,00,000 × 1.0175⁴
 ₹1,07,185.90; ₹5,000 a month for a year at 7% quarterly matures at ₹62,315.00;
 ₹1,50,000 in a PPF on 1 April at 7.1% is ₹1,60,650 on 31 March.
 
+**An EPF across employers (EPF-2).** An EPF's page lists its member IDs, one per
+employer under the UAN: employer, joining and leaving dates, whether the
+balance has been transferred, and the passbook's employee, employer and pension
+(EPS) shares as of a date. These are a record, not part of the computed value:
+the register and the terms still make the figure. A member ID with a leaving
+date and no transfer is flagged, and so is more than one UAN, on one account or
+across the member's EPF accounts: one person should have one UAN, and EPFO
+merges them on request. The pension share is not in the EPF balance.
+
+**PF interest over the limit.** Interest on a person's own contributions above
+₹2,50,000 in a year (₹5,00,000 where no employer contributes), made from
+01-04-2021, is taxable: Income-tax Act, 2025, Schedule II, Sl. No. 4, and Rule
+277 of the Income-tax Rules, 2026 (Rule 9D under the 1961 Act). When the
+account's page says its register is the member's own share, the excess of each
+year's contributions is run through the EPF's own arithmetic as a separate
+taxable account, and the year's interest on it is shown on the account and on
+the tax page. It is not added to the estimate by itself. Withdrawals are not
+taken from the taxable part, and contributions before the terms' start date
+are not seen.
+
+**EPF withdrawal rules: not yet in force.** EPFO's board approved on
+19-11-2026 a smaller balance kept back after a partial withdrawal (10% in place
+of 25%), a 2-month wait for final settlement in place of 12, and a systematic
+withdrawal plan for retiring members. They need the amended scheme to be
+notified, and as of 04-12-2026 it had not been. The figures are held in
+`src/domain/epf.ts` (`EPF_WITHDRAWAL_PROPOSAL`) with no notification date, and
+nothing shows a "withdrawable now" figure until the notification is read and
+its date set.
+
 **Following the government's rate.** A PPF's rate is reset every quarter and an
 EPF's every financial year. Leave the rate empty on a PPF or EPF and it follows
 the government's published rate: each month earns the rate in force that month,
@@ -819,7 +1071,8 @@ reported as drifting from its ledger.
 **Maturity.** The maturity date and amount appear on the account page, on the
 cashflow calendar on /schedules (beside the projected balance, not in it, as the
 money is in the deposit until it is moved), and in the Overview's due-soon list
-when inside its two weeks. Nothing is posted: record the money where it lands,
+when inside its two weeks. A deposit paying its interest out shows each payout
+on the calendar and the forecast as money coming in. Nothing is posted: record the money where it lands,
 then close the account or set new terms if it was renewed. For a PPF, EPF or
 other deposit the maturity amount counts only what has been paid in so far.
 
@@ -898,6 +1151,17 @@ Either way it is taxable, and the tax screen does not read it: enter it in the
 gross figure there. That screen asks for gross rather than deriving it for
 exactly this reason: what arrived in the accounts this app can see is not the
 same thing as taxable income.
+
+**TDS and Form 121 (FORM121-1).** For a fixed or recurring deposit with terms,
+the tax page projects the interest accruing in the tax year and adds it up by
+bank (the account's institution, or its name). Past ₹50,000 at one bank
+(₹1,00,000 for a senior citizen) it shows 10% as likely TDS, and the deposit's
+own page tells its holder the same. A Form 121 given to the bank for a tax
+year (s393(6), which replaced 15G and 15H from 2026-27) is marked on the tax
+page, per deposit or for every deposit at a bank, and makes that deposit's
+projected TDS nil for that year. It is stored on the terms
+(`deposit_terms.form121_fy`, migration 0087). The limits are in
+[limitations.md](limitations.md#tax).
 
 **Do not also state a valuation on a deposit you track this way.** A stated
 figure overrides the balance (B56), so the interest transactions stop counting.
