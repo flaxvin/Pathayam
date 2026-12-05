@@ -7,7 +7,7 @@ public surface: a change that breaks one of them is a major version.
 
 ## 2.9.3 · 05-12-2026
 
-- **Every merge has a version.** The build now reports 2.9.3 from `/healthz` and the Health screen; it said 1.0.0 since October. Each merge to main since 1.0.0 has its own version and release, worked out under Semantic Versioning, and this changelog is split by version. From now on every merge bumps the version in package.json and src/version.ts.
+- **Every merge has a version.** The build now reports 2.9.3 from `/healthz` and the Health screen; it said 1.0.0 since October. Each merge to main since 1.0.0 has its own version and release, worked out under Semantic Versioning, and this changelog is split by version. [docs/versions.md](docs/versions.md) lists every version with its pull request and merge commit. From now on every merge bumps the version in package.json and src/version.ts.
 
 ## 2.9.2 · 05-12-2026
 
