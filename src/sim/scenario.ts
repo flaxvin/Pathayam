@@ -75,7 +75,7 @@ import {
   recordPrice, recordFxRate, listHoldings, setHoldingSgbOrigin,
 } from "../domain/assets.ts";
 import { setDepositTerms, removeDepositTerms } from "../domain/deposits.ts";
-import { assertKnownYear, saveDeclaration, addTaxPayment } from "../domain/tax.ts";
+import { assertKnownYear, saveDeclaration, addTaxPayment, setFilingDate } from "../domain/tax.ts";
 import { checkAis, replaceAis } from "../domain/ais.ts";
 import type { AisLine, AisStatement } from "../import/ais.ts";
 import { snapshotNetWorth } from "../domain/networth.ts";
@@ -105,6 +105,18 @@ import {
   createPolicy, updatePolicy, markPremiumPaid, setPolicyStatus, deletePolicy,
 } from "../domain/insurance.ts";
 import { setHandbookDetails, setHandbookNote } from "../domain/handbook.ts";
+import { createGrant, recordVest, recordForeignDividend, vestSchedule } from "../domain/equity-comp.ts";
+import { addEpfMemberId, setEpfMemberIdTransferred, setEpfSettings } from "../domain/epf.ts";
+import { setResidenceTag } from "../domain/nri-accounts.ts";
+import { saveResidencyProfile, addStay } from "../domain/residency.ts";
+import { saveLossEntry } from "../domain/tax-losses-store.ts";
+import {
+  createScenario, updateScenario, addScenarioChange, removeScenarioChange,
+} from "../domain/forecast.ts";
+import { addJewellery, updateJewellery, setGoldRate } from "../domain/jewellery.ts";
+import { createChit, recordChitMonth, recordChitWin, dividendFromDiscount } from "../domain/chits.ts";
+import { createHelper, updateHelper, addHelperEntry } from "../domain/helpers.ts";
+import { createGift, updateGift } from "../domain/gifts.ts";
 import { computeBudget } from "../engine/engine.ts";
 import { units as toUnits, price as toPrice } from "../portfolio/holdings.ts";
 
@@ -2197,6 +2209,322 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
         fy, kind: "advance", date, amount: rupees(amount) as Paise, note: "Challan 280",
       }));
     }
+  }
+
+  // The full three years only: every date below leans on the departure and the return.
+  if (MONTHS > RETURN_AT + 1) {
+    // ================================================== the household's papers and side ledgers
+    /*
+     * PR #44's features, seeded once the three years are written, so the demo
+     * opens with something on each of their screens. None of them draws from
+     * `rand()`: every figure follows a fixed path, so the household above comes
+     * out exactly as it always did. All names, numbers and IDs are invented.
+     */
+    const recentWeekday = (): IsoDate => {
+      let d = today;
+      while ([0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay())) d = addDays(d, -1);
+      return d;
+    };
+    const notAfterToday = (d: IsoDate): IsoDate => (d > today ? today : d);
+
+    // ---------------------------------------------- FAMILY-1/2 · the handbook
+    /*
+     * Priya's brother Arjun is who the family would ring first, so he is in the
+     * household view only: he can read the handbook and every shared figure,
+     * and change nothing.
+     */
+    did("inviteMember", () => inviteMember(db, actor, {
+      email: "arjun@example.com", name: "Arjun", role: "viewer",
+    }));
+    did("setHandbookDetails", () => setHandbookDetails(db, actor, "account", acc.priyaSavings, {
+      nominee: "Ravi", papersKept: "Cheque book in the study drawer", contact: "Kotak branch, Indiranagar · 080 0000 1111",
+    }));
+    did("setHandbookDetails", () => setHandbookDetails(db, actor, "account", acc.ppf, {
+      nominee: "Priya and Anu, half each", papersKept: "PPF passbook with the property papers",
+      contact: "SBI branch, Koramangala",
+    }));
+    did("setHandbookDetails", () => setHandbookDetails(db, actor, "account", acc.epf, {
+      nominee: "Ravi", papersKept: "UAN card in the blue file", contact: "Nirvana Labs HR, payroll desk",
+    }));
+    did("setHandbookDetails", () => setHandbookDetails(db, actor, "insurance-policy", familyHealth.id, {
+      nominee: "Priya", papersKept: "Health cards in the wallet; policy PDF in the family email",
+      contact: "Star Health claims desk · 1800 000 0000",
+    }));
+    did("setHandbookDetails", () => setHandbookDetails(db, actor, "insurance-policy", ravisTerm.id, {
+      nominee: "Priya", contact: "HDFC Life agent, Mr. Joseph · 98000 00000",
+    }));
+    {
+      const flexiHolding = queryOne<{ id: string }>(
+        db, `SELECT id FROM holdings WHERE account_id = ? AND instrument_id = ?`, demat.id, flexi.id,
+      );
+      if (flexiHolding) {
+        did("setHandbookDetails", () => setHandbookDetails(db, actor, "holding", flexiHolding.id, {
+          nominee: "Priya", papersKept: "CAS statements in the family email",
+        }));
+      }
+    }
+    did("setHandbookNote", () => setHandbookNote(db, actor, priya.id,
+      "The locker key is with Arjun. The will is with the advocate, Ms. Rao."));
+
+    // -------------------------------------------- RSU-1 · Priya's employer shares
+    /*
+     * Nirvana Labs is the Indian arm of a company listed in the United States,
+     * and grants its staff restricted units of the parent: one grant two years
+     * ago, a year's cliff, then quarterly. Each vest sells some units to cover
+     * the tax, at the rate the employer converted at; the parent pays a small
+     * dividend, with American tax withheld.
+     */
+    {
+      const broker = did("createAssetAccount", () => createAssetAccount(db, actor, {
+        name: "Employer share plan (Nirvana Labs Inc)", subtype: "investment", holderMemberId: priya.id,
+      }));
+      const nvlb = did("findOrCreateInstrument", () => findOrCreateInstrument(db, actor, {
+        name: "Nirvana Labs Inc", kind: "equity", symbol: "NVLB", currency: "USD", provider: "manual",
+      }));
+      did("classifyInstrument", () =>
+        classifyInstrument(db, actor, nvlb.id, { assetClass: "equity", region: "international" }));
+      const grantDate = `${addMonths(thisMonth, -26)}-15` as IsoDate;
+      const grant = did("createGrant", () => createGrant(db, actor, {
+        accountId: broker.id, instrumentId: nvlb.id, kind: "rsu", employer: "Nirvana Labs Inc",
+        grantDate, units: toUnits(120), cliffMonths: 12, everyMonths: 3, totalMonths: 48,
+        note: "Joining grant",
+      }));
+      const tranches = vestSchedule({
+        units: grant.units, vest_start: grant.vest_start, cliff_months: 12, every_months: 3, total_months: 48,
+      }).filter((t) => t.date <= today);
+      tranches.forEach((t, k) => {
+        const fmv = 42 + 2.5 * k;
+        const shares = t.units / 1000;
+        const cover = Math.round(shares * 0.32);
+        did("recordVest", () => recordVest(db, actor, {
+          grantId: grant.id, date: t.date, units: t.units, fmv: toPrice(fmv), rate: 83.4 + 0.35 * k,
+          coverUnits: toUnits(cover), coverPrice: toPrice(fmv - 0.4),
+        }));
+      });
+      const holding = queryOne<{ id: string }>(
+        db, `SELECT id FROM holdings WHERE account_id = ? AND instrument_id = ?`, broker.id, nvlb.id,
+      );
+      if (holding && tranches.length > 0) {
+        const after = tranches[0]!.date;
+        const paid = notAfterToday(day(addMonths(monthOf(after), 2), 20));
+        did("recordForeignDividend", () => recordForeignDividend(db, actor, {
+          holdingId: holding.id, date: paid, grossMinor: 1_224, withheldMinor: 306, rate: 84.1,
+        }));
+      }
+      did("recordPrice", () => recordPrice(db, {
+        instrumentId: nvlb.id, price: toPrice(42 + 2.5 * tranches.length), asOf: recentWeekday(), source: "sim",
+      }));
+    }
+
+    // ----------------------------------------- EPF-2 · Priya's member IDs
+    {
+      const uan = "100987654321";
+      const before = did("addEpfMemberId", () => addEpfMemberId(db, actor, acc.epf, {
+        uan, memberId: "KABLR00456780000011111", employer: "Orbit Softworks",
+        joinedOn: `${addMonths(start, -40)}-01`, leftOn: `${addMonths(start, -2)}-28`,
+      }));
+      did("setEpfMemberIdTransferred", () => setEpfMemberIdTransferred(db, actor, before.id, true));
+      did("addEpfMemberId", () => addEpfMemberId(db, actor, acc.epf, {
+        uan, memberId: "KABLR00987650000022222", employer: "Nirvana Labs",
+        joinedOn: `${addMonths(start, -1)}-01`,
+      }));
+      // The register holds both shares, as the monthly entry says.
+      did("setEpfSettings", () => setEpfSettings(db, actor, acc.epf, {
+        registerOwnShare: false, noEmployerContribution: false,
+      }));
+    }
+
+    // --------------------------- NRI-1 · Anil's two years in Dubai, and since
+    {
+      did("saveResidencyProfile", () => saveResidencyProfile(db, anil.id, {
+        citizenOrPio: true, citizen: true, employmentAbroad: true, visiting: false,
+        incomeOver15l: false, taxedElsewhere: false, femaOutsideIndia: false, beforeLog: "india",
+      }));
+      did("addStay", () => addStay(db, anil.id, opened, day(months[DEPARTURE_AT]!, 8), today));
+      did("addStay", () => addStay(db, anil.id, day(months[DEPARTURE_AT + 3]!, 18), day(months[DEPARTURE_AT + 3]!, 30), today));
+      did("addStay", () => addStay(db, anil.id, day(months[RETURN_AT]!, 2), null, today));
+      /*
+       * An NRE deposit opened from Dubai with his savings, left to run to
+       * maturity now he is back. Resident again, its interest is taxable and
+       * crosses the line at which SBI deducts tax, while his salary alone
+       * leaves him no tax to pay: his tax page suggests Form 121 (FORM121-1).
+       */
+      const nreOpened = day(months[DEPARTURE_AT + 2]!, 10);
+      const nreFd = did("createAccount", () => createAccount(db, actor, {
+        name: "SBI NRE FD", kind: "tracking", subtype: "fixed-deposit", institution: "SBI",
+        last4: "4471", openingBalance: rupees(12_00_000), openingDate: nreOpened, holderMemberId: anil.id,
+      })).id;
+      did("setDepositTerms", () => setDepositTerms(db, actor, nreFd, {
+        kind: "fd", principal: rupees(12_00_000) as Paise, rateBp: 730,
+        startDate: nreOpened, maturityDate: day(addMonths(monthOf(nreOpened), 24), 10),
+      }, nreOpened));
+      did("setResidenceTag", () => setResidenceTag(db, actor, nreFd, "nre"));
+      if (knownYear) {
+        did("saveDeclaration", () => saveDeclaration(db, anil.id, fy, {
+          gross: rupees(6_72_000) as Paise, s80c: rupees(45_000) as Paise,
+          s80d: 0 as Paise, s80dSenior: false, s80dParents: 0 as Paise, s80dParentsSenior: false,
+          s80dCheckup: 0 as Paise, s80dParentsCheckup: 0 as Paise, other: 0 as Paise,
+          s24bOverride: null, tds: 0 as Paise, hra: null, s80ccd2: 0 as Paise, s80ccd2Government: false,
+        }));
+      }
+    }
+
+    // ---------------- LOSSES-1 / TAX-5 · last year's return, and what it carried
+    {
+      let lastKnown = true;
+      try { assertKnownYear(fy - 1); } catch { lastKnown = false; }
+      if (lastKnown && knownYear) {
+        did("saveDeclaration", () => saveDeclaration(db, ravi.id, fy - 1, {
+          gross: rupees(19_40_000) as Paise, s80c: rupees(1_50_000) as Paise,
+          s80d: rupees(24_000) as Paise, s80dSenior: false, s80dParents: 0 as Paise, s80dParentsSenior: false,
+          s80dCheckup: 0 as Paise, s80dParentsCheckup: 0 as Paise, other: 0 as Paise,
+          s24bOverride: null, tds: rupees(1_48_000) as Paise,
+          hra: { received: rupees(3_36_000) as Paise, rentPaid: rupees(3_96_000) as Paise, basic: rupees(7_80_000) as Paise, metro: false },
+          s80ccd2: rupees(78_000) as Paise, s80ccd2Government: false,
+        }));
+        // Filed in July, before the due date, so the losses on it carry.
+        did("setFilingDate", () => setFilingDate(db, ravi.id, fy - 1, `${fy}-07-24`));
+        // Schedule CFL on that return: a short-term loss from two years back.
+        did("saveLossEntry", () => saveLossEntry(
+          db, ravi.id, fy, fy - 2, rupees(38_400) as Paise, rupees(12_600) as Paise,
+        ));
+      }
+    }
+
+    // ------------------------------------------ FORECAST-2 · a saved what-if
+    {
+      const whatIf = did("createScenario", () => createScenario(db, actor, {
+        name: "New car next year", visibility: "household",
+      }));
+      const carMonth = addMonths(thisMonth, 5);
+      did("addScenarioChange", () => addScenarioChange(db, actor, whatIf.id, {
+        kind: "one-off", label: "Car down payment", date: `${carMonth}-10`, amount: rupees(2_50_000),
+        direction: "out", accountId: acc.savings,
+      }));
+      did("addScenarioChange", () => addScenarioChange(db, actor, whatIf.id, {
+        kind: "new-loan", label: "Car loan", amount: rupees(6_00_000), ratePct: 9.2, months: 60,
+        firstInstalment: `${addMonths(carMonth, 1)}-05`, disbursedOn: `${carMonth}-10`, accountId: acc.savings,
+      }));
+      did("addScenarioChange", () => addScenarioChange(db, actor, whatIf.id, {
+        kind: "change-amount", scheduleId: salarySchedule.id, date: `${addMonths(thisMonth, 4)}-20`,
+        amount: rupees(13_000), direction: "in", label: "Kochi rent goes up",
+      }));
+      const slip = did("addScenarioChange", () => addScenarioChange(db, actor, whatIf.id, {
+        kind: "one-off", label: "Typed twice", date: `${carMonth}-10`, amount: rupees(2_50_000),
+        direction: "out", accountId: acc.savings,
+      }));
+      did("removeScenarioChange", () => removeScenarioChange(db, actor, whatIf.id, slip.changes.at(-1)!.id));
+      did("updateScenario", () => updateScenario(db, actor, whatIf.id, { name: "New car in the spring" }));
+    }
+
+    // ---------------------------- LEDGERS-1 · jewellery, a chit, help, gifts
+    did("setGoldRate", () => setGoldRate(db, actor, { rate: rupees(12_950) as Paise, asOf: recentWeekday() }));
+    /*
+     * Each keeps their own: Priya's bangles are hers alone, and Ravi's chain
+     * and kada his, so the signed-in member opens the register on two pieces
+     * valued at the day's rate, and nobody else's appear in his totals.
+     */
+    did("addJewellery", () => addJewellery(db, actor, {
+      name: "Wedding bangles (pair)", karat: 22, grossMg: 32_400, netMg: 31_800, kept: "locker",
+      ownerMemberId: priya.id, visibility: "private", purchaseDate: `${addMonths(start, -60)}-14`,
+      cost: rupees(98_000) as Paise, makingCharges: rupees(9_500) as Paise, note: "Locker 214",
+    }));
+    did("addJewellery", () => addJewellery(db, actor, {
+      name: "Gold chain", karat: 18, grossMg: 12_000, netMg: 12_000, kept: "home",
+      ownerMemberId: ravi.id, visibility: "private", purchaseDate: `${addMonths(start, -30)}-03`,
+      cost: rupees(41_000) as Paise,
+    }));
+    const kada = did("addJewellery", () => addJewellery(db, actor, {
+      name: "Kada", karat: 22, grossMg: 26_500, netMg: 25_900, kept: "home",
+      ownerMemberId: ravi.id, visibility: "private", purchaseDate: `${months[18]!}-21`,
+      cost: rupees(1_71_000) as Paise, makingCharges: rupees(14_000) as Paise,
+    }));
+    // Moved to the locker after the festival.
+    did("updateJewellery", () => updateJewellery(db, actor, kada.id, {
+      name: "Kada", karat: 22, grossMg: 26_500, netMg: 25_900, kept: "locker",
+    }));
+
+    {
+      const chitStart = addMonths(thisMonth, -13);
+      const chit = did("createChit", () => createChit(db, actor, {
+        name: "Sree Valli Chits, group 14", foreman: "Sree Valli Chit Funds", chitValue: rupees(5_00_000) as Paise,
+        membersCount: 25, startMonth: chitStart, commissionBp: 500, holderMemberId: ravi.id,
+        note: "Monthly auction on the 5th",
+      }));
+      const won = 9;
+      for (let n = 1; n <= 14; n++) {
+        const month = addMonths(chitStart, n - 1);
+        const paidOn = day(month, 5);
+        // The auction discount falls as the chit runs on; the dividend is everyone's share of it.
+        const discount = rupees(Math.max(30_000, 1_10_000 - 6_000 * n)) as Paise;
+        const dividend = dividendFromDiscount(chit, discount);
+        did("recordChitMonth", () => recordChitMonth(db, actor, chit.id, {
+          monthNo: n, dividend,
+          paid: paidOn <= today ? (chit.instalment - dividend) as Paise : null,
+          paidOn: paidOn <= today ? paidOn : null,
+        }));
+        if (n === won) {
+          did("recordChitWin", () => recordChitWin(db, actor, chit.id, {
+            monthNo: won, bidDiscount: discount, prizeDate: day(month, 7),
+          }));
+        }
+      }
+    }
+
+    {
+      const payee = queryOne<{ id: string }>(db, `SELECT id FROM payees WHERE name = 'Lakshmi' LIMIT 1`);
+      const lakshmi = did("createHelper", () => createHelper(db, actor, {
+        name: "Lakshmi", role: "Cleaning", payeeId: payee?.id ?? null, payDay: 11,
+        startedOn: day(months[RETURN_AT]!, 11), monthlyPay: rupees(4_500) as Paise,
+      }));
+      did("updateHelper", () => updateHelper(db, actor, lakshmi.id, {
+        name: "Lakshmi", role: "Cleaning and cooking", payeeId: payee?.id ?? null, payDay: 11,
+        startedOn: day(months[RETURN_AT]!, 11), note: "Sundays off",
+      }));
+      // Her pay as the ledger has it, brought into the register.
+      const payments = queryAll<{ id: string; date: IsoDate; amount: number }>(
+        db,
+        `SELECT t.id, t.date, t.amount FROM transactions t JOIN payees p ON p.id = t.payee_id
+          WHERE p.name = 'Lakshmi' AND t.deleted_at IS NULL AND t.date > ? ORDER BY t.date`,
+        day(months[RETURN_AT]!, 11),
+      );
+      for (const p of payments) {
+        did("addHelperEntry", () => addHelperEntry(db, actor, lakshmi.id, {
+          date: p.date, kind: "paid", amount: -p.amount as Paise, transactionId: p.id,
+        }));
+      }
+      did("addHelperEntry", () => addHelperEntry(db, actor, lakshmi.id, {
+        date: day(months[MONTHS - 4]!, 25), kind: "bonus", amount: rupees(4_500) as Paise, note: "Festival bonus",
+      }));
+      did("addHelperEntry", () => addHelperEntry(db, actor, lakshmi.id, {
+        date: day(months[MONTHS - 3]!, 18), kind: "advance", amount: rupees(3_000) as Paise, note: "For her son's school fees",
+      }));
+      did("addHelperEntry", () => addHelperEntry(db, actor, lakshmi.id, {
+        date: notAfterToday(day(months[MONTHS - 2]!, 11)), kind: "recovery", amount: rupees(1_500) as Paise,
+        note: "Half the advance, kept back",
+      }));
+    }
+
+    did("createGift", () => createGift(db, actor, {
+      direction: "given", person: "Cousin Arun", family: "Arun and Deepa", occasion: "Wedding",
+      date: `${months[MONTHS - 10]!}-14`, amount: rupees(10_001) as Paise, holderMemberId: ravi.id,
+    }));
+    did("createGift", () => createGift(db, actor, {
+      direction: "received", person: "Leela aunty", family: "Priya's mother's side", occasion: "Housewarming",
+      date: `${months[MONTHS - 7]!}-02`, item: "Silver lamp", holderMemberId: priya.id,
+    }));
+    const naming = did("createGift", () => createGift(db, actor, {
+      direction: "given", person: "Suresh and Kavya", family: "Neighbours", occasion: "Naming ceremony",
+      date: `${months[MONTHS - 3]!}-09`, amount: rupees(2_001) as Paise,
+    }));
+    did("updateGift", () => updateGift(db, actor, naming.id, {
+      direction: "given", person: "Suresh and Kavya", family: "Neighbours", occasion: "Naming ceremony",
+      date: `${months[MONTHS - 3]!}-09`, amount: rupees(2_001) as Paise, item: "Silver anklets for the baby",
+    }));
+    did("createGift", () => createGift(db, actor, {
+      direction: "received", person: "Cousin Arun", family: "Arun and Deepa", occasion: "Anu's birthday",
+      date: `${months[MONTHS - 2]!}-20`, amount: rupees(5_001) as Paise, holderMemberId: priya.id,
+    }));
   }
 
   /*
