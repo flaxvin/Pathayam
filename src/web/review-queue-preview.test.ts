@@ -282,3 +282,30 @@ test("REVIEW-1 · a filtered set is approved after one confirmation, and one Und
     await app.close();
   }
 });
+
+test("15 · another member's private account stays out of the queue, its filters and a batch approval", async () => {
+  const { db, food } = setup();
+  seedMember(db, "m2", "Priya");
+  const hers = createAccount(db, { memberId: "m2", source: "ui" }, {
+    name: "ZZ Priya private", kind: "tracking", subtype: "recurring-deposit", openingDate: "2026-01-01",
+    openingBalance: 0, holderMemberId: "m2", visibility: "private",
+  }).id;
+  const priya = await startTestApp(db, { memberId: "m2" });
+  const ravi = await startTestApp(db);
+  try {
+    await priya.post(`${await upload(priya, hers)}/confirm`);
+    const id = stagedId(db, "ZZ CAFE ONE");
+    const queue = await (await ravi.get("/review/queue")).text();
+    assert.doesNotMatch(queue, /ZZ CAFE ONE/);
+    assert.doesNotMatch(queue, /ZZ Priya private/);
+    assert.equal((await ravi.get(`/review/queue?account=${hers}`)).status, 200);
+    assert.doesNotMatch(await (await ravi.get(`/review/queue?account=${hers}`)).text(), /ZZ CAFE/);
+    assert.equal((await ravi.post("/review/queue/act", { staged_id: id, action: "dismiss" })).status, 404);
+    const done = await ravi.post("/review/bulk", { confirm: "1", ids: id, category_id: food });
+    assert.equal(done.status, 404);
+    assert.equal(count(db, `SELECT COUNT(*) AS n FROM staged_transactions WHERE status = 'pending'`), 4);
+  } finally {
+    await ravi.close();
+    await priya.close();
+  }
+});
