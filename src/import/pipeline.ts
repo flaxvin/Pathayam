@@ -23,7 +23,9 @@ import { createTransaction, createTransfer, resolvePayee, livePayeeId, type Tran
 import { findCardByLast4 } from "../domain/accounts.ts";
 import { breakCheckpoints, checkpointsAffectedBy } from "../domain/reconciliation.ts";
 import { hiddenAccountSql } from "../domain/member-scope.ts";
-import { findDuplicate, STRONG_WINDOW_DAYS, type Candidate, type DuplicateMatch } from "./dedupe.ts";
+import {
+  findDuplicate, isAlertSource, isStatementSource, STRONG_WINDOW_DAYS, type Candidate, type DuplicateMatch,
+} from "./dedupe.ts";
 import {
   applyRules, extractNarrationFields, mayAutoApprove,
   PatternBudget, type Rule, type RuleSubject,
@@ -166,7 +168,26 @@ export interface IngestResult {
    * if that rule were not there.
    */
   rulesCutShort: number;
+  /**
+   * REVIEW-3 · What became of each record, in the order given: what the
+   * import preview counts and lists before anything is written.
+   */
+  outcomes: RowOutcome[];
 }
+
+/**
+ * REVIEW-3 · One record's fate in an import.
+ *
+ * - `already`: this exact row was imported before (I5), or dismissed.
+ * - `ignored`: a rule says to ignore rows like it.
+ * - `matched`: the bank's reference ties it to a transaction already in the
+ *   ledger, which it marks cleared (D4's upgrade).
+ * - `merge`: waits in Review, offered as the same money as a ledger row.
+ * - `duplicate`: waits in Review beside a possible twin.
+ * - `auto`: filed by an auto-approve rule straight into the ledger.
+ * - `new`: waits in Review for a decision.
+ */
+export type RowOutcome = "already" | "ignored" | "matched" | "merge" | "duplicate" | "auto" | "new";
 
 /**
  * FX-8 · The statement readers give hundredths, as every rupee statement is
@@ -245,7 +266,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
         `SELECT s.source_id FROM staged_transactions s
            LEFT JOIN import_batches b ON b.id = s.batch_id
           WHERE s.account_id = ? AND s.source_id IS NOT NULL
-            AND (s.status = 'pending' OR (s.status = 'rejected' AND b.undone_at IS NULL))`,
+            AND (s.status = 'pending' OR (s.status IN ('rejected', 'merged') AND b.undone_at IS NULL))`,
         opts.accountId,
       ).map((r) => r.source_id),
     );
@@ -260,12 +281,14 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
     let autoApproved = 0;
     let duplicates = 0;
     let skipped = 0;
+    const outcomes: RowOutcome[] = [];
 
     for (const [i, record] of rows.entries()) {
       const sourceId = sourceIds[i]!;
 
       if (stagedSourceIds.has(sourceId)) {
         skipped++;
+        outcomes.push("already");
         continue;
       }
 
@@ -299,6 +322,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
       const outcome = applyRules(subject, rules, patternBudget);
       if (outcome.ignored) {
         skipped++;
+        outcomes.push("ignored");
         continue;
       }
 
@@ -331,6 +355,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
 
       if (duplicate?.action === "skip") {
         skipped++;
+        outcomes.push("already");
         continue;
       }
 
@@ -343,6 +368,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
           upgradeExisting(db, actor, batchId, duplicate, record, extracted.reference);
         }
         duplicates++;
+        outcomes.push(duplicate.existing.staged ? "duplicate" : "matched");
         continue;
       }
 
@@ -410,6 +436,12 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
       staged++;
       stagedSourceIds.add(sourceId);
 
+      outcomes.push(
+        canAutoApprove ? "auto"
+          : duplicate && !duplicate.existing.staged && duplicate.suggested === "merge" ? "merge"
+          : duplicate ? "duplicate"
+          : "new",
+      );
       if (canAutoApprove) {
         const transactionId = approveStaged(db, actor, stagedId, { autoApproved: true });
         autoApproved++;
@@ -449,7 +481,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
     });
 
     return {
-      batch, staged, autoApproved, duplicates, skipped, errors: opts.errors?.length ?? 0, rulesCutShort,
+      batch, staged, autoApproved, duplicates, skipped, errors: opts.errors?.length ?? 0, rulesCutShort, outcomes,
     };
   });
 }
@@ -639,8 +671,50 @@ export function loadRules(db: DB): Rule[] {
 /** IMPORT-3 · How many imported rows Review shows at a time. */
 export const REVIEW_PAGE_SIZE = 200;
 
+/**
+ * REVIEW-1 · The review queue's batch filters. Each is optional; the amounts
+ * are compared without their sign (₹500 to ₹2,000 finds both directions,
+ * which `direction` narrows).
+ */
+export interface StagedFilter {
+  accountId?: string | null;
+  source?: "csv" | "pdf" | "email" | "sms" | "api" | null;
+  /** Matched anywhere in the proposed payee or the bank's words, ignoring case. */
+  payee?: string | null;
+  minAmount?: Paise | null;
+  maxAmount?: Paise | null;
+  direction?: "out" | "in" | null;
+  from?: IsoDate | null;
+  to?: IsoDate | null;
+}
+
+function filterSql(f: StagedFilter | undefined): { sql: string; params: SqlParam[] } {
+  if (!f) return { sql: "", params: [] };
+  const parts: string[] = [];
+  const params: SqlParam[] = [];
+  if (f.accountId) { parts.push("s.account_id = ?"); params.push(f.accountId); }
+  if (f.source) {
+    parts.push("s.batch_id IN (SELECT id FROM import_batches WHERE source = ?)");
+    params.push(f.source);
+  }
+  if (f.payee && f.payee.trim() !== "") {
+    const like = `%${f.payee.trim().toLowerCase().replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
+    parts.push(`(lower(COALESCE(s.proposed_payee, '')) LIKE ? ESCAPE '\\' OR lower(COALESCE(s.raw_narration, '')) LIKE ? ESCAPE '\\')`);
+    params.push(like, like);
+  }
+  if (f.minAmount != null) { parts.push("abs(s.amount) >= ?"); params.push(f.minAmount); }
+  if (f.maxAmount != null) { parts.push("abs(s.amount) <= ?"); params.push(f.maxAmount); }
+  if (f.direction === "out") parts.push("s.amount < 0");
+  if (f.direction === "in") parts.push("s.amount >= 0");
+  if (f.from) { parts.push("s.date >= ?"); params.push(f.from); }
+  if (f.to) { parts.push("s.date <= ?"); params.push(f.to); }
+  return { sql: parts.map((p) => `AND ${p}`).join(" "), params };
+}
+
 /** 15 · The pending rows this viewer may see, as SQL. */
-function stagedScope(opts: { batchId?: string; viewerMemberId?: string | null }): { sql: string; params: SqlParam[] } {
+function stagedScope(
+  opts: { batchId?: string; viewerMemberId?: string | null; filter?: StagedFilter },
+): { sql: string; params: SqlParam[] } {
   /*
    * 15 · A statement line is as private as the account it came from. The queue
    * listed every member's pending rows to everybody — raw narration, amount and
@@ -649,11 +723,12 @@ function stagedScope(opts: { batchId?: string; viewerMemberId?: string | null })
    */
   const hidden = opts.viewerMemberId === undefined
     ? null : hiddenAccountSql("a", opts.viewerMemberId);
+  const filter = filterSql(opts.filter);
   return {
     sql: `FROM staged_transactions s JOIN accounts a ON a.id = s.account_id
       WHERE s.status = 'pending' ${opts.batchId ? "AND s.batch_id = ?" : ""}
-        ${hidden ? `AND NOT ${hidden.sql}` : ""}`,
-    params: [...(opts.batchId ? [opts.batchId] : []), ...(hidden?.params ?? [])],
+        ${hidden ? `AND NOT ${hidden.sql}` : ""} ${filter.sql}`,
+    params: [...(opts.batchId ? [opts.batchId] : []), ...(hidden?.params ?? []), ...filter.params],
   };
 }
 
@@ -663,6 +738,8 @@ export function listStaged(
     batchId?: string; viewerMemberId?: string | null;
     /** IMPORT-3 · One page of the queue; left out, all of it. */
     limit?: number; offset?: number;
+    /** REVIEW-1 · The review queue's batch filters. */
+    filter?: StagedFilter;
   } = {},
 ): StagedRow[] {
   const scope = stagedScope(opts);
@@ -680,7 +757,7 @@ export function listStaged(
 
 /** IMPORT-3 · How many rows are waiting, without loading them. */
 export function countStaged(
-  db: DB, opts: { batchId?: string; viewerMemberId?: string | null } = {},
+  db: DB, opts: { batchId?: string; viewerMemberId?: string | null; filter?: StagedFilter } = {},
 ): { total: number; duplicates: number } {
   const scope = stagedScope(opts);
   const row = queryOne<{ total: number; duplicates: number | null }>(
@@ -1020,18 +1097,55 @@ export function mergeStaged(db: DB, actor: Actor, stagedId: string): void {
         "a transaction dated on or before it was cleared by merging an imported row into it");
     }
 
-    execute(
-      db,
-      `UPDATE transactions
-          SET cleared = 1,
-              payee_id = COALESCE(payee_id, ?),
-              raw_narration = COALESCE(raw_narration, ?),
-              raw_amount = COALESCE(raw_amount, ?),
-              raw_date = COALESCE(raw_date, ?)
-        WHERE id = ?`,
-      row.payee_id ? livePayeeId(db, row.payee_id) : null,
-      row.raw_narration, row.raw_amount, row.raw_date, row.duplicate_of_id,
-    );
+    /*
+     * REVIEW-2 · A bank alert met by its statement line. The alert was the
+     * first to arrive and is the one the household filed: its envelope, split,
+     * notes and payee stay. The statement is the bank's record of what
+     * happened, so its date, its description and its card are what the
+     * transaction now carries. The alert's own words are not lost: they stay
+     * on the alert's review row and in this merge's `before`, which is what
+     * undoing it puts back.
+     */
+    const batchSource = queryOne<{ source: string }>(
+      db, `SELECT source FROM import_batches WHERE id = ?`, row.batch_id,
+    )?.source ?? "csv";
+    const alertStatement = isAlertSource(before!.source as string) && isStatementSource(batchSource);
+    if (alertStatement) {
+      if (row.date !== before!.date) {
+        breakCheckpointsBehind(db, actor, before!.account_id as string, row.date,
+          "a transaction was re-dated to its statement line by a merge");
+      }
+      execute(
+        db,
+        `UPDATE transactions
+            SET cleared = 1,
+                date = ?,
+                card_id = COALESCE(?, card_id),
+                payee_id = COALESCE(payee_id, ?),
+                raw_narration = COALESCE(?, raw_narration),
+                raw_payee = COALESCE(?, raw_payee),
+                raw_amount = COALESCE(?, raw_amount),
+                raw_date = COALESCE(?, raw_date),
+                updated_at = ?
+          WHERE id = ?`,
+        row.date, row.card_id,
+        row.payee_id ? livePayeeId(db, row.payee_id) : null,
+        row.raw_narration, row.raw_payee, row.raw_amount, row.raw_date, nowIST(), row.duplicate_of_id,
+      );
+    } else {
+      execute(
+        db,
+        `UPDATE transactions
+            SET cleared = 1,
+                payee_id = COALESCE(payee_id, ?),
+                raw_narration = COALESCE(raw_narration, ?),
+                raw_amount = COALESCE(raw_amount, ?),
+                raw_date = COALESCE(raw_date, ?)
+          WHERE id = ?`,
+        row.payee_id ? livePayeeId(db, row.payee_id) : null,
+        row.raw_narration, row.raw_amount, row.raw_date, row.duplicate_of_id,
+      );
+    }
 
     execute(
       db,
@@ -1048,8 +1162,11 @@ export function mergeStaged(db: DB, actor: Actor, stagedId: string): void {
       after: {
         ...queryOne<Record<string, unknown>>(db, `SELECT * FROM transactions WHERE id = ?`, row.duplicate_of_id),
         merged_staged_id: stagedId,
+        ...(alertStatement ? { alert_statement: true } : {}),
       },
-      summary: `Merged an imported row into the transaction you had already entered`,
+      summary: alertStatement
+        ? `Merged a statement line into the bank alert already recorded, keeping its envelope`
+        : `Merged an imported row into the transaction you had already entered`,
     });
   });
 }
@@ -1316,3 +1433,36 @@ registerUndoHandler("import-batch", (db, event, actor) => {
   const result = undoBatch(db, actor, event.entityId!);
   return `Removed ${result.removed} imported transactions`;
 });
+
+/*
+ * REVIEW-1 · Dismissing an imported row is undone like any other change:
+ * the row goes back to waiting in Review. The review queue's Undo key and
+ * Activity both come here. A row decided again since (approved after an
+ * earlier undo, or its batch undone) is left as it is.
+ */
+registerUndoHandler(
+  "staged-transaction",
+  (db, event) => {
+    const changed = execute(
+      db,
+      `UPDATE staged_transactions
+          SET status = 'pending', resolved_at = NULL, resolved_by = NULL
+        WHERE id = ? AND status = 'rejected'`,
+      event.entityId!,
+    );
+    return changed > 0 ? "Brought a dismissed imported row back to Review" : "That row had already been decided again";
+  },
+  ["reject"],
+  (db, event) => {
+    const row = queryOne<{ status: string; undone_at: string | null }>(
+      db,
+      `SELECT s.status, b.undone_at FROM staged_transactions s JOIN import_batches b ON b.id = s.batch_id
+        WHERE s.id = ?`,
+      event.entityId!,
+    );
+    if (!row) return "That imported row no longer exists.";
+    if (row.undone_at) return "The import this row came from has been undone.";
+    if (row.status !== "rejected") return "That row has been decided again since.";
+    return null;
+  },
+);

@@ -75,6 +75,7 @@ import {
   parseDate, todayIST, nowIST, addDays, addMonths, monthOf, isMonthKey, formatMonth, formatDate,
   formatDateTime, fiscalYearOf, formatFiscalYear, statementPeriodOf, type MonthKey, type IsoDate,
   type WeekdayOrdinal, lastDayOfMonth,
+  isIsoDate,
 } from "./core/dates.ts";
 import { buildBudgetView, reviewCount } from "./web/viewmodel.ts";
 import { cardPaymentsSinceOpening } from "./domain/card-shortfall.ts";
@@ -125,8 +126,13 @@ import { parseBudgetApp, BUDGET_APP_NAMES, type BudgetAppParse } from "./import/
 import { importBudgetApp } from "./import/budget-app-import.ts";
 import {
   ingest, listStaged, approveStaged, approveStagedAsTransfer, rejectStaged, mergeStaged, undoBatch, listBatches, batchUndoDates,
-  countStaged, importRowLimit, REVIEW_PAGE_SIZE,
+  countStaged, importRowLimit, checkImportSize, REVIEW_PAGE_SIZE, type StagedFilter, type StagedRow,
 } from "./import/pipeline.ts";
+import {
+  dryRunIngest, summarise, savePreview, getPreview, listPreviews, deletePreview, confirmPreview, type PreviewExtras,
+} from "./import/preview.ts";
+import { renderReviewQueue, renderBulkConfirm, type QueueData, type QueueEnvelope } from "./web/pages/review-queue.ts";
+import { renderImportPreview, renderWaitingImports } from "./web/pages/import-preview.ts";
 import {
   householdBudgetId, budgetsFor, lastBudget, rememberBudget, ensurePersonalBudget, listBudgets, getBudget,
   personalBudgetFor, budgetCurrencyLock, setBudgetCurrency,
@@ -6585,6 +6591,12 @@ export function buildApp(deps: AppDeps): {
         bufferReading: view.buffer.reading,
         month,
         // AIW · Only the reader's own connections' (see pendingSuggestions).
+        waitingImports: (() => {
+          const names = new Map(listAccounts(db, { viewerMemberId: viewer(ctx) }).map((acc) => [acc.id, acc.nickname || acc.name]));
+          return listPreviews(db, auth(ctx).viewingAs.id)
+            .filter((p) => names.has(p.accountId))
+            .map((p) => ({ ...p, accountName: names.get(p.accountId)! }));
+        })(),
         aiSuggestions: aiEnabled
           ? pendingSuggestions(db, viewer(ctx)).map((r) => ({
             id: r.id, app: r.token_name, summary: r.summary, why: r.why, at: r.created_at,
@@ -6748,6 +6760,323 @@ export function buildApp(deps: AppDeps): {
   });
 
   // -------------------------------------------------------------------------
+  // REVIEW-1 · The review queue: one imported row at a time, batch filters,
+  // and a batch approval behind one confirmation. Every action carries a key
+  // of the member's own ("rq:" one row, "rqb:" a batch), so the queue's Undo
+  // takes back exactly the last thing done there, a whole batch included.
+  // -------------------------------------------------------------------------
+  const QUEUE_SOURCES = new Set(["csv", "pdf", "email", "sms", "api"]);
+
+  /** The queue's filter, read from a query string or from a form's f_ fields. */
+  function queueFilter(ctx: RequestContext, get: (name: string) => string | null | undefined): StagedFilter {
+    const text = (name: string) => (get(name) ?? "").trim();
+    const rupeesOf = (name: string): Paise | null => {
+      const raw = text(name);
+      if (raw === "") return null;
+      const value = parseAmount(raw);
+      return value === null ? null : (Math.abs(value) as Paise);
+    };
+    const account = text("account");
+    const source = text("source");
+    const direction = text("direction");
+    const from = text("from");
+    const to = text("to");
+    return {
+      accountId: account && listAccounts(db, { viewerMemberId: viewer(ctx), includeClosed: true })
+        .some((acc) => acc.id === account) ? account : null,
+      source: QUEUE_SOURCES.has(source) ? source as StagedFilter["source"] : null,
+      payee: text("payee").slice(0, 80) || null,
+      minAmount: rupeesOf("min"),
+      maxAmount: rupeesOf("max"),
+      direction: direction === "out" || direction === "in" ? direction : null,
+      from: isIsoDate(from) ? from : null,
+      to: isIsoDate(to) ? to : null,
+    };
+  }
+
+  function queueFilterQuery(f: StagedFilter): string {
+    const q = new URLSearchParams();
+    if (f.accountId) q.set("account", f.accountId);
+    if (f.source) q.set("source", f.source);
+    if (f.payee) q.set("payee", f.payee);
+    if (f.minAmount != null) q.set("min", String(f.minAmount / 100));
+    if (f.maxAmount != null) q.set("max", String(f.maxAmount / 100));
+    if (f.direction) q.set("direction", f.direction);
+    if (f.from) q.set("from", f.from);
+    if (f.to) q.set("to", f.to);
+    return q.toString();
+  }
+
+  function formQueueFilter(ctx: RequestContext): StagedFilter {
+    return queueFilter(ctx, (name) => field(ctx.body, `f_${name}`));
+  }
+
+  function queueUrl(f: StagedFilter, extra: Record<string, string | null> = {}): string {
+    const q = new URLSearchParams(queueFilterQuery(f));
+    for (const [k, v] of Object.entries(extra)) if (v) q.set(k, v);
+    const s = q.toString();
+    return `/review/queue${s ? `?${s}` : ""}`;
+  }
+
+  /** 15 · The envelopes this member may file into, named so each name is one envelope. */
+  function queueEnvelopes(ctx: RequestContext): QueueEnvelope[] {
+    const groups = new Map(
+      queryAll<{ id: string; name: string }>(db, `SELECT id, name FROM category_groups`).map((g) => [g.id, g.name]),
+    );
+    // Visible to this member and not hidden, as listCategories gives them.
+    const usable = listCategories(db, { viewerMemberId: viewer(ctx) })
+      .filter((c) => !c.payment_account_id && !c.commits_to_budget_id);
+    const seen = new Map<string, number>();
+    for (const c of usable) seen.set(c.name.toLowerCase(), (seen.get(c.name.toLowerCase()) ?? 0) + 1);
+    return usable.map((c) => ({
+      id: c.id,
+      label: (seen.get(c.name.toLowerCase()) ?? 0) > 1 ? `${groups.get(c.group_id) ?? "Envelope"} · ${c.name}` : c.name,
+    }));
+  }
+
+  /** What was typed in the envelope box, as an envelope this member may use; empty is none. */
+  function queueEnvelopeOf(ctx: RequestContext, typed: string | null | undefined): string | null {
+    const text = (typed ?? "").trim();
+    if (text === "") return null;
+    const envelopes = queueEnvelopes(ctx);
+    const fold = (s: string) => s.toLowerCase().replace(/\s+/g, " ");
+    const exact = envelopes.find((e) => fold(e.label) === fold(text) || e.id === text);
+    if (exact) return exact.id;
+    throw new HttpError(422, `There is no envelope called "${text}". Pick one from the list as you type.`);
+  }
+
+  function queueKeyPrefix(memberId: string, bulk: boolean): string {
+    return `${bulk ? "rqb" : "rq"}:${memberId}:`;
+  }
+
+  /** The member's last queue action today still in place: what Undo takes back. */
+  function lastQueueAction(memberId: string): QueueData["last"] {
+    const row = queryOne<{ key: string; n: number; summary: string | null }>(
+      db,
+      `SELECT idempotency_key AS key, COUNT(*) AS n,
+              (SELECT summary FROM events e2 WHERE e2.idempotency_key = e.idempotency_key ORDER BY seq LIMIT 1) AS summary
+         FROM events e
+        WHERE actor_member_id = ? AND undo_of_event_id IS NULL AND undone_by_event_id IS NULL
+          AND (substr(idempotency_key, 1, length(?)) = ? OR substr(idempotency_key, 1, length(?)) = ?)
+          AND at >= ?
+        GROUP BY idempotency_key ORDER BY MAX(seq) DESC LIMIT 1`,
+      memberId,
+      queueKeyPrefix(memberId, false), queueKeyPrefix(memberId, false),
+      queueKeyPrefix(memberId, true), queueKeyPrefix(memberId, true),
+      todayIST(),
+    );
+    if (!row) return null;
+    const bulk = row.key.startsWith("rqb:");
+    const rows = bulk
+      ? queryOne<{ n: number }>(db,
+        `SELECT COUNT(*) AS n FROM events WHERE idempotency_key = ? AND entity IN ('transaction', 'transfer') AND action = 'create'`,
+        row.key)?.n ?? 0
+      : 1;
+    return {
+      key: row.key,
+      count: rows,
+      summary: bulk ? `approved ${rows.toLocaleString("en-IN")} rows together` : (row.summary ?? "a change in the queue"),
+    };
+  }
+
+  router.get("/review/queue", (ctx) => {
+    const a = auth(ctx);
+    const filter = queueFilter(ctx, (name) => ctx.query.get(name));
+    const counts = countStaged(db, { viewerMemberId: viewer(ctx), filter });
+    const pages = Math.max(1, Math.ceil(counts.total / REVIEW_PAGE_SIZE));
+    const page = Math.min(reviewPageOf(ctx.query.get("page")) ?? 1, pages);
+    const offset = (page - 1) * REVIEW_PAGE_SIZE;
+    const rows = listStaged(db, { viewerMemberId: viewer(ctx), filter, limit: REVIEW_PAGE_SIZE, offset });
+    const accounts = listAccounts(db, { viewerMemberId: viewer(ctx) })
+      .filter((acc) => !DERIVED_VALUE_SUBTYPES.has(acc.subtype));
+    const names = new Map(listAccounts(db, { viewerMemberId: viewer(ctx), includeClosed: true })
+      .map((acc) => [acc.id, acc.nickname || acc.name]));
+    const sources = new Map(queryAll<{ id: string; source: string }>(
+      db, `SELECT id, source FROM import_batches WHERE id IN (SELECT value FROM json_each(?))`,
+      JSON.stringify([...new Set(rows.map((r) => r.batch_id))]),
+    ).map((b) => [b.id, b.source]));
+    const at = ctx.query.get("at");
+    return render(ctx, "Review queue", renderReviewQueue({
+      rows: rows.map((r) => ({ ...r, accountName: names.get(r.account_id) ?? "", source: sources.get(r.batch_id) ?? "csv" })),
+      total: counts.total, page, pages, offset, filter,
+      filterQuery: queueFilterQuery(filter),
+      envelopes: queueEnvelopes(ctx),
+      accounts: accounts.map((acc) => ({ id: acc.id, name: acc.nickname || acc.name })),
+      startAt: at && rows.some((r) => r.id === at) ? at : null,
+      last: lastQueueAction(a.viewingAs.id),
+      pageSize: REVIEW_PAGE_SIZE,
+    }));
+  });
+
+  router.post("/review/queue/act", (ctx) => {
+    const action = requiredField(ctx.body, "action");
+    const stagedId = requireVisibleStaged(ctx, requiredField(ctx.body, "staged_id"));
+    const filter = formQueueFilter(ctx);
+    const back = queueUrl(filter, { page: field(ctx.body, "page") ?? null, at: field(ctx.body, "next") || null });
+    if (action !== "dismiss") {
+      const guard = confirmImportCheckpoints(
+        ctx, auth(ctx), stagedCheckpointDates(stagedId, action === "merge"), "/review/queue/act", back,
+      );
+      if (guard) return guard;
+    }
+    return mutate(ctx, (a) => {
+      const actor = actorFor(a, "ui", `${queueKeyPrefix(a.viewingAs.id, false)}${newId()}`);
+      const mayUseCategory = (id: string) =>
+        listCategories(db, { includeHidden: true, viewerMemberId: viewer(ctx) }).some((c) => c.id === id);
+      switch (action) {
+        case "accept":
+        case "split": {
+          const categoryId = queueEnvelopeOf(ctx, field(ctx.body, "envelope"));
+          const id = approveStaged(db, actor, stagedId, { categoryId, mayUseCategory });
+          if (learningEnabled(db)) proposeCategoryRules(db, actorFor(a));
+          if (action === "split") {
+            return {
+              redirect: `/transaction/${id}`,
+              message: "Added to your ledger. Divide it below: give each part its envelope and amount.",
+            };
+          }
+          return { redirect: back, message: "Added to your ledger." };
+        }
+        case "keep": {
+          approveStaged(db, actor, stagedId, { mayUseCategory });
+          return { redirect: back, message: "Kept both." };
+        }
+        case "transfer": {
+          const other = requireVisibleAccount(ctx, requiredField(ctx.body, "transfer_account"));
+          const result = approveStagedAsTransfer(db, actor, stagedId, other.id);
+          return {
+            redirect: back,
+            message: result.pairedWith
+              ? `Recorded as a transfer with ${other.name}, matched with its own imported row.`
+              : `Recorded as a transfer with ${other.name}.`,
+          };
+        }
+        case "merge":
+          mergeStaged(db, actor, stagedId);
+          return { redirect: back, message: "Merged into the transaction you already had." };
+        case "dismiss":
+          rejectStaged(db, actor, stagedId);
+          return { redirect: back, message: "Dismissed." };
+        default:
+          throw new HttpError(400, "That is not something the queue can do.");
+      }
+    });
+  });
+
+  router.post("/review/queue/undo", (ctx) => {
+    const a = auth(ctx);
+    const key = requiredField(ctx.body, "key");
+    const me = a.viewingAs.id;
+    if (!key.startsWith(queueKeyPrefix(me, false)) && !key.startsWith(queueKeyPrefix(me, true))) {
+      throw new NotFound("There is nothing of yours to undo there.");
+    }
+    const returnTo = field(ctx.body, "return_to") ?? "";
+    const back = returnTo.startsWith("/review/queue") ? returnTo : "/review/queue";
+    return mutate(ctx, (auth) => {
+      const check = checkUndoByIdempotencyKey(db, key);
+      if (check.events.length === 0) return { redirect: back, message: "That has already been undone." };
+      if (check.events.some((e) => e.actorMemberId !== me)) throw new NotFound("There is nothing of yours to undo there.");
+      if (check.blocked.length > 0) throw new HttpError(422, check.blocked[0]!.reason);
+      if (check.supersededBy.length > 0) {
+        throw new HttpError(422,
+          "Those rows have been changed since, so undoing here would discard that. Undo them from Activity, which shows what would change.");
+      }
+      const actor = actorFor(auth, "ui");
+      const intact = intactCheckpointBalances(db);
+      let results;
+      try {
+        results = undoByIdempotencyKey(db, key, actor);
+      } catch (err) {
+        if (err instanceof UndoRefused) throw new HttpError(422, err.message);
+        throw err;
+      }
+      breakCheckpoints(db, actor, checkpointsMovedSince(db, intact), "an undo changed a transaction dated on or before it");
+      const failed = results.filter((r) => !r.ok);
+      if (failed.length > 0) throw new HttpError(422, failed[0]!.reason ?? "That could not be undone.");
+      return { redirect: back, message: "Undone. The row is back in the queue." };
+    });
+  });
+
+  /** REVIEW-1 · Which rows of a batch approval go, and why the rest wait. */
+  function bulkPlan(ctx: RequestContext, rows: StagedRow[], categoryId: string | null) {
+    const eligible: StagedRow[] = [];
+    const leftOut = { moneyIn: 0, pairs: 0, transfersOrSplits: 0, noEnvelope: 0, overCap: 0 };
+    for (const row of rows) {
+      if (row.duplicate_tier !== null || row.duplicate_of_id !== null) { leftOut.pairs++; continue; }
+      if (row.transfer_account_id || row.splits_json) { leftOut.transfersOrSplits++; continue; }
+      if (categoryId && row.amount >= 0) { leftOut.moneyIn++; continue; }
+      if (!categoryId && row.amount < 0 && !(row.category_id && queueEnvelopes(ctx).some((e) => e.id === row.category_id))) {
+        leftOut.noEnvelope++;
+        continue;
+      }
+      if (eligible.length >= REVIEW_PAGE_SIZE) { leftOut.overCap++; continue; }
+      eligible.push(row);
+    }
+    return { eligible, leftOut };
+  }
+
+  router.post("/review/bulk", (ctx) => {
+    auth(ctx);
+    const filter = formQueueFilter(ctx);
+    const categoryId = requireVisibleCategory(ctx, field(ctx.body, "category_id") || null);
+    if (categoryId && !queueEnvelopes(ctx).some((e) => e.id === categoryId)) {
+      throw new HttpError(422, "That envelope cannot take spending. Pick another.");
+    }
+    const labels = new Map(queueEnvelopes(ctx).map((e) => [e.id, e.label]));
+
+    if (field(ctx.body, "confirm") !== "1") {
+      const rows = listStaged(db, { viewerMemberId: viewer(ctx), filter });
+      const { eligible, leftOut } = bulkPlan(ctx, rows, categoryId);
+      const reconciled = eligible.filter((r) => (queryOne<{ n: number }>(
+        db,
+        `SELECT COUNT(*) AS n FROM reconciliations WHERE account_id = ? AND broken_at IS NULL AND as_of >= ?`,
+        r.account_id, r.date,
+      )?.n ?? 0) > 0).length;
+      return render(ctx, "Approve together", renderBulkConfirm({
+        rows: eligible.map((r) => ({
+          id: r.id, date: r.date, payee: r.proposed_payee, amount: r.amount,
+          envelope: categoryId && r.amount < 0 ? labels.get(categoryId) ?? null
+            : r.category_id ? labels.get(r.category_id) ?? null : null,
+        })),
+        envelopeLabel: categoryId ? labels.get(categoryId) ?? null : null,
+        categoryId,
+        leftOut,
+        filterQuery: queueFilterQuery(filter),
+        reconciled,
+        pageSize: REVIEW_PAGE_SIZE,
+      }));
+    }
+
+    const ids = (field(ctx.body, "ids") ?? "").split(",").filter(Boolean).slice(0, REVIEW_PAGE_SIZE);
+    return mutate(ctx, (a) => {
+      const actor = actorFor(a, "ui", `${queueKeyPrefix(a.viewingAs.id, true)}${newId()}`);
+      const mayUseCategory = (id: string) =>
+        listCategories(db, { includeHidden: true, viewerMemberId: viewer(ctx) }).some((c) => c.id === id);
+      const rows = ids
+        .map((id) => {
+          requireVisibleStaged(ctx, id);
+          return queryOne<StagedRow>(db, `SELECT * FROM staged_transactions WHERE id = ? AND status = 'pending'`, id);
+        })
+        .filter((r): r is StagedRow => r !== null);
+      // Checked again: a row decided, or changed, since the confirmation is left.
+      const { eligible } = bulkPlan(ctx, rows, categoryId);
+      for (const row of eligible) {
+        approveStaged(db, actor, row.id, {
+          categoryId: categoryId && row.amount < 0 ? categoryId : undefined,
+          mayUseCategory,
+        });
+      }
+      const skipped = ids.length - eligible.length;
+      return {
+        redirect: queueUrl(filter),
+        message: `Approved ${eligible.length.toLocaleString("en-IN")} ${eligible.length === 1 ? "row" : "rows"}.` +
+          (skipped > 0 ? ` ${skipped} had changed since and were left.` : "") +
+          " Undo takes the whole batch back.",
+      };
+    });
+  });
+
+  // -------------------------------------------------------------------------
   // S10 · Import
   // -------------------------------------------------------------------------
   function importPage(
@@ -6843,6 +7172,22 @@ export function buildApp(deps: AppDeps): {
       if (recognition.kind === "profile") markProfileUsed(db, recognition.profile.id);
 
       const result = parseWith(recognition.rows, mapping);
+
+      // REVIEW-3 · The import form asks for a preview: nothing is staged yet.
+      if (wantsPreview(ctx)) {
+        return {
+          redirect: startPreview(a, {
+            accountId, source: "csv", adapter: "csv", fileName,
+            records: result.records, errors: result.errors, rowsRead: result.rowsRead,
+            extras: {
+              encodingNote,
+              profile: recognition.kind === "guessed" && result.records.length > 0
+                ? { name: `${getAccount(db, accountId)?.name ?? "Statement"} columns`, headers: recognition.headers, mapping }
+                : null,
+            },
+          }),
+        };
+      }
 
       const outcome = ingest(db, actorFor(a, "import", ctx.req.headers["idempotency-key"] as string), {
         accountId, source: "csv", adapter: "csv", fileName,
@@ -7067,6 +7412,23 @@ export function buildApp(deps: AppDeps): {
       );
     }
 
+    // REVIEW-3 · Read and counted, not imported, until the person says so.
+    if (wantsPreview(ctx)) {
+      const reconciles = parsed.reconciliation?.ok
+        ? " It reconciles against the statement's own closing balance."
+        : parsed.reconciliation
+          ? ` It does not reconcile — off by ${formatPaise(Math.abs(parsed.reconciliation.difference))}, ` +
+            `so a row is probably missing. Check before approving.`
+          : "";
+      return {
+        redirect: startPreview(a, {
+          accountId, source: "pdf", adapter: parsed.bank?.id ?? "pdf", fileName: upload.filename,
+          records: parsed.records, errors: parsed.errors, rowsRead: parsed.rowsRead,
+          extras: { note: `${opened}${savedDigits}${reconciles}`.trim() || null },
+        }),
+      };
+    }
+
     const outcome = ingest(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
       accountId,
       source: "pdf",
@@ -7162,6 +7524,20 @@ export function buildApp(deps: AppDeps): {
       // A mapping that read no transaction at all is not one to remember:
       // the next file like this would import the same nothing without asking.
       const worked = result.records.length > 0;
+      // REVIEW-3 · Remembered on confirmation, with the import itself.
+      if (wantsPreview(ctx)) {
+        return {
+          redirect: startPreview(a, {
+            accountId, source: "csv", adapter: "csv", fileName,
+            records: result.records, errors: result.errors, rowsRead: result.rowsRead,
+            extras: {
+              profile: worked
+                ? { name: requiredField(ctx.body, "profile_name"), headers: recognition.rows[mapping.headerRow] ?? [], mapping }
+                : null,
+            },
+          }),
+        };
+      }
       if (worked) {
         saveProfile(db, actorFor(a), {
           name: requiredField(ctx.body, "profile_name"),
@@ -7269,6 +7645,81 @@ export function buildApp(deps: AppDeps): {
       };
     });
   });
+
+  // -------------------------------------------------------------------------
+  // REVIEW-3 · Check before importing. The import forms send preview=1: the
+  // file is read and kept for its uploader, its counts come from running the
+  // import and rolling it back, and only "Import these rows" writes anything.
+  // A POST without it (a script, an older form) imports at once, as before.
+  // -------------------------------------------------------------------------
+  function wantsPreview(ctx: RequestContext): boolean {
+    return field(ctx.body, "preview") === "1";
+  }
+
+  function startPreview(
+    a: AuthContext,
+    input: Parameters<typeof savePreview>[2],
+  ): string {
+    // IMPORT-2 · Refused, in words, before anything is kept.
+    checkImportSize(input.records.length + input.errors.length, importRowLimit(config));
+    return `/import/preview/${savePreview(db, a.viewingAs.id, input)}`;
+  }
+
+  router.get("/import/preview/:id", (ctx) => {
+    const a = auth(ctx);
+    const preview = getPreview(db, ctx.params.id!, a.viewingAs.id);
+    const account = requireVisibleAccount(ctx, preview.accountId);
+    const result = dryRunIngest(db, actorFor(a, "import"), {
+      accountId: preview.accountId, source: preview.source, adapter: preview.adapter,
+      fileName: preview.fileName, records: preview.records, errors: preview.errors,
+      rowsRead: preview.rowsRead, maxRows: importRowLimit(config),
+    });
+    return render(ctx, "Check before importing", renderImportPreview({
+      id: preview.id,
+      accountName: account.nickname || account.name,
+      fileName: preview.fileName,
+      summary: summarise(preview.records, preview.errors, preview.rowsRead, result),
+    }));
+  });
+
+  router.post("/import/preview/:id/confirm", (ctx) =>
+    mutate(ctx, (a) => {
+      const preview = getPreview(db, ctx.params.id!, a.viewingAs.id);
+      requireVisibleAccount(ctx, preview.accountId);
+      const outcome = confirmPreview(
+        db, actorFor(a, "import", ctx.req.headers["idempotency-key"] as string), preview, importRowLimit(config),
+      );
+      const extras: PreviewExtras = preview.extras;
+      if (extras.profile) {
+        saveProfile(db, actorFor(a), {
+          name: extras.profile.name, accountId: preview.accountId,
+          headers: extras.profile.headers, mapping: extras.profile.mapping,
+        });
+      }
+      const toReview = outcome.staged - outcome.autoApproved;
+      const parts = [`${toReview} to review`];
+      if (outcome.autoApproved) parts.push(`${outcome.autoApproved} auto-approved`);
+      if (outcome.duplicates) parts.push(`${outcome.duplicates} possible duplicates`);
+      if (outcome.skipped) parts.push(`${outcome.skipped} already present`);
+      if (outcome.errors) parts.push(`${outcome.errors} rows I couldn't read`);
+      if (outcome.rulesCutShort) parts.push(`${outcome.rulesCutShort} ${SLOW_RULE_NOTE}`);
+      return {
+        redirect: toReview > 0 ? "/review" : "/import",
+        message: `Imported ${outcome.batch.rows_read} rows — ${parts.join(", ")}.` +
+          (extras.profile ? " These columns are remembered for next time." : "") +
+          (extras.note ? ` ${extras.note}` : "") +
+          (extras.encodingNote ? ` ${extras.encodingNote}` : ""),
+      };
+    }),
+  );
+
+  router.post("/import/preview/:id/discard", (ctx) =>
+    mutate(ctx, (a) => {
+      getPreview(db, ctx.params.id!, a.viewingAs.id);
+      deletePreview(db, ctx.params.id!, a.viewingAs.id);
+      return { redirect: "/import", message: "Discarded. Nothing from that file was imported." };
+    }),
+  );
 
   router.post("/import/profiles/:id/delete", (ctx) =>
     mutate(ctx, (a) => {

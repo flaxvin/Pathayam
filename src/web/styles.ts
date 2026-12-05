@@ -760,6 +760,42 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 }
 
 /* ---------------------------------------------------------------------------
+   REVIEW-1 · The review queue: one card per imported row, the one in hand
+   marked by a border and a word for screen readers (aria-current), never by
+   colour alone. Buttons keep the full tap target at 390px.
+   REVIEW-3 · The import preview's counts.
+   --------------------------------------------------------------------------- */
+.queue { list-style: none; margin: 0; padding: 0; display: grid; gap: .75rem; }
+.queue-item {
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
+  padding: .9rem 1rem; outline: none; scroll-margin: 4rem;
+}
+.queue-item.is-current, .queue-item:focus-visible {
+  border: 2px solid var(--accent); padding: calc(.9rem - 1px) calc(1rem - 1px);
+}
+.queue-amount { font-size: 1.15rem; white-space: nowrap; }
+.queue-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+.queue-actions > * { flex: 1 1 7rem; min-height: var(--tap); }
+.queue-envelope { margin: .6rem 0 0; }
+.queue-envelope input { width: 100%; }
+.queue-transfer { margin-top: .5rem; }
+.queue-transfer select { margin: .4rem .5rem .4rem 0; max-width: 100%; }
+.queue-filters { display: grid; gap: .25rem .75rem; grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr)); margin-top: .75rem; }
+.queue-pair { display: flex; gap: .5rem; }
+.queue-pair > span { flex: 1; min-width: 0; }
+.queue-pair input { width: 100%; }
+.queue-keys kbd, .queue-item kbd, .queue-undo kbd {
+  font: inherit; font-size: .75rem; padding: 0 .3rem; border: 1px solid var(--border-strong);
+  border-radius: 4px; color: var(--text-muted, inherit);
+}
+@media (pointer: coarse) { .queue-item kbd, .queue-undo kbd, .queue-keys { display: none; } }
+.preview-counts { list-style: none; margin: 0; padding: 0; display: grid; gap: .5rem; }
+.preview-count { display: flex; gap: .75rem; align-items: baseline; padding: .4rem 0; border-top: 1px solid var(--border); }
+.preview-count > strong { min-width: 3.5rem; font-size: 1.25rem; }
+.preview-count > span { display: flex; flex-direction: column; }
+.preview-warn > strong { color: var(--warning); }
+
+/* ---------------------------------------------------------------------------
    PRINT-1 · Paper
 
    Browser print and save-as-PDF, for the screens people take to an accountant,

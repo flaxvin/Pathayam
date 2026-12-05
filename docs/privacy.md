@@ -86,7 +86,9 @@ viewer may see, then pass the result to the domain:
 | `requireVisibleCategory` | category id | the category's budget |
 | `requireVisibleGroup` | group id | the group's budget |
 | `requireVisibleAttachment` | attachment id | the attachment's transaction |
-| `requireVisibleStaged` | staged statement line id (approve, dismiss, merge) | the account it was imported into |
+| `requireVisibleStaged` | staged statement line id (approve, dismiss, merge, the review queue's actions and each row of a batch approval) | the account it was imported into |
+| `getPreview` | import preview id (look, confirm, discard) | the member who uploaded it, then `requireVisibleAccount` on its account |
+| queue Undo | an `rq:`/`rqb:` key | the key names the member, and every event under it must be theirs |
 | `requireVisibleSchedule`, `requireVisibleGoal`, `requireVisibleHolding`, `requireVisibleInstrument` | schedule, goal, holding, instrument id | `memberScope` (what the thing hangs off) |
 | `requireVisibleEvent` | event id (undo) | `eventVisibility` |
 | `requireVisiblePolicy` | insurance policy id | the policy's own holder and visibility, and the envelope it names (`memberScope.policies`) |
