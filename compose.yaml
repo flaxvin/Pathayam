@@ -111,6 +111,10 @@ services:
       INBOUND_SECRET: ${INBOUND_SECRET:-}
       # Q18 settled on rupee-only accounts; off in every preset.
       FEATURE_MULTI_CURRENCY: ${FEATURE_MULTI_CURRENCY:-}
+      # LEDGERS-1 · Chit funds, domestic help and the gift register under /ledgers.
+      FEATURE_CHIT_FUNDS: ${FEATURE_CHIT_FUNDS:-}
+      FEATURE_DOMESTIC_HELP: ${FEATURE_DOMESTIC_HELP:-}
+      FEATURE_GIFT_REGISTER: ${FEATURE_GIFT_REGISTER:-}
 
       # TLS-1 · The app's own HTTPS with a Let's Encrypt certificate, proved by
       # a DNS record made through Cloudflare and renewed by the app. Off while
