@@ -45,6 +45,13 @@ const WHOLE_HOUSEHOLD: Record<string, string> = {
   'hiddenTransactionSql("t", null)':
     "WEB-1 · the opposite of a leak: asks whether a renamed row is hidden from " +
     "anyone at all, so a household-wide rule is proposed only for a row every member sees.",
+  // LEDGERS-1 · Both are read only after canSeeChit / canSeeHelper has passed
+  // viewer(ctx); the scan counts them because listChits / listHelpers follow.
+  "getChit(db, id)": "LEDGERS-1 · reached only once canSeeChit(db, id, viewer(ctx)) has answered yes.",
+  "getHelper(db, id)": "LEDGERS-1 · reached only once canSeeHelper(db, id, viewer(ctx)) has answered yes.",
+  "memberScope(db, null)":
+    "LEDGERS-1 · asks whether a transaction is hidden from anyone at all, so a gift linked " +
+    "to it is made private to whoever links it rather than shown to the household.",
 };
 
 /** Every function in the app that accepts a viewer, read from its signature. */
