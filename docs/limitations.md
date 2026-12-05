@@ -517,6 +517,20 @@ it produced, so its columns are found by name and most are optional
 [unverified]. An account is never created by an import: one without a
 counterpart is left out until it is added, and the file imported again.
 
+**Only an uploaded CSV or PDF is previewed.** Statements and alerts fetched
+from Gmail, forwarded mail and a YNAB or Actual Budget export are staged in
+Review at once, as before, so an auto-approve rule or a bank-reference match
+acts on those without a preview. A preview works out its counts again each
+time it is opened, which for a file near the 20,000-row limit takes as long as
+the import itself.
+
+**An alert and its statement line are matched on amount, date and a shared
+payee word.** An alert whose merchant shares no word with the statement's
+description (a brand name against a company's legal name) is not offered as a
+merge; the weak tier may still pair them if they are a day apart. An alert
+still waiting in Review when its statement line arrives is queued beside it,
+not merged: approve one and dismiss the other.
+
 **No bank API connections.** There is no consumer open-banking surface in India
 usable by a self-hosted application, and the application does not automate bank
 logins.
