@@ -6281,6 +6281,12 @@ export function buildApp(deps: AppDeps): {
         bufferReading: view.buffer.reading,
         month,
         // AIW · Only the reader's own connections' (see pendingSuggestions).
+        waitingImports: (() => {
+          const names = new Map(listAccounts(db, { viewerMemberId: viewer(ctx) }).map((acc) => [acc.id, acc.nickname || acc.name]));
+          return listPreviews(db, auth(ctx).viewingAs.id)
+            .filter((p) => names.has(p.accountId))
+            .map((p) => ({ ...p, accountName: names.get(p.accountId)! }));
+        })(),
         aiSuggestions: aiEnabled
           ? pendingSuggestions(db, viewer(ctx)).map((r) => ({
             id: r.id, app: r.token_name, summary: r.summary, why: r.why, at: r.created_at,

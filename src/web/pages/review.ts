@@ -16,6 +16,7 @@ import { prominenceOf, type DuplicateTier } from "../../import/dedupe.ts";
 import type { CategoryView } from "../viewmodel.ts";
 import type { Account } from "../../domain/accounts.ts";
 import { renderProposals, type ProposedRule } from "./manage.ts";
+import { renderWaitingImports } from "./import-preview.ts";
 
 export interface ReviewData {
   /** IMPORT-3 · One page of the imported rows waiting (all of them, if not paged). */
@@ -50,13 +51,15 @@ export interface ReviewData {
    * renders as before.
    */
   aiSuggestions?: { id: string; app: string; summary: string; why: string; at: string }[];
+  /** REVIEW-3 · This member's uploads read but not yet imported. */
+  waitingImports?: { id: string; fileName: string | null; accountName: string; rowCount: number; createdAt: string }[];
 }
 
 export function renderReview(data: ReviewData): SafeHtml {
   const total =
     (data.stagedPage?.total ?? data.staged.length) + data.uncategorised.length + data.overspent.length +
     data.unfundedCards.length + data.brokenCheckpoints.length + data.proposedRules.length +
-    (data.aiSuggestions?.length ?? 0);
+    (data.aiSuggestions?.length ?? 0) + (data.waitingImports?.length ?? 0);
   // Outstanding claims are shown but never counted: being owed money is a
   // standing fact, not a task waiting on a decision, and a badge that never
   // reaches zero stops meaning anything.
@@ -75,6 +78,11 @@ export function renderReview(data: ReviewData): SafeHtml {
 
   return html`
     <h1>Review <span class="chip chip-warning">${total}</span></h1>
+    ${when((data.stagedPage?.total ?? data.staged.length) > 0, () => html`
+      <p><a class="button button-small" href="/review/queue">Open the review queue</a>
+        <span class="faint">one row at a time, with keys and batch filters</span></p>
+    `)}
+    ${when((data.waitingImports?.length ?? 0) > 0, () => renderWaitingImports(data.waitingImports!))}
 
     ${when(data.staged.length > 0, () => renderStaged(data))}
     ${when(data.uncategorised.length > 0, () => renderUncategorised(data))}
@@ -356,7 +364,9 @@ function renderDuplicateRow(
 
       <div class="row" style="margin-top:.5rem;flex-wrap:wrap">
         <button class="button-primary button-small" type="submit">
-          Merge — keep one transaction
+          ${row.duplicate_reason?.startsWith("A bank alert")
+            ? "Merge with the alert — keep its envelope"
+            : "Merge — keep one transaction"}
         </button>
         <button class="button-small" type="submit" formaction="/review/approve">
           Keep both
@@ -686,6 +696,7 @@ export function renderMapping(opts: MappingPrompt): SafeHtml {
       <input type="hidden" name="file_name" value="${opts.fileName}">
       <textarea name="csv" hidden>${opts.csv}</textarea>
       <input type="hidden" name="delimiter" value="${opts.delimiter}">
+      <input type="hidden" name="preview" value="1">
 
       <div class="field">
         <label for="header_row">Which row holds the column names?</label>
@@ -893,6 +904,7 @@ export function renderImport(opts: {
       </p>
       ${when(opts.pdf, () => html`<p class="notice notice-error" role="alert">${opts.pdf!.error}</p>`)}
       <form method="post" action="/import/pdf" enctype="multipart/form-data">
+        <input type="hidden" name="preview" value="1">
         <div class="field">
           <label for="pdf-account">Which account?</label>
           <select id="pdf-account" name="account_id" required>
@@ -948,6 +960,7 @@ export function renderImport(opts: {
 
     ${when(ways.csv || ways.budgetApp, () => html`
     <form method="post" action="/import" class="card" enctype="multipart/form-data">
+      <input type="hidden" name="preview" value="1">
       <div class="field">
         <label for="account_id">Which account is this statement for?</label>
         <select id="account_id" name="account_id" required>
@@ -990,7 +1003,8 @@ export function renderImport(opts: {
 
       <button class="button-primary" type="submit">Read it</button>
       <p class="field-hint">
-        Nothing goes into your ledger yet — every row lands in Review first.
+        Nothing is written yet: the next screen counts what this file would add, and nothing is
+        imported until you say so.
         ${when(opts.rowLimit, () => html`
           One file can bring in up to ${opts.rowLimit!.toLocaleString("en-IN")} rows; split a
           longer one by date range.
