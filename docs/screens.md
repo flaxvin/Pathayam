@@ -181,6 +181,8 @@ Each register has its own flag (`FEATURE_CHIT_FUNDS`, `FEATURE_DOMESTIC_HELP`, `
 | `POST /members/invite`, `GET` and `POST /members/:id/remove` | |
 | `POST /members/:id/password-link` | A one-time link that sets another member's first password, shown once on the page it returns. |
 | `POST /members/:id/role` | FAMILY-2 · Make another member view only, or give them full access again. The invite form also offers *View only*. |
+| `GET /privacy/notice`, `POST /privacy/notice/accept` | Hosted only · The privacy notice each member reads and accepts before anything else, and again when it changes. |
+| `GET /settings/privacy`, `POST /settings/privacy/erasure`, `/settings/privacy/erasure/:id/cancel` | Hosted only · *Your privacy*: each consent with its own way to withdraw it, and erasure of yourself or (for a full member) the whole household, run after 48 hours unless cancelled. A view-only member sees and uses only their own erasure. |
 | `POST /budgets/personal` | Start a personal budget. |
 | `GET` and `POST /tokens`, `POST /tokens/:id/revoke` | |
 | `POST /sessions/revoke` | |
