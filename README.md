@@ -137,8 +137,8 @@ v1.0.0 · 0 runtime dependencies · 93 migrations · 341 routes
   the 80C / 80D they suggest for the tax estimate. A family handbook lists
   every account, investment and policy with its nominee and where its papers
   are, flags what has no nominee, and prints as an "If I'm not around"
-  document. A parent or grown child can be added view only, to see net worth
-  and the handbook and nothing of the budget. The tax estimate, reports,
+  document. A parent or grown child can be added view only, to see net worth,
+  investments and the handbook and nothing of the budget. The tax estimate, reports,
   month close, net worth, a loan's schedule, the forecast, the handbook and
   the Schedule FA helper print as documents.
 - **Ownership.** One SQLite file in an open format, a complete export and no
@@ -257,6 +257,20 @@ refresh tokens the instance stores. Docker: put it in `.env` beside
 `fly secrets list -a <app>` to confirm. Keep it outside the data volume; losing
 it means re-entering Google keys and reconnecting Gmail, nothing more. Details
 in [docs/operations.md](docs/operations.md#on-flyio).
+
+**Hosting on Fly.io with machines that stop when idle: set the `WAKE_URLS`
+secret.** Scheduled work (backups and their restore check, price and rate
+refreshes, a due erasure) runs only while a machine is awake, so the hourly
+workflow [`.github/workflows/wake.yml`](.github/workflows/wake.yml) asks each
+on-demand instance for `/healthz`. It wakes nothing until `WAKE_URLS` is set,
+and logs a warning saying so. In the GitHub repository, open Settings →
+Secrets and variables → Actions → Secrets → **New repository secret**, name it
+`WAKE_URLS`, and give one base address per line: each on-demand instance
+(such as `https://household-name.pathayam.app`) and the demo
+(`https://demo.pathayam.app`). Make it a secret, never a repository variable:
+a variable is readable by everyone with access to the repository, and an
+address can name a household. Details in
+[docs/operations.md](docs/operations.md#waking-on-demand-instances).
 
 ## Documentation
 
