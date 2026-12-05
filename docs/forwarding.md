@@ -29,6 +29,8 @@ receiver serves one instance alone (`INBOUND_ROUTE` empty).
 - A `+tag` is ignored, so `hh1.<token>+hdfc@…` reaches the same member.
 - Making, replacing and turning off an address are logged without the token,
   and are out of an API token's reach (API.md).
+- A view-only member has none: making somebody view only removes their
+  address ([privacy.md](privacy.md#view-only-members)).
 
 ## What is checked, in order
 

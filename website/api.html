@@ -1457,7 +1457,7 @@
                 <tr><td>Notifications</td><td><code>202</code>, with no body.</td></tr>
                 <tr><td>Errors in a tool</td><td>A bad argument or a refusal (a tax year without rates, say) is a tool result with <code>isError: true</code>, worded for the model to correct, not a protocol error.</td></tr>
                 <tr><td>Size</td><td>An answer is cut at 256 KB with a note saying so. The tools that can return many rows page instead.</td></tr>
-                <tr><td>Everything else</td><td>The token&rsquo;s rate limit, revocation and member removal apply as on any other route.</td></tr>
+                <tr><td>Everything else</td><td>The token&rsquo;s rate limit, revocation and member removal apply as on any other route. A view-only member has no tokens or AI connections: making someone view only revokes theirs.</td></tr>
                 </tbody>
               </table>
             </div>
