@@ -30,13 +30,14 @@
  */
 
 import type { DB } from "../db/db.ts";
+import { queryOne } from "../db/db.ts";
 import type { Config } from "../config.ts";
-import { recordFxRate } from "../domain/assets.ts";
+import { recordFetchedFxRate } from "../domain/assets.ts";
 import { baseCurrency, currenciesInUse } from "../domain/fx.ts";
 import { currencyInfo, isCurrency } from "../core/currency.ts";
-import { backoffMs, fetchFxRate } from "./providers.ts";
+import { backoffMs, fetchFxRate, isPublishedDate } from "./providers.ts";
 import { lastIstAt } from "./nightly.ts";
-import { lastJobRun, recordJobRun } from "../ops/backup.ts";
+import { recordJobRun } from "../ops/backup.ts";
 
 export const FX_JOB = "fx-rates";
 export const FX_HOUR_IST = 4;
@@ -99,11 +100,12 @@ async function run(
     for (const currency of published) {
       const perBase = rates?.rates[currency];
       if (rates && perBase && Number.isFinite(perBase) && perBase > 0) {
-        recordFxRate(db, {
+        const refused = recordFetchedFxRate(db, {
           base: currency, quote: base, rate: Number((1 / perBase).toPrecision(10)),
           asOf: rates.date, source: "frankfurter",
         });
-        outcome.updated.push(currency);
+        if (refused) outcome.failed.push({ currency, message: refused });
+        else outcome.updated.push(currency);
       } else {
         outcome.failed.push({ currency, message: "Not in the demo's one daily request." });
       }
@@ -113,8 +115,11 @@ async function run(
       outcome.requests++;
       const rate = await fetchFxRate(currency, base, { fetchImpl: opts.fetchImpl, timeoutMs });
       if (rate.ok) {
-        recordFxRate(db, { base: currency, quote: base, rate: rate.price / 1_000_000, asOf: rate.asOf, source: rate.source });
-        outcome.updated.push(currency);
+        const refused = recordFetchedFxRate(db, {
+          base: currency, quote: base, rate: rate.price / 1_000_000, asOf: rate.asOf, source: rate.source,
+        });
+        if (refused) outcome.failed.push({ currency, message: refused });
+        else outcome.updated.push(currency);
       } else {
         outcome.failed.push({ currency, message: rate.message });
       }
@@ -129,12 +134,16 @@ async function run(
         outcome.requests++;
         const rate = await fetchFxRate(currency, base, { fetchImpl: opts.fetchImpl, timeoutMs });
         if (rate.ok) {
-          recordFxRate(db, {
+          // SEC (td 03-12) · A rate a fifth away from the last is not retried:
+          // the feed answered, and asking again gets the same answer.
+          const refused = recordFetchedFxRate(db, {
             base: currency, quote: base, rate: rate.price / 1_000_000,
             asOf: rate.asOf, source: rate.source,
           });
-          outcome.updated.push(currency);
-          done = true;
+          if (refused) last = refused;
+          else outcome.updated.push(currency);
+          done = refused === null;
+          if (refused) break;
         } else {
           last = rate.message;
         }
@@ -146,7 +155,9 @@ async function run(
   recordJobRun(
     db, FX_JOB, outcome.failed.length > 0 ? "failed" : "ok",
     `${outcome.updated.length} updated (${outcome.updated.join(", ") || "none"}), ` +
-      `${outcome.failed.length} failed${outcome.failed.length ? ` (${outcome.failed.map((f) => f.currency).join(", ")})` : ""}`,
+      `${outcome.failed.length} failed${outcome.failed.length ? ` (${outcome.failed.map((f) => f.currency).join(", ")})` : ""}` +
+      // SEC (td 03-12) · A refused rate says why, on Health.
+      outcome.failed.filter((f) => / is kept\.$/.test(f.message)).map((f) => ` ${f.message}`).join(""),
   );
   return outcome;
 }
@@ -162,7 +173,7 @@ async function fetchAllFromBase(
     const response = await doFetch(url, { signal: controller.signal });
     if (!response.ok) return null;
     const body = await response.json() as { date?: string; rates?: Record<string, number> };
-    return body.date && body.rates ? { date: body.date, rates: body.rates } : null;
+    return isPublishedDate(body.date) && body.rates ? { date: body.date, rates: body.rates } : null;
   } catch {
     return null;
   } finally {
@@ -175,10 +186,17 @@ async function fetchAllFromBase(
  * since then. Read at start, so a box that was off at four catches up.
  */
 export function fxRunMissed(db: DB, now: Date = new Date()): boolean {
-  const last = lastJobRun(db, FX_JOB);
-  if (!last.lastRun) return true;
+  // TD3 nit · The last *successful* run, as the comment above says. Reading
+  // the last run whatever its status meant a four o'clock run that failed
+  // (the provider down) was not retried when the box next started.
+  const last = queryOne<{ started_at: string }>(
+    db,
+    `SELECT started_at FROM job_runs WHERE job = ? AND status = 'ok' ORDER BY started_at DESC LIMIT 1`,
+    FX_JOB,
+  );
+  if (!last) return true;
   const due = lastIstAt(now, FX_HOUR_IST);
   // job_runs stores IST timestamps with an offset, which Date parses exactly.
-  const ran = new Date(last.lastRun);
+  const ran = new Date(last.started_at);
   return Number.isNaN(ran.getTime()) || ran.getTime() < due.getTime();
 }

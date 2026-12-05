@@ -128,11 +128,26 @@ function readDate(text: string): IsoDate | null {
 /** A figure with a decimal point: "1,23,456.78", "27.6140", "(12.50)". */
 const FIGURE = /^\(?[-₹`]?\s*\d[\d,]*\.\d+\)?%?$/;
 
+/**
+ * td 03-12 · Brackets, or a minus, are a negative figure: "(12,345.00)" read
+ * as +12,345 once the brackets were stripped. No deposit balance, NPS unit
+ * count, NAV or value is negative, so the readers below send one to notRead.
+ */
 function readFigure(text: string): number | null {
   const t = text.trim();
   if (!FIGURE.test(t)) return null;
-  const n = Number(t.replace(/[(),₹`%\s]/g, ""));
-  return Number.isFinite(n) ? n : null;
+  const n = Number(t.replace(/[(),₹`%\s-]/g, ""));
+  if (!Number.isFinite(n)) return null;
+  return /^\(.*\)%?$/.test(t) || /^\(?-/.test(t) ? -n : n;
+}
+
+/**
+ * td 03-12 · A figure in paise, or null past what paise can hold exactly
+ * ("99999999999999999999" is 1e22 paise, which SQLite stores as a REAL).
+ */
+function safePaise(figure: number): Paise | null {
+  const paise = Math.round(figure * 100);
+  return Number.isSafeInteger(paise) ? paise as Paise : null;
 }
 
 /** Cells of a line: runs separated by two or more spaces, with where each starts. */
@@ -305,7 +320,7 @@ function readNps(lines: string[], start: number, out: CasNpsAccount[], notRead: 
     if (/portfolio\s+value/i.test(text)) {
       flush();
       const figure = /portfolio\s+value[^\d]*([\d,]+\.\d+)/i.exec(text);
-      if (figure) account.reportedValue = Math.round(Number(figure[1]!.replace(/,/g, "")) * 100) as Paise;
+      if (figure) account.reportedValue = safePaise(Number(figure[1]!.replace(/,/g, "")));
       account.asOn = account.asOn ?? readDate(text);
       if (mode === "holding") { i++; break; }
       continue;
@@ -401,6 +416,11 @@ function buildScheme(row: RowBuffer): CasNpsScheme | string {
     return "Units × NAV does not come to the value printed beside them.";
   }
   if (row.figures.length > 3) return "More figures than units, NAV and value: the columns are not clear.";
+  if (row.figures.some((f) => f < 0)) return "A figure is printed as negative, which units, a NAV or a value cannot be.";
+  const value = safePaise(printed ?? computed);
+  if (value === null || !Number.isSafeInteger(Math.round(units * 10_000)) || !Number.isSafeInteger(Math.round(nav * 1_000_000))) {
+    return "A figure is too large to be a real holding.";
+  }
   const tier: CasNpsTier = tierMatch && /^(II|2)$/i.test(tierMatch[1]!) ? "II" : "I";
   const pfmText = row.pfm.join(" ").replace(/\s+/g, " ").trim();
   const fromName = /A\/C\s+(.+?PENSION\s+FUNDS?(?:\s+MANAGEMENT)?(?:\s+(?:CO(?:MPANY)?\.?|PRIVATE))*(?:\s+(?:LIMITED|LTD\.?))?)/i.exec(name)?.[1];
@@ -412,7 +432,7 @@ function buildScheme(row: RowBuffer): CasNpsScheme | string {
     tier,
     units: Math.round(units * 10_000),
     nav: Math.round(nav * 1_000_000),
-    value: Math.round((printed ?? computed) * 100) as Paise,
+    value,
   };
 }
 
@@ -567,14 +587,22 @@ function buildDeposit(draft: DepositDraft, asOn: IsoDate | null): CasDeposit | s
   const balance = draft.balance !== undefined ? readFigure(draft.balance.split(/\s+/).pop()!) : null;
   if (balance === null) return "The balance could not be read.";
   const principal = draft.principal !== undefined ? readFigure(draft.principal) : null;
+  if (balance < 0 || (principal !== null && principal < 0)) {
+    return "The balance or the principal is printed as negative, which a deposit cannot be.";
+  }
+  const balancePaise = safePaise(balance);
+  const principalPaise = principal === null ? null : safePaise(principal);
+  if (balancePaise === null || (principal !== null && principalPaise === null)) {
+    return "The balance or the principal is too large to be a real deposit.";
+  }
   const rateText = draft.rate?.replace(/%|p\.?a\.?/gi, "").trim();
   const rate = rateText ? Number(rateText) : NaN;
   return {
     bank: bankText,
     type,
     last4,
-    balance: Math.round(balance * 100) as Paise,
-    principal: principal === null ? null : Math.round(principal * 100) as Paise,
+    balance: balancePaise,
+    principal: principalPaise,
     // An interest rate is a small positive number; anything else was not one.
     rateBp: Number.isFinite(rate) && rate > 0 && rate <= 25 ? Math.round(rate * 100) : null,
     maturity: draft.maturity ? readDate(draft.maturity) : null,

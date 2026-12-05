@@ -22,11 +22,13 @@ import { queryAll, queryOne } from "../db/db.ts";
 import type { Paise } from "../core/money.ts";
 import { Refusal } from "../core/refusal.ts";
 import {
-  todayIST, fiscalYearOf, addDays, addMonths, monthOf, lastDayOfMonth, daysBetween, type MonthKey, type IsoDate,
+  todayIST, fiscalYearOf, addDays, addMonths, monthOf, lastDayOfMonth, daysBetween, statementPeriodOf,
+  type MonthKey, type IsoDate,
 } from "../core/dates.ts";
 import { listMembers } from "../auth/sessions.ts";
 import {
   listAccounts, paymentCategoryFor, lastCardStatement, creditedSinceStatement, nextDueByDay, hiddenAccountIds,
+  cycleChangesFor,
   DERIVED_VALUE_SUBTYPES, type HolderScope,
 } from "../domain/accounts.ts";
 import { listCategories } from "../domain/budget.ts";
@@ -37,7 +39,7 @@ import {
 } from "../domain/assets.ts";
 import { getDepositTerms, listMaturities } from "../domain/deposits.ts";
 import { netWorthStatement, netWorthHistory } from "../domain/networth.ts";
-import { listSchedules, projectCashflow, describeCashflow } from "../domain/schedules.ts";
+import { listSchedules, projectCashflow, describeCashflow, cardPaymentDate } from "../domain/schedules.ts";
 import { policiesDueBy, policyTaxSuggestion, applyPolicySuggestion } from "../domain/insurance.ts";
 import { aisSummary, applyAisSuggestion, aisIncomeSplit, seniorInYear, ageBandInYear } from "../domain/ais.ts";
 import { getIdentity } from "../import/identity.ts";
@@ -195,6 +197,39 @@ export function accountRows(
 }
 
 /**
+ * UI-10 · A card with a statement day and a due day but no statement recorded:
+ * of what it owes, what was spent after the last statement date belongs to the
+ * next statement, and only the rest falls due on the coming due date. The
+ * Cards screen said "₹15,450 · Due in 2 days" for a card whose ₹3,450 of it
+ * was spent that morning, in a cycle closing on the 15th and due a month on.
+ *
+ * Payments since the last statement date are taken off the billed part first.
+ * When the billed part's due date has already passed (nothing says whether it
+ * was paid before the card was added), the split is not made.
+ */
+export function cycleSplit(
+  db: DB, accountId: string, owed: Paise, statementDay: number, dueDay: number, today: IsoDate,
+): { billed: Paise; billedDue: IsoDate; lastClose: IsoDate; next: Paise; nextCloses: IsoDate; nextDue: IsoDate } | null {
+  const changes = cycleChangesFor(db, accountId);
+  const current = statementPeriodOf(today, statementDay, changes);
+  const lastClose = addDays(current.start, -1);
+  const card = { due_day: dueDay, statement_day: statementDay, changes };
+  const billedDue = cardPaymentDate(card, lastClose);
+  if (billedDue < today) return null;
+  const spentSince = queryOne<{ n: number }>(
+    db,
+    `SELECT COALESCE(SUM(-amount), 0) AS n FROM transactions
+      WHERE account_id = ? AND deleted_at IS NULL AND amount < 0 AND date > ? AND date <= ?`,
+    accountId, lastClose, today,
+  )?.n ?? 0;
+  const next = Math.min(owed, Math.max(0, spentSince));
+  return {
+    billed: (owed - next) as Paise, billedDue, lastClose,
+    next: next as Paise, nextCloses: current.end, nextDue: cardPaymentDate(card, current.end),
+  };
+}
+
+/**
  * 15 §3A.5 · The cards of one budget and what each owes, soonest due first.
  * A card's debt, and the envelope funding it, belong to the budget that owns
  * the account.
@@ -229,7 +264,13 @@ export function cardsDue(
       const owed = Math.max(0, -(owedNow.get(account.id) ?? 0)) as Paise;
       // UI-9 · With no statement, the due day stored on the card, as the
       // cashflow projection already pays it.
-      const dueByDay = !statement && owed > 0 && account.due_day ? nextDueByDay(account.due_day, today) : null;
+      let dueByDay = !statement && owed > 0 && account.due_day ? nextDueByDay(account.due_day, today) : null;
+      // UI-10 · With no statement but a billing cycle, what is due on that day
+      // is only what was spent up to the last statement date.
+      const byCycle = !statement && owed > 0 && account.due_day && account.statement_day
+        ? cycleSplit(db, account.id, owed, account.statement_day, account.due_day, today)
+        : null;
+      if (byCycle) dueByDay = byCycle.billed > 0 ? byCycle.billedDue : byCycle.nextDue;
       const paidSinceStatement = statement
         ? creditedSinceStatement(db, account.id, statement.statement_date)
         : (0 as Paise);
@@ -251,6 +292,7 @@ export function cardsDue(
             }
           : null,
         dueByDay,
+        byCycle,
         daysToDue: statement ? daysBetween(today, statement.due_date)
           : dueByDay ? daysBetween(today, dueByDay) : null,
         paidSinceStatement,

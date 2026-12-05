@@ -311,20 +311,32 @@ self-hosted install has none of them unless its operator turns them on.
   with its own button, and the erasure requests.
 - **Erasure.** A member can ask to be erased, or ask for the whole household
   to be. Either waits 48 hours, cancellable by the member (or, for the
-  household, any member). A departure balance is settled the way the member
+  household, any member). Asking for the household needs the member's
+  password, or for a member with none (Google or the household's own
+  sign-in) a sign-in in the last 10 minutes; a wrong password counts towards
+  the same lockout as at sign-in. Every member then sees a banner on every
+  page and, where the instance can send mail (`AppDeps.mail`,
+  `src/mail/outbound.ts`), is emailed; the security log records
+  `erasure-notified` with how many were emailed, or that mail is not
+  configured. A departure balance is settled the way the member
   chose when asking, as Remove settles it ([Departure](#departure)); if it no
   longer fits when due, the request waits and says why. Erasing a member
   deletes their sessions, credentials, Gmail and AI connections and logs,
-  statement identity, tax figures and forwarding address, replaces their name
-  and address with "Former member" and a placeholder (in the event log too),
+  statement identity, tax figures and forwarding address, the lines they
+  imported that never reached the ledger (waiting in Review, dismissed, or from
+  an undone import) and the file names of their imports, replaces their name
+  and address with "Former member" and a placeholder (in the event log too,
+  and blanks the address on their recent sign-in attempts),
   and keeps every ledger row, so the household's figures and every undo are
   unchanged. Erasing the household empties the database except the request
   and the security log, and the instance then lets nobody in.
 - **Backups are not edited.** What was erased stays in earlier backups until
   they age out, and the page says so. A restore runs every completed erasure
   again.
-- **The security log** records sign-ins, consents, exports, erasures and AI
-  connections for a year or more, then prunes. It does not record what a
+- **The security log** records sign-ins, failed password sign-ins and
+  lockouts (by client address only, never the email typed), consents, exports
+  and every CSV download, erasures and AI connections for a year or more, then
+  prunes. It does not record what a
   member reads.
 
 ## AI connections

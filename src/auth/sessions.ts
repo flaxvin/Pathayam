@@ -120,6 +120,14 @@ export function inviteMember(
     if (!/^[^\s@]+@[^\s@]+$/.test(email)) {
       throw new Refusal(`"${input.email.trim()}" is not an email address.`);
     }
+    /*
+     * SEC-N2 (td 03-12) · An erased member's placeholder address
+     * (privacy/erasure.ts) is nobody's. "Inviting" it would bring the erased
+     * row back as a member who can never sign in, taking a seat.
+     */
+    if (email.endsWith("@erased.invalid")) {
+      throw new Refusal("That address belongs to an erased member, and cannot be invited.");
+    }
     const existing = findMemberByEmail(db, email);
     if (existing) {
       if (existing.removed_at) {
@@ -588,4 +596,37 @@ export function safeEqual(a: string, b: string): boolean {
   const bufB = Buffer.from(b);
   if (bufA.length !== bufB.length) return false;
   return timingSafeEqual(bufA, bufB);
+}
+
+/**
+ * TD3 nit · Settings → Your devices showed the raw user-agent ("Mozilla/5.0
+ * (Linux; Android 14; …) AppleWebKit/537.36 …"). A person recognises a
+ * device by browser and system, so that is what is shown. Order matters:
+ * Edge and Opera carry "Chrome", Chrome carries "Safari", and iOS browsers
+ * carry "Mac OS X".
+ */
+export function describeDevice(userAgent: string | null): string {
+  if (!userAgent) return "Unknown device";
+  const ua = userAgent;
+  const browser =
+    /Edg(e|A|iOS)?\//.test(ua) ? "Edge"
+    : /OPR\/|Opera/.test(ua) ? "Opera"
+    : /SamsungBrowser\//.test(ua) ? "Samsung Internet"
+    : /Firefox\/|FxiOS\//.test(ua) ? "Firefox"
+    : /Chrome\/|CriOS\//.test(ua) ? "Chrome"
+    : /Safari\//.test(ua) ? "Safari"
+    : null;
+  const system =
+    /iPhone/.test(ua) ? "iPhone"
+    : /iPad/.test(ua) ? "iPad"
+    : /Android/.test(ua) ? "Android"
+    : /Windows/.test(ua) ? "Windows"
+    : /CrOS/.test(ua) ? "ChromeOS"
+    : /Mac OS X|Macintosh/.test(ua) ? "Mac"
+    : /Linux/.test(ua) ? "Linux"
+    : null;
+  if (browser && system) return `${browser} on ${system}`;
+  if (browser || system) return (browser ?? system)!;
+  // Not a browser we know (a script, an API client): its own name, cut short.
+  return ua.length > 40 ? `${ua.slice(0, 40)}…` : ua;
 }

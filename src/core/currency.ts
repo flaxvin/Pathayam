@@ -31,7 +31,8 @@ export interface CurrencyInfo {
 /*
  * The currencies a household can pick. Frankfurter's set, which is what the
  * daily rate job can fetch, plus the Gulf currencies an Indian household most
- * often earns in: their rates are not published there, so they are typed.
+ * often earns in: their rates are not published there, so they are worked
+ * out from a peg or read from the community daily rates (fetchFxRate).
  */
 const TABLE: CurrencyInfo[] = [
   ["INR", "Indian rupee", 2, true],
@@ -59,7 +60,9 @@ const TABLE: CurrencyInfo[] = [
   ["CZK", "Czech koruna", 2, true],
   ["HUF", "Hungarian forint", 2, true],
   ["RON", "Romanian leu", 2, true],
-  ["BGN", "Bulgarian lev", 2, true],
+  // Bulgaria joined the euro on 01-01-2026 and the ECB stopped publishing the
+  // lev; it stays pickable for older accounts and is priced through the euro.
+  ["BGN", "Bulgarian lev", 2, false],
   ["TRY", "Turkish lira", 2, true],
   ["ILS", "Israeli new shekel", 2, true],
   ["ZAR", "South African rand", 2, true],
@@ -84,8 +87,17 @@ export const CURRENCIES: readonly CurrencyInfo[] = TABLE;
  * the US dollar: US dollars for one unit, from each central bank's own peg
  * (AED 3.6725, SAR 3.75, QAR 3.64, BHD 0.376 and OMR 0.3845 to the dollar).
  * The Kuwaiti dinar is pegged to an undisclosed basket, not to the dollar, so
- * it has no entry and its rate is still typed.
+ * it has no entry and its rate comes from the community daily rates.
  */
+/**
+ * TD3-DOCS-1 · Currencies fixed to the euro, in euros for one unit: the lev at
+ * its irrevocable conversion rate of 1.95583 to the euro. The ECB no longer
+ * publishes it, so without this a lev account never had a rate.
+ */
+export const EUR_PEGS: Readonly<Record<string, number>> = {
+  BGN: 1 / 1.95583,
+};
+
 export const USD_PEGS: Readonly<Record<string, number>> = {
   AED: 1 / 3.6725,
   SAR: 1 / 3.75,
@@ -200,13 +212,20 @@ export function parseMajor(text: string, code: CurrencyCode): number | null {
   return Number.isSafeInteger(value) ? value : null;
 }
 
+/**
+ * td 03-12 · The largest rate typed by hand. The widest real pair, a Gulf
+ * dinar in Indonesian rupiah or Vietnamese dong, is under a hundred thousand;
+ * "100000000000000000000" typed on Revalue failed with a server error.
+ */
+export const MAX_TYPED_RATE = 10_00_000;
+
 /** A positive rate typed by hand: "84.12" → 84.12. Null when it is not one. */
 export function parseRate(text: string | null | undefined): number | null {
   if (text === null || text === undefined) return null;
   const cleaned = text.replace(/[,\s]/g, "");
   if (!/^\d*\.?\d+$/.test(cleaned)) return null;
   const rate = Number(cleaned);
-  return Number.isFinite(rate) && rate > 0 ? rate : null;
+  return Number.isFinite(rate) && rate > 0 && rate <= MAX_TYPED_RATE ? rate : null;
 }
 
 const SYMBOLS: Record<string, string> = {
@@ -245,16 +264,32 @@ export function formatIn(minor: number, code: CurrencyCode): string {
   return code === "INR" ? formatRupees(minor) : formatForeign(minor, code);
 }
 
-/** Spoken form, for screen readers: "1,234 US dollars 50 cents" style. */
+/** UI-14 · Currency names that do not take an "s" for more than one. */
+const SPOKEN_PLURALS: Record<string, string> = {
+  "Euro": "euros", "Pound sterling": "pounds sterling", "Icelandic króna": "Icelandic krónur",
+  "Swedish krona": "Swedish kronor", "Norwegian krone": "Norwegian kroner", "Danish krone": "Danish kroner",
+  "Romanian leu": "Romanian lei", "Bulgarian lev": "Bulgarian leva", "Brazilian real": "Brazilian reais",
+  "Turkish lira": "Turkish lira", "Israeli new shekel": "Israeli new shekels",
+};
+const UNINFLECTED = /(yen|won|yuan|baht|ringgit|rupiah|rand|forint|złoty)$/;
+
+/** The currency's name for this many whole units: "1 US dollar", "2,000 US dollars". */
+function spokenName(name: string, one: boolean): string {
+  if (one || UNINFLECTED.test(name)) return name === "Euro" ? "euro" : name;
+  return SPOKEN_PLURALS[name] ?? `${name}s`;
+}
+
+/**
+ * Spoken form, for screen readers: "2,000 US dollars", "12.50 US dollars",
+ * "500.250 Kuwaiti dinars".
+ *
+ * UI-14 · It said "2000 US dollar" (no grouping, no plural) and "500 Kuwaiti
+ * dinar and 250 thousandths". The figure is read as written on screen, with
+ * the currency named in words.
+ */
 export function speakForeign(minor: number, code: CurrencyCode): string {
-  const exp = exponentOf(code);
   const negative = minor < 0;
-  const abs = Math.round(Math.abs(minor));
-  const unit = 10 ** exp;
-  const whole = Math.trunc(abs / unit);
-  const frac = abs - whole * unit;
-  const name = currencyInfo(code).name;
-  const parts = [`${whole} ${name}`];
-  if (frac !== 0) parts.push(`and ${frac} hundredths`.replace("hundredths", exp === 3 ? "thousandths" : "hundredths"));
-  return `${negative ? "minus " : ""}${parts.join(" ")}`;
+  const figure = formatForeign(Math.abs(minor), code, { symbol: false });
+  const one = Math.round(Math.abs(minor)) === 10 ** exponentOf(code);
+  return `${negative ? "minus " : ""}${figure} ${spokenName(currencyInfo(code).name, one)}`;
 }

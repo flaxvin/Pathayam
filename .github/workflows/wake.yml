@@ -1,0 +1,75 @@
+name: Wake on-demand instances
+
+# An on-demand instance is a Fly machine that stops when nobody is using it.
+# Every scheduled job in the app is a timer inside that process (backup and
+# restore verification, price refresh, exchange rates, the DPDP erasure and
+# security-log run), so a stopped machine runs none of them. This asks each
+# on-demand instance for /healthz once an hour. The request goes through Fly's
+# proxy, which starts a stopped machine; the app then runs its leading
+# housekeeping tick a minute after start and its privacy tick ninety seconds
+# after, before Fly stops it again for being idle. A due erasure therefore runs
+# within about an hour of falling due on every plan, as the pricing page and
+# the privacy policy say.
+#
+# Which instances: the repository variable WAKE_URLS (Settings → Secrets and
+# variables → Actions → Variables), one base address per line or separated by
+# spaces, such as https://household-name.pathayam.app. A secret of the same
+# name is used instead when set; prefer it for customer instances, since an
+# address can name a household and a variable is readable by everyone with
+# access to the repository. List every on-demand hosted
+# instance; always-on instances never stop and need no ping. The public demo
+# (https://demo.pathayam.app) is on demand too (fly.toml: auto_stop_machines),
+# so it belongs in the list; each wake restores its seed, as any wake does.
+#
+# /healthz is public and says only whether the database answers, so the
+# request carries no credential. The log names an instance by its place in
+# the list, never by its address. A failed ping is reported as an error on the
+# run but does not stop the others. GitHub may start a scheduled run some
+# minutes late, and disables schedules in a repository with no activity for 60
+# days; re-enable it from the Actions tab if that happens.
+
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: wake-on-demand
+  cancel-in-progress: false
+
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Ask each on-demand instance for /healthz
+        env:
+          WAKE_URLS: ${{ secrets.WAKE_URLS || vars.WAKE_URLS }}
+        run: |
+          urls=$(printf '%s\n' "$WAKE_URLS" | tr ' \t,' '\n\n\n' | sed '/^$/d')
+          if [ -z "$urls" ]; then
+            echo "::warning::WAKE_URLS is empty, so no instance was woken."
+            exit 0
+          fi
+          # Instances are named by position, not address: a run log is readable
+          # by anyone who can read the repository, and an address can name a
+          # household.
+          failed=0
+          n=0
+          for base in $urls; do
+            n=$((n + 1))
+            url="${base%/}/healthz"
+            # A cold start takes a few seconds; allow a minute, and retry
+            # once in case the first request arrived mid-start.
+            # curl's own messages can quote the host, so only its exit code
+            # is reported.
+            if curl -fs --max-time 60 --retry 1 --retry-delay 10 -o /dev/null "$url" 2>/dev/null; then
+              echo "instance $n answered"
+            else
+              echo "::error::instance $n (entry $n of WAKE_URLS) did not answer (curl exit $?)"
+              failed=1
+            fi
+          done
+          exit $failed

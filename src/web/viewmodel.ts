@@ -365,6 +365,15 @@ function describeState(
   if (!progress) {
     return { stateLabel: state.balance > 0 ? "Funded" : "Empty", stateClass: "", needsCover: false };
   }
+  /*
+   * UI-11 · Rent holding ₹73,000 with a ₹36,300 target read "Not funded", and
+   * an Education loan envelope holding ₹53,809 the same: nothing was assigned
+   * this month, but what is in it already covers what the month asks for.
+   */
+  if ((progress.state === "unfunded" || progress.state === "partial") &&
+      progress.needed > 0 && state.balance >= progress.needed) {
+    return { stateLabel: "Covered by its balance", stateClass: "", needsCover: false };
+  }
   switch (progress.state) {
     case "unfunded": return { stateLabel: "Not funded", stateClass: "", needsCover: false };
     case "partial": return { stateLabel: "Partly funded", stateClass: "", needsCover: false };

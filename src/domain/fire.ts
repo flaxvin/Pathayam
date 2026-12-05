@@ -49,6 +49,8 @@ import { accountBalances, envelopeSpendBetween } from "../engine/repository.ts";
 import { queryAll } from "../db/db.ts";
 import { hiddenAccountIds, DERIVED_VALUE_SUBTYPES, type HolderScope } from "./accounts.ts";
 import { getDepositTerms } from "./deposits.ts";
+import { rateOn } from "./fx.ts";
+import { convertMinor, isCurrency } from "../core/currency.ts";
 import {
   listValuableAccounts, listHoldings, viewHolding, valuationInBase,
   type AssetSubtype,
@@ -65,6 +67,10 @@ import { getNpsAccount, latestNpsSnapshot, looksLikeNps, npsExitSplit, type NpsS
  */
 const DRAWABLE_NOW: ReadonlySet<string> = new Set([
   "investment", "deposit", "commodity", "fixed-deposit", "recurring-deposit",
+  // DEMO-2 · A savings or current account kept only to watch is money in a
+  // bank, as drawable as the budget accounts above. It was in no list, so it
+  // dropped out of FIRE without a line saying so.
+  "savings", "current",
 ]);
 
 /** Real money, genuinely part of the plan, genuinely locked until 58-60. */
@@ -106,6 +112,14 @@ export interface NpsTreatment {
   lumpSum: Paise;
   annuity: Paise;
   rule: string;
+  /**
+   * ENGINE-P2 · Tier I grown to the unlock age at the real return assumed,
+   * which is the corpus the exit rule is applied to. Null when no age is
+   * given, and the rule then falls back to today's Tier I.
+   */
+  projectedTierI: Paise | null;
+  /** Years from now to the unlock age, when the age is known. */
+  projectedYears: number | null;
 }
 
 export interface FireAssumptions {
@@ -403,8 +417,13 @@ export function fireProjection(
        */
       const valuation = valuationInBase(db, account, asOf, baseCurrency);
       if (valuation) value = valuation.value;
-      else if (!DERIVED_VALUE_SUBTYPES.has(account.subtype)) value = balances.get(account.id)?.working ?? 0;
-      else continue;
+      else if (!DERIVED_VALUE_SUBTYPES.has(account.subtype)) {
+        value = balances.get(account.id)?.working ?? 0;
+        // DEMO-2 · A tracking account's balance is in its own currency.
+        if (value !== 0 && account.currency && account.currency !== baseCurrency && isCurrency(account.currency)) {
+          value = convertMinor(value, account.currency, baseCurrency, rateOn(db, account.currency, baseCurrency, asOf)?.rate ?? 1);
+        }
+      } else continue;
     }
     // A liability ("other liability") is not a corpus, and not a negative one.
     if (value <= 0) continue;
@@ -418,8 +437,14 @@ export function fireProjection(
      * at any time, so it is available now. Of Tier I, only the lump-sum share
      * of the exit rules (src/domain/nps.ts: up to 80%, or 60% for a government
      * employee; all of it up to ₹8 lakh) is counted at sixty; the rest buys a
-     * pension and is named under "Not counted". The rule is applied to today's
-     * Tier I, which is what is known: it is the corpus at exit that counts.
+     * pension and is named under "Not counted".
+     *
+     * ENGINE-P2 · The rule is about the corpus at exit, not today's: ₹5 lakh
+     * today was counted 100% as lump sum, though grown to sixty it is well past
+     * ₹12 lakh and only 80% of it can be taken. So Tier I is grown to the
+     * unlock age at the real return assumed, the rule picks its share from
+     * that, and the share is applied to today's Tier I (the page works in
+     * today's rupees). With no age given, today's Tier I is all there is.
      */
     const npsAccount = account.subtype === "retirement" ? getNpsAccount(db, account.id) : null;
     if (npsAccount || (account.subtype === "retirement" && looksLikeNps(account))) {
@@ -429,15 +454,27 @@ export function fireProjection(
       const tierII = snapshot && snapshotTotal > 0 ? Math.round((value * snapshot.tierII) / snapshotTotal) : 0;
       const tierI = value - tierII;
       const sector = npsAccount?.sector ?? "non-government";
-      const split = npsExitSplit(tierI as Paise, sector);
-      if (tierII > 0) drawableLines.push({ ...line, label: `${line.label} · Tier II`, value: tierII as Paise });
-      if (split.lumpSum > 0) lockedLines.push({ ...line, label: `${line.label} · Tier I lump sum`, value: split.lumpSum });
+      const projectedYears = assumptions.currentAge !== null
+        ? Math.max(0, assumptions.unlockAge - assumptions.currentAge)
+        : null;
+      const projectedTierI = projectedYears !== null
+        ? Math.round(tierI * Math.pow(1 + assumptions.realReturnBp / 10_000, projectedYears))
+        : null;
+      const atExit = npsExitSplit((projectedTierI ?? tierI) as Paise, sector);
+      const exitTotal = atExit.lumpSum + atExit.annuity;
+      const lumpSum = exitTotal > 0 ? Math.round((tierI * atExit.lumpSum) / exitTotal) : tierI;
+      const split = { lumpSum: lumpSum as Paise, annuity: (tierI - lumpSum) as Paise, rule: atExit.rule };
+      // "NPS Tier I · Tier I lump sum" said Tier I twice.
+      const base = line.label.replace(/\s*[-·]?\s*tier\s*i$/i, "") || line.label;
+      if (tierII > 0) drawableLines.push({ ...line, label: `${base} · Tier II`, value: tierII as Paise });
+      if (split.lumpSum > 0) lockedLines.push({ ...line, label: `${base} · Tier I lump sum`, value: split.lumpSum });
       if (split.annuity > 0) {
-        excludedLines.push({ ...line, label: `${line.label} · Tier I share that buys a pension`, value: split.annuity });
+        excludedLines.push({ ...line, label: `${base} · Tier I share that buys a pension`, value: split.annuity });
       }
       nps.push({
         accountId: account.id, label: line.label, sector, sectorAssumed: npsAccount === null,
         tierI: tierI as Paise, tierII: tierII as Paise, lumpSum: split.lumpSum, annuity: split.annuity, rule: split.rule,
+        projectedTierI: projectedTierI as Paise | null, projectedYears,
       });
       continue;
     }
