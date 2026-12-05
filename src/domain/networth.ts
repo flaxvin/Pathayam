@@ -154,15 +154,25 @@ export function netWorthStatement(
   let fxDifference = 0;
   let fxStale = false;
   const rates = new BaseConverter(db, { base, asOf });
+  const atBook = new Set<string>();
   const inBase = (accountId: string, ledgerBalance: number): { value: number; stale: boolean } => {
     const account = getAccount(db, accountId);
     if (!account) return { value: ledgerBalance, stale: false };
-    if (account.currency !== base && isCurrency(account.currency)) rates.note(account.currency);
     const ledger = ledgerCurrency(db, account);
     const native = natives.get(accountId)?.working ?? ledgerBalance;
     if (ledger === base) {
       if (account.currency !== base) {
         const rate = rateOn(db, account.currency, base, asOf);
+        /*
+         * UI-3 (td 03-12) · Without a rate this account is carried at its book
+         * value, not at 1, and the note must not say "counted at 1": a fresh
+         * box before its first rate run read "no USD rate stored, counted at
+         * 1" beside $2,000 shown, correctly, as ₹1,69,000.
+         */
+        if (isCurrency(account.currency)) {
+          if (rate) rates.note(account.currency);
+          else atBook.add(account.currency);
+        }
         if (rate) {
           fxDifference += convertMinor(native, account.currency, base, rate.rate) - ledgerBalance;
           if (rate.stale) fxStale = true;
@@ -170,6 +180,7 @@ export function netWorthStatement(
       }
       return { value: ledgerBalance, stale: false };
     }
+    if (account.currency !== base && isCurrency(account.currency)) rates.note(account.currency);
     const rate = rateOn(db, account.currency, base, asOf);
     if (!rate) return { value: convertMinor(native, account.currency, base, 1), stale: true };
     return { value: convertMinor(native, account.currency, base, rate.rate), stale: rate.stale };
@@ -407,9 +418,23 @@ export function netWorthStatement(
      * asset; the register still holds the history either way.
      */
     const stated = valuationInBase(db, account, asOf, baseCurrency);
-    const value = stated ? stated.value : working;
+    /*
+     * DEMO-2 · A tracking account's ledger is its own currency (FW1), so a
+     * Singapore savings account watched here holds S$ in `working`. It was
+     * added to the rupee total as typed: S$42,000 counted as ₹42,000. Carried
+     * at the rate for the date instead, as a hand valuation already was.
+     */
+    let converted: { value: number; stale: boolean } = { value: working, stale: false };
+    if (!stated && working !== 0 && account.currency !== base && isCurrency(account.currency)) {
+      rates.note(account.currency);
+      const rate = rateOn(db, account.currency, base, asOf);
+      converted = rate
+        ? { value: convertMinor(working, account.currency, base, rate.rate), stale: rate.stale }
+        : { value: convertMinor(working, account.currency, base, 1), stale: true };
+    }
+    const value = stated ? stated.value : converted.value;
     const lineAsOf = stated ? stated.asOf : asOf;
-    const lineStale = stated ? stated.stale : false;
+    const lineStale = stated ? stated.stale : converted.stale;
     // DEPOSITS · A figure computed from a deposit's terms is changed where the
     // terms are, on the account; a hand valuation where it was typed.
     const href = stated && stated.source === "hand"
@@ -464,6 +489,13 @@ export function netWorthStatement(
 
   const totalAssets = assetGroups.reduce((sum, g) => sum + g.total, 0);
   const totalLiabilities = liabilityGroups.reduce((sum, g) => sum + g.total, 0);
+  const noted = new Set(rates.notes().map((n) => n.currency));
+  const fxRates: RateNote[] = [
+    ...rates.notes(),
+    ...[...atBook].filter((c) => !noted.has(c)).map((currency): RateNote => ({
+      currency, base, rate: null, rateDate: null, stale: true, missing: true, atBook: true,
+    })),
+  ].sort((a, b) => a.currency.localeCompare(b.currency));
 
   return {
     asOf,
@@ -476,7 +508,7 @@ export function netWorthStatement(
     hasStaleInputs: anyStale,
     untrackedAssetWarnings,
     drifts: accountDrifts(db, { viewerMemberId: opts.viewerMemberId, asOf }),
-    ...(rates.notes().length > 0 ? { fxRates: rates.notes() } : {}),
+    ...(fxRates.length > 0 ? { fxRates } : {}),
   };
 }
 
@@ -592,6 +624,8 @@ export interface NetWorthChange {
   fxMovement: Paise;
   /** Credit cards and loans: principal cleared. */
   debtRepaid: Paise;
+  /** P-6 · The cards' share of `debtRepaid`: card balances paid down (negative when they grew). */
+  cardsRepaid: Paise;
   /** NW-1 · Hand-valued assets, deposits and money lent: their change in value. */
   otherAssetsChange: Paise;
   /** NW-1 · Less owed to family. Null when either snapshot predates recording it. */
@@ -713,6 +747,7 @@ export function netWorthChange(
     marketMovement,
     fxMovement,
     debtRepaid,
+    cardsRepaid: (start.credit_cards - end.credit_cards) as Paise,
     otherAssetsChange,
     owedToFamilyRepaid,
     otherLiabilitiesRepaid,

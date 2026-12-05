@@ -957,6 +957,15 @@ function applySections(
     if (accountId && !planned.candidates.some((c) => c.id === accountId) && accountId !== planned.accountId) {
       throw new Refusal("That retirement balance is not one this statement can go into.");
     }
+    /*
+     * td 03-12 · The plan was made before this confirmation. A second review
+     * of the same CAS, confirmed after the first, would make a second account
+     * for the PRAN (and double the NPS in net worth): the account the first
+     * one made is used, and a holding already recorded for the date is skipped.
+     */
+    if (!accountId && planned.account.pranLast4) {
+      accountId = npsAccountsByPran(db, planned.account.pranLast4)[0]?.accountId ?? null;
+    }
     if (accountId && hasNpsSnapshot(db, accountId, planned.asOn)) continue;
     if (!accountId) {
       accountId = createAssetAccount(db, actor, {
@@ -1005,6 +1014,14 @@ function applySections(
       });
       result.depositsRevalued = (result.depositsRevalued ?? 0) + 1;
     } else if ((planned.action === "create" || (planned.action === "link" && asNew)) && (d.type === "fd" || d.type === "rd")) {
+      // td 03-12 · Added since the plan was made (a second review of the same
+      // CAS confirmed after the first): not added again.
+      const key = bankKey(d.bank);
+      const added = queryAll<{ institution: string | null; name: string; last4: string | null }>(db,
+        `SELECT institution, name, last4 FROM accounts WHERE closed_at IS NULL AND last4 IS NOT NULL AND last4 <> ''`,
+      ).some((a) => a.last4!.replace(/\D/g, "").endsWith(d.last4) && key !== null &&
+        (bankKey(a.institution) === key || bankKey(a.name) === key));
+      if (added) continue;
       createAccount(db, actor, {
         name: `${d.bank} ${DEPOSIT_WORD[d.type]} ${d.last4}`,
         kind: "tracking", subtype: DEPOSIT_SUBTYPE[d.type],

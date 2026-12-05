@@ -152,3 +152,26 @@ describe("LOAN-1 · loans this does not touch", () => {
     assert.equal(p.schedule.months, 60);
   });
 });
+
+describe("UI-9 · a loan added part-way says where its lifetime figures start", () => {
+  test("given what is owed: 'since' the day it was added, repaid from sanctioned less owed", () => {
+    const { db, loan } = carLoan({ currentOutstanding: rupees(6_30_000), disbursementDestination: undefined });
+    const p = projectLoan(db, loan.id)!;
+    const page = flat(renderLoanDetail({
+      projection: p, payments: [], disbursements: [], rates: [], budgetAccounts: [],
+    }));
+    const added = today.split("-").reverse().join("-");
+    assert.match(page, new RegExp(`<h2>Lifetime, since ${added}</h2>`));
+    assert.match(page, /About 21% of the principal is repaid \(₹1,70,000 of ₹8,00,000\)/);
+    assert.doesNotMatch(page, /0\.0% of the principal is repaid/);
+  });
+
+  test("run on schedule from the first instalment: no 'since', the schedule's progress", () => {
+    const { db, loan } = carLoan();
+    const page = flat(renderLoanDetail({
+      projection: projectLoan(db, loan.id)!, payments: [], disbursements: [], rates: [], budgetAccounts: [],
+    }));
+    assert.match(page, /<h2>Lifetime<\/h2>/);
+    assert.match(page, /\d+\.\d% of the principal is repaid\./);
+  });
+});

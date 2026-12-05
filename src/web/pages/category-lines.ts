@@ -56,6 +56,11 @@ export function renderCategoryLines(opts: {
   values?: CategoryLineValue[];
   /** Shown under the first line. */
   hint?: SafeHtml | null;
+  /**
+   * ENGINE-FX-1 · How a line's amount is written into its box: in the
+   * currency the form reads it back in. Rupees to the paisa by default.
+   */
+  inputValue?: (amount: number) => string;
   extraLines?: number;
   /** Labels the first select, since screens word it differently. */
   label?: string;
@@ -121,7 +126,7 @@ export function renderCategoryLines(opts: {
             <input id="${p}split_amount_${i + 1}" name="split_amount_${i + 1}"
                    class="amount-input" inputmode="decimal" style="max-width:8rem"
                    placeholder="0.00"
-                   value="${line?.amount != null ? (Math.abs(line.amount) / 100).toFixed(2) : ""}">
+                   value="${line?.amount != null ? (opts.inputValue ?? ((v: number) => (v / 100).toFixed(2)))(Math.abs(line.amount)) : ""}">
           </div>
         `;
       })}

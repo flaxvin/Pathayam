@@ -28,9 +28,10 @@ export interface DkimResult {
   partialBody?: true;
   /**
    * Import P5 · On a pass: a digest of exactly what the signature covers (the
-   * signed header fields, canonicalised, and the body hash), and nothing it
-   * does not. The same signed message re-sent with fresh unsigned fields, a
-   * new Message-ID included, keeps it.
+   * signed header fields, canonicalised, the body hash and the signing time
+   * t=), and nothing it does not. The same signed message re-sent with fresh
+   * unsigned fields, a new Message-ID included, keeps it; the same alert
+   * signed again later does not.
    */
   signedContent?: string;
 }
@@ -282,7 +283,13 @@ async function verifyOne(
       // RFC 8463 §3: Ed25519 signs the SHA-256 hash of the header data, not the data itself.
       : verify(null, createHash("sha256").update(data).digest(), key.key, signature);
     if (!ok) return res("fail", "signature did not verify");
-    const content = createHash("sha256").update(`${domain}\0${h.join(":")}\0`);
+    // td 03-12 · The signing time is part of the key. Two alerts with the
+    // same signed fields and body (two ₹100 UPI debits with no reference, from
+    // a bank that signs neither Date nor Message-ID) are two signings, and
+    // the second was skipped as already imported. The same signed message
+    // re-sent keeps its t= and its key. With no t=, the signature itself.
+    const signedAt = t ?? `b=${(tags.get("b") ?? "").replace(/[ \t\r\n]/g, "")}`;
+    const content = createHash("sha256").update(`${domain}\0${h.join(":")}\0${signedAt}\0`);
     for (const f of selected) content.update(canonHeader(f, hc as Canon), "latin1");
     const signedContent = content.update("\0").update(bh).digest("hex");
     return partialBody

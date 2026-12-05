@@ -463,3 +463,35 @@ describe("the transaction date over the value date (IMPORTS-SCHEDULES-20)", () =
     assert.equal(guessMapping([["Value Date", "Narration", "Amount"]])?.date, 0);
   });
 });
+
+describe("td 03-12 · a row wider than its header is refused, not read shifted", () => {
+  test("an amount with unquoted lakh commas is an error row, not ₹1", () => {
+    const { result } = parseStatement("Date,Narration,Amount\r\n15-11-2026,ZZ RENT,-1,23,456.78\r\n16-11-2026,ZZ TEA,-20.00\r\n");
+    assert.deepEqual(result.records.map((r) => r.amount), [-2000], "only the well-formed row is read");
+    assert.equal(result.errors.length, 1);
+    assert.match(result.errors[0]!.reason, /more columns than the header/);
+  });
+
+  test("an amount column before the balance does not take the first fragment", () => {
+    const { result } = parseStatement("Date,Narration,Amount,Balance\n15-11-2026,ZZ RENT,-1,500.00,98,500.00\n");
+    assert.equal(result.records.length, 0);
+    assert.equal(result.errors.length, 1);
+  });
+
+  test("trailing empty cells past the header are still read", () => {
+    const { result } = parseStatement("Date,Narration,Amount\n15-11-2026,ZZ TEA,-20.00,,\n");
+    assert.deepEqual(result.records.map((r) => r.amount), [-2000]);
+    assert.equal(result.errors.length, 0);
+  });
+});
+
+describe("td 03-12 · a date before 1950 is an error row", () => {
+  test("15/11/1900 is not staged; 01/01/1950 and later still are", () => {
+    const { result } = parseStatement(
+      "Date,Narration,Amount\n15/11/1900,ZZ OLD,-10.00\n01/01/1950,ZZ EDGE,-5.00\n16/11/2026,ZZ TEA,-20.00\n",
+    );
+    assert.deepEqual(result.records.map((r) => r.date), ["1950-01-01", "2026-11-16"]);
+    assert.equal(result.errors.length, 1);
+    assert.match(result.errors[0]!.reason, /"15\/11\/1900" is before 1950/);
+  });
+});

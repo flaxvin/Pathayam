@@ -27,7 +27,8 @@ import { ensureCommitmentEnvelope } from "../domain/commitments.ts";
 import { describeDeparture } from "../domain/departure.ts";
 import { loadEngineInput } from "../engine/repository.ts";
 import { computeBudget, identityResidual } from "../engine/engine.ts";
-import { createSession, getMember } from "../auth/sessions.ts";
+import { createSession, getMember, inviteMember } from "../auth/sessions.ts";
+import { Refusal } from "../core/refusal.ts";
 import {
   requestErasure, cancelErasure, runDueErasures, pendingErasures, householdErased, reapplyErasures,
   FORMER_MEMBER_NAME,
@@ -170,6 +171,62 @@ describe("DPDP · erasing a member", () => {
     assert.deepEqual(booksClose(db), []);
     const kinds = listSecurityLog(db).map((r) => r.kind);
     assert.ok(kinds.includes("erasure-requested") && kinds.includes("erasure-completed"));
+  });
+
+  test("SEC-N1 · sign-in attempts no longer carry their address", () => {
+    const db = setup();
+    for (const detail of ["ravi@example.com", "Ravi@Example.com", "priya@example.com"]) {
+      execute(db, `INSERT INTO auth_attempts (source, at, outcome, detail) VALUES ('203.0.113.9', ?, 'bad-password', ?)`,
+        nowIST(), detail);
+    }
+    const now = new Date();
+    requestErasure(db, { scope: "member", requestedBy: RAVI }, undefined, now);
+    assert.equal(runDueErasures(db, undefined, new Date(now.getTime() + 49 * HOUR)).completed, 1);
+    assert.deepEqual(
+      queryAll<{ detail: string | null }>(db, `SELECT detail FROM auth_attempts ORDER BY id`).map((r) => r.detail),
+      [null, null, "priya@example.com"], "the attempts stay for the rate limit, without the address",
+    );
+  });
+
+  test("SEC-N2 · the erased member's placeholder address cannot be invited back", () => {
+    const db = setup();
+    const now = new Date();
+    requestErasure(db, { scope: "member", requestedBy: RAVI }, undefined, now);
+    assert.equal(runDueErasures(db, undefined, new Date(now.getTime() + 49 * HOUR)).completed, 1);
+    const placeholder = getMember(db, RAVI)!.email;
+    assert.throws(() => inviteMember(db, actor, { email: placeholder.toUpperCase() }), Refusal);
+    assert.ok(getMember(db, RAVI)!.removed_at, "still removed");
+  });
+
+  test("SEC-P3 · lines they imported that never reached the ledger go; approved ones and others' imports stay", () => {
+    const db = setup();
+    const account = createAccount(db, actor, {
+      name: "Joint", kind: "budget", subtype: "savings", openingBalance: rupees(1_000), openingDate: todayIST(),
+    });
+    const batch = (id: string, member: string, file: string) => execute(db,
+      `INSERT INTO import_batches (id, source, adapter, account_id, file_name, member_id, created_at)
+       VALUES (?, 'gmail', 'hdfc-alert', ?, ?, ?, ?)`, id, account.id, file, member, nowIST());
+    const line = (id: string, batchId: string, status: string) => execute(db,
+      `INSERT INTO staged_transactions (id, batch_id, account_id, date, amount, raw_narration, status, created_at)
+       VALUES (?, ?, ?, ?, -100, 'UPI/ravi-private-narration', ?, ?)`,
+      id, batchId, account.id, todayIST(), status, nowIST());
+    batch("b-ravi", RAVI, "ravi-hdfc-statement.pdf");
+    batch("b-priya", PRIYA, "priya.csv");
+    line("s-pending", "b-ravi", "pending");
+    line("s-dismissed", "b-ravi", "rejected");
+    line("s-approved", "b-ravi", "approved");
+    line("s-priya", "b-priya", "pending");
+
+    const now = new Date();
+    requestErasure(db, { scope: "member", requestedBy: RAVI }, undefined, now);
+    assert.equal(runDueErasures(db, undefined, new Date(now.getTime() + 49 * HOUR)).completed, 1);
+
+    assert.deepEqual(
+      queryAll<{ id: string }>(db, `SELECT id FROM staged_transactions ORDER BY id`).map((r) => r.id),
+      ["s-approved", "s-priya"],
+    );
+    assert.equal(queryValue(db, `SELECT file_name FROM import_batches WHERE id = 'b-ravi'`), null);
+    assert.equal(queryValue(db, `SELECT file_name FROM import_batches WHERE id = 'b-priya'`), "priya.csv");
   });
 
   test("an outstanding commitment is settled the way they chose", () => {

@@ -39,7 +39,7 @@ export interface ConsentRow {
  * changes (src/web/pages/privacy-notice.ts), and every member is asked again
  * on their next visit. A date, so the notice can say which one it is.
  */
-export const NOTICE_VERSION = "2026-12-02";
+export const NOTICE_VERSION = "2026-12-04";
 
 /** The wording of the two purpose consents, by version, so a record can say what was agreed to. */
 export const PURPOSE_VERSION = "2026-12-02";

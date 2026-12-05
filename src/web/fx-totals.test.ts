@@ -132,6 +132,28 @@ describe("FX2 · the Overview", () => {
     }
   });
 
+  test("UI-3 · a foreign account in a rupee budget with no rate stored is carried at book value, and the note says so, not 'counted at 1'", async () => {
+    // A fresh box before its first rate run: $2,000 opened at a typed 84.5 is
+    // ₹1,69,000 on net worth, and the note read "counted at 1".
+    const { db } = household({ usdRate: null });
+    createAccount(db, actor, {
+      name: "Fictional Chase", kind: "budget", subtype: "savings", currency: "USD",
+      openingBalance: 2_000_00, openingDate: today, openingFxRate: 84.5,
+    });
+    const app = await startTestApp(db, { memberId: "m-ravi", config: { features: { multiCurrency: true } } });
+    try {
+      const net = flat(await (await app.get("/net-worth")).text());
+      assert.match(net, /₹1,69,000/);
+      assert.doesNotMatch(net, /counted at 1/);
+      assert.match(net, /no USD rate stored, so it is carried at what it was worth in INR when recorded/);
+      const overview = flat(await (await app.get("/overview")).text());
+      assert.doesNotMatch(overview, /counted at 1/);
+      assert.deepEqual(app.failures, []);
+    } finally {
+      await app.close();
+    }
+  });
+
   test("with the module off the Overview says nothing about rates", async () => {
     const { db } = household();
     const app = await startTestApp(db, { memberId: "m-ravi" });

@@ -305,12 +305,15 @@ export function wellGrouped(whole: string): boolean {
  * twice — the old reader cancelled them and returned +₹450 — and whether that
  * was meant is a guess, so they are refused. More than two decimal places is
  * refused as well: "1.234" is not a number of paise, and rounding it to ₹1.23
- * hides a malformed cell.
+ * hides a malformed cell. `decimals` (default 2) reads the figure in a
+ * currency with other minor units and returns those units.
  */
 /** Weekly 25-11 · The longest text read as an amount ("INR 1,00,00,00,000.00 Dr." is 25). */
 export const AMOUNT_TEXT_MAX = 64;
 
-export function parseAmount(input: string, context: AmountContext = "typed"): Paise | null {
+export function parseAmount(
+  input: string, context: AmountContext = "typed", decimals = 2,
+): Paise | null {
   let s = input.trim().replace(/−/g, "-");
   if (s === "") return null;
   // Weekly 25-11 · The Dr/Cr test below backtracks over a run of spaces: one
@@ -385,7 +388,11 @@ export function parseAmount(input: string, context: AmountContext = "typed"): Pa
   // Exact decimal arithmetic: "1.2345Cr" is 1,23,45,000 rupees exactly, while
   // "1.234" is not a whole number of paise and is refused rather than rounded.
   const digits = BigInt(`${whole.replace(/,/g, "") || "0"}${fraction}`);
-  const scaled = digits * BigInt(multiplier * RUPEE);
+  // td 03-12 · `decimals` is the minor-unit exponent of the currency the
+  // figure is in: 2 for the rupee, 3 for the Kuwaiti dinar (fils), 0 for the
+  // yen. "12.345" is 12345 fils; "12.5" is refused for yen, as "1.234" is
+  // for rupees.
+  const scaled = digits * BigInt(multiplier) * 10n ** BigInt(decimals);
   const divisor = 10n ** BigInt(fraction.length);
   if (scaled % divisor !== 0n) return null;
   const paise = Number(scaled / divisor);
