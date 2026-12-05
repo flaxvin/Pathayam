@@ -38,9 +38,13 @@ function holdingPage(path: string): boolean {
 }
 
 /**
- * The only changes a viewer makes are to their own sign-in and appearance:
- * leaving, accepting the privacy notice they must accept to read anything,
- * the theme, their own password and their own devices.
+ * The only changes a viewer makes are to their own sign-in, appearance and
+ * data: leaving, accepting the privacy notice they must accept to read
+ * anything, the theme, their own password and their own devices, and asking
+ * for their own data to be erased (or cancelling that request). A viewer is a
+ * data principal like any member, and withdrawing their acceptance of the
+ * notice is done by asking for erasure; the route itself refuses a viewer the
+ * household's erasure, and the cancelling of anyone else's request.
  */
 const WRITES = new Set([
   "/signout",
@@ -55,8 +59,10 @@ export function viewOnlyMayRead(path: string): boolean {
   return READS.some((r) => r.test(path)) || holdingPage(path);
 }
 
+const OWN_ERASURE = /^\/settings\/privacy\/erasure(\/[^/]+\/cancel)?$/;
+
 export function viewOnlyMayWrite(path: string): boolean {
-  return WRITES.has(path);
+  return WRITES.has(path) || OWN_ERASURE.test(path);
 }
 
 /** Whether a view-only member may make this request at all. */
@@ -67,3 +73,7 @@ export function viewOnlyMayReach(method: string, path: string): boolean {
 export const VIEW_ONLY_REFUSAL =
   "You have view-only access to this household: you can see net worth, investments and the " +
   "family handbook, and nothing here can be changed from your sign-in.";
+
+export const VIEW_ONLY_HOUSEHOLD_ERASURE =
+  "With view-only access you can erase your own data, here under Your privacy. Whether the whole " +
+  "household is erased, or an erasure of it is cancelled, is for its full members.";

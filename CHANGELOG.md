@@ -7,6 +7,14 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **A view-only member can erase their own data.** On a hosted plan they ask
+  from Settings, under Your privacy, and can cancel within the 48 hours, as any
+  member can; that is also how they withdraw their acceptance of the privacy
+  notice. The household's erasure, asking for it or cancelling it, stays with
+  full members. The privacy page inside the app now names view-only members,
+  the family handbook, employer shares, jewellery, the three household
+  ledgers, EPF member IDs, residence and the new tax figures among what an
+  instance holds.
 - **Ready for the January CAS.** The bank deposits a depository CAS can carry
   from January 2027 are read under more headings, in Account Aggregator's own
   words and dates, and a maturity amount is never taken for a balance. A
