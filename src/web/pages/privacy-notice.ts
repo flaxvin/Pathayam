@@ -203,6 +203,11 @@ export interface PrivacySettingsView extends NoticeContext {
   householdProof: "password" | "fresh" | "stale";
   /** SEC-P4 · Whether this instance can email members (mail/outbound.ts). */
   mailOn: boolean;
+  /**
+   * FAMILY-2 · A view-only member erases their own data; the household's
+   * erasure, asking for it or cancelling it, is for full members.
+   */
+  viewOnly?: boolean;
   requestedByName: (memberId: string) => string;
 }
 
@@ -229,9 +234,11 @@ export function renderPrivacySettings(v: PrivacySettingsView): SafeHtml {
           every member and every figure in it will be deleted on
           ${whenDue(v.household!)}, and nobody will be able to sign in again.
         </p>
-        <form method="post" action="/settings/privacy/erasure/${v.household!.id}/cancel">
-          <button type="submit">Cancel the erasure</button>
-        </form>
+        ${v.viewOnly
+          ? html`<p class="faint">A full member of the household can cancel it.</p>`
+          : html`<form method="post" action="/settings/privacy/erasure/${v.household!.id}/cancel">
+                   <button type="submit">Cancel the erasure</button>
+                 </form>`}
       </section>`)}
 
     <section class="card">
@@ -339,7 +346,7 @@ export function renderPrivacySettings(v: PrivacySettingsView): SafeHtml {
               </form>`}
     </section>
 
-    ${when(!v.household, () => html`
+    ${when(!v.household && !v.viewOnly, () => html`
       <section class="card" id="erase-household">
         <h2>Erase the whole household</h2>
         <p>
