@@ -37,6 +37,15 @@ Why we ask for this: without it, a single outside pull request would make it
 impossible to change the licence later, or to sell a commercial licence to
 somebody who cannot accept a noncommercial one.
 
+## Branches
+
+Open pull requests against **`dev`**, not `main`. `main` is production: a push
+to it deploys the demo and the website, and it moves only when `dev` is
+released into it. Do not change the version in a pull request. If yours
+changes the app, add a line under **Unreleased** in
+[CHANGELOG.md](CHANGELOG.md). [docs/versions.md](docs/versions.md) explains
+what counts as the app and how a release is cut.
+
 ## Before you open a pull request
 
 - `npm test` passes. The suite is the specification; a change in behaviour

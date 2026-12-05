@@ -15,9 +15,11 @@ harvest, then drawn from carefully through the year.
 v2.9.3 · 0 runtime dependencies · 93 migrations · 341 routes
 ```
 
-**Status: production-ready.** Every merge to main is a release, numbered under
-[Semantic Versioning](https://semver.org/); see [CHANGELOG.md](CHANGELOG.md)
-and the [releases](https://github.com/flaxvin/Pathayam/releases).
+**Status: production-ready.** Changes collect on the `dev` branch and reach
+`main` as releases; each release that changes the app gets a version under
+[Semantic Versioning](https://semver.org/). See [CHANGELOG.md](CHANGELOG.md),
+the [releases](https://github.com/flaxvin/Pathayam/releases) and
+[docs/versions.md](docs/versions.md).
 
 ![The budget screen: the month grid, Ready to Assign, credit-card payment envelopes, and the in-app digest](docs/screenshots/budget.png)
 
