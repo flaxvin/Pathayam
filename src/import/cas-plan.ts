@@ -921,6 +921,10 @@ export function applyCasPlan(
       }
     }
 
+    // ISS-05 · What was invested in the schemes ticked, not the whole statement.
+    let investedApplied = 0;
+    for (const index of new Set(schemeIndexes)) investedApplied += plan.schemes[index]?.invested ?? 0;
+
     appendEvent(db, actor, {
       entity: "cas-import", entityId: `${plan.period?.from ?? "?"}:${plan.period?.to ?? "?"}`,
       action: "import",
@@ -933,7 +937,7 @@ export function applyCasPlan(
           ? `, ${result.dividends} ${result.dividends === 1 ? "payout" : "payouts"}` : "") +
         (result.instruments > 0
           ? `, ${result.instruments} new ${result.instruments === 1 ? "scheme" : "schemes"}` : "") +
-        `, ${formatPaise(plan.totals.invested)} invested` +
+        `, ${formatPaise(investedApplied as Paise)} invested` +
         (result.npsSchemes ? `, ${result.npsSchemes} NPS ${result.npsSchemes === 1 ? "scheme" : "schemes"}` : "") +
         (result.depositsAdded ? `, ${result.depositsAdded} ${result.depositsAdded === 1 ? "deposit" : "deposits"} added` : "") +
         (result.depositsRevalued ? `, ${result.depositsRevalued} revalued` : "") +

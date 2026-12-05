@@ -768,7 +768,15 @@ export const CLIENT_SCRIPT = String.raw`
       event.preventDefault();
       return;
     }
-    if (form.method.toLowerCase() !== "post") return;
+    /*
+     * ISS-01 · The pressed button can change the method: the loan rate page's
+     * "Work out what it does" is formmethod="get" inside the form that records
+     * the change. Reading only form.method posted it, and the preview recorded
+     * the rate change. A button that says GET goes the browser's own way.
+     */
+    var submitter = event.submitter && event.submitter.form === form ? event.submitter : null;
+    var method = submitter && submitter.hasAttribute("formmethod") ? submitter.formMethod : form.method;
+    if (String(method).toLowerCase() !== "post") return;
     // R35.5 as amended: signing out leaves no queued entry behind, whether or
     // not the sign-out itself goes through the retry below.
     if (resolve(form.action).pathname === "/signout") outboxPurge();
