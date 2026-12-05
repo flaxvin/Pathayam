@@ -1765,7 +1765,29 @@ export function aiSnapshot(
     cashflow_30_days: sectionOf(() => aiCashflow(db, viewerMemberId, { days: 30 }, opts)),
     goals: sectionOf(() => { const g = aiGoals(db, viewerMemberId, {}, opts); return "goals" in g ? g.goals : g; }),
     insurance: sectionOf(() => { const p = aiInsurance(db, viewerMemberId, {}, opts); return "policies" in p ? p.policies : p; }),
-    family_handbook: sectionOf(() => aiHandbook(db, viewerMemberId, {}, opts)),
+    /*
+     * FAMILY-1 · Only what is missing: the values are under accounts, net
+     * worth and insurance already, and the whole book (with each holding) is
+     * the family_handbook tool. Carrying it all here took a 36-month snapshot
+     * past what pastes into a chat.
+     */
+    family_handbook: sectionOf(() => {
+      const h = aiHandbook(db, viewerMemberId, {}, opts);
+      return {
+        as_of: h.as_of,
+        missing_nominees: h.missing_nominees,
+        missing_papers: h.missing_papers,
+        gaps: h.sections.flatMap((s) => s.entries
+          .filter((e) => e.needs_nominee || !e.papers_location_recorded || !e.contact_recorded)
+          .map((e) => ({
+            section: s.section, kind: e.kind, id: e.id, name: e.name,
+            needs_nominee: e.needs_nominee,
+            papers_location_recorded: e.papers_location_recorded,
+            contact_recorded: e.contact_recorded,
+          }))),
+        full_book: "The family_handbook tool.",
+      };
+    }),
     tax_estimate_current_fy: sectionOf(() => aiTaxEstimate(db, viewerMemberId, {}, opts)),
   };
 }
