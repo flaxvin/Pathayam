@@ -7,17 +7,17 @@ does, not how it came to do it.
 |---|---|
 | [architecture.md](architecture.md) | Process model, module layout, request lifecycle, storage, caching. |
 | [data-model.md](data-model.md) | Every table, its columns, and the relationships between them. |
-| [budgeting.md](budgeting.md) | The envelope engine: definitions, rules, formulas, the accounting identity. |
-| [accounts.md](accounts.md) | Account kinds and subtypes, transactions, transfers, splits, reconciliation, card billing cycles and the interest-free period, UPI Lite and UPI on credit, accounts in another currency. |
-| [money-in.md](money-in.md) | CSV import, YNAB and Actual Budget exports, PDF statements, Gmail, duplicate detection, transfers in Review, rules, learning, undoing an import. |
+| [budgeting.md](budgeting.md) | The envelope engine: definitions, rules, formulas, the accounting identity; schedules, the cashflow calendar and the cash-flow forecast with its what-ifs. |
+| [accounts.md](accounts.md) | Account kinds and subtypes, transactions, transfers, splits, reconciliation, card billing cycles and the interest-free period, UPI Lite and UPI on credit, accounts in another currency, NRE, NRO and FCNR accounts. |
+| [money-in.md](money-in.md) | CSV import and the preview before importing, YNAB and Actual Budget exports, PDF statements, Gmail, duplicate detection (a bank alert merged with its statement line), transfers in Review, rules, learning, undoing an import, the keyboard review queue and approving a filtered batch. |
 | [forwarding.md](forwarding.md) | The forwarding address: the receiver, the checks on a forwarded message, what is kept and for how long, setting it up. |
-| [loans-and-assets.md](loans-and-assets.md) | Loans (private loans in their holder's budget), amortisation, EMI conversion, home loan interest for the tax estimate, family lending, insurance, deposits that value themselves (and PPF and EPF at the government's rate), portfolio (Sovereign Gold Bonds, buybacks, the CAS with NPS and bank deposits, digital gold), prices (Indian shares and ETFs from the exchanges' end-of-day files), net worth, financial independence (NPS by PFRDA's exit rules), money from EPFO. |
-| [privacy.md](privacy.md) | Budgets, visibility, how access is enforced, and the DPDP controls on hosted instances. |
+| [loans-and-assets.md](loans-and-assets.md) | Loans (private loans in their holder's budget), amortisation, EMI conversion, home loan interest for the tax estimate, family lending, insurance, the family handbook, the ledgers (chit funds, domestic help, gifts), gold jewellery, deposits that value themselves (PPF and EPF at the government's rate, TDS and Form 121, EPF member IDs and PF interest over the limit), portfolio (Sovereign Gold Bonds, buybacks, employer shares and Schedule FA, the CAS with NPS and bank deposits, renamed NPS schemes, fund mergers, digital gold), prices (Indian shares and ETFs from the exchanges' end-of-day files), net worth, financial independence (NPS by PFRDA's exit rules), money from EPFO. |
+| [privacy.md](privacy.md) | Budgets, visibility, how access is enforced, view-only members, the family handbook, and the DPDP controls on hosted instances. |
 | [security.md](security.md) | Authentication, authorisation, transport, input handling. |
 | [screens.md](screens.md) | Every route the application serves, and what prints. |
 | [operations.md](operations.md) | Deployment, configuration, backup, restore, health, the daily exchange rates, the government rate table, hosted instances and the DPDP Rules. |
 | [testing.md](testing.md) | Running the suite; what is covered and what is not. |
-| [limitations.md](limitations.md) | Known constraints and unsupported cases, including what the tax estimate reads from the Annual Information Statement, what the tax-free gains card leaves out, tax year 2026-27 and multi-currency. |
+| [limitations.md](limitations.md) | Known constraints and unsupported cases, including the tax estimate's rules and limits (the Annual Information Statement, capital losses set off and carried forward, interest under 234A, 234B and 234C, Form 121, residence, the tax-free gains card, tax year 2026-27), the forecast and multi-currency. |
 | [API.md](API.md) | HTTP API and personal access tokens. |
 | [ai.md](ai.md) | Connecting Claude, ChatGPT, Gemini and other MCP clients: tools, masking, the access log. |
 | [dev/01-engine-derivation.md](dev/01-engine-derivation.md) | Derivation of the accounting identity. Cited from the engine source. |
