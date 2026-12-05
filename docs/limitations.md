@@ -760,8 +760,9 @@ service, your own disk encryption when self-hosting. Anyone with a decrypted
 copy of the file has everything.
 
 **Privacy between members is not an adversarial boundary.** It separates people
-who trust each other and want some things kept personal. Any member can see the
-household budget in full.
+who trust each other and want some things kept personal. Any full member can
+see the household budget in full. A view-only member is kept out of the budget
+by an allow-list of routes, not by a separate copy of the data.
 
 **No protection against a compromised host.** Sessions, tokens and data are all
 readable with root.
@@ -775,6 +776,13 @@ machine is the operator's responsibility.
 **`HEARTBEAT_URL` is the only mechanism that can report the deployment being
 down**, because every other alert originates from the deployment itself.
 
+**Scheduled work runs only while the process is awake.** Backups, price and
+exchange-rate refreshes and a due erasure run on timers inside the process. A
+machine that stops when idle needs waking, which the hourly wake workflow does
+for every address in the `WAKE_URLS` repository secret; with it unset, nothing
+is woken and the run logs a warning
+([operations](operations.md#waking-on-demand-instances)).
+
 **Migrations are one-way.** There is no down-migration. Recovery from a bad
 upgrade is restoring a backup.
 
@@ -784,7 +792,8 @@ upgrade is restoring a backup.
 installable.
 
 **Printing is the browser's, not a generated PDF.** The tax estimate, reports,
-month close, net worth statement and a loan's schedule print cleanly (black on
+month close, net worth statement, a loan's schedule, the forecast, the family
+handbook and the Schedule FA helper print cleanly (black on
 white, no navigation or controls, page numbers, a footer naming the household
 and the date) through browser print or save-as-PDF; see
 [screens](screens.md#printing). There is no server-side PDF, no letterhead, and
