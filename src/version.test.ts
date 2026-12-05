@@ -23,3 +23,9 @@ test("the newest CHANGELOG section is this version", () => {
   const top = /^## (\S+)/m.exec(read("../CHANGELOG.md"))?.[1];
   assert.equal(top, VERSION, "add a CHANGELOG section for the new version");
 });
+
+test("the last row of docs/versions.md is this version", () => {
+  const rows = read("../docs/versions.md").split("\n").filter((l) => /^\| \d+\.\d+\.\d+ \|/.test(l));
+  const last = /^\| (\S+) \|/.exec(rows.at(-1) ?? "")?.[1];
+  assert.equal(last, VERSION, "add a row for the new version to docs/versions.md");
+});
