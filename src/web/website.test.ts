@@ -159,7 +159,8 @@ describe("TD3-1 · what the pricing page says runs on an on-demand plan is true"
     const wake = readFileSync(".github/workflows/wake.yml", "utf8");
     assert.match(wake, /cron: '\d+ \* \* \* \*'/, "not hourly");
     assert.match(wake, /\/healthz/);
-    assert.match(wake, /secrets\.WAKE_URLS \|\| vars\.WAKE_URLS/);
+    assert.match(wake, /\$\{\{ secrets\.WAKE_URLS \}\}/);
+    assert.doesNotMatch(wake, /vars\.WAKE_URLS/, "instance addresses are a secret, never a repository variable");
     assert.doesNotMatch(wake, /echo[^\n]*\$(url|base)\b/, "the run log must not print an instance's address");
   });
 });

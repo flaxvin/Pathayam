@@ -78,7 +78,7 @@
         or have it deleted.
       </p>
       <ul class="banner__meta">
-        <li>Last updated <time datetime="2026-12-04">4 December 2026</time></li>
+        <li>Last updated <time datetime="2026-12-05">5 December 2026</time></li>
         <li>Applies to <strong>pathayam.app</strong>, <strong>demo.pathayam.app</strong>,
         and the hosted service.</li>
       </ul>
@@ -226,13 +226,13 @@
           <tbody>
             <tr>
               <td data-label="Category">Account identity</td>
-              <td data-label="Detail">Your email address and name, and a profile picture where your sign-in method supplies one. How you sign in is your choice: a password, which we hold only as a scrypt hash and never in a form that can be read back; your own identity provider over OpenID Connect; or Google.</td>
+              <td data-label="Detail">Your email address and name, a profile picture where your sign-in method supplies one, and whether you are a full member or view only (a view-only member sees net worth, investments and the family handbook, and nothing of the budget). How you sign in is your choice: a password, which we hold only as a scrypt hash and never in a form that can be read back; your own identity provider over OpenID Connect; or Google.</td>
               <td data-label="Why">To sign you in and to attribute each change to a person.</td>
             </tr>
             <tr>
               <td data-label="Category">Household financial data</td>
-              <td data-label="Detail">Everything you enter or import: accounts, balances, transactions, payees, envelopes, loans, holdings, a deposit's terms (rate, dates, principal), insurance policies, attachments such as receipts. Of a policy number, only the last four characters are kept.</td>
-              <td data-label="Why">It is the product. We process it to show it back to you.</td>
+              <td data-label="Detail">Everything you enter or import: accounts, balances, transactions, payees, envelopes, loans, holdings, a deposit's terms (rate, dates, principal), insurance policies, attachments such as receipts. Also what you choose to keep in the family handbook (each item's nominee, where its papers are, whom to contact, and each member's note to the family), employer share grants and vests, gold jewellery and where it is kept, chit funds, pay and advances for domestic help, a gift register, EPF member IDs and UANs, an account's NRE, NRO or FCNR tag, and forecast what-ifs. A file you upload to import is held as a preview for at most a day until you confirm or discard it. Of a policy number, only the last four characters are kept.</td>
+              <td data-label="Why">It is the product. We process it to show it back to you. Some of it names people outside your household, such as a nominee, a contact, someone who works for you or the families in your gift register; record only what your family needs.</td>
             </tr>
             <tr>
               <td data-label="Category">Statement identity</td>
@@ -241,7 +241,7 @@
             </tr>
             <tr>
               <td data-label="Category">Tax figures</td>
-              <td data-label="Detail">Optional, and entered by you on the tax screen: gross income for a financial year, the deductions you claim (80C, 80D, rent paid, HRA received, basic salary), tax deducted at source, the advance and self-assessment tax payments you record, and your own home-loan interest figure under 24(b) where you give one. A loan can also record what its house is used for (lived in or let out). Capital gains are read from sales already recorded in your portfolio, and home-loan interest from the loan's own schedule; nothing is fetched from anywhere.</td>
+              <td data-label="Detail">Optional, and entered by you on the tax screen: gross income for a financial year, the deductions you claim (80C, 80D, rent paid, HRA received, basic salary), tax deducted at source, the advance and self-assessment tax payments you record, and your own home-loan interest figure under 24(b) where you give one; capital losses brought forward from earlier years, the date you filed or plan to file, a Form 121 marked as given on a deposit, whether the perquisite on vested shares and foreign dividends are counted, and, if you use Days in India, the dates of your stays in India and your answers to the residence tests. A loan can also record what its house is used for (lived in or let out). Capital gains are read from sales already recorded in your portfolio, and home-loan interest from the loan's own schedule; nothing is fetched from anywhere.</td>
               <td data-label="Why">To estimate tax under each regime and show which is lower. Held per person and per financial year, because income tax in India is assessed on an individual; one member's figures never enter another's estimate.</td>
             </tr>
             <tr>
@@ -438,9 +438,9 @@
       <h2 id="rights">Your rights</h2>
       <p>Under the Digital Personal Data Protection Act, 2023, you may:</p>
       <ul class="checks">
-        <li><strong>Get a copy.</strong> Every plan has an export endpoint returning everything in an open format, at any time, without asking us.</li>
+        <li><strong>Get a copy.</strong> Every plan has an export endpoint returning everything in an open format, at any time, without asking us. A view-only member cannot download it, because it carries the household's transactions; a full member of the household can, or they can write to us.</li>
         <li><strong>Correct it.</strong> Every figure in the app is editable by you directly.</li>
-        <li><strong>Erase it.</strong> Ask from Settings, under Your privacy, and it is erased 48 hours later. Until then you can change your mind and cancel. Backups taken before then age out on their usual schedule. Otherwise ending a plan erases everything five days later, backups included.</li>
+        <li><strong>Erase it.</strong> Ask from Settings, under Your privacy, and it is erased 48 hours later. Until then you can change your mind and cancel. Backups taken before then age out on their usual schedule. Otherwise ending a plan erases everything five days later, backups included. A view-only member asks a full member, who can remove them, or writes to us.</li>
         <li><strong>Nominate someone</strong> to exercise these rights if you die or become incapacitated.</li>
         <li><strong>Complain</strong> to us first, and then to the Data Protection Board of India if we have not resolved it.</li>
       </ul>
