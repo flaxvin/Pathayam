@@ -41,7 +41,13 @@ Singapore savings account, so the demo image and demo.pathayam.app run with
 `FEATURE_MULTI_CURRENCY=true`; without it those accounts keep their figures but
 the currency controls are hidden. The seed also connects one AI app for the
 signed-in member, read-only, so the Connect an AI page has a connection to show;
-its tokens are discarded at seeding, so it cannot be used.
+its tokens are discarded at seeding, so it cannot be used. It also fills in
+the December features: the family handbook, a fifth person added view only
+(pick Arjun at sign-in to see the app as a viewer does), employer shares with
+vests and a foreign dividend, EPF member IDs, an NRE deposit with days in
+India and a Form 121 hint, capital losses brought forward, a saved what-if,
+gold jewellery, a chit fund, domestic help and a gift register. Everything in
+it is invented.
 
 The seeder refuses to run against a database that already contains accounts.
 
