@@ -139,7 +139,8 @@ v1.0.0 · 0 runtime dependencies · 93 migrations · 341 routes
   are, flags what has no nominee, and prints as an "If I'm not around"
   document. A parent or grown child can be added view only, to see net worth
   and the handbook and nothing of the budget. The tax estimate, reports,
-  month close, net worth and a loan's schedule print as documents.
+  month close, net worth, a loan's schedule, the forecast, the handbook and
+  the Schedule FA helper print as documents.
 - **Ownership.** One SQLite file in an open format, a complete export and no
   telemetry. No third-party service holds your data unless you connect an AI
   yourself, and none is needed to sign in. Password sign-in is built in, any
