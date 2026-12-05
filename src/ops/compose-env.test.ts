@@ -49,3 +49,18 @@ test("TD3-OPS-1 · every setting the app reads can be set from .env through comp
     assert.ok(wanted.has(v), `${v} is still read by the app`);
   }
 });
+
+/*
+ * ISS-06 · .env.example is where a household starts, and it lacked the
+ * sign-in settings (LOCAL_LOGIN, OIDC_*) among others: a household without
+ * Google found no way in from it. Everything compose.yaml reads from .env is
+ * now listed there, and a Google line left unset no longer warns.
+ */
+test("ISS-06 · every variable compose.yaml takes from .env is in .env.example", () => {
+  const compose = readFileSync(join(root, "compose.yaml"), "utf8");
+  const example = readFileSync(join(root, ".env.example"), "utf8");
+  const interpolated = new Set([...compose.matchAll(/\$\{([A-Z][A-Z0-9_]+)/g)].map((m) => m[1]!));
+  const listed = new Set([...example.matchAll(/^([A-Z][A-Z0-9_]+)=/gm)].map((m) => m[1]!));
+  assert.deepEqual([...interpolated].filter((v) => !listed.has(v)).sort(), []);
+  assert.doesNotMatch(compose, /\$\{GOOGLE_CLIENT_(ID|SECRET)\}/, "unset Google keys should default to empty");
+});
