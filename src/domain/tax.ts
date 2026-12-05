@@ -29,9 +29,11 @@
  *
  * ## What is deliberately not modelled
  *
- * Marginal relief on surcharge, clubbing, set-off and carry-forward of
- * losses, presumptive income, foreign income and relief under a treaty.
- * (Marginal relief on the new regime's 87A cliff is modelled — TAX-4, below.) Each of those changes the answer and none of them is
+ * Marginal relief on surcharge where capital gains alone take income over a
+ * surcharge threshold, clubbing, set-off and carry-forward of losses,
+ * presumptive income, foreign income and relief under a treaty. (Marginal
+ * relief on the new regime's 87A cliff is modelled — TAX-4 — and on the
+ * surcharge otherwise — ENGINE-2, below.) Each of those changes the answer and none of them is
  * here. The screen lists them, because an estimate that hides what it ignores
  * is the kind that gets trusted too far.
  */
@@ -504,6 +506,13 @@ export interface RegimeEstimate {
   /** Tax on capital gains at their own rates, before any rebate taken from it. */
   specialRateTax: Paise;
   surcharge: Paise;
+  /**
+   * ENGINE-2 · Marginal relief on the surcharge, already taken off
+   * `surcharge`: tax and surcharge together never exceed the tax and
+   * surcharge on income at the band's threshold by more than the income
+   * above it. Zero below every band.
+   */
+  surchargeRelief: Paise;
   cess: Paise;
   total: Paise;
   /** Total as a percentage of gross plus every gain, to one decimal. */
@@ -791,9 +800,43 @@ export function estimateUnder(
   const band = rules.surcharge.find((b) =>
     (b.rateBp > GAINS_SURCHARGE_CAP_BP ? taxable : totalIncome) > b.above);
   const gainsBandBp = band ? (sp ? Math.min(band.rateBp, GAINS_SURCHARGE_CAP_BP) : band.rateBp) : 0;
-  const surcharge = band
-    ? Math.round((afterRebate * band.rateBp + specialAfter * gainsBandBp) / 10_000) as Paise
-    : 0 as Paise;
+  const surchargeAt = (b: { rateBp: number } | undefined, slabTax: number): number => {
+    if (!b) return 0;
+    const gainsBp = sp ? Math.min(b.rateBp, GAINS_SURCHARGE_CAP_BP) : b.rateBp;
+    return Math.round((slabTax * b.rateBp + specialAfter * gainsBp) / 10_000);
+  };
+  const fullSurcharge = surchargeAt(band, afterRebate);
+
+  /*
+   * ENGINE-2 · Marginal relief (Finance Act, First Schedule, Part I): where
+   * income crosses ₹50 lakh, ₹1 crore, ₹2 crore or ₹5 crore, tax and
+   * surcharge together may exceed what they would be on income of exactly
+   * that amount by no more than the income above it [verified 03-12-2026,
+   * incometaxindia.gov.in "Tax rates" for individuals, AY 2025-26 and AY
+   * 2026-27]. Without it ₹100 of salary over ₹50 lakh under the new regime
+   * cost ₹1,12,350 more tax.
+   *
+   * The income above the threshold is measured as the band measures it, and
+   * taken off slab income: the tax at the threshold is the slab tax on what
+   * is left, special-rate tax as it is, and the surcharge of the band below.
+   * Where that would leave less slab income than the nil slab (the threshold
+   * crossed by gains alone), no relief is worked out, which can only
+   * overstate.
+   */
+  let surchargeRelief = 0;
+  if (band) {
+    const basis = band.rateBp > GAINS_SURCHARGE_CAP_BP ? taxable : totalIncome;
+    const excess = basis - band.above;
+    const slabAtThreshold = taxable - excess;
+    if (excess > 0 && slabAtThreshold >= basicExemption) {
+      const below = rules.surcharge.find((b) => band.above > b.above);
+      const slabTaxAtThreshold = taxOnSlabs(slabAtThreshold as Paise, slabs);
+      const atThreshold = slabTaxAtThreshold + specialAfter + surchargeAt(below, slabTaxAtThreshold);
+      const actual = afterRebate + specialAfter + fullSurcharge;
+      surchargeRelief = Math.min(fullSurcharge, Math.max(0, actual - (atThreshold + excess)));
+    }
+  }
+  const surcharge = (fullSurcharge - surchargeRelief) as Paise;
   const cess = Math.round(((taxBeforeSurcharge + surcharge) * CESS_BP) / 10_000) as Paise;
   const total = roundPayable((taxBeforeSurcharge + surcharge + cess) as Paise);
   const incomeTaxed = grossWithGains + gainsIncome;
@@ -803,7 +846,8 @@ export function estimateUnder(
     standardDeduction,
     hraExempt, homeLoanInterest, chapterViA, employerNps,
     interestDeduction: interestDeduction as Paise, interestSection, ageBand, taxable,
-    taxBeforeRebate, rebate, marginalRelief, specialRateTax, surcharge, cess, total,
+    taxBeforeRebate, rebate, marginalRelief, specialRateTax, surcharge,
+    surchargeRelief: surchargeRelief as Paise, cess, total,
     totalIncome, basicExemptionAgainstGains: basicExemptionAgainstGains as Paise,
     // WEALTH-10 · Over all the income the total is tax on, special-rate gains
     // included. Dividing by gross plus slab-rated gains alone put ₹23,02,300

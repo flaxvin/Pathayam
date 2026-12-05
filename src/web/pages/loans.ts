@@ -410,6 +410,22 @@ export function renderLoanDetail(opts: {
 }): SafeHtml {
   const p = opts.projection;
   const loan = p.loan;
+  /*
+   * UI-9 · A loan sanctioned ₹8 lakh in 2025 and added today owing ₹6.3 lakh
+   * read "0.0% of the principal is repaid", "Interest paid ₹0" — lifetime
+   * figures silently starting the day it was added. When what is owed was
+   * given (the instalments before it counted as gone, not run on schedule) and
+   * no "history known from" date says otherwise, they are labelled "since"
+   * that day, and what is repaid is what was sanctioned less what is owed.
+   */
+  const addedOn = loan.created_at.slice(0, 10) as IsoDate;
+  const partway = !loan.history_from && (
+    (p.beforeAdded !== null && !p.beforeAdded.assumed) ||
+    (p.beforeAdded === null && startedBeforeAdded(loan))
+  );
+  const repaidSinceSanction = partway && loan.sanctioned > 0 && p.outstanding <= loan.sanctioned
+    ? loan.sanctioned - p.outstanding
+    : null;
 
   return html`
     <div class="row-between" style="margin-bottom:1rem">
@@ -634,7 +650,15 @@ export function renderLoanDetail(opts: {
     ${loanDrawdownSection(p, opts.disbursements)}
 
     <section class="card">
-      <h2>Lifetime</h2>
+      <!-- UI-9 · A loan added part-way whose past is not on record: its
+           lifetime figures start the day it was added, and say so. -->
+      <h2>Lifetime${partway ? html`, since ${formatDate(addedOn)}` : ""}</h2>
+      ${when(partway, () => html`
+        <p class="field-hint">
+          Nothing before ${formatDate(addedOn)} is on record, so the interest figures count
+          from then; record past instalments to count further back.
+        </p>
+      `)}
       <div class="row" style="gap:2rem;flex-wrap:wrap">
         ${figure("Interest paid", p.metrics.interestPaid, "actual")}
         ${figure("Interest projected", p.metrics.interestProjected, "projected")}
@@ -661,7 +685,11 @@ export function renderLoanDetail(opts: {
         </p>
       `)}
       <p class="field-hint">
-        ${p.metrics.progressPercent.toFixed(1)}% of the principal is repaid.
+        ${repaidSinceSanction !== null
+          ? html`About ${(repaidSinceSanction * 100 / loan.sanctioned).toFixed(0)}% of the principal is
+              repaid (${formatPaise(repaidSinceSanction as Paise)} of ${formatPaise(loan.sanctioned)}), from
+              what was sanctioned less what you owe now.`
+          : html`${p.metrics.progressPercent.toFixed(1)}% of the principal is repaid.`}
         ${when(p.metrics.emisSaved > 0 && p.outstanding > 0, () => html`
           You are ${p.metrics.emisSaved} instalments ahead of the original schedule.
         `)}

@@ -379,9 +379,12 @@
           you check the budget many times a day, or if you automate against
           it.</p>
           <p>Nothing is lost while it sleeps. Your database is a file on a volume
-          that stays exactly where it is, and scheduled work (the nightly
-          backup, the digest, price refresh) runs on both, whether or not anyone
-          is using the app.</p>
+          that stays exactly where it is. Scheduled work (the backup and its
+          restore check, price and exchange-rate refreshes, and an erasure you
+          asked for once its 48 hours are up) runs whenever the container is
+          awake. On demand, we wake it at least once an hour so that work still
+          happens when nobody is using the app; a price fetched at a set time of
+          night is fetched at the next wake instead.</p>
           <p>You can switch between the two at any time, and the change takes
           effect on your next bill.</p>
           </div>

@@ -50,7 +50,10 @@ instalment due on that day or later is yours to record.
 
 - **With what you owe today**, that figure is the outstanding, and it is
   spread over the instalments the calendar leaves. ₹6,09,000 owed on a 60-month
-  loan whose first instalment was 17 months back is priced over 43.
+  loan whose first instalment was 17 months back is priced over 43. The
+  Lifetime figures are headed "since" the day it was added (nothing earlier is
+  on record), and what is repaid is the sanction less what you owe: ₹1,91,000
+  of ₹8,00,000, about 24%.
 - **Without it** (a loan added before the form asked, or through another
   path), the instalments due before it was added are taken as paid on
   schedule. A ₹8,00,000 car loan at 9.25% over 60 months, added 17 instalments
@@ -507,8 +510,9 @@ The button fetches at most once every five minutes per household
 (`MANUAL_REFRESH_GAP_MS`): a press sooner than that fetches nothing and says
 when prices were last refreshed and when it can be used again. The last press
 is read from the event log, so a restart does not reset it. With `DEMO_MODE`
-on, the button fetches nothing at all and says so; the demo's prices come from
-the scheduled runs.
+on, the button fetches nothing at all and says so. The demo restores its seed
+on every start, so its prices are those of the day the seed was made, brought
+forward only by the scheduled runs while the machine is awake.
 
 Besides the six-hourly tick, every instance (the demo included) refreshes every
 held price at 00:00 IST each night (`src/portfolio/nightly.ts`), an in-process
@@ -922,7 +926,7 @@ figure multiplied by roughly thirty, so an error arrives multiplied too.
 
 | Counted | Held apart | Not counted |
 |---|---|---|
-| Budget accounts, investments, deposits, commodities | Retirement balances (EPF, NPS) | Physical assets, and anything with no asset class set |
+| Budget accounts, savings and current accounts you only watch, investments, deposits, commodities | Retirement balances (EPF, NPS) | Physical assets, and anything with no asset class set |
 
 **NPS** follows PFRDA's exit rules of December 2025 (press release of
 19-12-2025): Tier II can be withdrawn at any time and is counted as available
@@ -930,10 +934,16 @@ now. Of Tier I, only what can come out as a lump sum is counted at the unlock
 age: up to 80% for a non-government subscriber, 60% for a government employee,
 all of it for a corpus up to ₹8 lakh, and between ₹8 and ₹12 lakh the larger of
 ₹6 lakh and that share. The rest buys a pension (an annuity) and is listed
-under Not counted. The rule is applied to today's Tier I balance, and the tiers
-are split as on the latest CAS. A retirement balance typed in by hand whose name
+under Not counted. With your age given, the rule is judged on Tier I grown to
+the unlock age at the real return assumed (a projection, in today's rupees), and
+the share it allows is applied to today's Tier I; with no age, on today's
+balance. The tiers are split as on the latest CAS. A retirement balance typed in by hand whose name
 says NPS is treated the same way, as a non-government NPS. Before this, the
 whole NPS was counted at sixty.
+
+A savings or current account you only watch counts as available now, and one
+in another currency (a Singapore savings account, say) is carried at the rate
+for the day, on this screen and on the net-worth statement.
 
 A home is on the net-worth statement and not here, because you cannot sell a
 tenth of it each year. Everything excluded is listed on the screen with its reason, so

@@ -28,7 +28,7 @@ import { queryAll, queryOne, execute } from "../db/db.ts";
 import type { Actor } from "../core/events.ts";
 import { Refusal } from "../core/refusal.ts";
 import { todayIST, nowIST, type IsoDate } from "../core/dates.ts";
-import { recordPrice, recordFxRate, listInstruments, listHoldings, type Instrument } from "../domain/assets.ts";
+import { recordPrice, recordFetchedFxRate, listInstruments, listHoldings, type Instrument } from "../domain/assets.ts";
 import { parseIdentifier, canPrice } from "./bhavcopy.ts";
 import {
   PROVIDERS, quotaFor, jitterMs, backoffMs, fetchFxRate,
@@ -128,10 +128,18 @@ export const MANUAL_REFRESH = { timeoutMs: 4_000, deadlineMs: 12_000, jitterMaxM
  */
 export const MANUAL_REFRESH_GAP_MS = 5 * 60 * 1000;
 
-/** What the demo's Refresh button says: it serves what the midnight run fetched. */
+/**
+ * What the demo's Refresh button says. TD3-15 · It used to promise prices
+ * "fetched once a night, at midnight IST", but the demo stops when idle and
+ * restores its seed on every start (src/demo-boot.ts), so a midnight fetch
+ * outlived only a machine that happened to stay awake. What a visitor usually
+ * sees is the seed's prices, brought forward by the server's own runs while
+ * it is awake.
+ */
 export const DEMO_REFRESH_NOTICE =
-  "On the demo, prices are fetched once a night, at midnight IST, and Refresh shows the latest of those. " +
-  "Run your own copy to refresh them on demand.";
+  "On the demo, Refresh fetches nothing. The demo starts again from its sample data each time it wakes, " +
+  "so prices are those of the day that data was made, updated by the server's own scheduled runs while it is awake. " +
+  "Run your own copy to refresh them whenever you like.";
 
 /**
  * Why a manual refresh is not run now, or null when it may be. The last one
@@ -406,17 +414,21 @@ async function refreshFx(
       continue;
     }
     outcome.attempted++;
-    const rate = await fetchFxRate(pair.currency, "INR", { fetchImpl: opts.fetchImpl, timeoutMs: budget.timeoutMs() });
-    logFetch(db, null, "frankfurter", rate);
-
+    let rate = await fetchFxRate(pair.currency, "INR", { fetchImpl: opts.fetchImpl, timeoutMs: budget.timeoutMs() });
     if (rate.ok) {
-      recordFxRate(db, {
+      // SEC (td 03-12) · A rate more than a fifth from the last is kept out.
+      const refused = recordFetchedFxRate(db, {
         base: pair.currency, quote: "INR",
         // The provider interface speaks micro-rupees; fx_rates stores a plain
         // multiplier.
         rate: rate.price / 1_000_000,
         asOf: rate.asOf, source: rate.source,
       });
+      if (refused) rate = { ok: false, reason: "unparseable", message: refused, source: rate.source };
+    }
+    logFetch(db, null, "frankfurter", rate);
+
+    if (rate.ok) {
       outcome.updated++;
     } else {
       outcome.failed++;

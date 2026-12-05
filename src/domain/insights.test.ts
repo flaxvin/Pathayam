@@ -87,3 +87,37 @@ describe("F10.5 · spending insights", () => {
     assert.equal(names[0], "Rent", "the bigger rupee move ranks first");
   });
 });
+
+describe("UI-7 · early in a month, the same days of earlier months", () => {
+  test("on the 3rd, nothing yet is not '100% below' whole months", () => {
+    const { db, accountId, dining, rent } = setup();
+    for (const m of ["09", "10", "11"]) spend(db, accountId, dining, 6000, `2026-${m}-20`);
+    for (const m of ["09", "10", "11"]) spend(db, accountId, rent, 40000, `2026-${m}-01`);
+    spend(db, accountId, rent, 40000, "2026-12-01");
+    const found = spendingInsights(db, "2026-12-03");
+    assert.equal(found.length, 0, found.map((i) => i.text).join(" | "));
+  });
+
+  test("a real early-month jump is still said, against the same days", () => {
+    const { db, accountId, dining } = setup();
+    for (const m of ["09", "10", "11"]) {
+      spend(db, accountId, dining, 2000, `2026-${m}-02`);
+      spend(db, accountId, dining, 9000, `2026-${m}-25`);
+    }
+    spend(db, accountId, dining, 6000, "2026-12-02");
+    const found = spendingInsights(db, "2026-12-03").find((i) => i.categoryName === "Dining");
+    assert.ok(found);
+    assert.equal(found!.kind, "up");
+    assert.equal(found!.baseline, rupees(2000));
+    assert.match(found!.text, /200% above its average for the first 3 days of the three months before — ₹6,000 so far this month against ₹2,000\./);
+  });
+
+  test("a short month is cut at its own last day", () => {
+    const { db, accountId, dining } = setup();
+    // On 31-03, February counts whole, as do December and January.
+    for (const d of ["2026-01-31", "2026-02-28"]) spend(db, accountId, dining, 5000, d);
+    spend(db, accountId, dining, 5000, "2025-12-31");
+    spend(db, accountId, dining, 5000, "2026-03-30");
+    assert.equal(spendingInsights(db, "2026-03-31").some((i) => i.categoryName === "Dining"), false);
+  });
+});

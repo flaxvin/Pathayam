@@ -73,7 +73,15 @@ export function revalueAccount(
       `There is no ${account.currency} to ${position.ledgerCurrency} rate stored for ${date}. Type one.`,
     );
   }
-  const value = convertMinor(position.native, account.currency, position.ledgerCurrency, rate);
+  // td 03-12 · A typed rate far past any real one made the balance too large
+  // to hold, and the request failed with a server error.
+  let value: number;
+  try {
+    value = convertMinor(position.native, account.currency, position.ledgerCurrency, rate);
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error;
+    throw new Refusal(`At ${rate}, the balance is too large to hold. Check the rate.`);
+  }
   const difference = value - position.book;
   if (difference === 0) {
     throw new Refusal(`${account.nickname || account.name} is already at that rate. Nothing to settle.`);
