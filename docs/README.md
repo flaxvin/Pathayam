@@ -18,6 +18,7 @@ does, not how it came to do it.
 | [operations.md](operations.md) | Deployment, configuration, backup, restore, health, the daily exchange rates, the government rate table, hosted instances, waking on-demand instances with the `WAKE_URLS` secret, and the DPDP Rules. |
 | [testing.md](testing.md) | Running the suite; what is covered and what is not. |
 | [limitations.md](limitations.md) | Known constraints and unsupported cases, including the tax estimate's rules and limits (the Annual Information Statement, capital losses set off and carried forward, interest under 234A, 234B and 234C, Form 121, residence, the tax-free gains card, tax year 2026-27), the forecast and multi-currency. |
+| [versions.md](versions.md) | Every release since 1.0.0: its version, whether it is a patch, minor or major change, the pull request and merge commit, and how the next version is chosen. |
 | [API.md](API.md) | HTTP API and personal access tokens. |
 | [ai.md](ai.md) | Connecting Claude, ChatGPT, Gemini and other MCP clients: tools, masking, the access log. |
 | [dev/01-engine-derivation.md](dev/01-engine-derivation.md) | Derivation of the accounting identity. Cited from the engine source. |

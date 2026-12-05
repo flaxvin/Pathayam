@@ -4,4 +4,4 @@
  * A constant rather than a read of package.json at start-up: the runtime image
  * need not carry package.json, and version.test.ts keeps the two in step.
  */
-export const VERSION = "1.0.0";
+export const VERSION = "2.9.3";
