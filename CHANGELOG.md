@@ -7,6 +7,159 @@ public surface: a change that breaks one of them is a major version.
 
 ## Unreleased
 
+- **Erasing the whole household needs proof it is you.** On a hosted plan it
+  took one click and a tick from any open session, such as a computer left
+  signed in. It now asks for your password, or, if you sign in with Google or
+  your household's own sign-in, a sign-in in the last ten minutes. Every
+  member still sees the request on every page and can cancel it for 48
+  hours, and is emailed about it where the instance can send mail.
+- **Erasing a member takes their unreviewed imports with them.** Lines they
+  imported that were still waiting in Review, dismissed, or from an import
+  they undid stayed after they were erased, with the bank's narration from
+  their mailbox. They are now deleted, and their imports lose the file's
+  name. Lines already approved are transactions and stay, as before. The
+  privacy notice says so.
+- **The hosted security log sees failed sign-ins and every download.** A
+  wrong password and a locked account were only in the sign-in attempts
+  table, which is cleared after seven days, and only the full exports were
+  logged as exports. Both are now in the security log, kept a year: a failed
+  sign-in or lockout with the address it came from and never the email typed,
+  and every CSV (search results, net worth, the portfolio files, a loan's
+  schedule) by its path.
+- **Your devices names the browser.** Settings listed each signed-in device
+  by its raw browser identification string; it now reads as, for example,
+  "Chrome on Android".
+- **A failed morning rate run is tried again at the next start.** The
+  catch-up at start looked at the last run whatever its result, so a 04:00 run
+  that failed was not retried until the next morning.
+- **The demo's Refresh button says where its prices come from.** It said
+  prices were fetched at midnight IST, but the demo starts again from its
+  sample data whenever it wakes, so a visitor usually sees the prices of the
+  day that data was made. It now says so.
+- **The terms say what the tax estimate leaves out.** They still listed
+  marginal relief on surcharge as not modelled, though the estimate now works
+  it out; they now leave out only the case where capital gains alone take
+  income over a surcharge threshold, as the tax screen says.
+- **Settings on a hosted plan says who runs the server.** The statement
+  password details and the Gmail access were described as "stored on your own
+  server", and a hosted member was told to set `SECRETS_KEY` and restart,
+  while the same instance's privacy notice says Flaxvin Technologies runs it.
+  On a hosted instance Settings now says so, and asks the member to write to
+  us rather than showing the operator's steps. A self-hosted install is
+  unchanged.
+- **The privacy policy lists the security log.** A hosted instance keeps a
+  security log (sign-ins with their IP address, consents, exports, erasure
+  requests, AI connections) for a year, as the DPDP Rules require; the in-app
+  notice said so but the public policy did not. It now has a row for it.
+- **On-demand instances are woken every hour.** Every scheduled job (the
+  backup and its restore check, price and exchange-rate refreshes, and an
+  erasure whose 48 hours are up) runs inside the app, so a machine stopped for
+  being idle ran none of them, though the pricing page said scheduled work ran
+  whether or not anyone was using the app. A scheduled workflow now asks each
+  on-demand instance listed in `WAKE_URLS` for `/healthz` once an hour, and the
+  pricing page says what happens: the work runs while the container is awake,
+  and we wake it at least hourly. A start within six hours of a verified backup
+  no longer takes another, so hourly wakes do not pile up copies.
+- **Revalue refuses a rate no currency has.** A typed rate above 10,00,000
+  is refused with a sentence; one that made the balance too large to hold
+  was a server error. Editing a Revalue gain or loss with a bank amount is
+  refused too: delete it and revalue again.
+- **A CSV row dated before 1950 is listed, not imported.** "15/11/1900" was
+  staged as a transaction from 1900; it is now an error row asking to check
+  the year.
+- **CAS and AIS figures are checked.** A deposit balance or NPS figure printed
+  in brackets or with a minus in a CAS is listed as not read, not taken as a
+  positive amount, and a figure too large to be a real amount in a CAS or an
+  AIS is listed as not read rather than stored.
+- **Two identical forwarded alerts are two rows.** A forwarded alert is told
+  from another by what the bank signed, which now includes when it signed it.
+  Two ₹100 debits with no reference, from a bank that signs neither the date
+  nor the Message-ID, were one message to the import and the second was
+  skipped as already imported. The same message forwarded twice is still one.
+- **A wildly wrong exchange rate is not stored.** A rate fetched more than 20%
+  away from the last one stored for that currency is refused: the old rate is
+  kept and the morning run shows as failed on Health with the reason. A feed
+  answering 100 times the rate used to re-value every foreign balance on Net
+  worth. The first rate for a currency is always taken.
+- **Kuwaiti, Bahraini and Omani statements import.** A CSV, PDF or budgeting
+  app's export for an account in KWD, BHD or OMR is read with three decimals.
+  Every row of a CSV ("-12.345") was refused as an amount with too many
+  decimals, and a PDF statement was read to two decimals, so 12.345 was staged
+  as 12.340.
+- **Screen readers hear foreign amounts as written.** "$2,000" was read as
+  "2000 US dollar" and KWD 500.250 as "500 Kuwaiti dinar and 250 thousandths".
+  They are now "2,000 US dollars" and "500.250 Kuwaiti dinars".
+- **A loan's name does not repeat itself.** A loan added from lender "Axis
+  Car" with no nickname was named "Axis Car Car loan" everywhere, the import
+  account list included; it is now "Axis Car loan".
+- **An envelope that already holds its target no longer reads "Not funded".**
+  Rent holding ₹73,000 against a ₹36,300 monthly target said "Not funded"
+  because nothing had been assigned to it this month. It now reads "Covered by
+  its balance".
+- **No "13 years of spending" on day one.** A new household with one card
+  spend read "more than 13 years of typical spending already assigned" and
+  "about 443.8 months of typical spending" unassigned: one day's spending
+  spread over 90. Until the ledger covers a month there is no typical
+  spending to measure against, and the buffer and the hold suggestion wait.
+- **A buyback with no lots is no longer counted twice in the tax estimate.**
+  A buyback between 01-10-2024 and 31-03-2026 whose lots were not recorded
+  had its whole proceeds added as dividend and its gain listed again as
+  "unclassified". The proceeds are now the dividend once, and the cost is
+  listed as a capital loss whose kind is unknown.
+- **Cards splits what is due now from the next statement.** Before a
+  statement was recorded, a card added with statement day 15 and due day 5
+  read "₹15,450 · Due in 2 days", counting the ₹3,450 spent that morning,
+  which bills on 15-12 and is due 05-01. With a statement day and due day set,
+  Cards now says what was spent up to the last statement date and when it is
+  due, and what was spent since and which statement it goes on.
+- **A loan added part-way says where its lifetime figures start.** A ₹8 lakh
+  car loan added owing ₹6.3 lakh read "0.0% of the principal is repaid" and
+  "Interest paid ₹0", counting silently from the day it was added. The
+  Lifetime section is now headed "since" that day, and the repaid share is
+  the sanction less what is owed: about 21% (₹1,70,000 of ₹8,00,000).
+- **"Worth noticing" compares like with like early in a month.** On the 3rd,
+  three days of spending were set against whole months, so every envelope read
+  "100% below its three-month average — ₹0 this month". The month so far is
+  now set against the same days of the three months before, and against whole
+  months once it is over.
+- **FIRE judges the NPS exit rule on the balance at sixty.** An NPS of ₹5 lakh
+  today was counted whole, because ₹5 lakh is under the ₹8 lakh line, though
+  grown to sixty it is well past ₹12 lakh and only 80% of it can be taken as a
+  lump sum. With your age given, Tier I is now grown to the unlock age at the
+  return you assume, the rule picks its share from that, and the share is
+  applied to today's Tier I. The NPS sentence on the page now reads as
+  sentences, and the line no longer says "Tier I · Tier I".
+- **The month close explains its two savings figures.** A close could say
+  "You spent ₹37,960 more than came in" and, under net worth, "Money you
+  actually saved ₹39,940". Both were right: the first is the budget's income
+  against its spending, including household bills a member paid from their own
+  account; the second is the cash of every shared account plus what was
+  invested. A line under the net worth parts now gives the gap and its parts:
+  spending paid from outside the budget, card balances paid down, and the rest.
+- **A loan settlement says settlement.** Settling a loan wrote "instalment"
+  on the bank line; it now says settlement, and a prepayment says prepayment.
+- **The demo shows what is new.** The demo household now has a dollar and a
+  dirham account (multi-currency is on for the demo), DBS savings available
+  now beside a locked CPF, an NPS and an RD read from a CAS, a PPF and EPF at
+  the government's rate, an SGB and a buyback, a billing-cycle change, a card
+  EMI, a car loan added part-way, UPI Lite, an EPFO transfer, and one
+  read-only AI connection. Seeded on any day, it writes nothing dated after
+  that day, opens the month funded, and its prices and rates are this week's.
+- **A savings account you only watch counts, at its rate.** A savings or
+  current account kept as one you only keep an eye on was left out of FIRE
+  altogether, and one in another currency was added to net worth as if its
+  figure were rupees: S$42,000 counted as ₹42,000. FIRE now counts it as
+  available now, and both pages carry a foreign one at the rate for the day.
+- **Docker Compose passes every setting through.** compose.yaml did not list
+  `LOCAL_LOGIN`, the `OIDC_*` settings, `AI_WRITE`, `HOSTED`, the grievance
+  contact, `SECURITY_LOG_DAYS` or `ACME_DNS_PROVIDER`, so setting them in
+  `.env` did nothing: a household without Google could not turn on passwords
+  or its own sign-in provider, and one using a hosted `PLAN` preset could not
+  switch the hosted privacy notice off.
+- **A Bulgarian lev account gets its rate again.** Bulgaria took the euro on
+  01-01-2026 and the ECB stopped publishing the lev, so the morning run failed
+  for it every day and every entry needed a rate typed. The lev is now worked
+  out from its fixed 1.95583 to the euro and that morning's euro rate.
 - **Guides and the website cover the new features.** A new part of the
   guides, *Money in other currencies*, walks through switching the module on,
   an account in another currency day to day, and transfers, revaluing and

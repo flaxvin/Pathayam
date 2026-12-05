@@ -161,6 +161,17 @@ describe("BUDGET26-2 · a buyback", () => {
     assert.equal(tax.equityLongTax, 0);
   });
 
+  test("with no lots recorded, the proceeds are the dividend once, and the cost an unclassified loss", () => {
+    const { db } = buyback("2024-01-10", "2025-06-15", 2025);
+    // A sale whose lots were never recorded keeps no parcels.
+    execute(db, `UPDATE holding_events SET detail_json = '{"buyback":true}' WHERE kind = 'sale'`);
+    const b = gainsBucketsForYear(db, 2025, "m");
+    assert.equal(b.buybackDividend, rupees(80_000));
+    // Was +₹30,000 "unclassified": the proceeds counted a second time.
+    assert.equal(b.unclassified, -rupees(50_000));
+    assert.match(b.unclassifiedReasons[0]!.reason, /cost is a capital loss/);
+  });
+
   test("before 1 October 2024 it was exempt in the shareholder's hands", () => {
     const { b } = buyback("2023-01-10", "2024-08-15", 2024);
     assert.equal(b.exempt, rupees(30_000));

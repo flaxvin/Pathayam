@@ -109,8 +109,11 @@ CMD ["node", "dist/main.js"]
 # ---------------------------------------------------------------------------
 FROM runtime AS demo
 
+# Multi-currency is off on every plan until a server switches it on; the demo
+# switches it on, so its dollar, dirham and Singapore accounts show as such.
 ENV DEMO_MODE=1 \
-    DATABASE_PATH=/app/demo.sqlite
+    DATABASE_PATH=/app/demo.sqlite \
+    FEATURE_MULTI_CURRENCY=true
 
 USER root
 # The seed's dates end on the day it runs, so a seed baked months ago shows a

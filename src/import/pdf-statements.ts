@@ -369,8 +369,22 @@ export function parseStatementAmount(raw: string): { value: number; credit: bool
   return { value, credit: credit && !debit && !bracketed };
 }
 
+/**
+ * td 03-12 · The decimals this statement's figures are written with: 2, or 3
+ * for an account in KWD, BHD or OMR, whose statement prints "12.345". Set by
+ * `parseStatementText` for the length of one synchronous read (nothing in it
+ * awaits), so every helper below sees the same figure shape.
+ */
+let fraction = 2;
+
+/** `\.\d{2}` for a rupee statement, `\.\d{3}` for a dinar one. */
+function cents(): string {
+  return `\\.\\d{${fraction}}`;
+}
+
+/** The statement's figure in its minor units (paise, or fils). */
 function toPaise(value: number): Paise {
-  return Math.round(value * 100) as Paise;
+  return Math.round(value * 10 ** fraction) as Paise;
 }
 
 /**
@@ -761,8 +775,8 @@ function markedSign(line: string, from: number): 1 | -1 | null {
   // SBI Card prints a lone C or D in a column of its own after the amount
   // (its legend: "C=Credit ; D=Debit"). Unread, a payment imported as a
   // purchase (PDF-3).
-  if (/\d\.\d{2}\s+C\s*$/.test(tail)) return 1;
-  if (/\d\.\d{2}\s+D\s*$/.test(tail)) return -1;
+  if (new RegExp(`\\d${cents()}\\s+C\\s*$`).test(tail)) return 1;
+  if (new RegExp(`\\d${cents()}\\s+D\\s*$`).test(tail)) return -1;
   // ICICI prints a bare minus in front of a refund; HDFC a plus. Not one
   // glued to a word before it: "AMAZON PAY-  499.00" is a narration's
   // hyphen, and read as the minus a ₹499 purchase imported as a refund (IMP-2).
@@ -833,7 +847,7 @@ function parseRow(
   // Figures with paise are money. A trailing branch code — Axis prints "1460"
   // after the balance — is a bare integer, and reading it as a balance would
   // corrupt every row after it.
-  const withPaise = figures.filter((f) => /\.\d{2}\b/.test(f.text));
+  const withPaise = figures.filter((f) => new RegExp(`${cents()}\\b`).test(f.text));
   const money = withPaise.length > 0 ? withPaise : figures;
 
   // A balance column only exists if the header says so. Without that, the last
@@ -854,10 +868,11 @@ function parseRow(
 
   // 1 · The balance moved. That movement is the amount, sign and all.
   if (balance !== null && previousBalance !== null) {
-    const moved = Math.round((balance - previousBalance) * 100) / 100;
+    const unit = 10 ** fraction;
+    const moved = Math.round((balance - previousBalance) * unit) / unit;
     if (moved !== 0) {
       amount = moved;
-      if (printed !== null && Math.abs(Math.abs(moved) - printed) > 0.011) suspect = true;
+      if (printed !== null && Math.abs(Math.abs(moved) - printed) > 1.1 / unit) suspect = true;
     }
   }
 
@@ -938,7 +953,7 @@ function balanceOf(text: string): number | null {
  */
 function withWrappedMarker(lines: string[], i: number): string {
   const line = lines[i]!;
-  if (!/\d\.\d{2}\s*$/.test(line)) return line;
+  if (!new RegExp(`\\d${cents()}\\s*$`).test(line)) return line;
   // Scanned forward in place: copying the rest of the page for every line
   // made a long statement quadratic.
   let j = i + 1;
@@ -1115,7 +1130,19 @@ export interface StatementParse extends ParseResult {
  * same way `parseCasText` is.
  */
 export function parseStatementText(
-  text: string, bankId?: BankId, opts: { alreadySliced?: boolean } = {},
+  text: string, bankId?: BankId, opts: { alreadySliced?: boolean; decimals?: number } = {},
+): StatementParse {
+  const before = fraction;
+  fraction = opts.decimals ?? 2;
+  try {
+    return { ...readStatementText(text, bankId, opts), decimals: fraction };
+  } finally {
+    fraction = before;
+  }
+}
+
+function readStatementText(
+  text: string, bankId: BankId | undefined, opts: { alreadySliced?: boolean },
 ): StatementParse {
   const notAStatement = bankId ? null : nonBankDocument(text);
   if (notAStatement !== null) {
@@ -1387,7 +1414,7 @@ function retryAsTwoColumn(
     .split("\n")
     .map((line) => (line.length > edge ? line.slice(edge) : ""))
     .join("\n");
-  const second = parseStatementText(sliced, bankId, { alreadySliced: true });
+  const second = parseStatementText(sliced, bankId, { alreadySliced: true, decimals: fraction });
   return second.records.length > 0 ? { ...second, text } : first;
 }
 
@@ -1412,7 +1439,7 @@ function reconcile(
     // ICICI's TDS summary below the table has its own "Closing Balance
     // (Cumulative) 704.00 0.00" — interest to date, not the account balance.
     if (/closing\s+balance/i.test(line) && !/cumulative/i.test(line)) {
-      const figures = figuresWithOffsets(line).filter((f) => /\.\d{2}\b/.test(f.text));
+      const figures = figuresWithOffsets(line).filter((f) => new RegExp(`${cents()}\\b`).test(f.text));
       const last = figures[figures.length - 1];
       if (last) closing = balanceOf(last.text);
     }

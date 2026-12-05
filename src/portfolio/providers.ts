@@ -35,10 +35,10 @@
  */
 
 import type { IsoDate } from "../core/dates.ts";
-import { todayIST } from "../core/dates.ts";
+import { todayIST, isIsoDate } from "../core/dates.ts";
 import { price as toMicroRupees, type MicroRupees } from "./holdings.ts";
 import { bhavcopy } from "./bhavcopy.ts";
-import { USD_PEGS, currencyInfo, isCurrency } from "../core/currency.ts";
+import { EUR_PEGS, USD_PEGS, currencyInfo, isCurrency } from "../core/currency.ts";
 
 export type ProviderName = "mfapi" | "amfi" | "frankfurter" | "alphavantage" | "bhavcopy" | "manual" | "peg" | "currency-api";
 
@@ -241,12 +241,17 @@ export async function fetchFxRate(
   // FX-PEG · A currency the ECB does not publish: through the dollar where it
   // has a fixed peg, otherwise from the community daily rates.
   if (isCurrency(base) && !currencyInfo(base).published) {
-    const peg = USD_PEGS[base];
+    // TD3-DOCS-1 · The lev is fixed to the euro, the Gulf currencies to the dollar.
+    const anchor = EUR_PEGS[base] !== undefined ? "EUR" : "USD";
+    const peg = anchor === "EUR" ? EUR_PEGS[base] : USD_PEGS[base];
     if (peg !== undefined) {
-      const usd = quote === "USD"
+      const usd = quote === anchor
         ? { ok: true as const, price: toMicroRupees(1), asOf: opts.on ?? todayIST() }
-        : await fetchFxRate("USD", quote, opts);
-      if (!usd.ok) return { ...usd, message: `${base} is priced through its US dollar peg. ${usd.message}` };
+        : await fetchFxRate(anchor, quote, opts);
+      if (!usd.ok) {
+        const name = anchor === "EUR" ? "euro" : "US dollar";
+        return { ...usd, message: `${base} is priced through its ${name} peg. ${usd.message}` };
+      }
       return {
         ok: true, price: toMicroRupees(Number(((usd.price / 1_000_000) * peg).toPrecision(10))),
         currency: quote, asOf: usd.asOf, source: "peg",
@@ -271,7 +276,10 @@ export async function fetchFxRate(
   const rate = body.rate ?? body.rates?.[quote];
   const asOf = body.date;
 
-  if (!Number.isFinite(rate) || !asOf) {
+  // SEC (td 03-12) · A feed's answer is checked as the community feed's is: a
+  // rate above zero, on a real date. A zero stored for USD→INR valued every
+  // dollar at nothing, and the next Revalue booked the balance as a loss.
+  if (!Number.isFinite(rate) || !(rate! > 0) || !isPublishedDate(asOf)) {
     return fail("frankfurter", "unparseable", `No ${base}/${quote} rate in the response.`);
   }
 
@@ -284,6 +292,15 @@ export async function fetchFxRate(
     asOf,
     source: "frankfurter",
   };
+}
+
+/**
+ * SEC (td 03-12) · A rate's publication date, as a feed gives it: a real
+ * calendar date, and not after today. Anything else ("latest", "2026-13-45",
+ * a year ahead) is a broken or hostile answer, never a row's as_of.
+ */
+export function isPublishedDate(value: unknown): value is IsoDate {
+  return isIsoDate(value) && value <= todayIST();
 }
 
 /**
@@ -312,7 +329,7 @@ export async function fetchCommunityFxRate(
     const body = result.body as { date?: string } & Record<string, unknown>;
     const table = body[b] as Record<string, number> | undefined;
     const rate = table?.[q];
-    if (!body.date || !Number.isFinite(rate) || !(rate! > 0)) {
+    if (!isPublishedDate(body.date) || !Number.isFinite(rate) || !(rate! > 0)) {
       return fail("currency-api", "unparseable", `No ${base}/${quote} rate in the response.`);
     }
     return { ok: true, price: toMicroRupees(rate!), currency: quote, asOf: body.date, source: "currency-api" };

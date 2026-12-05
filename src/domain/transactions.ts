@@ -549,6 +549,17 @@ export function updateTransaction(
             "To change it, delete the transfer and record it again.",
           );
         }
+        /*
+         * td 03-12 · A Revalue row moves no bank money (its bank figure is 0)
+         * and some carry no rate (0): given a bank amount, it was converted at
+         * a rate of 0 and the edit failed with a server error.
+         */
+        if ((before.native_amount === 0 && before.amount !== 0) || !(rate === null || rate > 0)) {
+          throw new Refusal(
+            "This is an exchange-rate gain or loss from Revalue, with no bank amount of its own. " +
+            "To change it, delete it and revalue the account again.",
+          );
+        }
         const fx = resolveFx(db, editAccount, native, patch.date ?? before.date, { rate });
         patch = {
           ...patch,

@@ -134,10 +134,12 @@ test("import P5 · what a signature covers keys the message: unsigned fields do 
   const key = async (s: string) => alignedSignedContent(await verifyDkim(bytes(s), bankDns), "alerts@bank.example");
   const k = await key(original);
   assert.ok(k);
-  // A new Message-ID, a header added on top, and a later signing time: the same signed message.
+  // A new Message-ID and a header added on top: the same signed message.
   assert.equal(await key(original.replace("<m1@bank.example>", "<other@relay.example>")), k);
   assert.equal(await key("Received: from relay.example\r\n" + original), k);
-  assert.equal(await key(signed({ headers: noMessageId, signedAt: new Date(Date.now() + 60_000) })), k);
+  // td 03-12 · The same alert signed a minute later is a second alert (two
+  // identical ₹500 debits), not the first one again.
+  assert.notEqual(await key(signed({ headers: noMessageId, signedAt: new Date(Date.now() + 60_000) })), k);
   // A different alert is a different message.
   const other = signed({ headers: noMessageId }, MAIL.replace("Rs 500.00", "Rs 501.00"));
   assert.notEqual(await key(other), k);

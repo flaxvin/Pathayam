@@ -140,3 +140,50 @@ describe("every page carries its own link preview", () => {
     assert.equal(png.readUInt32BE(20), 630);
   });
 });
+
+describe("TD3-1 · what the pricing page says runs on an on-demand plan is true", () => {
+  const faq = flat(page("pricing.html").split('id="faq-ondemand"')[1]!.split("</details>")[0]!);
+
+  test("it does not promise scheduled work runs whether or not anyone is using the app", () => {
+    // Every job is a timer inside the process; a stopped machine runs none.
+    assert.doesNotMatch(faq, /runs on both, whether or not anyone/);
+    assert.doesNotMatch(faq, /the digest/, "the digest is worked out when a page opens, not scheduled");
+  });
+
+  test("it says work runs while awake, and that on demand is woken at least hourly", () => {
+    assert.match(faq, /runs whenever the container is awake/);
+    assert.match(faq, /wake it at least once an hour/);
+  });
+
+  test("and something does wake it: an hourly workflow asks each listed instance for /healthz", () => {
+    const wake = readFileSync(".github/workflows/wake.yml", "utf8");
+    assert.match(wake, /cron: '\d+ \* \* \* \*'/, "not hourly");
+    assert.match(wake, /\/healthz/);
+    assert.match(wake, /secrets\.WAKE_URLS \|\| vars\.WAKE_URLS/);
+    assert.doesNotMatch(wake, /echo[^\n]*\$(url|base)\b/, "the run log must not print an instance's address");
+  });
+});
+
+describe("TD3-2 · the public privacy policy discloses the hosted security log", () => {
+  const html = flat(page("privacy.html"));
+  const row = html.split('<td data-label="Category">Security log</td>')[1]?.split("</tr>")[0] ?? "";
+
+  test("there is a Security log row in What we hold", () => {
+    assert.ok(row, "no Security log row");
+  });
+
+  test("it names the IP address, the events and a year's retention, as security-log.ts keeps them", () => {
+    assert.match(row, /IP address/);
+    for (const event of [/sign-in/, /consents/, /export/, /erasure/, /AI connections/]) assert.match(row, event);
+    assert.match(row, /one year/);
+    assert.match(row, /not which pages anyone reads/);
+  });
+});
+
+describe("TD3-9 · the website terms match what the tax estimate models", () => {
+  test("surcharge relief is disclaimed only where capital gains alone cross the line", () => {
+    const html = flat(page("terms.html"));
+    assert.doesNotMatch(html, /does not model marginal relief on surcharge, losses/);
+    assert.match(html, /marginal relief on surcharge where capital gains alone take income over a surcharge threshold/);
+  });
+});

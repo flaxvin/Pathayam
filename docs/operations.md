@@ -31,12 +31,17 @@ npm start            # run dist/
 
 ```bash
 DATA_DIR=./demo-data npm run demo
-DATA_DIR=./demo-data DEMO_MODE=1 npm run dev
+DATA_DIR=./demo-data DEMO_MODE=1 FEATURE_MULTI_CURRENCY=true npm run dev
 ```
 
 Generates 36 months of a household of four using the same simulation the test
 suite runs ([testing.md](testing.md)). `DEMO_MODE` adds a member picker to the
-sign-in page.
+sign-in page. The household has a dollar account, a dirham account and a
+Singapore savings account, so the demo image and demo.pathayam.app run with
+`FEATURE_MULTI_CURRENCY=true`; without it those accounts keep their figures but
+the currency controls are hidden. The seed also connects one AI app for the
+signed-in member, read-only, so the Connect an AI page has a connection to show;
+its tokens are discarded at seeding, so it cannot be used.
 
 The seeder refuses to run against a database that already contains accounts.
 
@@ -158,6 +163,24 @@ refresh tokens then cannot be opened, so members re-enter their keys and
 reconnect Gmail. No budget data depends on it. Each hosted instance gets its
 own key. The public demo (`pathayam-demo`) has one too, though `DEMO_MODE`
 refuses Gmail regardless.
+
+#### Waking on-demand instances
+
+Every scheduled job is a timer inside the app's process: the backup and its
+restore verification, price and exchange-rate refreshes, and on a hosted
+instance the hourly privacy run that carries out due erasures. A machine Fly
+has stopped for being idle (`auto_stop_machines`) runs none of them. So
+[`.github/workflows/wake.yml`](../.github/workflows/wake.yml) asks each
+on-demand instance for `/healthz` once an hour. Fly's proxy starts the machine
+for the request; housekeeping runs a minute after start and the privacy run
+ninety seconds after, before Fly stops it again.
+
+List the instances in the repository secret (or variable) `WAKE_URLS`, one
+base address per line: every on-demand hosted instance, and the demo, which
+is on demand too. Always-on instances never stop and need no entry. Prefer the
+secret for customer instances, since an address can name a household; the run
+log names each instance by its place in the list only. Check: the workflow's
+latest run in the Actions tab shows "instance N answered" for each entry.
 
 ## Signing in
 
@@ -411,6 +434,11 @@ caps, and undoing are in [ai.md](ai.md#changes-an-ai-can-make).
 The whole dataset is one SQLite file in an open format the `sqlite3` CLI reads
 without this application. Copy it out whenever you like.
 
+The scheduled job runs a minute after the app starts and every six hours
+after that. A start within six hours of a verified backup skips it, so a
+machine that is woken often (see [Waking on-demand instances](#waking-on-demand-instances))
+does not pile up copies; a failed one is retried at the next start.
+
 The scheduled job performs a restore **verification**: it restores the most
 recent backup into a scratch database, opened read-only so the live database
 cannot be affected, and compares record counts and magnitude totals across every
@@ -452,6 +480,12 @@ it. Keep the three together.
 
 ## Updating
 
+Take a backup first: **Back up now** on the health page, or let the scheduled
+job run, and check that it verified. There is no way down: an older build
+refuses a database a newer one has migrated, so going back a version means
+restoring that backup (see [Restoring](#restoring)) and running the older
+build against it. Anything entered after the backup is lost.
+
 ```bash
 git pull
 docker compose build pathayam
@@ -470,7 +504,7 @@ running process:
 
 - **The six-hourly housekeeping tick**, which fetches each class only once it
   is due: once a day each, funds after 23:00 IST, shares after 18:00 and
-  currencies after 18:30.
+  currencies after 19:00.
 - **A run at 00:00 IST every night**, on every instance including the demo,
   which refreshes every held price. It keeps the same ceilings as any other
   refresh: twelve downloads per exchange per day and each provider's daily
@@ -480,7 +514,8 @@ running process:
 - **The Refresh prices button**, at most once every five minutes per
   instance. The limit is read from the event log as well as memory, so a
   restart does not reset it. With `DEMO_MODE` on, the button fetches nothing
-  and shows the prices the scheduled runs fetched.
+  and says the prices are the seed's, brought forward by the scheduled runs
+  while the machine is awake (the demo restores its seed on every start).
 
 With `FEATURE_ASSETS` off none of these makes an outbound request. Details,
 sources and ceilings: [loans-and-assets.md](loans-and-assets.md).
@@ -525,6 +560,11 @@ later that morning changes it.
   Each request is given ten seconds, and a failed one is tried twice more with
   the same exponential backoff as prices. A rate that still fails keeps the
   last one stored, shown with its date and marked stale after five days.
+  A fetched rate more than 20% away from the last one stored for its pair
+  (while that one is under five days old) is not stored either: the run is
+  marked failed on Health with the reason, and the old rate is kept. The first
+  rate for a pair is always taken, and once the last one is stale a large
+  genuine move is taken as the new level.
 - **Where the ECB stops.** The ECB does not publish AED, SAR, QAR, BHD, OMR or
   KWD. The first five are fixed to the US dollar (3.6725, 3.75, 3.64, 0.376 and
   0.3845 to the dollar, `USD_PEGS` in `src/core/currency.ts`), so each is the
@@ -532,11 +572,15 @@ later that morning changes it.
   pegged to an undisclosed basket, so it is read from the community
   exchange-api (github.com/fawazahmed0/exchange-api, CC0, keyless, updated
   daily), from jsDelivr with Cloudflare Pages as the fallback, stored with
-  `source = 'currency-api'`.
+  `source = 'currency-api'`. The ECB stopped publishing BGN when Bulgaria
+  took the euro (01-01-2026); the lev is fixed at 1.95583 to the euro
+  (`EUR_PEGS`), so it is the morning's EUR rate divided by that, also stored
+  with `source = 'peg'`.
 - **The demo** asks for every ECB currency in a single request, with no
   retries, and each of the others once.
-- **Catching up.** If the process was not running at 04:00, it runs a minute
-  after it starts instead of waiting for the next day.
+- **Catching up.** If no run has succeeded since the last 04:00 (the process
+  was not running, or that run failed for a currency), it runs a minute after
+  it starts instead of waiting for the next day.
 
 Each run is recorded in `job_runs` as `fx-rates` and logged. A rate can also
 be typed on any entry that needs one; the job only fills `fx_rates`.
@@ -578,8 +622,11 @@ processing addendum with the date accepted.
 
 ### The security log
 
-`security_log` records sign-ins (route and client address), sign-outs, the
-notice accepted, consents given and withdrawn, exports, erasure requests and
+`security_log` records sign-ins (route and client address), failed password
+sign-ins (`sign-in-failed`) and lockouts (`locked`) with the client address
+and no member or email, sign-outs, the notice accepted, consents given and
+withdrawn, exports (`/export.json`, `/export/analysis.json` and every CSV
+download, by path without its query string), erasure requests and
 their outcome, and AI connections made and ended. It does **not** record which
 pages a member reads; nothing does. Rows older than `SECURITY_LOG_DAYS` are
 pruned hourly. It is not in any export. Read it with:
@@ -592,8 +639,13 @@ fly ssh console -a <app> -C "sqlite3 /data/pathayam.sqlite \
 ### Erasure requests
 
 A member asks from Settings → Your privacy, for themselves or for the whole
-household. A request waits 48 hours, during which any member sees a banner for
-a household request and can cancel it; then the hourly job runs it. Rule 8(2)'s
+household. A household request needs the member's password, or a sign-in in
+the last 10 minutes for a member without one. A request waits 48 hours, during
+which any member sees a banner on every page for a household request and can
+cancel it; then the hourly job runs it. Each member is also emailed about a
+household request when the app is given a mail sender (`AppDeps.mail`); the
+app has no outbound mail transport of its own, so without one the email is
+skipped and `security_log` shows `erasure-notified … mail not configured`. Rule 8(2)'s
 48-hour notice applies by law only to the large platforms in its Third
 Schedule; we use the same period as a cancel window.
 
