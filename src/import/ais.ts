@@ -132,7 +132,10 @@ function amountOf(cell: string): Paise | null {
   if (!AMOUNT.test(t) || !/\d/.test(t)) return null;
   const n = Number(t.replace(/,/g, ""));
   if (!Number.isFinite(n)) return null;
-  return Math.round(n * 100) as Paise;
+  // td 03-12 · Past what paise hold exactly (1e22 for a 20-digit figure) is
+  // not an amount: it was stored as a REAL.
+  const paise = Math.round(n * 100);
+  return Number.isSafeInteger(paise) ? paise as Paise : null;
 }
 
 /**

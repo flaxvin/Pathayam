@@ -1134,9 +1134,28 @@ export function averageDailySpend(
   // back: from asOf − 90 it held 91 days of spending, divided by 90.
   const days = Math.max(1, windowDays);
   const from = addDays(asOf, -(days - 1));
+  /*
+   * UI-8 · A household on its first day, with one ₹3,450 card spend, had it
+   * divided by 90: ₹38 a day, so ₹5 lakh unassigned was "about 443.8 months of
+   * typical spending" and the buffer "more than 13 years". Until the ledger
+   * (its accounts' opening dates and its rows) covers MIN_SPEND_HISTORY_DAYS,
+   * there is no typical spending yet to measure against.
+   */
+  const earliest = queryOne<{ d: IsoDate | null }>(
+    db,
+    `SELECT MIN(d) AS d FROM (
+       SELECT MIN(date) AS d FROM transactions WHERE deleted_at IS NULL
+       UNION ALL SELECT MIN(opening_date) FROM accounts
+     )`,
+  )?.d ?? null;
+  if (earliest === null || earliest > asOf) return 0 as Paise;
+  if (daysBetween(earliest, asOf) + 1 < Math.min(days, MIN_SPEND_HISTORY_DAYS)) return 0 as Paise;
   const total = envelopeSpendBetween(db, from, asOf, viewerMemberId, budgetIds);
   return Math.round(total / days);
 }
+
+/** UI-8 · Fewer days of ledger than this, and a day's typical spending is not known. */
+export const MIN_SPEND_HISTORY_DAYS = 30;
 
 /**
  * What the household actually consumed between two dates.

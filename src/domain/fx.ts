@@ -186,6 +186,8 @@ export interface RateNote {
   /** Older than R32.4's window, or missing (then counted at 1). */
   stale: boolean;
   missing: boolean;
+  /** UI-3 · Missing, and every figure in it was carried at its book value in the base, not at 1. */
+  atBook?: boolean;
 }
 
 /**

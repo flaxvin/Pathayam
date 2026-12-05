@@ -7,7 +7,8 @@
  *
  *   · **Erase me.** Their sign-in, their sessions and credentials, their Gmail
  *     and AI connections and what those logged, their statement identity, their
- *     tax figures, their forwarding address and what it held, are deleted. The
+ *     tax figures, their forwarding address and what it held, and the lines
+ *     they imported that never reached the ledger, are deleted. The
  *     member row stays, renamed "Former member" with its email address
  *     replaced, so every transaction they entered still says it was entered by
  *     somebody and the household's figures do not move. Records of the
@@ -43,12 +44,13 @@ import { DatabaseSync } from "node:sqlite";
 import type { DB } from "../db/db.ts";
 import { execute, newId, queryAll, queryOne, transact, ensureHousehold } from "../db/db.ts";
 import type { Actor } from "../core/events.ts";
-import { nowIST } from "../core/dates.ts";
+import { nowIST, formatDateTime } from "../core/dates.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
-import { getMember, memberCount, removeMember } from "../auth/sessions.ts";
+import { getMember, listMembers, memberCount, removeMember } from "../auth/sessions.ts";
 import { describeDeparture, settleDeparture, type DepartureResolution } from "../domain/departure.ts";
 import { ERASURE_NOTICE_HOURS } from "./settings.ts";
 import { noSecurityLog, type SecurityLog } from "./security-log.ts";
+import type { OutboundMessage } from "../mail/outbound.ts";
 
 export type ErasureScope = "member" | "household";
 
@@ -85,6 +87,39 @@ export function pendingErasures(db: DB): ErasureRequest[] {
 
 export function getErasure(db: DB, id: string): ErasureRequest | null {
   return queryOne<ErasureRequest>(db, `SELECT * FROM erasure_requests WHERE id = ?`, id);
+}
+
+/** SEC-P4 · How recent a sign-in must be to ask for a household erasure without a password. */
+export const FRESH_SIGN_IN_MINUTES = 10;
+
+/**
+ * SEC-P4 · Whether a session counts as a fresh sign-in: made in the last
+ * FRESH_SIGN_IN_MINUTES. For a member who signs in only with Google or the
+ * household's own provider, there is no password to ask for, so signing in
+ * again is the proof that the person at the keyboard is them.
+ */
+export function freshSignIn(sessionCreatedAt: string, now: Date = new Date()): boolean {
+  return Date.parse(sessionCreatedAt) >= now.getTime() - FRESH_SIGN_IN_MINUTES * 60_000;
+}
+
+/**
+ * SEC-P4 · The email every current member gets when a household erasure is
+ * asked for, so nobody learns of it only from a banner they may not open the
+ * app to see. Names the person who asked and when it runs; nothing else.
+ */
+export function householdErasureNotices(db: DB, request: ErasureRequest, baseUrl: string): OutboundMessage[] {
+  const asker = getMember(db, request.requested_by)?.name ?? "A member";
+  const link = `${baseUrl.replace(/\/+$/, "")}/settings/privacy#household-erasure`;
+  return listMembers(db).filter((m) => m.allowed && !m.email.endsWith("@erased.invalid")).map((m) => ({
+    to: m.email,
+    subject: "Your Pathayam household is due to be erased",
+    text:
+      `${asker} asked on ${formatDateTime(request.requested_at)} for everything in your household's ` +
+      `Pathayam to be erased: every member, account and figure.\n\n` +
+      `It will run on ${formatDateTime(request.due_at)}. Until then any member can cancel it:\n${link}\n\n` +
+      `If you expected this, there is nothing to do. If you did not, sign in and cancel it, ` +
+      `then talk to the rest of your household.\n`,
+  }));
 }
 
 /** Once the household has been erased, the instance serves nothing but a note saying so. */
@@ -277,6 +312,18 @@ function deletePersonalRows(db: DB, memberId: string): void {
   run(`DELETE FROM tax_payments WHERE member_id = ?`);
   run(`DELETE FROM digest_mutes WHERE member_id = ?`);
   run(`DELETE FROM review_dismissals WHERE member_id = ?`);
+  /*
+   * SEC-P3 (td 03-12) · Lines they imported that never reached the ledger —
+   * still waiting in Review, dismissed, or from an import that was undone —
+   * came from their mailbox or their uploads and are not yet the household's
+   * record, so they go. A line approved or merged is a transaction now, and
+   * stays with it (the undo of that import reads it). The batch keeps its
+   * counts but loses the file's name, which is often the person's.
+   */
+  run(`DELETE FROM staged_transactions
+        WHERE status IN ('pending', 'rejected')
+          AND batch_id IN (SELECT id FROM import_batches WHERE member_id = ?)`);
+  run(`UPDATE import_batches SET file_name = NULL WHERE member_id = ?`);
 }
 
 function pseudonymise(db: DB, memberId: string, email: string, name: string): void {
@@ -286,6 +333,22 @@ function pseudonymise(db: DB, memberId: string, email: string, name: string): vo
     db,
     `UPDATE members SET name = ?, email = ?, google_sub = NULL, avatar_url = NULL WHERE id = ?`,
     FORMER_MEMBER_NAME, placeholder, memberId,
+  );
+  /*
+   * SEC-N1 (td 03-12) · A sign-in attempt keeps the address typed, for the
+   * lockout count, until the seven-day prune. Theirs is blanked now: the
+   * attempt and its outcome stay for the rate limit, without saying whose.
+   */
+  execute(db, `UPDATE auth_attempts SET detail = NULL WHERE lower(detail) = lower(?)`, email);
+  /*
+   * SEC-2 (td 03-12) · A personal budget is made under its member's name, and
+   * every other member reads that name on the household screen and from the
+   * AI. Still called by it, it is renamed with them; a name somebody chose
+   * for it is left as it is.
+   */
+  execute(
+    db, `UPDATE budgets SET name = ? WHERE member_id = ? AND name = ?`,
+    FORMER_MEMBER_NAME, memberId, name,
   );
   /*
    * The address is distinctive enough to replace wherever it appears. The name

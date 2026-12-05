@@ -714,7 +714,9 @@ Qatari riyals, the Bahraini dinar and the Omani rial are worked out from their
 fixed pegs to the US dollar (3.6725, 3.75, 3.64, 0.376 and 0.3845 to the
 dollar), using that morning’s dollar rate. The Kuwaiti dinar follows a basket
 of currencies rather than one peg, so its rate comes from a free community
-source of daily rates. You can still type your own rate on any entry.</p>
+source of daily rates. The ECB stopped publishing the Bulgarian lev when
+Bulgaria took the euro, so the lev is worked out from its fixed 1.95583 to the
+euro. You can still type your own rate on any entry.</p>
           </article>
 
           <article class="guide" id="currency-accounts">
@@ -806,7 +808,7 @@ envelope, filing a purchase into another budget, and paying another budget’s
 card. They depend on one figure meaning the same thing on both sides.</p>
 <div class="note"><b>Rates every morning.</b> At 04:00 IST the app fetches rates
 for every currency in use, one at a time with retries. If the server was off at
-four, it catches up a minute after it starts. A rate that could not be fetched
+four, or that run failed, it tries again a minute after it starts. A rate that could not be fetched
 keeps its last value, with its date. A household with nothing foreign makes no
 request at all.</div>
           </article>
@@ -1114,7 +1116,9 @@ payment onto the cashflow calendar, and the statement day tags every charge on t
 register with the cycle it bills in. A cycle runs from the day after one statement
 up to and including the next, so a charge on the 19th with a statement day of 18
 bills the following month. Both clamp to the last day in a month too short to have
-theirs.</p>
+theirs. Until you record a statement, <em>Cards</em> uses the two days to say
+how much is due on the coming due date (what was spent up to the last statement
+day) and how much goes on the next statement.</p>
 <p>This section is worth two minutes.
 <strong>Spending on a card is still spending.</strong></p>
 <p>Buy groceries on a card and two things happen at once: the Groceries envelope goes
@@ -1205,7 +1209,9 @@ budgeted like any card spend, with a payment envelope behind it.</p>
 sanction letter and the first instalment date, and fill in <strong>what you owe
 today</strong> from your lender&rsquo;s app or latest statement: the form asks for it
 whenever the first instalment is already past. The instalments due before today
-count as gone, and what you owe is spread over the ones left.</p>
+count as gone, and what you owe is spread over the ones left. The loan&rsquo;s
+lifetime interest figures then say they count from the day you added it, and
+how much is repaid is worked out as the sanction less what you owe.</p>
 <div class="note"><b>A rate quoted &ldquo;flat&rdquo; is higher than it looks.</b>
 Flat interest is charged on the original principal for the whole tenure, even as you
 pay it down. The app shows the equivalent reducing rate beside it, which is usually
@@ -1338,7 +1344,8 @@ forgotten.</p>
   <li><strong>Due soon</strong>: bills and card payments approaching, with whether
     they are funded.</li>
   <li><strong>The month so far</strong>: in against out, and where it went.</li>
-  <li><strong>Insights</strong>: a category well above its own three-month average,
+  <li><strong>Insights</strong>: a category well above its own three-month average
+    (early in a month, against the same days of the three months before),
     a subscription about to renew, a spare month sitting unassigned.</li>
 </ul>
 <div class="note">Spending figures here include card spending. A headline that counts
@@ -1952,8 +1959,10 @@ alike. Tier II can be withdrawn at any time, so it counts as money you have now.
 Of Tier I, only what can come out as a lump sum counts towards the target: up to
 80% for most people and 60% for a government employee, or all of it when the
 corpus is ₹8 lakh or less. The rest must buy a pension, and is listed under
-<em>Not counted</em> with the reason. The split is worked on today’s Tier I
-balance, using the tiers from your latest <a href="#cas-nps">CAS</a>. An NPS
+<em>Not counted</em> with the reason. What matters is the balance at exit, so
+once you give your age the split is judged on Tier I grown to sixty at the
+return you assume, and that share is applied to what you hold today; without
+an age it is judged on today’s balance. The tiers come from your latest <a href="#cas-nps">CAS</a>. An NPS
 balance you keep by hand is treated as a non-government NPS.</p>
 <div class="note"><b>The default withdrawal rate is 3.5%, not 4%.</b> The familiar
 figure comes from US data over a 30-year retirement. Indian inflation has run
@@ -2021,7 +2030,8 @@ no advance tax. If you do have business income, advance tax is still due.</p>
 <div class="note"><b>An estimate, not a return, and not advice.</b> It is arithmetic
 on figures you enter. It files nothing and it is not a substitute for an
 accountant. Marginal relief just over the new regime’s ₹12 lakh rebate limit is worked
-out and shown as its own line. The screen lists what it leaves out (marginal relief on surcharge, losses
+out and shown as its own line, and so is marginal relief on the surcharge just over ₹50 lakh,
+₹1 crore, ₹2 crore or ₹5 crore. The screen lists what it leaves out (losses
 set off or carried forward, interest under 234A, 234B and 234C, TDS line by line,
 foreign income, presumptive schemes), so you know its limits.</div>
 <p>Under the old regime the slabs depend on your age. If the date of birth saved in
@@ -2505,9 +2515,12 @@ was.</p>
   <li><div><strong>Choose what to erase.</strong> Under <em>Erase my data</em>,
     ask for yourself alone, or for the whole household.</div></li>
   <li><div><strong>You have 48 hours to change your mind.</strong> You can cancel
-    your own request; any member can cancel one for the household.</div></li>
+    your own request; any member can cancel one for the household. Asking to
+    erase the household needs your password, or, if you sign in with Google,
+    a fresh sign-in, and every member sees it on every page.</div></li>
   <li><div><strong>Then it runs.</strong> Your sign-ins, connections, tax figures,
-    statement details and forwarding address go, and your name becomes
+    statement details and forwarding address go, with any lines you imported
+    that are still waiting in Review or were dismissed, and your name becomes
     <em>Former member</em>. The household’s ledger stays whole, so everyone
     else’s figures and undo history still add up.</div></li>
 </ol>
@@ -2519,8 +2532,10 @@ entirely, and nobody can sign in afterwards.</p>
 earlier backups until they expire, and the page says so. If a backup is ever
 restored, every completed erasure is run again, so nobody comes back.</div>
 <h4>The security log</h4>
-<p>Sign-ins, consents, exports, erasures and AI connections are kept in a
-security log for a year, then pruned. It does not record what anyone reads.</p>
+<p>Sign-ins, failed password attempts and lockouts (by the address they came
+from, never the email typed), consents, exports and every CSV download,
+erasures and AI connections are kept in a security log for a year, then
+pruned. It does not record what anyone reads.</p>
           </article>
           <article class="guide" id="plans">
             <h3>Plans and modules</h3>

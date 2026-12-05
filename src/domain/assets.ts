@@ -1059,6 +1059,52 @@ export function recordFxRate(
   );
 }
 
+/**
+ * SEC (td 03-12) · How far a fetched rate may sit from the last one stored for
+ * its pair: 20%. A feed can answer with a positive rate that is simply wrong
+ * (100x, or a pair swapped round); stored, it re-values every foreign balance
+ * on Net worth and the next Revalue books the difference as a gain or loss.
+ */
+export const FX_PLAUSIBLE_BAND = 0.2;
+
+/**
+ * Why a fetched rate is not stored, or null when it may be. The first rate for
+ * a pair is always taken. It is checked against the latest rate stored on or
+ * before its date, while that rate is fresh (R32.4's window): after a genuine
+ * move of more than a fifth, the rate shows as stale for a few days and the
+ * new level is then taken as the new start, so nothing stays stuck.
+ */
+export function implausibleFxRate(
+  db: DB, input: { base: string; quote: string; rate: number; asOf: IsoDate },
+): string | null {
+  const last = queryOne<{ rate: number; as_of: string }>(
+    db,
+    `SELECT rate, as_of FROM fx_rates WHERE base = ? AND quote = ? AND as_of <= ?
+      ORDER BY as_of DESC LIMIT 1`,
+    input.base, input.quote, input.asOf,
+  );
+  if (!last || !(last.rate > 0)) return null;
+  if (daysBetween(last.as_of, input.asOf) > FX_STALE_DAYS) return null;
+  const change = input.rate / last.rate - 1;
+  if (Math.abs(change) <= FX_PLAUSIBLE_BAND) return null;
+  return `${input.base}→${input.quote} ${input.rate} for ${input.asOf} is ${Math.round(Math.abs(change) * 100)}% ` +
+    `${change > 0 ? "above" : "below"} the ${last.rate} stored for ${last.as_of}, more than the 20% ` +
+    `a rate is trusted to move; it was not stored and ${last.rate} is kept.`;
+}
+
+/**
+ * A fetched rate, stored unless it is implausible (`implausibleFxRate`).
+ * Returns the reason when it was refused, so the job can log it.
+ */
+export function recordFetchedFxRate(
+  db: DB, input: { base: string; quote: string; rate: number; asOf: IsoDate; source: string },
+): string | null {
+  const problem = implausibleFxRate(db, input);
+  if (problem) return problem;
+  recordFxRate(db, input);
+  return null;
+}
+
 export interface FxQuote {
   rate: number;
   asOf: IsoDate;

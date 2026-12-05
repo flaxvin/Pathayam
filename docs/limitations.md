@@ -54,8 +54,11 @@ to an envelope, still counts as spending.
 
 **The NPS pension is not counted.** The share of an NPS that must buy an
 annuity is left out of the corpus, and the pension it pays is not added as
-income either. The exit rule is judged on today's Tier I balance, not the
-balance at exit, and the projection does not assume continued contributions.
+income either. The exit rule is judged on Tier I projected to the unlock age
+at the assumed real return (today's balance when no age is given), not on the
+balance actually reached at exit, and the projection does not assume continued
+contributions. The ₹8 lakh and ₹12 lakh lines are in rupees of the day the rules
+were set, while the projection is in today's rupees.
 
 **Loans against NPS are not modelled.** PFRDA's December 2025 rules let a
 regulated lender take a lien of up to 25% of the subscriber's own
@@ -119,8 +122,9 @@ under the slabs the app carries. It files nothing, it is not advice, and it is
 not a substitute for an accountant.
 
 **What it does not model**, each of which changes the answer: marginal relief
-on surcharge, so a figure just over ₹50 lakh, ₹1 crore, ₹2 crore or ₹5 crore
-is overstated; losses set off between heads or carried forward, and a let-out
+on surcharge where capital gains alone take income over ₹50 lakh, ₹1 crore,
+₹2 crore or ₹5 crore, so such a figure is overstated (relief is worked out
+otherwise); losses set off between heads or carried forward, and a let-out
 house's loss and rent; clubbing; foreign income and treaty relief; presumptive
 schemes under 44AD and 44ADA; and interest under 234A, 234B and 234C, which
 the screen names and does not compute.

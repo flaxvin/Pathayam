@@ -31,14 +31,17 @@ import {
   actorFor, setTheme, listMembers, memberCount, inviteMember, createSession,
   startImpersonation, stopImpersonation, setImpersonationWrites, listSessions,
   revokeSession, recordAuthAttempt, isRateLimited, findMemberByEmail, getMember,
-  removeMember, revokeAllSessions,
+  removeMember, revokeAllSessions, describeDevice,
   type AuthContext,
 } from "./auth/sessions.ts";
 import { securityLog, noSecurityLog } from "./privacy/security-log.ts";
 import {
   acceptNotice, hasAcceptedNotice, noticeAcceptance, giveConsent, withdrawConsent, liveConsents,
 } from "./privacy/consent.ts";
-import { requestErasure, cancelErasure, pendingErasures, householdErased } from "./privacy/erasure.ts";
+import {
+  requestErasure, cancelErasure, pendingErasures, householdErased,
+  freshSignIn, householdErasureNotices, FRESH_SIGN_IN_MINUTES,
+} from "./privacy/erasure.ts";
 import {
   renderNoticePage, renderPrivacySettings, renderGmailConsent, renderErased, aiConsentLine,
 } from "./web/pages/privacy-notice.ts";
@@ -126,9 +129,9 @@ import {
   householdBudgetId, budgetsFor, lastBudget, rememberBudget, ensurePersonalBudget, listBudgets, getBudget,
   personalBudgetFor, budgetCurrencyLock, setBudgetCurrency,
 } from "./domain/budgets.ts";
-import { isCurrency, parseRate, parseMajor, exponentOf, formatIn, impliedRate } from "./core/currency.ts";
+import { isCurrency, parseRate, parseMajor, exponentOf, formatIn, impliedRate, convertMinor } from "./core/currency.ts";
 import { baseCurrency, budgetCurrency, nativeBalances, isForeignAccount, ledgerCurrency, rateOn } from "./domain/fx.ts";
-import { withDisplayCurrency } from "./core/money.ts";
+import { withDisplayCurrency, displayCurrency } from "./core/money.ts";
 import { fxPosition, revalueAccount } from "./domain/revalue.ts";
 import { renderBudgetCurrencies, currencyField } from "./web/pages/currency.ts";
 import {
@@ -304,7 +307,7 @@ function needsPasswordLink(db: DB, config: Config, memberId: string): boolean {
   return !singleSignOnConfigured(config) && passwordSignInOffered(db, config) && !hasPassword(db, memberId);
 }
 
-const LEGAL_UPDATED = "19 September 2026";
+const LEGAL_UPDATED = "4 December 2026";
 import { loadRules } from "./import/pipeline.ts";
 import {
   testRule, type Rule, type RuleSubject, extractNarrationFields, CONDITION_FIELDS, OPERATORS, LIST_OPERATORS, patternProblem,
@@ -398,6 +401,7 @@ import {
   verifyInbound, verifyInboundCheck, signatureLooksFresh, SIGNATURE_HEADER, RECIPIENT_HEADER,
 } from "./mail/signature.ts";
 import type { TxtResolver } from "./mail/dkim.ts";
+import { sendAll, type MailSender } from "./mail/outbound.ts";
 import {
   addressRow, formatAddress, issueAddress, memberForToken, removeAddress, tokenFromRecipient,
 } from "./forwarding/address.ts";
@@ -417,6 +421,8 @@ export interface AppDeps {
   resolveTxt?: TxtResolver;
   /** Injected so tests can move time (the manual price refresh's five minutes). */
   clock?: () => Date;
+  /** SEC-P4 · Sends mail to members; none means anything to be emailed is skipped (mail/outbound.ts). */
+  mail?: MailSender | null;
 }
 
 // `/privacy` and `/terms` are public because Google's OAuth reviewer fetches
@@ -528,6 +534,13 @@ export function buildApp(deps: AppDeps): {
     ctx: RequestContext, kind: Parameters<typeof seclog.record>[0], memberId: string | null, detail: string | null = null,
   ): void {
     seclog.record(kind, { memberId, detail, ip: clientIp(ctx, config.trustProxy) });
+  }
+  /**
+   * SEC-P2 · Every download of the member's figures as a file is an export,
+   * named by its path (never its query string) and whether a token asked.
+   */
+  function logExport(ctx: RequestContext, memberId: string): void {
+    logSecurity(ctx, "export", memberId, ctx.url.pathname + (ctx.locals.token ? " by token" : ""));
   }
 
   // -------------------------------------------------------------------------
@@ -1721,10 +1734,17 @@ export function buildApp(deps: AppDeps): {
     return digits;
   }
 
-  function amountField(raw: string | undefined, name = "Amount"): number {
+  function amountField(raw: string | undefined, name = "Amount", code: string = displayCurrency()): number {
     if (raw === undefined || raw.trim() === "") {
       throw new HttpError(400, `${name} is required.`);
     }
+    /*
+     * ENGINE-FX-1 · A figure in yen or dinars is whole yen or fils. The
+     * two-decimal reader took ¥1,200 as 1,20,000 yen and KWD 1.250 as 125
+     * fils in a budget kept in those currencies. A budget screen's currency
+     * is the default; account forms pass the account's.
+     */
+    if (exponentOf(code) !== 2) return amountIn(raw, code, name);
     const value = evaluateAmountExpression(raw) ?? parseAmount(raw);
     if (value === null) throw new HttpError(400, `"${raw}" isn't an amount I can read.`);
     return value;
@@ -1739,8 +1759,8 @@ export function buildApp(deps: AppDeps): {
    * it almost certainly is.
    */
   const TRANSACTION_AMOUNT_MAX = rupees(100_00_00_000);
-  function transactionAmountField(raw: string | undefined, name = "Amount"): Paise {
-    const value = amountField(raw, name) as Paise;
+  function transactionAmountField(raw: string | undefined, name = "Amount", code?: string): Paise {
+    const value = amountField(raw, name, code) as Paise;
     if (Math.abs(value) > TRANSACTION_AMOUNT_MAX) {
       throw new Refusal("That is more than ₹100 crore — check the amount.");
     }
@@ -1753,13 +1773,33 @@ export function buildApp(deps: AppDeps): {
    * "1,250.50", Dr/Cr); yen and dinars read their own number of decimals.
    */
   function amountIn(raw: string | undefined, code: string, name = "Amount"): number {
-    if (exponentOf(code) === 2) return amountField(raw, name);
+    if (exponentOf(code) === 2) return amountField(raw, name, code);
     if (raw === undefined || raw.trim() === "") throw new HttpError(400, `${name} is required.`);
     const value = parseMajor(raw.trim(), code);
     if (value === null) {
       throw new HttpError(400, `"${raw}" isn't an amount of ${code} I can read — ${code} has ${exponentOf(code)} decimal places.`);
     }
     return value;
+  }
+
+  /**
+   * ENGINE-FX-1 · The currency an amount typed for an account is in: the
+   * bank's, which for an account in its budget's currency is the budget's.
+   * The rupee with the module off, exactly as before.
+   */
+  function typedCurrency(account: { currency: string } | null | undefined): string {
+    return config.features.multiCurrency && account ? account.currency : "INR";
+  }
+
+  /**
+   * td 03-12 · The decimals a statement for this account is read with: its
+   * currency's minor units when there are more than two. A KWD, BHD or OMR
+   * statement's "-12.345" was refused row by row as three decimals. Yen (no
+   * minor units) is still read as hundredths and rounded once by `ingest`.
+   */
+  function statementDecimals(accountId: string): number {
+    const account = getAccount(db, accountId);
+    return Math.max(2, account && isCurrency(account.currency) ? exponentOf(account.currency) : 2);
   }
 
   /**
@@ -2388,6 +2428,9 @@ export function buildApp(deps: AppDeps): {
      */
     const refuse = () => {
       recordAuthAttempt(db, source, "bad-password", email || undefined);
+      // SEC-P2 · Kept a year in the security log, by address only: the email
+      // typed may be anybody's, and the log outlives an erasure.
+      logSecurity(ctx, "sign-in-failed", null, "/auth/password");
       throw new HttpError(401, "That email and password do not match.");
     };
 
@@ -2405,6 +2448,7 @@ export function buildApp(deps: AppDeps): {
     if (!result.ok) {
       if (result.reason === "locked") {
         recordAuthAttempt(db, source, "locked", email);
+        logSecurity(ctx, "locked", null, "/auth/password");
         throw new HttpError(
           429,
           "Too many wrong passwords for that account. It is locked for a few minutes.",
@@ -3061,9 +3105,13 @@ export function buildApp(deps: AppDeps): {
       const month = monthParam(ctx);
       const categoryId = requireVisibleCategory(ctx, requiredField(ctx.body, "category_id"))!;
       const rawAmount = field(ctx.body, "amount") ?? "";
-      const amount = rawAmount.trim() === "" ? 0 : amountField(rawAmount);
-
       const category = getCategory(db, categoryId);
+      // ENGINE-FX-1 · In the envelope's own budget's currency.
+      const amount = rawAmount.trim() === "" ? 0 : amountField(
+        rawAmount, "Amount",
+        config.features.multiCurrency ? budgetCurrency(db, category?.budget_id ?? householdBudgetId(db)) : "INR",
+      );
+
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
 
       // R7.g: an assignment in a past month changes every derived figure from
@@ -3660,7 +3708,20 @@ export function buildApp(deps: AppDeps): {
       let opening = openingRaw?.trim() ? amountIn(openingRaw, currency, "Current balance") : 0;
       // DEPOSITS · Terms are optional, and read before anything is created so
       // terms that cannot be priced leave no account behind.
-      const terms = DEPOSIT_SUBTYPES.has(subtype) && kind === "tracking" ? depositTermsField(ctx.body) : null;
+      const takesTerms = DEPOSIT_SUBTYPES.has(subtype) && kind === "tracking";
+      /*
+       * UI-1 (td 03-12) · The form offers terms under every kind of account,
+       * and terms sent with one that cannot hold them were dropped without a
+       * word: a PPF added as a tracking "Savings account" with its kind and
+       * rate filled in came out as a plain balance that never earns.
+       */
+      if (!takesTerms && config.features.deposits && field(ctx.body, "deposit_kind")?.trim()) {
+        throw new Refusal(
+          "Deposit terms go on a Fixed deposit, Recurring deposit or Other asset account. " +
+          "For a PPF or EPF choose Other asset (under tracking), or leave the terms empty.",
+        );
+      }
+      const terms = takesTerms ? depositTermsField(ctx.body) : null;
       const openingDate = dateField(openingDateRaw, "Opening date");
       /*
        * UI-6 · A PPF, EPF or other deposit already running is usually entered
@@ -3761,7 +3822,9 @@ export function buildApp(deps: AppDeps): {
       const account = requireVisibleAccount(ctx, ctx.params.id!);
       const typed = field(ctx.body, "rate");
       const rate = typed && typed.trim() ? parseRate(typed) : null;
-      if (typed && typed.trim() && rate === null) throw new Refusal("Type the rate as a number above zero, like 84.12.");
+      if (typed && typed.trim() && rate === null) {
+        throw new Refusal("Type the rate as a number above zero and no more than 10,00,000, like 84.12.");
+      }
       const t = revalueAccount(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, { rate });
       return {
         redirect: `/accounts/${account.id}#exchange-rate`,
@@ -4062,9 +4125,9 @@ export function buildApp(deps: AppDeps): {
       const addAccount = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id"));
       const foreignIn = isForeignAccount(db, addAccount) ? addAccount.currency : null;
       const lineAmount = (raw: string | undefined, name?: string) =>
-        foreignIn ? amountIn(raw, foreignIn, name) : amountField(raw, name);
+        foreignIn ? amountIn(raw, foreignIn, name) : amountField(raw, name, typedCurrency(addAccount));
       const fx = postedFx(ctx, addAccount, foreignIn);
-      const magnitude = Math.abs(foreignIn ? lineAmount(field(ctx.body, "amount")) : transactionAmountField(field(ctx.body, "amount")));
+      const magnitude = Math.abs(foreignIn ? lineAmount(field(ctx.body, "amount")) : transactionAmountField(field(ctx.body, "amount"), "Amount", typedCurrency(addAccount)));
       const direction = field(ctx.body, "direction") ?? "out";
       const dateRaw = field(ctx.body, "date");
       const tags = (field(ctx.body, "tags") ?? "")
@@ -4410,6 +4473,10 @@ export function buildApp(deps: AppDeps): {
       household: pending.find((r) => r.scope === "household") ?? null,
       departure: others.length > 0 ? describeDeparture(db, a.member.id) : null,
       onlyMember: others.length === 0,
+      householdProof: hasPassword(db, a.member.id)
+        ? "password"
+        : freshSignIn(a.session.created_at, deps.clock?.() ?? new Date()) ? "fresh" : "stale",
+      mailOn: Boolean(deps.mail),
       requestedByName: (id) => getMember(db, id)?.name ?? "A member",
     }));
   });
@@ -4417,7 +4484,8 @@ export function buildApp(deps: AppDeps): {
   router.post("/settings/privacy/erasure", (ctx) => {
     requireHosted();
     refuseInDemo(config, "Erasing data");
-    return mutate(ctx, (a) => {
+    if (field(ctx.body, "scope") === "household") proveItIsThem(ctx);
+    const response = mutate(ctx, (a) => {
       if (a.impersonating) throw new HttpError(403, "Only the member themselves can ask for an erasure.");
       if (field(ctx.body, "confirm") !== "1") {
         throw new HttpError(400, "Tick the box to say you understand, then ask again.");
@@ -4427,6 +4495,7 @@ export function buildApp(deps: AppDeps): {
         scope, requestedBy: a.member.id,
         resolution: (field(ctx.body, "resolution") as DepartureResolution | undefined) || null,
       }, { record: (kind, entry) => logSecurity(ctx, kind, entry?.memberId ?? null, entry?.detail ?? null) });
+      if (scope === "household") tellEveryMember(ctx, request);
       return {
         redirect: "/settings/privacy",
         message:
@@ -4434,7 +4503,53 @@ export function buildApp(deps: AppDeps): {
           ` will be erased on ${formatDateTime(request.due_at)}. You can cancel it here until then.`,
       };
     });
+    return response;
   });
+
+  /*
+   * SEC-P4 (td 03-12) · Erasing the household takes everyone's data, so a
+   * session left open on a shared computer must not be enough to ask for it.
+   * A member with a password types it (a wrong one counts towards the same
+   * lockout as at sign-in); one who signs in only with Google or the
+   * household's own provider has no password to ask for, and signs in again
+   * instead. Checked before the request's transaction, so a wrong guess is
+   * still counted when the request is refused.
+   */
+  function proveItIsThem(ctx: RequestContext): void {
+    const a = auth(ctx);
+    if (a.impersonating) throw new HttpError(403, "Only the member themselves can ask for an erasure.");
+    if (field(ctx.body, "confirm") !== "1") return; // refused with its own message below
+    if (hasPassword(db, a.member.id)) {
+      const result = checkPassword(db, a.member.id, String(field(ctx.body, "password") ?? ""));
+      if (result.ok) return;
+      if (result.reason === "locked") {
+        logSecurity(ctx, "locked", a.member.id, "/settings/privacy/erasure");
+        throw new HttpError(429, "Too many wrong passwords for that account. It is locked for a few minutes.");
+      }
+      logSecurity(ctx, "sign-in-failed", a.member.id, "/settings/privacy/erasure");
+      throw new HttpError(403, "That password is not right. Type the password you sign in with to erase the household.");
+    }
+    if (!freshSignIn(a.session.created_at, deps.clock?.() ?? new Date())) {
+      throw new HttpError(
+        403,
+        `To erase the household, sign out and sign in again, then ask within ${FRESH_SIGN_IN_MINUTES} minutes.`,
+      );
+    }
+  }
+
+  /**
+   * SEC-P4 · Email every member that the household is due to be erased, after
+   * the answer, so a slow mail server does not hold the page. With no mail
+   * sender (mail/outbound.ts) it is skipped, and the security log says so.
+   */
+  function tellEveryMember(ctx: RequestContext, request: { id: string } & Parameters<typeof householdErasureNotices>[1]): void {
+    const messages = householdErasureNotices(db, request, config.baseUrl);
+    const memberId = auth(ctx).member.id;
+    void sendAll(deps.mail, messages).then((sent) => {
+      logSecurity(ctx, "erasure-notified", memberId,
+        sent === null ? `household ${request.id} mail not configured` : `household ${request.id} ${sent} of ${messages.length} emailed`);
+    }).catch(() => { /* the log is best effort here; the request itself stands */ });
+  }
 
   router.post("/settings/privacy/erasure/:id/cancel", (ctx) => {
     requireHosted();
@@ -4511,6 +4626,7 @@ export function buildApp(deps: AppDeps): {
             household: clientView(db, HOUSEHOLD),
             redirectUri: `${config.baseUrl}/gmail/callback`,
             origin: config.baseUrl,
+            hosted: config.hosted ? { contact: config.hosted.grievance.email } : null,
           }),
         )}
 
@@ -4524,7 +4640,7 @@ export function buildApp(deps: AppDeps): {
 
         ${when(!config.demoMode && config.features.forwarding, () => renderForwarding(forwardingView(a.member.id)))}
 
-        ${when(!config.demoMode, () => renderStatementIdentity(maskedIdentity(db, a.member.id)))}
+        ${when(!config.demoMode, () => renderStatementIdentity(maskedIdentity(db, a.member.id), config.hosted !== null))}
         ${when(
           config.demoMode,
           () => html`
@@ -4728,7 +4844,7 @@ export function buildApp(deps: AppDeps): {
             (s) => html`
               <div class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border)">
                 <div>
-                  <div>${s.user_agent ?? "Unknown device"}</div>
+                  <div>${describeDevice(s.user_agent)}</div>
                   <div class="faint">Last seen ${formatDate(s.last_seen_at.slice(0, 10))}</div>
                 </div>
                 ${s.id === a.session.id
@@ -5083,6 +5199,20 @@ export function buildApp(deps: AppDeps): {
     const transaction = requireVisibleTransaction(ctx, ctx.params.id!);
 
     const account = getAccount(db, transaction.account_id)!;
+    /*
+     * ENGINE-FX-1 · The edit form is read back in the account's own currency
+     * (the bank's figure on a foreign account), so it is written in it too.
+     * It held the budget's figure to two decimals, and saving a $12.50 row
+     * of a rupee budget unchanged made it $1,050.00 (₹88,200).
+     */
+    const editCode = typedCurrency(account);
+    const editExponent = exponentOf(editCode);
+    const asInput = (minor: number) => (minor / 10 ** editExponent).toFixed(editExponent);
+    const foreignRate = transaction.native_amount != null && transaction.fx_rate ? transaction.fx_rate : null;
+    // A foreign row's lines are kept in the budget's figure: back to the bank's at the row's rate.
+    const lineInput = (ledger: number) => asInput(foreignRate
+      ? convertMinor(ledger, ledgerCurrency(db, account), account.currency, 1 / foreignRate)
+      : ledger);
     const view = buildBudgetView(db, monthOf(transaction.date), undefined, viewer(ctx));
     // The payee is the obvious name for a plan converted from this purchase.
     const payeeName = transaction.payee_id
@@ -5220,7 +5350,7 @@ export function buildApp(deps: AppDeps): {
             <div class="field">
               <label for="t-amount">Amount</label>
               <input id="t-amount" name="amount" class="amount-input" type="text" inputmode="decimal"
-                     value="${(Math.abs(transaction.amount) / 100).toFixed(2)}">
+                     value="${asInput(Math.abs(transaction.native_amount ?? transaction.amount))}">
             </div>
             ${when(!transaction.transfer_pair_id, () => html`
               <div class="field">
@@ -5259,6 +5389,7 @@ export function buildApp(deps: AppDeps): {
              * saving the form would then delete it.
              */
             extraLines: Math.max(3, splits.length - 1),
+            inputValue: lineInput,
             hint: html`
               The first envelope takes whatever the extra lines do not claim,
               so it never has to be worked out.
@@ -5476,6 +5607,8 @@ export function buildApp(deps: AppDeps): {
     const a = auth(ctx);
     const id = ctx.params.id!;
     const transaction = requireLiveTransaction(ctx, id);
+    // ENGINE-FX-1 · Amounts on this form are in the account's own currency.
+    const editCode = typedCurrency(getAccount(db, transaction.account_id));
 
     const dateRaw = field(ctx.body, "date");
     /*
@@ -5509,7 +5642,7 @@ export function buildApp(deps: AppDeps): {
     const partnerMoves = partner !== null && (
       newDate !== transaction.date ||
       (amountRaw !== undefined && amountRaw.trim() !== "" &&
-        Math.abs(amountField(amountRaw)) !== Math.abs(transaction.amount))
+        Math.abs(amountField(amountRaw, "Amount", editCode)) !== Math.abs(transaction.native_amount ?? transaction.amount))
     );
     const sides = [
       { accountId: transaction.account_id, from: transaction.date },
@@ -5528,7 +5661,7 @@ export function buildApp(deps: AppDeps): {
       // D7 · No amount field at all keeps the amount; a blank box is still refused.
       const magnitude = amountRaw === undefined
         ? Math.abs(transaction.amount)
-        : Math.abs(transactionAmountField(amountRaw));
+        : Math.abs(transactionAmountField(amountRaw, "Amount", editCode));
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
       /*
        * A post that does not say which way the money went keeps the way it
@@ -5581,7 +5714,7 @@ export function buildApp(deps: AppDeps): {
          * with no way back to ready-to-assign.
          */
         if (i > 0 && !cat && !amt?.trim()) continue;
-        const magnitudeOfLine = amt?.trim() ? Math.abs(amountField(amt)) : null;
+        const magnitudeOfLine = amt?.trim() ? Math.abs(amountField(amt, "Amount", editCode)) : null;
         lineValues.push({
           categoryId: cat ? requireVisibleCategory(ctx, cat) : null,
           amount: i === 0 || magnitudeOfLine === null
@@ -5953,7 +6086,7 @@ export function buildApp(deps: AppDeps): {
     // FX · A foreign account is reconciled in its own currency.
     let bankBalance = isForeignAccount(db, account)
       ? amountIn(bankRaw, account.currency, "The bank's balance")
-      : amountField(bankRaw, "The bank's balance");
+      : amountField(bankRaw, "The bank's balance", typedCurrency(account));
     if (isOwedAccount(account)) {
       // Decision 3 (E4) · The field asks how much you owe, so the figure is
       // owed whichever way it is written. In credit is the tick, or the
@@ -6098,8 +6231,8 @@ export function buildApp(deps: AppDeps): {
         accountId: account.id,
         statementDate: dateField(field(ctx.body, "statement_date"), "Statement date"),
         dueDate: dateField(requiredField(ctx.body, "due_date"), "Due date"),
-        amount: Math.abs(amountField(requiredField(ctx.body, "amount"))),
-        minimumDue: minRaw?.trim() ? Math.abs(amountField(minRaw)) : null,
+        amount: Math.abs(amountField(requiredField(ctx.body, "amount"), "Amount", typedCurrency(account))),
+        minimumDue: minRaw?.trim() ? Math.abs(amountField(minRaw, "Minimum due", typedCurrency(account))) : null,
       });
       return { redirect: `/accounts/${account.id}`, message: "Statement recorded." };
     }),
@@ -6532,11 +6665,11 @@ export function buildApp(deps: AppDeps): {
         recognition.kind === "profile" ? recognition.profile.mapping : recognition.mapping;
       if (recognition.kind === "profile") markProfileUsed(db, recognition.profile.id);
 
-      const result = parseWith(recognition.rows, mapping);
+      const result = parseWith(recognition.rows, mapping, statementDecimals(accountId));
 
       const outcome = ingest(db, actorFor(a, "import", ctx.req.headers["idempotency-key"] as string), {
         accountId, source: "csv", adapter: "csv", fileName,
-        records: result.records, errors: result.errors, rowsRead: result.rowsRead,
+        records: result.records, errors: result.errors, rowsRead: result.rowsRead, decimals: result.decimals,
         maxRows: importRowLimit(config),
       });
 
@@ -6609,10 +6742,12 @@ export function buildApp(deps: AppDeps): {
     let askDigits: 4 | 6 | null = null;
     let digitsFailed = false;
     const account = getAccount(db, accountId);
+    // td 03-12 · A KWD statement's figures have three decimals.
+    const readOptions = { ...uploadReadOptions(config, ctx), decimals: statementDecimals(accountId) };
     try {
       if (typed !== "") {
         // PDF-1 · Read in the worker; a typed password is the one candidate.
-        const result = await readStatementPdf(upload.bytes, [typed], uploadReadOptions(config, ctx));
+        const result = await readStatementPdf(upload.bytes, [typed], readOptions);
         if (!result) throw new StatementWrongPassword();
         parsed = result.parse;
       } else if (identity) {
@@ -6636,7 +6771,7 @@ export function buildApp(deps: AppDeps): {
         const result = await readStatementPdf(
           upload.bytes,
           passwordCandidates(identity, bank, { cardDigits: withTyped }),
-          uploadReadOptions(config, ctx),
+          readOptions,
         );
         if (!result) {
           missing = missingDetailFor(bank, identity, cardDigits);
@@ -6663,7 +6798,7 @@ export function buildApp(deps: AppDeps): {
           opened = " It opened with the card's digits.";
         }
       } else {
-        const result = await readStatementPdf(upload.bytes, [""], uploadReadOptions(config, ctx));
+        const result = await readStatementPdf(upload.bytes, [""], readOptions);
         if (!result) throw new StatementWrongPassword();
         parsed = result.parse;
       }
@@ -6765,6 +6900,7 @@ export function buildApp(deps: AppDeps): {
       records: parsed.records,
       errors: parsed.errors,
       rowsRead: parsed.rowsRead,
+      decimals: parsed.decimals,
       maxRows: importRowLimit(config),
     });
 
@@ -6782,7 +6918,11 @@ export function buildApp(deps: AppDeps): {
     const reconciled = parsed.reconciliation?.ok
       ? " It reconciles against the statement's own closing balance."
       : parsed.reconciliation
-        ? ` It does not reconcile — off by ${formatPaise(Math.abs(parsed.reconciliation.difference))}, ` +
+        ? ` It does not reconcile — off by ${
+          account && isCurrency(account.currency) && account.currency !== "INR"
+            && (parsed.decimals ?? 2) === exponentOf(account.currency)
+            ? formatIn(Math.abs(parsed.reconciliation.difference), account.currency)
+            : formatPaise(Math.abs(parsed.reconciliation.difference))}, ` +
           `so a row is probably missing. Check before approving.`
         : "";
 
@@ -6847,7 +6987,7 @@ export function buildApp(deps: AppDeps): {
         }
         if (order === "mm-dd-yyyy") mapping.dateFormat = order;
       }
-      const result = parseWith(recognition.rows, mapping);
+      const result = parseWith(recognition.rows, mapping, statementDecimals(accountId));
 
       // A mapping that read no transaction at all is not one to remember:
       // the next file like this would import the same nothing without asking.
@@ -6863,7 +7003,7 @@ export function buildApp(deps: AppDeps): {
 
       const outcome = ingest(db, actorFor(a, "import"), {
         accountId, source: "csv", adapter: "csv", fileName,
-        records: result.records, errors: result.errors, rowsRead: result.rowsRead,
+        records: result.records, errors: result.errors, rowsRead: result.rowsRead, decimals: result.decimals,
         maxRows: importRowLimit(config),
       });
 
@@ -6914,10 +7054,11 @@ export function buildApp(deps: AppDeps): {
     const text = requiredField(ctx.body, "csv");
     const fileName = field(ctx.body, "file_name") || "budget-export.csv";
     const order = field(ctx.body, "date_order");
-    const parse = parseBudgetApp(text, {
+    const first = parseBudgetApp(text, {
       dateOrder: order === "dd-mm-yyyy" || order === "mm-dd-yyyy" ? order : null,
     });
-    if (!parse) throw new HttpError(400, "That is not an export from YNAB or Actual Budget.");
+    if (!first) throw new HttpError(400, "That is not an export from YNAB or Actual Budget.");
+    let parse = first;
     if (parse.dateProblem) throw new HttpError(400, parse.dateProblem);
     if (parse.needsDateOrder) {
       throw new HttpError(400, "Every date in this file reads both ways round. Choose whether the day or the month comes first.");
@@ -6932,6 +7073,15 @@ export function buildApp(deps: AppDeps): {
       if (choice === "skip") return;
       accounts.set(name, requireVisibleAccount(ctx, choice).id);
     });
+    // td 03-12 · Read again now each of the file's accounts has a home, with
+    // that account's decimals: a KWD account's "12.345" is 12345 fils.
+    if ([...accounts.values()].some((id) => statementDecimals(id) !== 2)) {
+      const reread = parseBudgetApp(text, {
+        dateOrder: parse.dateOrder,
+        decimalsOf: (name) => { const id = accounts.get(name); return id ? statementDecimals(id) : 2; },
+      });
+      if (reread) parse = reread;
+    }
     if (accounts.size === 0) {
       return render(ctx, `Import from ${BUDGET_APP_NAMES[parse.app]}`,
         budgetAppPrompt(ctx, parse, text, fileName, "Every account was left out, so there was nothing to import."));
@@ -7386,9 +7536,10 @@ export function buildApp(deps: AppDeps): {
   router.get("/loans/:id/schedule.csv", (ctx) => {
     requireLoans();
     requireLoanVisible(ctx);
-    auth(ctx);
+    const a = auth(ctx);
     const projection = projectLoan(db, ctx.params.id!);
     if (!projection) throw new NotFound("That loan does not exist.");
+    logExport(ctx, a.member.id);
     const gst = projection.interestGst !== null;
 
     const rows = [
@@ -7904,8 +8055,9 @@ export function buildApp(deps: AppDeps): {
   router.get("/search", (ctx) => queryPage(ctx, "Search"));
 
   router.get("/query.csv", (ctx) => {
-    auth(ctx);
+    const a = auth(ctx);
     const { filter } = filterFromQuery(ctx);
+    logExport(ctx, a.member.id);
     return {
       // B96 · No cap here. A CSV is carried off and totalled elsewhere, so a
       // silently partial one is worse than a slow one.
@@ -8116,7 +8268,10 @@ export function buildApp(deps: AppDeps): {
        * it answers ("will I make it to the 30th") depends on knowing when money
        * arrives, not only when it leaves.
        */
-      const magnitude = Math.abs(amountField(field(ctx.body, "amount")));
+      // ENGINE-FX-1 · In the account's own currency.
+      const postedAccount = field(ctx.body, "account_id");
+      const scheduleCode = typedCurrency(postedAccount ? getAccount(db, postedAccount) : null);
+      const magnitude = Math.abs(amountField(field(ctx.body, "amount"), "Amount", scheduleCode));
       const direction = field(ctx.body, "direction") ?? "out";
 
       /*
@@ -8139,7 +8294,7 @@ export function buildApp(deps: AppDeps): {
         // Same rule as /add: a present-but-empty first line means "no envelope".
         if (i > 0 && !cat && !raw) continue;
         if (i === 0 && cat === undefined && !raw) continue;
-        const lineMagnitude = raw ? Math.abs(amountField(raw, `Envelope ${i + 1}`)) : null;
+        const lineMagnitude = raw ? Math.abs(amountField(raw, `Envelope ${i + 1}`, scheduleCode)) : null;
         lineValues.push({
           categoryId: cat ? requireVisibleCategory(ctx, cat)! : null,
           amount: i === 0 || lineMagnitude === null
@@ -8215,8 +8370,11 @@ export function buildApp(deps: AppDeps): {
   router.post("/schedules/:id/edit", (ctx) =>
     mutate(ctx, (a) => {
       requireVisibleSchedule(ctx, ctx.params.id!);
+      // ENGINE-FX-1 · In the account's own currency (the one posted, else the schedule's).
+      const editAccountId = field(ctx.body, "account_id") || getSchedule(db, ctx.params.id!)?.account_id;
+      const scheduleCode = typedCurrency(editAccountId ? getAccount(db, editAccountId) : null);
       const amountRaw = field(ctx.body, "amount");
-      const magnitude = amountRaw?.trim() ? Math.abs(amountField(amountRaw, "Amount")) : null;
+      const magnitude = amountRaw?.trim() ? Math.abs(amountField(amountRaw, "Amount", scheduleCode)) : null;
       const direction = field(ctx.body, "direction") ?? "out";
       const dueRaw = field(ctx.body, "next_due");
       /*
@@ -8246,7 +8404,7 @@ export function buildApp(deps: AppDeps): {
         // As on the transaction form: a present-but-empty first select clears
         // the envelope, rather than being skipped as an unused line.
         if (i > 0 && !cat && !raw) continue;
-        const lineMagnitude = raw ? Math.abs(amountField(raw, `Envelope ${i + 1}`)) : null;
+        const lineMagnitude = raw ? Math.abs(amountField(raw, `Envelope ${i + 1}`, scheduleCode)) : null;
         lineValues.push({
           categoryId: cat ? requireVisibleCategory(ctx, cat)! : null,
           amount: i === 0 || lineMagnitude === null
@@ -11646,7 +11804,7 @@ export function buildApp(deps: AppDeps): {
    */
   router.get("/export.json", (ctx) => {
     const a = auth(ctx);
-    logSecurity(ctx, "export", a.member.id, ctx.locals.token ? "/export.json by token" : "/export.json");
+    logExport(ctx, a.member.id);
     return {
       /*
        * td-12-01 P-D · Written a row at a time, the same bytes as before. As one
@@ -11681,7 +11839,7 @@ export function buildApp(deps: AppDeps): {
       }
     }
     const snapshot = aiSnapshot(db, a.member.id, { months }, { features: config.features });
-    logSecurity(ctx, "export", a.member.id, ctx.locals.token ? "/export/analysis.json by token" : "/export/analysis.json");
+    logExport(ctx, a.member.id);
     // AI-3 · The snapshot tool's answer, downloaded: a connection that asked
     // for masking gets it masked here as over /mcp, or the same token handed
     // the account numbers whole to whoever fetched this instead.
@@ -11698,7 +11856,7 @@ export function buildApp(deps: AppDeps): {
 
   router.get("/export.csv", (ctx) => {
     const a = auth(ctx);
-    logSecurity(ctx, "export", a.member.id, ctx.locals.token ? "/export.csv by token" : "/export.csv");
+    logExport(ctx, a.member.id);
     return {
       body: exportTransactionsCsvForMember(db, a.member.id),
       headers: {
@@ -11892,7 +12050,8 @@ export function buildApp(deps: AppDeps): {
   });
 
   /** F19.13 · Portfolio CSVs — one shape each. */
-  function csvDownload(name: string, body: string): Response {
+  function csvDownload(ctx: RequestContext, name: string, body: string): Response {
+    logExport(ctx, auth(ctx).member.id);
     return {
       body,
       headers: {
@@ -11904,18 +12063,18 @@ export function buildApp(deps: AppDeps): {
   // 15 · Each of these is the reader's, like the page it downloads.
   router.get("/portfolio/holdings.csv", (ctx) => {
     requireAssets(); auth(ctx);
-    return csvDownload("holdings", exportHoldingsCsv(db, { viewerMemberId: viewer(ctx) }));
+    return csvDownload(ctx, "holdings", exportHoldingsCsv(db, { viewerMemberId: viewer(ctx) }));
   });
   router.get("/portfolio/lots.csv", (ctx) => {
     requireAssets(); auth(ctx);
-    return csvDownload("lots", exportLotsCsv(db, { viewerMemberId: viewer(ctx) }));
+    return csvDownload(ctx, "lots", exportLotsCsv(db, { viewerMemberId: viewer(ctx) }));
   });
   router.get("/portfolio/prices.csv", (ctx) => {
     requireAssets(); auth(ctx);
     const hideInstruments = memberScope(db, viewer(ctx)).instruments;
-    return csvDownload("prices", exportPriceHistoryCsv(db, { hideInstruments }));
+    return csvDownload(ctx, "prices", exportPriceHistoryCsv(db, { hideInstruments }));
   });
-  router.get("/net-worth.csv", (ctx) => { requireAssets(); auth(ctx); return csvDownload("net-worth", exportNetWorthCsv(db)); });
+  router.get("/net-worth.csv", (ctx) => { requireAssets(); auth(ctx); return csvDownload(ctx, "net-worth", exportNetWorthCsv(db)); });
 
   /**
    * F27.3 · A machine-readable endpoint for external monitoring: one overall
