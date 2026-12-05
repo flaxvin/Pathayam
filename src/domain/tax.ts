@@ -30,7 +30,8 @@
  * ## What is deliberately not modelled
  *
  * Marginal relief on surcharge where capital gains alone take income over a
- * surcharge threshold, clubbing, set-off and carry-forward of losses,
+ * surcharge threshold, clubbing, losses under heads other than capital gains (capital losses are set
+ * off and carried forward, LOSSES-1),
  * presumptive income, foreign income and relief under a treaty. (Marginal
  * relief on the new regime's 87A cliff is modelled — TAX-4 — and on the
  * surcharge otherwise — ENGINE-2, below.) Each of those changes the answer and none of them is
@@ -41,6 +42,9 @@
 import { notIncomeRowSql } from "./borrowed.ts";
 import type { Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
+import {
+  ALL_ORDERS, carriedInto, inTime, setOff, type HeadGains, type LossPool, type SetOffLine,
+} from "./tax-losses.ts";
 
 export type Regime = "old" | "new";
 
@@ -439,6 +443,18 @@ export interface Deductions {
    * the under-60 table, which can only overstate the tax of somebody older.
    */
   ageBand?: AgeBand | null;
+  /**
+   * NRI-2 · Residence in the year, from the member's days in India
+   * (domain/residency.ts). Omitted or null is resident, as before. A
+   * non-resident gets no 87A rebate (s156(1): "an individual resident in
+   * India", incometaxindia.gov.in/w/section-156-84), none of the old regime's
+   * senior tables (Finance Act 2026, First Schedule, Part I, A(II) and (III):
+   * "every individual, being a resident in India", /w/first-schedule-104),
+   * so no 80TTB either, and no unused basic exemption set against special-rate
+   * gains (the provisos below are a resident's). Read 04-12-2026. An RNOR is
+   * resident for all of these.
+   */
+  residentStatus?: "resident" | "rnor" | "non-resident" | null;
 }
 
 export interface HraInput {
@@ -488,6 +504,8 @@ export interface RegimeEstimate {
   interestDeduction: Paise;
   /** Which of the two `interestDeduction` is, or null when it is zero. */
   interestSection: "80TTA" | "80TTB" | null;
+  /** LOSSES-1 · Capital losses set off this year and carried forward; absent where there are none. */
+  lossSetOff?: LossWorking | null;
   /**
    * ENGINE-P2 · The age table the slabs came from: null where the regime has
    * one table for every age (new), or no date of birth is known (old, which
@@ -538,6 +556,29 @@ export interface GainsContribution {
    * is only a fallback for a caller that has nothing more.
    */
   special?: SpecialRateGains;
+  /**
+   * LOSSES-1 · The part of `addToSlabIncome` that is slab-rated short-term
+   * gain (not a buyback's dividend), which a capital loss may reduce.
+   */
+  slabRatedGain?: Paise;
+  /** LOSSES-1 · This year's own capital losses, short- and long-term. */
+  currentLosses?: { stcl: Paise; ltcl: Paise };
+  /** LOSSES-1 · Losses brought forward from earlier years, by the year they arose. */
+  broughtForward?: readonly LossPool[];
+}
+
+/**
+ * LOSSES-1 · How the year's capital losses were set off under one regime, and
+ * what is left to carry into the next year.
+ */
+export interface LossWorking {
+  /** Each head's gain before any loss. */
+  before: HeadGains;
+  /** And after. */
+  after: HeadGains;
+  lines: SetOffLine[];
+  /** Into the next tax year, by the year each loss arose; expired ones dropped. */
+  carryForward: LossPool[];
 }
 
 export interface SpecialRateGains {
@@ -565,6 +606,7 @@ export function estimateUnder(
 ): RegimeEstimate {
   assertKnownYear(fy);
   const rules = RULES[fy]![regime];
+  const nonResident = deductions.residentStatus === "non-resident";
 
   const hraExempt = rules.allowsDeductions && deductions.hra
     ? hraExemption(deductions.hra)
@@ -639,10 +681,10 @@ export function estimateUnder(
   const savingsInterest = Math.max(0, deductions.interestSavings ?? 0);
   const depositInterest = Math.max(0, deductions.interestDeposits ?? 0);
   if (rules.allowsDeductions) {
-    if (deductions.senior === true && rules.s80ttbCap !== null) {
+    if (deductions.senior === true && !nonResident && rules.s80ttbCap !== null) {
       interestDeduction = Math.min(savingsInterest + depositInterest, rules.s80ttbCap);
       if (interestDeduction > 0) interestSection = "80TTB";
-    } else if (deductions.senior !== true && rules.s80ttaCap !== null) {
+    } else if ((deductions.senior !== true || nonResident) && rules.s80ttaCap !== null) {
       interestDeduction = Math.min(savingsInterest, rules.s80ttaCap);
       if (interestDeduction > 0) interestSection = "80TTA";
     }
@@ -672,7 +714,7 @@ export function estimateUnder(
    * the new regime. The unused basic exemption set against gains below is the
    * same table's nil slab.
    */
-  const ageBand = rules.ageSlabs && deductions.ageBand ? deductions.ageBand : null;
+  const ageBand = rules.ageSlabs && deductions.ageBand && !nonResident ? deductions.ageBand : null;
   const slabs = ageBand === "very-senior" ? rules.ageSlabs!.verySenior
     : ageBand === "senior" ? rules.ageSlabs!.senior
     : rules.slabs;
@@ -690,7 +732,7 @@ export function estimateUnder(
    * first, because the Act fixes no order and this one is the person's best.
    */
   const basicExemption = slabs[0]?.rateBp === 0 ? (slabs[0].to ?? 0) : 0;
-  let shortfall = Math.max(0, basicExemption - taxable);
+  let shortfall = nonResident ? 0 : Math.max(0, basicExemption - taxable);
   const setOff = (gain: number): number => {
     const used = Math.min(shortfall, gain);
     shortfall -= used;
@@ -731,7 +773,7 @@ export function estimateUnder(
    * ₹3,00,000 short-term equity gain pays ₹18,200.
    */
   const relievable = regime === "old" ? taxBeforeRebate + tax111a + tax112 : taxBeforeRebate;
-  const rebate = totalIncome <= rules.rebateCeiling
+  const rebate = !nonResident && totalIncome <= rules.rebateCeiling
     ? Math.min(relievable, rules.rebateCap) as Paise
     : 0 as Paise;
 
@@ -760,7 +802,7 @@ export function estimateUnder(
    * the relief at the slab tax — gives more relief when gains are large. Like
    * the basic-exemption adjustment, this assumes a resident.
    */
-  const marginalRelief = rules.rebateMarginalRelief && totalIncome > rules.rebateCeiling
+  const marginalRelief = !nonResident && rules.rebateMarginalRelief && totalIncome > rules.rebateCeiling
     ? Math.max(0, taxBeforeRebate - (totalIncome - rules.rebateCeiling)) as Paise
     : 0 as Paise;
 
@@ -866,12 +908,74 @@ export interface TaxEstimate {
   saves: Paise;
 }
 
+/**
+ * LOSSES-1 · Whether `gains` carries any capital loss, this year's or brought
+ * forward in time for `fy`.
+ */
+function hasLosses(fy: number, gains: GainsContribution | null): boolean {
+  if (!gains) return false;
+  const c = gains.currentLosses;
+  if (c && (c.stcl > 0 || c.ltcl > 0)) return true;
+  return inTime(fy, gains.broughtForward ?? []).some((p) => p.stcl > 0 || p.ltcl > 0);
+}
+
+/**
+ * LOSSES-1 · One regime's estimate with the year's capital losses set off.
+ *
+ * Every order the Act allows is tried (`tax-losses.ts`), each run through
+ * `estimateUnder` with the gains it leaves, and the one with the least tax is
+ * kept; of equal tax, the one that leaves the most to carry forward. The
+ * search is per regime because the best order depends on the slab rate a
+ * slab-rated gain would bear, and on the basic exemption left for gains.
+ */
+export function estimateWithLosses(
+  fy: number, regime: Regime, gross: Paise, deductions: Deductions,
+  gains: GainsContribution | null = null,
+): RegimeEstimate {
+  if (!gains || !hasLosses(fy, gains)) return estimateUnder(fy, regime, gross, deductions, gains);
+  const sp = gains.special ?? null;
+  const before: HeadGains = {
+    slab: Math.max(0, gains.slabRatedGain ?? 0),
+    s111a: Math.max(0, sp?.s111a ?? 0),
+    s112: Math.max(0, sp?.s112 ?? 0),
+    s112a: Math.max(0, sp?.s112a ?? 0),
+  };
+  const current = gains.currentLosses ?? { stcl: 0, ltcl: 0 };
+  const broughtForward = inTime(fy, gains.broughtForward ?? []);
+  const leftOf = (pools: readonly LossPool[]): number => pools.reduce((t, p) => t + p.stcl + p.ltcl, 0);
+
+  let best: { e: RegimeEstimate; working: LossWorking; left: number } | null = null;
+  const tried = new Set<string>();
+  // Without special-rate gains (a caller with only a figure) only slab-rated gains can take a loss.
+  for (const order of sp ? ALL_ORDERS : ALL_ORDERS.slice(0, 1)) {
+    const r = setOff(fy, sp ? before : { ...before, s111a: 0, s112: 0, s112a: 0 }, current, broughtForward, order);
+    const key = JSON.stringify(r.lines);
+    if (tried.has(key)) continue;
+    tried.add(key);
+    const adjusted: GainsContribution = {
+      ...gains,
+      addToSlabIncome: (gains.addToSlabIncome - (before.slab - r.gains.slab)) as Paise,
+      ...(sp ? { special: { ...sp, s111a: r.gains.s111a as Paise, s112: r.gains.s112 as Paise, s112a: r.gains.s112a as Paise } } : {}),
+    };
+    const e = estimateUnder(fy, regime, gross, deductions, adjusted);
+    const left = leftOf(r.left);
+    if (!best || e.total < best.e.total || (e.total === best.e.total && left > best.left)) {
+      best = {
+        e, left,
+        working: { before, after: r.gains, lines: r.lines, carryForward: carriedInto(fy + 1, r.left) },
+      };
+    }
+  }
+  // The rows show the gains as they came, the loss as its own working.
+  return { ...best!.e, lossSetOff: best!.working };
+}
+
 export function estimateTax(
   fy: number, gross: Paise, deductions: Deductions,
   gains: GainsContribution | null = null,
 ): TaxEstimate {
-  const oldR = estimateUnder(fy, "old", gross, deductions, gains);
-  const newR = estimateUnder(fy, "new", gross, deductions, gains);
+  const oldR = estimateWithLosses(fy, "old", gross, deductions, gains);
+  const newR = estimateWithLosses(fy, "new", gross, deductions, gains);
   const diff = Math.abs(oldR.total - newR.total) as Paise;
   return {
     fy, old: oldR, new: newR,
@@ -1036,6 +1140,8 @@ export interface Declaration extends Deductions {
   s24bOverride?: Paise | null;
   /** TAX-2 · Tax deducted at source for the year, from Form 16 or 26AS. */
   tds?: Paise;
+  /** TAX-5 · The day the return was or will be filed, for 234A and 234B; null not known. */
+  filingDate?: IsoDate | null;
 }
 
 const EMPTY: Declaration = {
@@ -1051,12 +1157,13 @@ export function getDeclaration(db: DB, memberId: string, fy: number): Declaratio
     s80d_parents: number; s80d_parents_senior: number; s80d_checkup: number; s80d_parents_checkup: number;
     hra_received: number; hra_rent_paid: number; hra_basic: number; hra_metro: number;
     s24b_override: number | null; tds: number; s80ccd2: number; s80ccd2_government: number;
+    filing_date: string | null;
   }>(
     db,
     `SELECT gross, s80c, s80d, s80d_senior, other,
             s80d_parents, s80d_parents_senior, s80d_checkup, s80d_parents_checkup,
             hra_received, hra_rent_paid, hra_basic, hra_metro, s24b_override, tds,
-            s80ccd2, s80ccd2_government
+            s80ccd2, s80ccd2_government, filing_date
        FROM tax_declarations WHERE member_id = ? AND fy = ?`,
     memberId, fy,
   );
@@ -1075,6 +1182,7 @@ export function getDeclaration(db: DB, memberId: string, fy: number): Declaratio
     tds: row.tds as Paise,
     s80ccd2: row.s80ccd2 as Paise,
     s80ccd2Government: row.s80ccd2_government === 1,
+    filingDate: row.filing_date,
     hra: (row.hra_received || row.hra_rent_paid || row.hra_basic)
       ? {
           received: row.hra_received as Paise,
@@ -1141,6 +1249,23 @@ export function saveDeclaration(db: DB, memberId: string, fy: number, d: Declara
     d.s80ccd2 ?? 0, d.s80ccd2Government ? 1 : 0,
     nowIST(),
   );
+}
+
+/**
+ * TAX-5 · The day the return was or will be filed. Kept on the declaration,
+ * so it needs one: saving it alone would make a saved ₹0 gross out of
+ * nothing (WEALTH-6), so with none saved yet it is refused.
+ */
+export function setFilingDate(db: DB, memberId: string, fy: number, date: IsoDate | null): void {
+  assertKnownYear(fy);
+  if (date !== null && !isIsoDate(date)) throw new Refusal("That is not a date.");
+  if (date !== null && date <= fiscalYearRange(fy).to) {
+    throw new Refusal("A return is filed after the year ends, on or after 1 April.");
+  }
+  if (!hasDeclaration(db, memberId, fy)) {
+    throw new Refusal("Save the figures above first; the filing date is kept with them.");
+  }
+  execute(db, `UPDATE tax_declarations SET filing_date = ? WHERE member_id = ? AND fy = ?`, date, memberId, fy);
 }
 
 /**

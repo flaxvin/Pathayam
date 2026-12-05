@@ -3587,4 +3587,499 @@ CREATE TABLE security_log (
 CREATE INDEX idx_security_log_at ON security_log (at);
 `,
   },
+  {
+    name: "0086-a-family-handbook-and-view-only-members",
+    sql: `
+--------------------------------------------------------------------------------
+-- FAMILY-1 · Who inherits each thing, and where its papers are
+--
+-- Families who lose the person who kept the money cannot find it, and an
+-- account with no nominee, or an outdated one, is the most common reason the
+-- money is hard to claim. Insurance already kept a nominee; accounts (which a
+-- deposit, a loan and a demat or fund folio all are) and holdings did not.
+--
+-- nominee: the name(s) as registered with the institution, free text, because
+-- a nominee is rarely a member and is often two people with shares.
+-- papers_kept: where the passbook, bond, policy document or locker key is.
+-- contact: the branch, relationship manager or claims line to call.
+-- A holding's own nominee is for a folio nominated differently from the
+-- demat or fund account it sits in; empty, the account's applies.
+-- None of these is a secret the way a policy number is: they are what the
+-- family handbook (src/domain/handbook.ts) prints for the people left behind.
+--
+-- FAMILY-2 · A view-only member
+--
+-- A parent or a grown child who wants to see the family's net worth and
+-- holdings, and the handbook, without budgeting with the household. role
+-- 'viewer' signs in like anyone else (password link, Google, OIDC) and can
+-- read only those screens; every change is refused in src/app.ts before any
+-- handler runs. Every existing member stays 'member'. A viewer counts towards
+-- MAX_MEMBERS: it is one more person who can sign in and read the household's
+-- figures.
+--------------------------------------------------------------------------------
+ALTER TABLE members ADD COLUMN role TEXT NOT NULL DEFAULT 'member'
+  CHECK (role IN ('member', 'viewer'));
+
+ALTER TABLE accounts ADD COLUMN nominee TEXT;
+ALTER TABLE accounts ADD COLUMN papers_kept TEXT;
+ALTER TABLE accounts ADD COLUMN contact TEXT;
+
+ALTER TABLE holdings ADD COLUMN nominee TEXT;
+ALTER TABLE holdings ADD COLUMN papers_kept TEXT;
+
+ALTER TABLE insurance_policies ADD COLUMN papers_kept TEXT;
+ALTER TABLE insurance_policies ADD COLUMN contact TEXT;
+`,
+  },
+  {
+    name: "0087-capital-losses-carry-forward-a-filing-date-and-form-121",
+    sql: `
+--------------------------------------------------------------------------------
+-- LOSSES-1, TAX-5, FORM121-1 · Three things the tax estimate needs to know
+-- that nothing stored could tell it.
+--
+-- tax_loss_carry_forward · A capital loss brought into tax year fy from the
+-- year it arose (origin_fy), as the person's last return carried it
+-- (Schedule CFL), short- and long-term. The Act carries a capital loss for
+-- eight tax years (s111 of the Income-tax Act, 2025; old s74). The app also
+-- works these out from its own earlier years; a row here is the person's
+-- figure for that origin year and replaces the app's. One member's, never
+-- shown to another, like tax_declarations.
+--
+-- tax_declarations.filing_date · The day the return was, or will be, filed:
+-- interest for filing late (s423; old 234A) runs from the day after the due
+-- date to this day, and interest on a shortfall of advance tax (s424; old
+-- 234B) runs to it. Null is not known, and nothing is charged for it.
+--
+-- deposit_terms.form121_fy · The tax year a Form 121 (s393(6); it replaced
+-- 15G and 15H from tax year 2026-27) was given to the bank for this deposit,
+-- so the deposit's projected TDS that year is nil. Form 121 is per payer and
+-- per year, so a later year asks again.
+--------------------------------------------------------------------------------
+CREATE TABLE tax_loss_carry_forward (
+  member_id  TEXT NOT NULL REFERENCES members(id) ON DELETE CASCADE,
+  fy         INTEGER NOT NULL,
+  origin_fy  INTEGER NOT NULL,
+  stcl       INTEGER NOT NULL DEFAULT 0 CHECK (stcl >= 0),
+  ltcl       INTEGER NOT NULL DEFAULT 0 CHECK (ltcl >= 0),
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (member_id, fy, origin_fy),
+  CHECK (origin_fy < fy)
+);
+
+ALTER TABLE tax_declarations ADD COLUMN filing_date TEXT;
+
+ALTER TABLE deposit_terms ADD COLUMN form121_fy INTEGER;
+`,
+  },
+  {
+    name: "0088-employee-share-grants-vests-and-sbi-tt-rates",
+    sql: `
+--------------------------------------------------------------------------------
+-- RSU-1 · Shares from an employer: RSUs, ESOPs and ESPP purchases.
+--
+-- A grant is a promise of units on a schedule; nothing is owned until a unit
+-- vests (or, for an option, is exercised). So the grant is its own row, not a
+-- holding: its unvested units are shown and never counted in net worth. Each
+-- vest is a row too, with the fair market value the employer used and the
+-- rupee rate, because the perquisite taxed as salary and the cost of
+-- acquisition for capital gains are both that FMV (incometaxindia.gov.in,
+-- "Taxation of Employee Stock Option Plan (ESOP)", read 04-12-2026). A vest
+-- writes an ordinary lot into the holding at that FMV, so the portfolio,
+-- gains and net worth need nothing new; lot_id and cover_event_id point at
+-- what it wrote. account_id is repeated on the vest so privacy (a private
+-- broker account) hides the row without a join.
+--
+-- tt_buying_rates · SBI's telegraphic transfer buying rate, which Income-tax
+-- Rules 2026 r.206/r.207 (and r.115/r.26 before them) use to turn foreign
+-- income into rupees. fx_rates holds the ECB reference rate the daily job
+-- fetches; SBI does not publish a free feed, so these are entered by hand and
+-- kept apart, one per currency and date.
+--
+-- foreign_income_choices · Per member and tax year, whether the tax estimate
+-- adds the perquisite (usually already in Form 16, so off by default) and
+-- foreign dividends (on by default).
+--------------------------------------------------------------------------------
+CREATE TABLE equity_grants (
+  id              TEXT PRIMARY KEY,
+  account_id      TEXT NOT NULL REFERENCES accounts(id),
+  instrument_id   TEXT NOT NULL REFERENCES instruments(id),
+  kind            TEXT NOT NULL CHECK (kind IN ('rsu', 'esop', 'espp')),
+  employer        TEXT NOT NULL,
+  grant_date      TEXT NOT NULL,
+  -- Milliunits, like lots.
+  units           INTEGER NOT NULL CHECK (units > 0),
+  -- Micro-units of the instrument's currency per unit; 0 for an RSU.
+  exercise_price  INTEGER NOT NULL DEFAULT 0 CHECK (exercise_price >= 0),
+  vest_start      TEXT NOT NULL,
+  cliff_months    INTEGER NOT NULL DEFAULT 0 CHECK (cliff_months >= 0),
+  every_months    INTEGER NOT NULL CHECK (every_months > 0),
+  total_months    INTEGER NOT NULL CHECK (total_months > 0),
+  note            TEXT,
+  cancelled_at    TEXT,
+  created_at      TEXT NOT NULL,
+  created_by      TEXT REFERENCES members(id)
+);
+CREATE INDEX idx_equity_grants_account ON equity_grants(account_id);
+
+CREATE TABLE equity_vests (
+  id              TEXT PRIMARY KEY,
+  grant_id        TEXT NOT NULL REFERENCES equity_grants(id),
+  account_id      TEXT NOT NULL REFERENCES accounts(id),
+  vest_date       TEXT NOT NULL,
+  units           INTEGER NOT NULL CHECK (units > 0),
+  -- Micro-units of the instrument's currency per unit.
+  fmv             INTEGER NOT NULL CHECK (fmv > 0),
+  -- Rupees for one unit of the currency, and the date it was for.
+  rate            REAL NOT NULL CHECK (rate > 0),
+  rate_date       TEXT NOT NULL,
+  rate_source     TEXT NOT NULL,
+  -- Paise: (FMV less exercise price) x units x rate.
+  perquisite      INTEGER NOT NULL,
+  -- Sell-to-cover: units sold on the day for the tax withheld.
+  cover_units     INTEGER NOT NULL DEFAULT 0 CHECK (cover_units >= 0),
+  cover_price     INTEGER,
+  lot_id          TEXT REFERENCES lots(id),
+  -- The sale the sell-to-cover wrote, consuming this vest's units only.
+  cover_event_id  TEXT REFERENCES holding_events(id),
+  created_at      TEXT NOT NULL,
+  created_by      TEXT REFERENCES members(id)
+);
+CREATE INDEX idx_equity_vests_grant ON equity_vests(grant_id, vest_date);
+
+CREATE TABLE tt_buying_rates (
+  currency    TEXT NOT NULL,
+  as_of       TEXT NOT NULL,
+  rate        REAL NOT NULL CHECK (rate > 0),
+  source      TEXT NOT NULL DEFAULT 'manual',
+  created_at  TEXT NOT NULL,
+  PRIMARY KEY (currency, as_of)
+);
+
+CREATE TABLE foreign_income_choices (
+  member_id       TEXT NOT NULL REFERENCES members(id),
+  fy              INTEGER NOT NULL,
+  add_perquisite  INTEGER NOT NULL DEFAULT 0,
+  add_dividends   INTEGER NOT NULL DEFAULT 1,
+  PRIMARY KEY (member_id, fy)
+);
+`,
+  },
+  {
+    name: "0089-epf-member-ids-account-residence-and-days-in-india",
+    sql: `
+--------------------------------------------------------------------------------
+-- EPF-2 · One EPF across employers. A job change opens a new member ID under
+-- the same UAN, and an old one is easy to forget until it is transferred. Each
+-- row is one member ID (employer period) on an EPF account: when it ran,
+-- whether its balance has been moved on, and the passbook's employee, employer
+-- and pension (EPS) figures as of a date, when somebody has them. Two UANs on
+-- one person's EPF accounts is shown as needing a merger; nothing is merged.
+--
+-- epf_accounts · Two facts the tax note on PF interest needs: whether the
+-- account's register holds only the member's own contributions (employee share
+-- and VPF), and whether the employer contributes at all (the threshold is
+-- ₹2,50,000 a year, or ₹5,00,000 where no employer contributes: Income-tax Act,
+-- 2025, Schedule II, Sl. No. 4; Rule 277 of the 2026 Rules; read 04-12-2026).
+--
+-- NRI-1 · account_residence_tags · An Indian bank account or deposit held
+-- under FEMA as NRE, NRO or FCNR(B). No row is an ordinary resident account.
+-- A separate table rather than a column on accounts so that an account's own
+-- form and its history stay as they were.
+--
+-- NRI-2 · member_residency and member_stays · Days in India, per member, from
+-- the dates they arrived and left, for the residence test in section 6. These
+-- are the member's own: like the tax declaration, they are never shown to
+-- another member and write nothing to the household's activity log.
+-- before_log says where they lived before the first stay entered ('india' or
+-- 'abroad'), so the four- and seven-year look-backs have something to count.
+--------------------------------------------------------------------------------
+CREATE TABLE epf_member_ids (
+  id              TEXT PRIMARY KEY,
+  account_id      TEXT NOT NULL REFERENCES accounts(id),
+  uan             TEXT,
+  member_id       TEXT NOT NULL,
+  employer        TEXT,
+  joined_on       TEXT,
+  left_on         TEXT,
+  transferred     INTEGER NOT NULL DEFAULT 0 CHECK (transferred IN (0, 1)),
+  employee_share  INTEGER CHECK (employee_share IS NULL OR employee_share >= 0),
+  employer_share  INTEGER CHECK (employer_share IS NULL OR employer_share >= 0),
+  pension_share   INTEGER CHECK (pension_share IS NULL OR pension_share >= 0),
+  shares_as_of    TEXT,
+  created_at      TEXT NOT NULL,
+  created_by      TEXT REFERENCES members(id)
+);
+CREATE INDEX idx_epf_member_ids_account ON epf_member_ids (account_id);
+
+CREATE TABLE epf_accounts (
+  account_id               TEXT PRIMARY KEY REFERENCES accounts(id),
+  register_own_share       INTEGER NOT NULL DEFAULT 0 CHECK (register_own_share IN (0, 1)),
+  no_employer_contribution INTEGER NOT NULL DEFAULT 0 CHECK (no_employer_contribution IN (0, 1)),
+  updated_at               TEXT NOT NULL
+);
+
+CREATE TABLE account_residence_tags (
+  account_id  TEXT PRIMARY KEY REFERENCES accounts(id),
+  tag         TEXT NOT NULL CHECK (tag IN ('nre', 'nro', 'fcnr')),
+  updated_at  TEXT NOT NULL
+);
+
+CREATE TABLE member_residency (
+  member_id          TEXT PRIMARY KEY REFERENCES members(id),
+  citizen_or_pio     INTEGER NOT NULL DEFAULT 1 CHECK (citizen_or_pio IN (0, 1)),
+  citizen            INTEGER NOT NULL DEFAULT 1 CHECK (citizen IN (0, 1)),
+  employment_abroad  INTEGER NOT NULL DEFAULT 0 CHECK (employment_abroad IN (0, 1)),
+  visiting           INTEGER NOT NULL DEFAULT 0 CHECK (visiting IN (0, 1)),
+  income_over_15l    INTEGER NOT NULL DEFAULT 0 CHECK (income_over_15l IN (0, 1)),
+  taxed_elsewhere    INTEGER NOT NULL DEFAULT 1 CHECK (taxed_elsewhere IN (0, 1)),
+  fema_outside_india INTEGER NOT NULL DEFAULT 0 CHECK (fema_outside_india IN (0, 1)),
+  before_log         TEXT NOT NULL DEFAULT 'india' CHECK (before_log IN ('india', 'abroad')),
+  updated_at         TEXT NOT NULL
+);
+
+CREATE TABLE member_stays (
+  id          TEXT PRIMARY KEY,
+  member_id   TEXT NOT NULL REFERENCES members(id),
+  arrived_on  TEXT NOT NULL,
+  left_on     TEXT,
+  created_at  TEXT NOT NULL,
+  CHECK (left_on IS NULL OR left_on >= arrived_on)
+);
+CREATE INDEX idx_member_stays_member ON member_stays (member_id, arrived_on);
+`,
+  },
+  {
+    name: "0090-a-forecast-can-keep-named-what-if-scenarios",
+    sql: `
+--------------------------------------------------------------------------------
+-- FORECAST-1 · Saved what-if scenarios for the cash-flow forecast.
+--
+-- The forecast itself is computed on every look from what the app already
+-- holds (schedules, loans, cards, deposits, policies, advance tax) and stores
+-- nothing. A scenario is the one thing that has to persist: a name and a list
+-- of changes laid over that baseline ("salary up from April", "prepay the car
+-- loan in June", "a new loan for the car"). It never writes to the ledger;
+-- changes_json is read by src/domain/forecast.ts and nothing else.
+--
+-- member_id is whoever made it. 'private' (the default) is theirs alone; a
+-- 'household' scenario is shown to every member and may not name anything
+-- that is private to somebody (the domain refuses it). Soft-deleted so an
+-- undo can put it back.
+--------------------------------------------------------------------------------
+CREATE TABLE forecast_scenarios (
+  id           TEXT PRIMARY KEY,
+  name         TEXT NOT NULL,
+  member_id    TEXT NOT NULL REFERENCES members(id),
+  visibility   TEXT NOT NULL DEFAULT 'private' CHECK (visibility IN ('private', 'household')),
+  changes_json TEXT NOT NULL DEFAULT '[]',
+  created_at   TEXT NOT NULL,
+  updated_at   TEXT NOT NULL,
+  deleted_at   TEXT
+);
+CREATE INDEX idx_forecast_scenarios_member ON forecast_scenarios (member_id);
+`,
+  },
+  {
+    name: "0091-gold-jewellery-chits-domestic-help-and-gifts",
+    sql: `
+--------------------------------------------------------------------------------
+-- LEDGERS-1 · Four small registers Indian households keep by hand.
+--
+-- gold_rates · The 24-carat rate per gram, in paise, that jewellery is valued
+-- at. Nothing in the app fetches an Indian gold rate (prices come from AMFI
+-- and Alpha Vantage, and SafeGold's only from its statements), so a member
+-- types it, or the latest SafeGold statement rate stands in, and the screen
+-- says which. One row per day; the newest on or before a date is that date's.
+--
+-- jewellery · A piece of gold jewellery. Its value, sale and gains are the
+-- portfolio's: each piece is its own instrument (a commodity counted as gold,
+-- one unit a gram of the piece's net weight) held in a commodity account, so
+-- net worth, allocation, the sale form and the capital gains statement treat
+-- it as they treat any gold. This row is what the portfolio has no columns
+-- for: karat, gross weight, where it is kept and the loan it is pledged
+-- against. Weights are milligrams. The account carries the owner and privacy.
+--
+-- chits, chit_months · A chit fund membership and what each month's auction
+-- returned as a dividend and what was paid. The position counts in net worth.
+--
+-- helpers, helper_entries · Pay for domestic help: a pay rate that can change,
+-- advances and their recovery, bonuses and leave deductions.
+--
+-- gifts · Gifts given and received at weddings and functions.
+--
+-- The last three carry their own holder and visibility, as insurance_policies
+-- does, and member-scope.ts hides a private one from everybody else.
+--------------------------------------------------------------------------------
+CREATE TABLE gold_rates (
+  as_of        TEXT PRIMARY KEY,
+  rate_24k     INTEGER NOT NULL CHECK (rate_24k > 0),
+  created_at   TEXT NOT NULL,
+  created_by   TEXT REFERENCES members(id)
+);
+
+CREATE TABLE jewellery (
+  id              TEXT PRIMARY KEY,
+  account_id      TEXT NOT NULL REFERENCES accounts(id),
+  holding_id      TEXT NOT NULL REFERENCES holdings(id),
+  instrument_id   TEXT NOT NULL REFERENCES instruments(id),
+  name            TEXT NOT NULL,
+  karat           INTEGER NOT NULL CHECK (karat IN (24, 22, 18, 14)),
+  gross_mg        INTEGER NOT NULL CHECK (gross_mg > 0),
+  net_mg          INTEGER NOT NULL CHECK (net_mg > 0 AND net_mg <= gross_mg),
+  kept            TEXT NOT NULL CHECK (kept IN ('home', 'locker', 'pledged')),
+  pledged_loan_id TEXT REFERENCES loans(id),
+  making_charges  INTEGER NOT NULL DEFAULT 0 CHECK (making_charges >= 0),
+  purchase_transaction_id TEXT REFERENCES transactions(id),
+  note            TEXT,
+  sold_on         TEXT,
+  created_at      TEXT NOT NULL,
+  created_by      TEXT REFERENCES members(id),
+  deleted_at      TEXT
+);
+CREATE INDEX idx_jewellery_account ON jewellery(account_id);
+
+CREATE TABLE chits (
+  id               TEXT PRIMARY KEY,
+  name             TEXT NOT NULL,
+  foreman          TEXT,
+  chit_value       INTEGER NOT NULL CHECK (chit_value > 0),
+  members_count    INTEGER NOT NULL CHECK (members_count >= 2),
+  months           INTEGER NOT NULL CHECK (months >= 2),
+  instalment       INTEGER NOT NULL CHECK (instalment > 0),
+  -- The month of the first instalment.
+  start_month      TEXT NOT NULL,
+  -- The foreman's commission, in basis points of the chit value.
+  commission_bp    INTEGER NOT NULL DEFAULT 0 CHECK (commission_bp >= 0 AND commission_bp <= 10000),
+  won_month        INTEGER CHECK (won_month IS NULL OR won_month >= 1),
+  bid_discount     INTEGER CHECK (bid_discount IS NULL OR bid_discount >= 0),
+  prize_received   INTEGER CHECK (prize_received IS NULL OR prize_received >= 0),
+  prize_date       TEXT,
+  holder_member_id TEXT REFERENCES members(id),
+  visibility       TEXT NOT NULL DEFAULT 'household' CHECK (visibility IN ('household', 'private')),
+  note             TEXT,
+  created_at       TEXT NOT NULL,
+  created_by       TEXT REFERENCES members(id),
+  deleted_at       TEXT
+);
+
+CREATE TABLE chit_months (
+  chit_id     TEXT NOT NULL REFERENCES chits(id),
+  month_no    INTEGER NOT NULL CHECK (month_no >= 1),
+  dividend    INTEGER NOT NULL DEFAULT 0 CHECK (dividend >= 0),
+  paid        INTEGER CHECK (paid IS NULL OR paid >= 0),
+  paid_on     TEXT,
+  PRIMARY KEY (chit_id, month_no)
+);
+
+CREATE TABLE helpers (
+  id               TEXT PRIMARY KEY,
+  name             TEXT NOT NULL,
+  role             TEXT,
+  payee_id         TEXT REFERENCES payees(id),
+  -- The day of the month pay falls due.
+  pay_day          INTEGER NOT NULL DEFAULT 1 CHECK (pay_day BETWEEN 1 AND 31),
+  started_on       TEXT NOT NULL,
+  ended_on         TEXT,
+  holder_member_id TEXT REFERENCES members(id),
+  visibility       TEXT NOT NULL DEFAULT 'household' CHECK (visibility IN ('household', 'private')),
+  note             TEXT,
+  created_at       TEXT NOT NULL,
+  created_by       TEXT REFERENCES members(id),
+  deleted_at       TEXT
+);
+
+-- 'rate' is the monthly pay from its date on; the rest are amounts on a day.
+CREATE TABLE helper_entries (
+  id             TEXT PRIMARY KEY,
+  helper_id      TEXT NOT NULL REFERENCES helpers(id),
+  date           TEXT NOT NULL,
+  kind           TEXT NOT NULL
+                 CHECK (kind IN ('rate', 'paid', 'advance', 'recovery', 'bonus', 'deduction')),
+  amount         INTEGER NOT NULL CHECK (amount >= 0),
+  note           TEXT,
+  transaction_id TEXT REFERENCES transactions(id),
+  created_at     TEXT NOT NULL,
+  created_by     TEXT REFERENCES members(id)
+);
+CREATE INDEX idx_helper_entries ON helper_entries(helper_id, date);
+
+CREATE TABLE gifts (
+  id               TEXT PRIMARY KEY,
+  direction        TEXT NOT NULL CHECK (direction IN ('given', 'received')),
+  person           TEXT NOT NULL,
+  family           TEXT,
+  occasion         TEXT,
+  date             TEXT NOT NULL,
+  amount           INTEGER CHECK (amount IS NULL OR amount > 0),
+  item             TEXT,
+  transaction_id   TEXT REFERENCES transactions(id),
+  holder_member_id TEXT REFERENCES members(id),
+  visibility       TEXT NOT NULL DEFAULT 'household' CHECK (visibility IN ('household', 'private')),
+  note             TEXT,
+  created_at       TEXT NOT NULL,
+  created_by       TEXT REFERENCES members(id),
+  deleted_at       TEXT,
+  CHECK (amount IS NOT NULL OR item IS NOT NULL)
+);
+CREATE INDEX idx_gifts_person ON gifts(family, person);
+`,
+  },
+  {
+    name: "0092-an-import-is-previewed-before-anything-is-written",
+    sql: `
+--------------------------------------------------------------------------------
+-- REVIEW-3 · An uploaded statement is read, counted and shown before any of
+-- it is written.
+--
+-- Importing a CSV or PDF used to stage its rows at once, and two things went
+-- further than Review: an auto-approve rule posted its rows straight into the
+-- ledger, and a row matched by the bank's reference marked a ledger row
+-- cleared. Nobody saw the counts until afterwards.
+--
+-- A preview holds the rows exactly as read (payload_json: the records, the
+-- unreadable rows, and what to do on confirmation, such as a column mapping
+-- to remember), for the member who uploaded the file and nobody else. Its
+-- counts are worked out by running the import and rolling it back, so they
+-- are what confirming will do. Confirming imports it and deletes the row;
+-- discarding deletes it; one left alone is deleted after a day. It is not
+-- household data: not exported, not counted by backup, and erased with its
+-- member.
+--------------------------------------------------------------------------------
+CREATE TABLE import_previews (
+  id           TEXT PRIMARY KEY,
+  member_id    TEXT NOT NULL REFERENCES members(id),
+  account_id   TEXT NOT NULL REFERENCES accounts(id),
+  source       TEXT NOT NULL CHECK (source IN ('csv', 'pdf')),
+  adapter      TEXT NOT NULL,
+  file_name    TEXT,
+  row_count    INTEGER NOT NULL,
+  payload_json TEXT NOT NULL,
+  created_at   TEXT NOT NULL
+);
+CREATE INDEX idx_import_previews_member ON import_previews (member_id, created_at);
+`,
+  },
+  {
+    name: "0093-an-nps-scheme-keeps-its-identity-when-renamed",
+    sql: `
+--------------------------------------------------------------------------------
+-- CASJAN-2 · PFRDA renamed NPS schemes from 01-12-2026: "<pension fund> NPS
+-- <name>", "Tier II" at the end for Tier II, and the A to E category codes out
+-- of the name (Circular PFRDA/2026/47/REG-PF/10 of 28-08-2026, amended by
+-- PFRDA/2026/52/REG-PF/12 of 02-11-2026; read 03-12-2026 as reproduced on
+-- staffnews.in). nps_scheme_balances kept a scheme only by its printed name,
+-- so a statement after the change read every scheme as a different one.
+--
+-- scheme_key is the scheme's identity across statements: the scheme ID the
+-- statement prints, when it prints one; else the key of the scheme it
+-- continues from the statement before (the same name, or the one scheme in
+-- that tier renamed); else one made from its first name. Rows recorded before
+-- this have none, and the next import gives the scheme one.
+--------------------------------------------------------------------------------
+ALTER TABLE nps_scheme_balances ADD COLUMN scheme_key TEXT;
+CREATE INDEX idx_nps_scheme_balances_key ON nps_scheme_balances (account_id, scheme_key);
+`,
+  },
 ];
+

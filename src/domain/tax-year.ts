@@ -55,7 +55,8 @@ export function formatTaxYear(fy: number): string {
 /** The 1961 Act sections this app names on screen. */
 export type OldSection =
   | "80C" | "80D" | "80CCD(1B)" | "80CCD(2)" | "80TTA" | "80TTB" | "80E" | "80G"
-  | "24(b)" | "16(ia)" | "87A" | "115BAC" | "111A" | "112" | "112A" | "234C" | "139" | "10(13A)";
+  | "24(b)" | "16(ia)" | "87A" | "115BAC" | "111A" | "112" | "112A" | "234C" | "139" | "10(13A)"
+  | "234A" | "234B" | "211" | "70" | "74" | "197A";
 
 /**
  * Old section → the 2025 Act's, by the tax year it took effect. Each entry was
@@ -78,6 +79,15 @@ export type OldSection =
  *   234C       s425  /w/section-425-5   "Interest for deferment of advance tax"
  *   139        s263  /w/section-263-72  "Return of income" (not s210)
  *
+ * Read 03-12-2026 (TAX-5, LOSSES-1, FORM121-1):
+ *
+ *   234A       s423  /documents/d/guest/faqs-on-interest-under-section-423-424-425-426 ("234A … 423")
+ *   234B       s424  /w/section-424-6  "Interest for defaults in payment of advance tax"
+ *   211        s408  /w/section-408-6  "Instalments of advance tax and due dates"
+ *   70         s108  /w/section-108-103 "Set off of losses under same head of income"
+ *   74         s111  /w/section-111-102 "Carry forward and set off of loss from Capital gains"
+ *   197A       s393(6) /documents/d/guest/form-121-faqs (Form 121, replacing 15G/15H)
+ *
  * Not verified, so not mapped: 80E, 80G, and HRA's 10(13A) (moved into a
  * schedule of exempt income; the schedule's number was not read).
  */
@@ -98,6 +108,12 @@ export const SECTION_MAP: Record<number, Partial<Record<OldSection, string>>> = 
     "112A": "198",
     "234C": "425",
     "139": "263",
+    "234A": "423",
+    "234B": "424",
+    "211": "408",
+    "70": "108",
+    "74": "111",
+    "197A": "393(6)",
   },
 };
 

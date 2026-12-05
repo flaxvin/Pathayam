@@ -12,9 +12,9 @@ import assert from "node:assert/strict";
 import { addDays } from "../core/dates.ts";
 import { rupees } from "../core/money.ts";
 import { Refusal } from "../core/refusal.ts";
-import { EPF_YEARS, SMALL_SAVINGS_QUARTERS, SCHEMES } from "./government-rates.ts";
+import { EPF_YEARS, SMALL_SAVINGS_QUARTERS, SCHEMES, quarter } from "./government-rates.ts";
 import {
-  governmentRateFor, quarterOn, schemeRateOn, staleTableNote, tableCoverage, type RateTable,
+  governmentRateFor, quarterOn, ratesKnownNote, schemeRateOn, staleTableNote, tableCoverage, type RateTable,
 } from "./rate-lookup.ts";
 import { assumedRateMonths, checkTerms, depositValueOn, type DepositTerms } from "./accrual.ts";
 
@@ -132,5 +132,25 @@ describe("RATES-1 · a PPF following the government", () => {
     assert.throws(() => checkTerms({ kind: "fd", ...base, rateSource: "government" }), Refusal);
     assert.throws(() => checkTerms({ kind: "rd", ...base, principal: 0, instalment: rupees(1000), rateSource: "government" }),
       /keeps the rate it was opened at/);
+  });
+});
+
+describe("CASJAN-5 · adding a quarter is one line", () => {
+  test("a quarter's days come from its name", () => {
+    const r = SMALL_SAVINGS_QUARTERS.at(-1)!.rates;
+    assert.deepEqual([quarter("2026-27 Q4", r, "x").from, quarter("2026-27 Q4", r, "x").to], ["2027-01-01", "2027-03-31"]);
+    assert.deepEqual([quarter("2027-28 Q1", r, "x").from, quarter("2027-28 Q1", r, "x").to], ["2027-04-01", "2027-06-30"]);
+    assert.deepEqual([quarter("2027-28 Q2", r, "x").from, quarter("2027-28 Q2", r, "x").to], ["2027-07-01", "2027-09-30"]);
+    assert.deepEqual([quarter("2027-28 Q3", r, "x").from, quarter("2027-28 Q3", r, "x").to], ["2027-10-01", "2027-12-31"]);
+    assert.throws(() => quarter("2027 Q5", r, "x"));
+  });
+
+  test("the page says how far the known rates reach, from the table's last quarter", () => {
+    const last = SMALL_SAVINGS_QUARTERS.at(-1)!;
+    const note = ratesKnownNote();
+    assert.ok(note.startsWith("Small-savings rates are known up to "), note);
+    assert.ok(note.includes(`(${last.quarter})`), note);
+    assert.ok(note.includes(`the EPF rate up to ${EPF_YEARS.at(-1)!.fy}`), note);
+    if (last.quarter === "2026-27 Q3") assert.ok(note.includes("October to December 2026"), note);
   });
 });

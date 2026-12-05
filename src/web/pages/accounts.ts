@@ -2,6 +2,8 @@
  * S2 · Accounts, the account register, and the credit-card panel.
  */
 
+import { renderEpfPanel, renderResidenceTagPanel, type EpfPanelProps } from "./epf-nri-panels.ts";
+import type { ResidenceTag } from "../../domain/nri-accounts.ts";
 import { offers } from "../offers.ts";
 import type { Features } from "../../features.ts";
 import { html, raw, when, type SafeHtml } from "../../http/html.ts";
@@ -15,7 +17,7 @@ import {
   DEPOSIT_KINDS, DEPOSIT_KIND_LABELS, COMPOUNDINGS, COMPOUNDING_LABELS, DEFAULT_COMPOUNDING,
   READS_REGISTER, type DepositTerms,
 } from "../../deposits/accrual.ts";
-import { quarterOn } from "../../deposits/rate-lookup.ts";
+import { quarterOn, ratesKnownNote } from "../../deposits/rate-lookup.ts";
 import { SCHEME_LABELS } from "../../deposits/government-rates.ts";
 import type { AccountKind } from "../../domain/accounts.ts";
 
@@ -327,6 +329,11 @@ export function renderAccountDetail(opts: {
     today: IsoDate;
     /** RATES-1 · Assumed government rates and a stale rate table, as sentences. */
     rateNotes: string[];
+    /** FORM121-1 · This tax year's interest and likely TDS, shown to the deposit's holder only. */
+    tds?: {
+      fy: number; payer: string; payerInterest: Paise; crosses: boolean; threshold: Paise;
+      interest: Paise; tds: Paise; form121: boolean; form121Applies: boolean;
+    } | null;
   } | null;
   /**
    * FX · On a foreign account: the balances in its own currency (`balances`
@@ -339,6 +346,10 @@ export function renderAccountDetail(opts: {
    * module off, and nothing is shown.
    */
   currencyLock?: { currency: string; lock: string | null } | null;
+  /** EPF-2 · An EPF's member IDs and PF-interest settings. */
+  epf?: EpfPanelProps | null;
+  /** NRI-1 · A bank account or deposit's NRE / NRO / FCNR tag; omitted where it cannot have one. */
+  residenceTag?: { tag: ResidenceTag | null } | null;
 }): SafeHtml {
   const { account, balances, rows, cards, funding } = opts;
   const money = (v: Paise): string => opts.fx ? formatIn(v, opts.fx.currency) : formatPaise(v);
@@ -550,6 +561,8 @@ export function renderAccountDetail(opts: {
     ${when(opts.currencyLock, () => renderAccountCurrency(account.id, opts.currencyLock!))}
 
     ${when(opts.deposit, () => renderDepositPanel(account, opts.deposit!))}
+    ${when(opts.epf, () => renderEpfPanel(opts.epf!))}
+    ${when(opts.residenceTag, () => renderResidenceTagPanel(account.id, opts.residenceTag!.tag))}
     ${when(account.kind === "credit", () => renderCardPanel(opts))}
     ${when(cards.length > 1, () => renderCardBreakdown(cards, account.id))}
 
@@ -764,6 +777,7 @@ function governmentRateHint(today = todayIST()): SafeHtml {
     For a PPF or EPF, leave it empty to follow the government's rate: each quarter (EPF:
     each year) earns its own published rate.
     ${listed ? html`Published rates from ${formatDate(quarter!.from)}: ${listed}.` : html``}
+    ${ratesKnownNote()}
   `;
 }
 
@@ -817,6 +831,23 @@ function renderDepositPanel(
                 its as-of date the start.
               </p>
             `)}
+            ${when(Boolean(deposit.tds), () => {
+              const t = deposit.tds!;
+              return html`
+                <p class="field-hint" data-testid="deposit-tds-hint">
+                  About ${formatPaise(t.interest)} of interest this tax year;
+                  ${formatPaise(t.payerInterest)} from ${t.payer} in all, which is
+                  ${t.crosses ? html`over` : html`within`} the ${formatPaise(t.threshold)} at which a bank deducts tax.
+                  ${t.form121
+                    ? html`A Form 121 is marked as given, so no TDS is expected on it.`
+                    : t.crosses
+                      ? html`About ${formatPaise(t.tds)} may be deducted.${t.form121Applies
+                          ? html` If your tax for the year will be nil, a Form 121 given to the bank stops it: see
+                              <a href="/tax#form121">the tax page</a>.`
+                          : html``}`
+                      : html``}
+                </p>`;
+            })}
             ${deposit.maturity
               ? html`
                   <p>

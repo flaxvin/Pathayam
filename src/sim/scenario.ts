@@ -104,6 +104,7 @@ import { loadEngineInput } from "../engine/repository.ts";
 import {
   createPolicy, updatePolicy, markPremiumPaid, setPolicyStatus, deletePolicy,
 } from "../domain/insurance.ts";
+import { setHandbookDetails, setHandbookNote } from "../domain/handbook.ts";
 import { computeBudget } from "../engine/engine.ts";
 import { units as toUnits, price as toPrice } from "../portfolio/holdings.ts";
 
@@ -644,6 +645,16 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
   // The renewal went unpaid and the cover lapsed a month later, a month ago.
   did("setPolicyStatus", () => setPolicyStatus(db, actor, car.id, "lapsed", `${addMonths(thisMonth, -1)}-20`));
   did("deletePolicy", () => deletePolicy(db, actor, mistaken.id));
+
+  // ------------------------------------------------------- family handbook
+  // FAMILY-1 · Details only: nothing here moves a figure either.
+  did("setHandbookDetails", () => setHandbookDetails(db, actor, "account", acc.savings, {
+    nominee: "Priya", papersKept: "Passbook in the steel almirah", contact: "HDFC branch, Anna Nagar",
+  }));
+  did("setHandbookDetails", () => setHandbookDetails(db, actor, "insurance-policy", ravisTerm.id, {
+    papersKept: "Policy bond in locker 214",
+  }));
+  did("setHandbookNote", () => setHandbookNote(db, actor, ravi.id, "Call our CA, Mr. Menon, first."));
 
   did("setMutedKinds", () => setMutedKinds(db, actor, ["subscription-due"]));
 

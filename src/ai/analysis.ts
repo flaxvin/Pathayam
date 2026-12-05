@@ -54,6 +54,7 @@ import {
   listPolicies, policiesDueBy, isCurrent, KIND_LABELS, FREQUENCY_LABELS, TAX_GROUP_LABELS,
 } from "../domain/insurance.ts";
 import { goalProgress } from "../domain/goals.ts";
+import { buildHandbook } from "../domain/handbook.ts";
 import { fireProjection } from "../domain/fire.ts";
 import { monthInReach } from "../engine/repository.ts";
 import { UNIT_SCALE, PRICE_SCALE, type MicroRupees } from "../portfolio/holdings.ts";
@@ -61,8 +62,11 @@ import {
   buildBudgetView, computeBudgetThrough, type BudgetView, type CategoryView, type ComputedBudget,
 } from "../web/viewmodel.ts";
 import {
-  accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope,
+  accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope, forecastAdvanceTax,
 } from "../web/screen-data.ts";
+import {
+  projectForecast, compareForecasts, listScenarios, getScenario, parseMonths, type Forecast, type AccountForecast,
+} from "../domain/forecast.ts";
 import { explainLineFor } from "../web/pages/actions.ts";
 import { withDisplayCurrency, displayCurrency } from "../core/money.ts";
 import { exponentOf, isCurrency } from "../core/currency.ts";
@@ -1141,11 +1145,61 @@ export function aiTaxEstimate(
               short_term_units: l.shortTermUnits / UNIT_SCALE, next_long_term_on: l.nextLongTermOn,
               suggest_units: l.suggestUnits / UNIT_SCALE, suggest_gain: inr(l.suggestGain),
             })),
+            // LOSSES-1 · The exemption after losses are set off, losses no gain absorbed, and holdings at a loss.
+            realised_112a_after_set_off: inr(p.harvest.realisedAfterSetOff),
+            losses_unabsorbed: inr(p.harvest.unabsorbed), tax_free_room: inr(p.harvest.room),
+            taxable_short_term: inr(p.harvest.taxableShort), taxable_long_term: inr(p.harvest.taxableLong),
+            holdings_at_a_loss: p.harvest.lossLines.map((l) => ({
+              instrument_name: l.instrument, account_name: l.accountName,
+              price: { per_unit: perUnit(l.price), as_of: l.priceAsOf, stale: l.priceStale },
+              sell_units_fifo: l.units / UNIT_SCALE, short_term_loss: inr(l.shortTermLoss), long_term_loss: inr(l.longTermLoss),
+            })),
             excluded: p.harvest.excluded.map((e) => ({ instrument_name: e.instrument, account_name: e.accountName, reason: e.reason })),
             caveat: "Arithmetic at the last stored prices, not advice. Units follow FIFO and stop before any short-term lot. " +
-              "Exit loads, STT and brokerage are not included; losses are not set off between heads; buying back is the person's choice.",
+              "Exit loads, STT and brokerage are not included; capital losses are set off first; buying back is the person's choice.",
           }
         : null,
+      // LOSSES-1 · How the year's capital losses were set off under the lower regime, and what carries forward.
+      capital_losses: (() => {
+        const e = p.estimate ? (p.estimate.better === "old" ? p.estimate.old : p.estimate.new) : null;
+        const w = e?.lossSetOff ?? null;
+        return {
+          this_year: p.gains ? { short_term: inr(p.gains.currentLosses.stcl), long_term: inr(p.gains.currentLosses.ltcl) } : null,
+          brought_forward: (p.lossesBroughtForward?.pools ?? []).map((x) => ({
+            from_year: x.originFy, short_term: inr(x.stcl as Paise), long_term: inr(x.ltcl as Paise),
+            entered_by_member: (p.lossesBroughtForward?.entered ?? []).some((m) => m.originFy === x.originFy),
+          })),
+          set_off: (w?.lines ?? []).map((l) => ({
+            kind: l.kind === "stcl" ? "short-term" : "long-term", from_year: l.originFy, this_year: l.current,
+            against: l.against, amount: inr(l.amount),
+          })),
+          carried_forward: (w?.carryForward ?? []).map((c) => ({
+            from_year: c.originFy, short_term: inr(c.stcl as Paise), long_term: inr(c.ltcl as Paise), last_year_usable: c.originFy + 8,
+          })),
+        };
+      })(),
+      // TAX-5 · Interest under 234A/B/C (s423-425 from tax year 2026-27), on the lower regime's figure.
+      interest: p.interest
+        ? {
+            s234c: inr(p.interest.s234c), s234b: inr(p.interest.s234b?.interest ?? (0 as Paise)),
+            s234a: inr(p.interest.s234a?.interest ?? (0 as Paise)), total: inr(p.interest.total),
+            worked_to: p.interest.until, filing_date_given: p.interest.untilFiling,
+            section_labels: Object.fromEntries((["234A", "234B", "234C"] as const).map((x) => [x, sectionLabel(fy, x)])),
+          }
+        : null,
+      // FORM121-1 · Likely TDS on the member's own deposit interest, by bank, and the Form 121 hint.
+      deposit_tds: p.depositTds && on(opts, "deposits")
+        ? {
+            threshold: inr(p.depositTds.threshold), projected_tds: inr(p.depositTds.tds),
+            banks: p.depositTds.payers.map((b) => ({
+              bank: b.payer, interest: inr(b.interest), over_threshold: b.crosses, tds: inr(b.tds),
+              deposits_with_form_121: b.deposits.filter((d) => d.form121).length, deposits: b.deposits.length,
+            })),
+          }
+        : null,
+      form_121_hint: on(opts, "deposits") ? (p.form121Hint ?? null) : null,
+      // TAX-6 · The year's dates (tax years under the 2025 Act only).
+      deadlines: (p.deadlines ?? []).map((d) => ({ date: d.date, what: d.what, section: d.section })),
       rates_verified_on: p.ratesVerifiedOn,
       caveat: "An estimate from what is recorded here, not a filing. Check with the department's own calculator.",
     };
@@ -1263,6 +1317,138 @@ export function aiCashflow(
             account_id: m.accountId, name: m.name, kind: m.kind, date: m.date, currency: own, amount: inr(m.amount),
           }));
     }),
+  };
+}
+
+/**
+ * FORECAST-1 · The cash-flow forecast, per budget and per account, read-only.
+ *
+ * The Forecast screen's figures: each account's lowest point, when it first
+ * goes below zero (or the floor asked for), and where it ends; the items the
+ * app cannot tie to one account count in the total only. With `scenario_id`,
+ * one of the member's saved what-ifs (or a shared one) is laid over the same
+ * forecast and compared. Nothing here saves or changes a scenario.
+ */
+export function aiForecast(
+  db: DB, viewerMemberId: string,
+  args: { months?: number; floor?: number; scenario_id?: string; include_items?: boolean } = {},
+  opts: AnalysisOptions = {},
+) {
+  if (!on(opts, "schedules")) return disabled("Schedules and the forecast are");
+  const months = parseMonths(args.months ?? 3);
+  if (args.floor !== undefined && (!Number.isFinite(args.floor) || args.floor < 0)) {
+    throw new Refusal("floor is in rupees, 0 or more.");
+  }
+  const floor = Math.round((args.floor ?? 0) * 100);
+  const today = todayIST();
+  const advanceTax = on(opts, "tax") ? forecastAdvanceTax(db, viewerMemberId, today) : [];
+  const scenario = args.scenario_id ? getScenario(db, args.scenario_id, viewerMemberId) : null;
+  if (args.scenario_id && !scenario) throw new Refusal("There is no saved what-if with that id.");
+
+  const account = (a: AccountForecast) => ({
+    ...(a.accountId === "total" ? { name: "All accounts together" } : { account_id: a.accountId, name: a.name }),
+    today: inr(a.opening), lowest: inr(a.lowest), lowest_on: a.lowestOn,
+    below_zero_from: a.firstBelowZero, below_floor_from: floor > 0 ? a.firstBelowFloor : null,
+    at_end: inr(a.closing),
+  });
+  const summary = (f: Forecast) => ({
+    accounts: f.accounts.map(account),
+    total: account(f.total),
+    not_tied_to_an_account: { coming_in: inr(f.unplaced.inflow), going_out: inr(f.unplaced.outflow) },
+    warnings: f.warnings,
+  });
+
+  return {
+    currency: CURRENCY,
+    from: today, months,
+    floor: floor > 0 ? inr(floor) : null,
+    budgets: visibleBudgets(db, viewerMemberId).map((b) => inBudgetCurrency(b, () => {
+      const base = { months, floor, budgetId: b.id, viewerMemberId, advanceTax, today };
+      const f = projectForecast(db, base);
+      const w = scenario && scenario.changes.length > 0 ? projectForecast(db, { ...base, changes: scenario.changes }) : null;
+      return {
+        ...budgetRef(b),
+        to: f.to,
+        ...summary(f),
+        ...(args.include_items
+          ? {
+              items: f.items.map((i) => ({
+                date: i.date, name: i.label, amount: inr(i.amount), kind: i.source.kind,
+                account_id: i.accountId, confirmed: i.confirmed,
+              })),
+            }
+          : {}),
+        deposits_maturing: f.maturing.map((m) => ({ account_id: m.accountId, name: m.label, date: m.date, amount: inr(m.amount) })),
+        ...(w
+          ? {
+              with_scenario: {
+                ...summary(w),
+                change_at_end: compareForecasts(f, w).rows.map((r) => ({
+                  ...(r.accountId === "total" ? { name: "All accounts together" } : { account_id: r.accountId, name: r.name }),
+                  lowest_change: inr(r.lowestChange), end_change: inr(r.closingChange),
+                })),
+              },
+            }
+          : {}),
+      };
+    })),
+    saved_scenarios: listScenarios(db, viewerMemberId).map((s) => ({
+      scenario_id: s.id, name: s.name, shared: s.visibility === "household", changes: s.changes.length,
+    })),
+    ...(scenario ? { scenario: { scenario_id: scenario.id, name: scenario.name } } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// FAMILY-1 · The family handbook
+// ---------------------------------------------------------------------------
+
+/**
+ * A nominee is somebody outside the app, often not a member, and the AI has no
+ * need of their name to say that one is missing. Initials are enough to tell
+ * "the same person on every account" from "a different one here".
+ */
+export function maskPersonName(name: string | null): string | null {
+  if (!name) return null;
+  return name.split(/\s+/).filter(Boolean).map((w) => `${w[0]!.toUpperCase()}•••`).join(" ");
+}
+
+/**
+ * What the family handbook lists, as the member sees it, masked: nominees as
+ * initials, and only whether the papers' whereabouts and a contact are
+ * recorded, never what they say. Where a locker key is kept is the one thing
+ * here worth more to a stranger than to an assistant.
+ */
+export function aiHandbook(db: DB, viewerMemberId: string, _args: Record<string, never> = {}, _opts: AnalysisOptions = {}) {
+  const book = buildHandbook(db, viewerMemberId);
+  return {
+    currency: CURRENCY,
+    as_of: book.asOf,
+    missing_nominees: book.missingNominees,
+    missing_papers: book.missingPapers,
+    sections: book.sections.map((s) => ({
+      section: s.id,
+      title: s.title,
+      entries: s.entries.map((e) => ({
+        kind: e.entity === "account" ? "account" : "insurance_policy",
+        id: e.id,
+        name: e.name,
+        type: e.kind,
+        institution: e.institution,
+        holder_name: e.holderName,
+        private: e.private,
+        value: e.value === null ? null : inr(e.value),
+        value_is: e.valueLabel,
+        nominee_initials: maskPersonName(e.nominee),
+        needs_nominee: e.needsNominee,
+        papers_location_recorded: !!e.papersKept,
+        contact_recorded: !!e.contact,
+        holdings: e.holdings.map((h) => ({
+          holding_id: h.id, name: h.name, value: inr(h.value),
+          nominee_initials: maskPersonName(h.effectiveNominee),
+        })),
+      })),
+    })),
   };
 }
 
@@ -1579,6 +1765,29 @@ export function aiSnapshot(
     cashflow_30_days: sectionOf(() => aiCashflow(db, viewerMemberId, { days: 30 }, opts)),
     goals: sectionOf(() => { const g = aiGoals(db, viewerMemberId, {}, opts); return "goals" in g ? g.goals : g; }),
     insurance: sectionOf(() => { const p = aiInsurance(db, viewerMemberId, {}, opts); return "policies" in p ? p.policies : p; }),
+    /*
+     * FAMILY-1 · Only what is missing: the values are under accounts, net
+     * worth and insurance already, and the whole book (with each holding) is
+     * the family_handbook tool. Carrying it all here took a 36-month snapshot
+     * past what pastes into a chat.
+     */
+    family_handbook: sectionOf(() => {
+      const h = aiHandbook(db, viewerMemberId, {}, opts);
+      return {
+        as_of: h.as_of,
+        missing_nominees: h.missing_nominees,
+        missing_papers: h.missing_papers,
+        gaps: h.sections.flatMap((s) => s.entries
+          .filter((e) => e.needs_nominee || !e.papers_location_recorded || !e.contact_recorded)
+          .map((e) => ({
+            section: s.section, kind: e.kind, id: e.id, name: e.name,
+            needs_nominee: e.needs_nominee,
+            papers_location_recorded: e.papers_location_recorded,
+            contact_recorded: e.contact_recorded,
+          }))),
+        full_book: "The family_handbook tool.",
+      };
+    }),
     tax_estimate_current_fy: sectionOf(() => aiTaxEstimate(db, viewerMemberId, {}, opts)),
   };
 }

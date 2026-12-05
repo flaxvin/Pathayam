@@ -34,6 +34,7 @@ import { createTransaction, UndoRefused } from "./transactions.ts";
 import { dependantsOf } from "./dependants.ts";
 import { parseIdentifier } from "../portfolio/bhavcopy.ts";
 import { computedDepositValue } from "./deposits.ts";
+import { undoHandbookDetails } from "./handbook-fields.ts";
 import {
   makeLot, previewSale, totalUnits, costBasis, averageCost, averageUnitPrice, marketValue,
   unrealisedGain, absoluteReturn, xirr, holdingCashFlows, decomposeGain, heldSince, oldEnoughForXirr,
@@ -929,7 +930,7 @@ export function recordPurchase(
   });
 }
 
-function findOrCreateHolding(
+export function findOrCreateHolding(
   db: DB, actor: Actor, accountId: string, instrumentId: string,
 ): HoldingRecord {
   const existing = queryOne<HoldingRecord>(
@@ -1570,6 +1571,12 @@ export function recordDividend(
     reinvestAtPrice?: MicroRupees | null;
     /** The statement row this came from, if any. See migration 0006. */
     sourceRef?: string | null;
+    /**
+     * RSU-1 · A foreign dividend's own figures: the gross in its currency, the
+     * tax withheld abroad and the rate it was turned into rupees at. Kept on
+     * the event so the tax page and Schedule FA read them back.
+     */
+    detail?: Record<string, unknown> | null;
   },
 ): void {
   transact(db, () => {
@@ -1602,11 +1609,12 @@ export function recordDividend(
 
     execute(
       db,
-      `INSERT INTO holding_events (id,holding_id,date,kind,amount,transaction_id,source_ref,created_at,created_by)
-       VALUES (?,?,?,?,?,?,?,?,?)`,
+      `INSERT INTO holding_events (id,holding_id,date,kind,amount,detail_json,transaction_id,source_ref,created_at,created_by)
+       VALUES (?,?,?,?,?,?,?,?,?,?)`,
       newId(), input.holdingId, input.date,
       reinvested ? "dividend-reinvested" : "dividend",
-      input.amount, transactionId, input.sourceRef ?? null, nowIST(), actor.memberId,
+      input.amount, input.detail ? JSON.stringify(input.detail) : null,
+      transactionId, input.sourceRef ?? null, nowIST(), actor.memberId,
     );
 
     appendEvent(db, actor, {
@@ -1785,7 +1793,11 @@ export function recordSplit(
  */
 export function recordMerger(
   db: DB, actor: Actor,
-  input: { holdingId: string; date: IsoDate; ratio: number; intoInstrumentId?: string | null },
+  input: {
+    holdingId: string; date: IsoDate; ratio: number; intoInstrumentId?: string | null;
+    /** CASJAN-6 · The CAS rows it came from, so the next statement recognises it. */
+    sourceRef?: string | null;
+  },
 ): void {
   if (!(input.ratio > 0)) throw new Refusal("A merger ratio has to be a number above zero.");
   assertCorporateRatio(input.ratio, "merger");
@@ -1828,9 +1840,9 @@ export function recordMerger(
 
     execute(
       db,
-      `INSERT INTO holding_events (id,holding_id,date,kind,ratio,created_at,created_by)
-       VALUES (?,?,?,?,?,?,?)`,
-      newId(), input.holdingId, input.date, "merger", input.ratio, nowIST(), actor.memberId,
+      `INSERT INTO holding_events (id,holding_id,date,kind,ratio,created_at,created_by,source_ref)
+       VALUES (?,?,?,?,?,?,?,?)`,
+      newId(), input.holdingId, input.date, "merger", input.ratio, nowIST(), actor.memberId, input.sourceRef ?? null,
     );
 
     const name = queryOne<{ name: string }>(
@@ -1874,6 +1886,7 @@ export function recordReturnOfCapital(
 
 registerUndoHandler("holding", (db, event) => {
   if (event.action === "safegold-import") return undoStatementImport(db, event);
+  if (event.action === "handbook") return undoHandbookDetails(db, event);
   // BUDGET26-1 · Puts back how the bond was recorded as bought.
   if (event.action === "sgb-origin") {
     const before = (event.before ?? {}) as { sgb_origin?: "issue" | "exchange" | null };

@@ -234,6 +234,39 @@ describe("top-down · nothing in the domain went unexercised", () => {
    * the same rule `reachability.test.ts` uses.
    */
   const REACHED_INDIRECTLY: Record<string, string> = {
+    // RSU-1 · Employer shares. The simulated household has no foreign
+    // employer; each is driven end to end in equity-comp.test.ts and over
+    // HTTP in web/equity-screens.test.ts.
+    createGrant: "Driven in equity-comp.test.ts and over HTTP in equity-screens.test.ts.",
+    recordVest: "Driven, with sell-to-cover, in equity-comp.test.ts and equity-screens.test.ts.",
+    deleteVest: "Driven in equity-comp.test.ts, which checks the lot goes with it.",
+    cancelGrant: "Driven in equity-comp.test.ts, which checks the unvested units go.",
+    deleteGrant: "Driven in equity-comp.test.ts, refused while vests exist.",
+    recordForeignDividend: "Driven in equity-comp.test.ts and over HTTP in equity-screens.test.ts.",
+    findOrCreateHolding: "Called by recordPurchase, which the scenario does every month, and by recordVest.",
+    // EPF-2 / NRI-1 · Driven with their undo in epf.test.ts and nri-accounts.test.ts,
+    // and over HTTP in web/epf-nri-routes.test.ts; the scenario household holds no
+    // EPF with member IDs and no NRI account.
+    addEpfMemberId: "Driven in epf.test.ts and epf-nri-routes.test.ts.",
+    removeEpfMemberId: "Driven with its undo in epf.test.ts.",
+    setEpfMemberIdTransferred: "Driven in epf.test.ts and epf-nri-routes.test.ts.",
+    setEpfSettings: "Driven in epf.test.ts, which checks the PF interest it decides.",
+    setResidenceTag: "Driven with its undo in nri-accounts.test.ts and over HTTP in epf-nri-routes.test.ts.",
+    // LEDGERS-1 · Jewellery, chits, domestic help and gifts are driven end to
+    // end, undo and privacy included, in domain/ledgers.test.ts and
+    // web/ledgers-routes.test.ts; the household scenario keeps none yet.
+    ...Object.fromEntries([
+      "addJewellery", "updateJewellery", "sellJewellery", "deleteJewellery", "jewelleryAccountFor", "setGoldRate",
+      "createChit", "updateChit", "deleteChit", "recordChitMonth", "recordChitWin",
+      "createHelper", "updateHelper", "deleteHelper", "addHelperEntry", "deleteHelperEntry",
+      "createGift", "updateGift", "deleteGift",
+    ].map((fn) => [fn, "Driven in domain/ledgers.test.ts and web/ledgers-routes.test.ts (LEDGERS-1)."])),
+    // REVIEW-3 · The scenario imports through ingest() directly; the preview
+    // is a step in front of it that only the upload routes take.
+    dryRunIngest: "An import run and rolled back for its counts; driven through the routes " +
+      "in review-queue-preview.test.ts, where nothing it does may remain.",
+    confirmPreview: "ingest() on a stored preview, then deleting it; driven through the " +
+      "routes in review-queue-preview.test.ts.",
     // 02-12-2026 regulatory changes: the scenario now holds an NPS from a
     // CAS, an SGB and a cycle change; these two are written inside applyCasPlan.
     recordNpsSnapshot: "Written by a CAS import's NPS section; cas-plan-sections " +
@@ -276,6 +309,16 @@ describe("top-down · nothing in the domain went unexercised", () => {
     setBudgetCurrency: "Every budget in the simulated household is kept in rupees, with " +
       "its dollar and dirham accounts inside rupee budgets; a budget in another currency " +
       "is driven by budget-currency.test.ts and foreign-account.test.ts.",
+    createScenario: "A what-if never touches the ledger, so the simulated household has nothing to gain from one; " +
+      "forecast.test.ts and forecast-routes.test.ts drive it, with its undo and its privacy.",
+    updateScenario: "A what-if never touches the ledger, so the simulated household has nothing to gain from one; " +
+      "forecast.test.ts and forecast-routes.test.ts drive it, with its undo and its privacy.",
+    deleteScenario: "A what-if never touches the ledger, so the simulated household has nothing to gain from one; " +
+      "forecast.test.ts and forecast-routes.test.ts drive it, with its undo and its privacy.",
+    addScenarioChange: "A what-if never touches the ledger, so the simulated household has nothing to gain from one; " +
+      "forecast.test.ts and forecast-routes.test.ts drive it, with its undo and its privacy.",
+    removeScenarioChange: "A what-if never touches the ledger, so the simulated household has nothing to gain from one; " +
+      "forecast.test.ts and forecast-routes.test.ts drive it, with its undo and its privacy.",
   };
 
   test("every mutating domain function is called by the scenario", () => {
