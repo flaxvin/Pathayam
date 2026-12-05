@@ -1,0 +1,51 @@
+# Versions
+
+Every merge to `main` is a release, numbered under [Semantic Versioning](https://semver.org/):
+
+- **Patch** for fixes, docs, the website and demo settings.
+- **Minor** for backward-compatible features, settings or behaviour.
+- **Major** for a change that breaks the HTTP API ([API.md](API.md)), the configuration ([operations.md](operations.md)) or the database migrations. Refusing a request that used to be accepted counts as breaking.
+
+Each version has a [release](https://github.com/flaxvin/Pathayam/releases) tagged at its merge commit, and its own section in [CHANGELOG.md](../CHANGELOG.md). Versions 1.0.1 to 2.9.2 were numbered on 05-12-2026, after their merges, so those builds still report 1.0.0 from `/healthz`. 2.9.3 is the first build to report its own version.
+
+When you merge, add a row at the bottom of this table with the new version. `src/version.test.ts` checks that the last row, `package.json`, `src/version.ts`, the README banner and the newest CHANGELOG heading all name the same version.
+
+| Version | Bump | Pull request | Merge commit | Merged (IST) | What |
+|---|---|---|---|---|---|
+| 1.0.0 | first | [#12](https://github.com/flaxvin/Pathayam/pull/12) | [`21f929f`](https://github.com/flaxvin/Pathayam/commit/21f929f) | 25-10-2026 | Release 1.0.0: production-ready |
+| 1.0.1 | patch | [#13](https://github.com/flaxvin/Pathayam/pull/13) | [`e72f1b2`](https://github.com/flaxvin/Pathayam/commit/e72f1b2) | 29-10-2026 | Fresh-eyes debug pass: 17 fixes across security, imports, engine and UI |
+| 1.1.0 | minor | [#14](https://github.com/flaxvin/Pathayam/pull/14) | [`10e8b8f`](https://github.com/flaxvin/Pathayam/commit/10e8b8f) | 07-11-2026 | Weekly fresh-eyes pass 04-11-2026: 19 fixes, 24 recommended changes, real-statement readers |
+| 1.1.1 | patch | [#16](https://github.com/flaxvin/Pathayam/pull/16) | [`42c4174`](https://github.com/flaxvin/Pathayam/commit/42c4174) | 07-11-2026 | TEST-2: fix flaky card-digits echo check that blocked the #14 deploy |
+| 1.2.0 | minor | [#15](https://github.com/flaxvin/Pathayam/pull/15) | [`e54ba5c`](https://github.com/flaxvin/Pathayam/commit/e54ba5c) | 08-11-2026 | Connect an AI: read-only MCP server, OAuth for Claude/ChatGPT/Gemini, masking, access log, analysis export |
+| 1.2.1 | patch | [#18](https://github.com/flaxvin/Pathayam/pull/18) | [`b6e5feb`](https://github.com/flaxvin/Pathayam/commit/b6e5feb) | 08-11-2026 | Website: every page covers Connect an AI and the latest features |
+| 1.3.0 | minor | [#17](https://github.com/flaxvin/Pathayam/pull/17) | [`43be920`](https://github.com/flaxvin/Pathayam/commit/43be920) | 08-11-2026 | Plans and modules: PLAN preset, 18 FEATURE_* flags, MAX_MEMBERS, BACKUP_RETENTION_DAYS, every combination walked |
+| 1.3.1 | patch | [#19](https://github.com/flaxvin/Pathayam/pull/19) | [`3d61779`](https://github.com/flaxvin/Pathayam/commit/3d61779) | 08-11-2026 | Pricing page: customised plans are available |
+| 1.4.0 | minor | [#20](https://github.com/flaxvin/Pathayam/pull/20) | [`6e94a8c`](https://github.com/flaxvin/Pathayam/commit/6e94a8c) | 08-11-2026 | AI connections can make changes the member allows (AI_WRITE: off / standard / full) |
+| 1.5.0 | minor | [#22](https://github.com/flaxvin/Pathayam/pull/22) | [`283ebc6`](https://github.com/flaxvin/Pathayam/commit/283ebc6) | 08-11-2026 | Gmail on every plan with your own (or the household's) Google keys |
+| 1.5.1 | patch | [#24](https://github.com/flaxvin/Pathayam/pull/24), [#21](https://github.com/flaxvin/Pathayam/pull/21) | [`d1e3c25`](https://github.com/flaxvin/Pathayam/commit/d1e3c25) | 09-11-2026 | Website, README and docs in a professional company voice |
+| 1.6.0 | minor | [#23](https://github.com/flaxvin/Pathayam/pull/23) | [`4e28bc2`](https://github.com/flaxvin/Pathayam/commit/4e28bc2) | 09-11-2026 | Forwarding address: forwarded bank mail lands in Review |
+| 1.6.1 | patch | [#25](https://github.com/flaxvin/Pathayam/pull/25) | [`1226e48`](https://github.com/flaxvin/Pathayam/commit/1226e48) | 09-11-2026 | Docs: hosted volume is encrypted at rest; say what the audit log records |
+| 1.7.0 | minor | [#26](https://github.com/flaxvin/Pathayam/pull/26) | [`ffcc920`](https://github.com/flaxvin/Pathayam/commit/ffcc920) | 12-11-2026 | Weekly pass 11-11-2026: 23 fixes, plus Let's Encrypt, mail receiver limits, 87A relief, income without borrowings |
+| 2.0.0 | major | [#27](https://github.com/flaxvin/Pathayam/pull/27) | [`c0c2472`](https://github.com/flaxvin/Pathayam/commit/c0c2472) | 15-11-2026 | Top-down pass 13-11-2026: 31 fixes and Febin's decisions 1-10 |
+| 2.1.0 | minor | [#28](https://github.com/flaxvin/Pathayam/pull/28) | [`38ac908`](https://github.com/flaxvin/Pathayam/commit/38ac908) | 15-11-2026 | Tax-free gains hint, AIS import, keyless NSE/BSE share prices |
+| 2.1.1 | patch | [#29](https://github.com/flaxvin/Pathayam/pull/29) | [`569e861`](https://github.com/flaxvin/Pathayam/commit/569e861) | 15-11-2026 | Website, guides, READMEs and demo seed for #27 and #28 |
+| 2.1.2 | patch | [#31](https://github.com/flaxvin/Pathayam/pull/31) | [`c6fb23f`](https://github.com/flaxvin/Pathayam/commit/c6fb23f) | 17-11-2026 | Demo always-on for launch week (17-11 to 24-11-2026) |
+| 2.1.3 | patch | [#30](https://github.com/flaxvin/Pathayam/pull/30) | [`f2c4332`](https://github.com/flaxvin/Pathayam/commit/f2c4332) | 22-11-2026 | Remove test counts from README, website, changelog and docs |
+| 2.1.4 | patch | [#32](https://github.com/flaxvin/Pathayam/pull/32) | [`843f509`](https://github.com/flaxvin/Pathayam/commit/843f509) | 22-11-2026 | Weekly fresh-eyes pass 18-11-2026: regex rule and long-narration stalls, exchange price match, 4 more fixes |
+| 2.2.0 | minor | [#33](https://github.com/flaxvin/Pathayam/pull/33) | [`955cf86`](https://github.com/flaxvin/Pathayam/commit/955cf86) | 22-11-2026 | Decisions 1-6 from the 18-11 pass: AIS deductions, Reports spending, EMI fee cost, backup and refresh limits, nightly prices, split ISIN note |
+| 2.2.1 | patch | [#34](https://github.com/flaxvin/Pathayam/pull/34) | [`232741b`](https://github.com/flaxvin/Pathayam/commit/232741b) | 22-11-2026 | Website, guides, README and changelog cover the 18-11 pass and decisions 1-6 |
+| 2.2.2 | patch | [#36](https://github.com/flaxvin/Pathayam/pull/36) | [`6667ddb`](https://github.com/flaxvin/Pathayam/commit/6667ddb) | 25-11-2026 | Demo: end launch-week always-on |
+| 2.2.3 | patch | [#37](https://github.com/flaxvin/Pathayam/pull/37) | [`c2fb495`](https://github.com/flaxvin/Pathayam/commit/c2fb495) | 26-11-2026 | Website redesign: one shared system across all nine pages |
+| 2.3.0 | minor | [#35](https://github.com/flaxvin/Pathayam/pull/35) | [`9fd3d2c`](https://github.com/flaxvin/Pathayam/commit/9fd3d2c) | 26-11-2026 | Weekly fresh-eyes pass 25-11-2026: 4 slow-input holds, evening price refresh, AI tax lines, review/explain figures |
+| 2.3.1 | patch | [#38](https://github.com/flaxvin/Pathayam/pull/38) | [`f953dbb`](https://github.com/flaxvin/Pathayam/commit/f953dbb) | 02-12-2026 | Top-down debug pass 01-12: demo sign-out fix, mail/rule DoS fixes, tax, perf, docs |
+| 2.4.0 | minor | [#39](https://github.com/flaxvin/Pathayam/pull/39) | [`da99c89`](https://github.com/flaxvin/Pathayam/commit/da99c89) | 03-12-2026 | Weekly pass 02-12: 4 money fixes + import cap, backup dir guard, past-start loans, refunds/SIP basis |
+| 2.5.0 | minor | [#41](https://github.com/flaxvin/Pathayam/pull/41) | [`beff1fd`](https://github.com/flaxvin/Pathayam/commit/beff1fd) | 03-12-2026 | Build 02-12: multi-currency accounts and budgets, daily FX rates, and the 01-12 recommendations |
+| 2.6.0 | minor | [#40](https://github.com/flaxvin/Pathayam/pull/40) | [`fd3be8a`](https://github.com/flaxvin/Pathayam/commit/fd3be8a) | 03-12-2026 | Regulatory changes 2025-26: tax year, CAS NPS and deposits, rates, cards, DPDP |
+| 2.6.1 | patch | [#42](https://github.com/flaxvin/Pathayam/pull/42) | [`c6db4d7`](https://github.com/flaxvin/Pathayam/commit/c6db4d7) | 03-12-2026 | Site, README and guides for multi-currency and the 2026-27 regulatory changes |
+| 2.7.0 | minor | [#43](https://github.com/flaxvin/Pathayam/pull/43) | [`8f3a33a`](https://github.com/flaxvin/Pathayam/commit/8f3a33a) | 05-12-2026 | Top-down debug 03-12-2026: 12 fixes, Febin's 15 decisions, demo reseed |
+| 2.8.0 | minor | [#44](https://github.com/flaxvin/Pathayam/pull/44) | [`8257d65`](https://github.com/flaxvin/Pathayam/commit/8257d65) | 05-12-2026 | Family handbook, tax losses and 234 interest, RSUs and Schedule FA, forecast, NRI, ledgers, faster review |
+| 2.8.1 | patch | [#45](https://github.com/flaxvin/Pathayam/pull/45) | [`b4455db`](https://github.com/flaxvin/Pathayam/commit/b4455db) | 05-12-2026 | Guides, site and README for the December features; demo seeded with all of them |
+| 2.9.0 | minor | [#46](https://github.com/flaxvin/Pathayam/pull/46) | [`065ce20`](https://github.com/flaxvin/Pathayam/commit/065ce20) | 05-12-2026 | View-only members can erase their own data; in-app privacy page covers the December data |
+| 2.9.1 | patch | [#47](https://github.com/flaxvin/Pathayam/pull/47) | [`1f1e06d`](https://github.com/flaxvin/Pathayam/commit/1f1e06d) | 05-12-2026 | Site and docs brought up to date after #46; WAKE_URLS setup documented |
+| 2.9.2 | patch | [#48](https://github.com/flaxvin/Pathayam/pull/48) | [`f25017e`](https://github.com/flaxvin/Pathayam/commit/f25017e) | 05-12-2026 | ISS-01..11: loan rate preview no longer records the change, plus Gmail, token, env fixes |
+| 2.9.3 | patch | [#49](https://github.com/flaxvin/Pathayam/pull/49) | | | Version 2.9.3: a semver version for every merge since 1.0.0 |
