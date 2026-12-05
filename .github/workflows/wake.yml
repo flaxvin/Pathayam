@@ -11,12 +11,11 @@ name: Wake on-demand instances
 # within about an hour of falling due on every plan, as the pricing page and
 # the privacy policy say.
 #
-# Which instances: the repository variable WAKE_URLS (Settings → Secrets and
-# variables → Actions → Variables), one base address per line or separated by
-# spaces, such as https://household-name.pathayam.app. A secret of the same
-# name is used instead when set; prefer it for customer instances, since an
-# address can name a household and a variable is readable by everyone with
-# access to the repository. List every on-demand hosted
+# Which instances: the repository secret WAKE_URLS (Settings → Secrets and
+# variables → Actions → Secrets), one base address per line or separated by
+# spaces, such as https://household-name.pathayam.app. It is a secret, never a
+# variable: an address can name a household, and a variable is readable by
+# everyone with access to the repository. List every on-demand hosted
 # instance; always-on instances never stop and need no ping. The public demo
 # (https://demo.pathayam.app) is on demand too (fly.toml: auto_stop_machines),
 # so it belongs in the list; each wake restores its seed, as any wake does.
@@ -46,7 +45,7 @@ jobs:
     steps:
       - name: Ask each on-demand instance for /healthz
         env:
-          WAKE_URLS: ${{ secrets.WAKE_URLS || vars.WAKE_URLS }}
+          WAKE_URLS: ${{ secrets.WAKE_URLS }}
         run: |
           urls=$(printf '%s\n' "$WAKE_URLS" | tr ' \t,' '\n\n\n' | sed '/^$/d')
           if [ -z "$urls" ]; then
