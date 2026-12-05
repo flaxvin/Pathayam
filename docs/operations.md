@@ -175,11 +175,12 @@ on-demand instance for `/healthz` once an hour. Fly's proxy starts the machine
 for the request; housekeeping runs a minute after start and the privacy run
 ninety seconds after, before Fly stops it again.
 
-List the instances in the repository secret (or variable) `WAKE_URLS`, one
-base address per line: every on-demand hosted instance, and the demo, which
-is on demand too. Always-on instances never stop and need no entry. Prefer the
-secret for customer instances, since an address can name a household; the run
-log names each instance by its place in the list only. Check: the workflow's
+List the instances in the repository secret `WAKE_URLS`, one base address per
+line: every on-demand hosted instance, and the demo, which is on demand too.
+Always-on instances never stop and need no entry. It is a secret, never a
+repository variable, since an address can name a household and a variable is
+readable by everyone with access to the repository; the run log names each
+instance by its place in the list only. Check: the workflow's
 latest run in the Actions tab shows "instance N answered" for each entry.
 
 ## Signing in
