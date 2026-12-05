@@ -175,13 +175,35 @@ on-demand instance for `/healthz` once an hour. Fly's proxy starts the machine
 for the request; housekeeping runs a minute after start and the privacy run
 ninety seconds after, before Fly stops it again.
 
-List the instances in the repository secret `WAKE_URLS`, one base address per
-line: every on-demand hosted instance, and the demo, which is on demand too.
-Always-on instances never stop and need no entry. It is a secret, never a
-repository variable, since an address can name a household and a variable is
-readable by everyone with access to the repository; the run log names each
-instance by its place in the list only. Check: the workflow's
-latest run in the Actions tab shows "instance N answered" for each entry.
+**Set it up once, and again whenever an on-demand instance is added or
+removed.** The workflow wakes nothing until `WAKE_URLS` is set: each hourly run
+then ends with the warning "WAKE_URLS is empty, so no instance was woken."
+
+1. In the GitHub repository, open **Settings → Secrets and variables →
+   Actions**, stay on the **Secrets** tab, and choose **New repository
+   secret** (or edit the existing `WAKE_URLS`).
+2. Name it `WAKE_URLS`. As its value, give one base address per line, with no
+   path: every on-demand hosted instance, and the demo, which is on demand too:
+
+   ```
+   https://household-name.pathayam.app
+   https://demo.pathayam.app
+   ```
+
+   Spaces or commas between addresses also work, and a trailing slash is
+   dropped. Always-on instances never stop and need no entry.
+3. Run the workflow once from the **Actions** tab (*Wake on-demand instances*
+   → *Run workflow*) rather than wait for the next hour.
+
+It must be a **secret, never a repository variable**: an address can name a
+household, and a variable is readable by everyone with access to the
+repository. For the same reason the run log names each instance only by its
+place in the list. Check: the run shows "instance N answered" for every entry.
+An instance that does not answer within a minute (one retry) is reported as an
+error naming its entry number, and the others are still woken. GitHub can
+start a scheduled run some minutes late, and turns schedules off in a
+repository with no activity for 60 days; turn it back on from the Actions tab
+if that happens.
 
 ## Signing in
 
