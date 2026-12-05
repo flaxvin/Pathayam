@@ -366,7 +366,7 @@ any case.
 
 | Variable | selfhost | solo | household | power | Notes |
 |---|---|---|---|---|---|
-| `MAX_MEMBERS` | unlimited | 1 | 5 | unlimited | A whole number from 1 to 1000, or `unlimited` (or `0`). Adding a member, or adding back a removed one, is refused at the limit, and Settings shows no form to try. A household already over the limit, because its plan changed under it, keeps everyone and can only not add. |
+| `MAX_MEMBERS` | unlimited | 1 | 5 | unlimited | A whole number from 1 to 1000, or `unlimited` (or `0`). Adding a member, or adding back a removed one, is refused at the limit, and Settings shows no form to try. A household already over the limit, because its plan changed under it, keeps everyone and can only not add. A view-only member counts. |
 | `BACKUP_RETENTION_DAYS` | 14 newest | 30 | 90 | 365 | Days, 1 to 3650, or `unlimited` (no age limit: the newest of each day is kept for good). Every backup from the last two days is kept, then the newest of each IST day back to the limit. The newest backup is never removed, however old. Unset on selfhost, the newest 14 backups are kept whatever their age (3.5 days at the six-hourly cadence). |
 
 ### Modules
@@ -375,7 +375,7 @@ any case.
 |---|---|---|---|---|---|
 | `FEATURE_LOANS` | on | off | on | on | `/loans`, the prepayment calculator, converting a card purchase to EMI, loan interest on Reports, the MCP `loans` and `loan_schedule` tools. |
 | `FEATURE_FAMILY_LOANS` | on | off | on | on | `/family`, lending within the family. |
-| `FEATURE_ASSETS` | on | off | on | on | `/portfolio` (CAS and SafeGold imports, valuations, allocation), `/net-worth`, `/fire`, the net-worth tile on Overview, price refreshes (no outbound calls at all), and the MCP `portfolio`, `realised_gains`, `net_worth` and `financial_independence` tools. |
+| `FEATURE_ASSETS` | on | off | on | on | `/portfolio` (CAS and SafeGold imports, gold jewellery, valuations, allocation), `/net-worth`, `/fire`, the net-worth tile on Overview, price refreshes (no outbound calls at all), and the MCP `portfolio`, `realised_gains`, `net_worth` and `financial_independence` tools. |
 | `FEATURE_DEPOSITS` | on | on | on | on | Deposit terms on accounts (`/accounts/:id/deposit`), maturities on Overview. A deposit is then worth its balance. |
 | `FEATURE_INSURANCE` | on | on | on | on | `/insurance`, renewals on Overview, the 80C/80D suggestion on Tax, the MCP `insurance` tool. |
 | `FEATURE_GOALS` | on | on | on | on | `/goals`, the MCP `goals` tool. |
@@ -392,6 +392,9 @@ any case.
 | `FEATURE_API_TOKENS` | on | off | on | on | `/tokens`. A token minted earlier gets 403 everywhere except `/mcp`, and works again when the flag comes back on. |
 | `FEATURE_AI` | on | off | on | on | AI connections: `/mcp`, signing in from an AI app (`/oauth/*`, the `.well-known` metadata), Connect an AI (`/tokens/ai`) and `/export/analysis.json`. Existing connections stop answering. `/export.json` stays. |
 | `FEATURE_FORWARDING` | on | off | off | off | The forwarding address (Settings → Forwarding address) and the receiver's hand-off, `/inbound/email`. A paid add-on on every hosted tier: set it to `true` for a household that bought it. Needs `INBOUND_*` and a receiver ([forwarding.md](forwarding.md)). |
+| `FEATURE_CHIT_FUNDS` | on | on | on | on | `/ledgers/chits`. A chit's position stays in net worth with the flag off. |
+| `FEATURE_DOMESTIC_HELP` | on | on | on | on | `/ledgers/help`. |
+| `FEATURE_GIFT_REGISTER` | on | on | on | on | `/ledgers/gifts`, and "Record this as a gift" on a transaction. `/ledgers` goes when all three ledger flags are off. |
 | `FEATURE_MULTI_CURRENCY` | off | off | off | off | A currency per budget, and accounts in another currency than their budget's ([accounts.md](accounts.md), Accounts in another currency). Off on every preset. Off, the currency pickers, Settings › Currencies, `/budgets/:id/currency`, `/accounts/:id/currency` and `/accounts/:id/revalue` go, a non-base currency is refused on every form, and pages and files are as they were. Turning it off after use leaves foreign accounts' frozen figures in the budget untouched. |
 
 A module that is off **disappears**, as F28.2 requires. Its pages answer 404,
@@ -533,16 +536,20 @@ To add a quarter:
    Ministry of Finance office memorandum for the quarter. Most quarters say the
    rates "shall remain unchanged"; a quarter that changes one gives the full
    table.
-2. Add one entry at the end of `SMALL_SAVINGS_QUARTERS`: the quarter, its first
-   and last day, the rates in basis points (7.1% is 710; an unchanged quarter
-   reuses the previous rates object), and the order you read in `source`.
+2. Add one line at the end of `SMALL_SAVINGS_QUARTERS`. An unchanged quarter is
+   `quarter("2026-27 Q4", SINCE_Q4_2023_24, unchanged("DoP SB Order NN/2026 (DD-12-2026), <where read>", "<date read>")),`
+   and the quarter's first and last day follow from its name. A quarter that
+   changes a rate gets a new rates object above the list (basis points: 7.1% is
+   710), as `SINCE_Q4_2023_24` does. Never add a quarter before its order is out.
 3. For the EPF, add one entry to `EPF_YEARS` once EPFO's rate for a year is
    recommended by its Central Board of Trustees (around February) or ratified.
 4. Run `node --test --experimental-strip-types src/deposits/government-rates.test.ts`.
    It checks the quarters run on without a gap. Add a line to CHANGELOG.md.
 
 Until a quarter is added, months after the table use the last known rate and
-the account page says so; a PPF's page also says the table has run out.
+the account page says so; a PPF's page also says the table has run out. The
+deposit form always says how far the known rates reach ("known up to October
+to December 2026"), read from the table's last line.
 
 ## Exchange rates
 

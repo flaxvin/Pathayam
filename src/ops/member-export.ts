@@ -28,6 +28,7 @@ import { memberScope, type MemberScope } from "../domain/member-scope.ts";
 import { eventVisibility } from "../domain/event-visibility.ts";
 import { visiblePayeeIds } from "../domain/transactions.ts";
 import { getEvent } from "../core/events.ts";
+import { buildHandbook } from "../domain/handbook.ts";
 
 type Row = Record<string, unknown>;
 
@@ -52,12 +53,19 @@ const REDACT: Record<string, string[]> = {
 const PER_MEMBER: Record<string, string> = {
   tax_declarations: "member_id",
   tax_payments: "member_id",
+  // LOSSES-1 · Losses brought forward, as the member entered them.
+  tax_loss_carry_forward: "member_id",
   ais_imports: "member_id",
   ais_lines: "member_id",
   digest_mutes: "member_id",
   review_dismissals: "member_id",
   // DPDP · Their own consents, not another member's.
   privacy_consents: "member_id",
+  // RSU-1 · Whether their own tax estimate adds the perquisite and dividends.
+  foreign_income_choices: "member_id",
+  // NRI-2 · Their own days in India and the facts the residence test reads.
+  member_residency: "member_id",
+  member_stays: "member_id",
 };
 
 export function exportForMember(db: DB, memberId: string): Record<string, unknown> {
@@ -96,6 +104,12 @@ export function exportForMember(db: DB, memberId: string): Record<string, unknow
         "totals are over what is in this file. The operator's backup is the complete copy.",
     },
     controlTotals: totalsOf(data),
+    /*
+     * FAMILY-1 · The family handbook as this member reads it on screen: the
+     * same rows are in `data`, but this is the list somebody left behind can
+     * read without knowing the schema.
+     */
+    familyHandbook: buildHandbook(db, memberId),
     data,
   };
 }
@@ -109,6 +123,8 @@ function keep(
   if (table === "settings_kv" && typeof row.key === "string" && row.key.startsWith("budget.last.")) {
     return row.key === `budget.last.${memberId}`;
   }
+  // FORECAST-1 · Somebody else's private what-if is theirs alone.
+  if (table === "forecast_scenarios" && row.visibility === "private" && row.member_id !== memberId) return false;
   if (table === "events") {
     const event = getEvent(db, String(row.id));
     return event !== null && canSeeEvent(event);

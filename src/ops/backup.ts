@@ -95,6 +95,8 @@ export const COUNTED_TABLES = [
   // Q10 · receipts. The bytes live in this table, so backup covers them.
   "attachments",
   "tax_declarations", "tax_payments",
+  // LOSSES-1 · Capital losses brought forward, entered by hand.
+  "tax_loss_carry_forward",
   // TAX-AIS · What the member's AIS said, as figures. Parent before lines.
   "ais_imports", "ais_lines",
   "schedule_splits",
@@ -104,9 +106,21 @@ export const COUNTED_TABLES = [
   "deposit_terms",
   // CAS-NPS · Which retirement account is an NPS account, and its schemes.
   "nps_accounts", "nps_scheme_balances",
+  // EPF-2 · An EPF's member IDs and the two facts its PF-interest note reads.
+  "epf_accounts", "epf_member_ids",
+  // NRI-1/2 · NRE/NRO/FCNR tags, and each member's days in India.
+  "account_residence_tags", "member_residency", "member_stays",
   // DPDP · What each member agreed to on a hosted instance, and when. The
   // record that the processing was consented to, so it travels and restores.
   "privacy_consents",
+  // RSU-1 · Employee share grants, their vests, SBI TT buying rates entered
+  // by hand, and each member's choices for the tax estimate.
+  "equity_grants", "equity_vests", "tt_buying_rates", "foreign_income_choices",
+  // FORECAST-1 · Saved what-if scenarios. Never the ledger, but the
+  // household's own planning, so it travels and restores.
+  "forecast_scenarios",
+  // LEDGERS-1 · Gold rates and jewellery, chits, domestic help and gifts.
+  "gold_rates", "jewellery", "chits", "chit_months", "helpers", "helper_entries", "gifts",
 ];
 
 /**
@@ -126,6 +140,9 @@ export const EPHEMERAL = [
   // data. Kept out of the export with sessions and tokens, and not counted —
   // one made or used between a backup and its check is not a lost record.
   "password_setup_links",
+  // REVIEW-3 · An upload waiting for its "Import these rows": a day at most,
+  // and only its uploader's. Confirmed, its rows are in staged_transactions.
+  "import_previews",
   // OAUTH · AI app connections: a registration, an approval and the hashes of
   // its codes and refresh tokens. Credentials like a session, and not
   // household data; a restored copy asks each app to connect again.

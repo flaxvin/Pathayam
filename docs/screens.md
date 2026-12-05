@@ -46,8 +46,12 @@ answer 404 when the viewer may not see the entity
 |---|---|
 | `GET /review` | Everything awaiting a decision: staged rows, duplicates, uncategorised, overspent, unfunded cards, proposed rules. Imported rows are shown 200 at a time (`?page=N`). |
 | `POST /review/approve`, `/review/merge`, `/review/reject` | Act on one staged row; `page` returns to that page of Review. |
+| `GET /review/queue` | The review queue: imported rows one card at a time, keys to act, filters (`account`, `source`, `payee`, `min`, `max`, `direction`, `from`, `to`), 200 a page. |
+| `POST /review/queue/act`, `POST /review/queue/undo` | Accept, split, transfer, merge, keep both or dismiss one row; undo the member's last queue action. |
+| `POST /review/bulk` | Approve the filtered set: first a confirmation listing the rows, then with `confirm=1` and their `ids` (at most 200). |
 | `GET /import` | CSV paste, PDF upload, saved profiles, batch history. |
-| `POST /import`, `POST /import/pdf`, `POST /import/map` | |
+| `POST /import`, `POST /import/pdf`, `POST /import/map` | With `preview=1` (the forms send it) the file is kept as a preview and nothing is imported; without it, imported at once. |
+| `GET /import/preview/:id`, `POST /import/preview/:id/confirm`, `/discard` | Check before importing: what the file would add, its first rows, and the button that imports it. The uploader's only. |
 | `POST /import/budget-app` | A YNAB or Actual Budget export, after `POST /import` recognised it and asked which account each of its accounts is (and, when every date reads both ways, which comes first). Transactions only: budget assignments are not imported, and the screen says why. |
 | `POST /import/undo` | Undo an entire batch. |
 | `POST /import/profiles/:id/delete` | |
@@ -76,6 +80,8 @@ answer 404 when the viewer may not see the entity
 |---|---|
 | `GET /schedules`, `GET /schedules/new` | Recurring items and a cashflow calendar, 60 days ahead unless `?days=` asks for more (up to 3,650; beyond that is refused). |
 | `POST /schedules/new`, `/schedules/:id/edit`, `/schedules/:id/delete`, `/schedules/:id/paid`, `/schedules/:id/skip`, `/schedules/confirm`, `/schedules/dismiss` | |
+| `GET /forecast` | Cash-flow forecast for 3, 6 or 12 months (`?months=`): each Budget account's lowest point, the first day below zero or below `?floor=` (rupees), the month-end balances and every dated item, with `?scenario=` laying a saved what-if over it and comparing. Follows the budget switcher. Prints. |
+| `POST /forecast/scenarios`, `/forecast/scenarios/:id/edit`, `/forecast/scenarios/:id/delete`, `/forecast/scenarios/:id/changes`, `/forecast/scenarios/:id/remove-change` | What-ifs: start, rename, share with the household or keep private, remove (undoable), add or take out a change. Nothing here writes to the ledger. |
 | `GET /goals`, `POST /goals/new`, `/goals/:id/edit`, `/goals/:id/complete`, `/goals/:id/delete` | |
 
 ## Loans and lending
@@ -96,6 +102,20 @@ answer 404 when the viewer may not see the entity
 | `GET /insurance`, `GET /insurance/:id` | The policy register: in force, then lapsed and ended. |
 | `POST /insurance/new`, `/insurance/:id/edit`, `/insurance/:id/paid`, `/insurance/:id/status`, `/insurance/:id/delete` | Paid moves the due date on and posts nothing. |
 
+## Ledgers
+
+Each register has its own flag (`FEATURE_CHIT_FUNDS`, `FEATURE_DOMESTIC_HELP`, `FEATURE_GIFT_REGISTER`); `/ledgers` is served while any is on.
+
+| Route | Purpose |
+|---|---|
+| `GET /ledgers` | The three registers this deployment offers, with a link to gold jewellery. |
+| `GET /ledgers/chits`, `GET /ledgers/chits/:id` | Chit funds: paid, received, standing; one chit month by month, with its cost or return a year. |
+| `POST /ledgers/chits/new`, `/ledgers/chits/:id/edit`, `/ledgers/chits/:id/month`, `/ledgers/chits/:id/win`, `/ledgers/chits/:id/delete` | A month takes the auction discount (the dividend is worked out) or the dividend itself, and what was paid. |
+| `GET /ledgers/help`, `GET /ledgers/help/:id` | Domestic help: each person's balance either way, the advance still out, and the ledger with pay as it fell due. |
+| `POST /ledgers/help/new`, `/ledgers/help/:id/edit`, `/ledgers/help/:id/entry`, `/ledgers/help/:id/entry/:entry/delete`, `/ledgers/help/:id/bring-in`, `/ledgers/help/:id/delete` | Bring-in adds a payment to the helper's payee from the register as pay handed over. |
+| `GET /ledgers/gifts?q=`, `GET /ledgers/gifts/:id` | Gifts by family (or person), then every gift; `q` finds a person, family or occasion. |
+| `POST /ledgers/gifts/new`, `/ledgers/gifts/:id/edit`, `/ledgers/gifts/:id/delete` | A transaction's page offers "Record this as a gift", which links the two. |
+
 ## Portfolio
 
 | Route | Purpose |
@@ -108,13 +128,28 @@ answer 404 when the viewer may not see the entity
 | `POST /portfolio/instrument/:id/listed` | Whether a bond is listed on an exchange, from its holding page; decides its capital gains rate. |
 | `POST /portfolio/instrument/:id/identifier` | A share's or ETF's ISIN and NSE symbol or BSE code, from its holding page, so its closing price is fetched from the exchanges' end-of-day files. |
 | `GET /portfolio/allocation` | By class, region and currency. |
+| `GET` and `POST /portfolio/equity`, `/portfolio/equity/:id/vest`; `POST /portfolio/equity/:id/cancel`, `/portfolio/equity/:id/delete`, `/portfolio/equity/vest/:id/delete` | Employer shares: RSU, ESOP and ESPP grants, their schedule, vests with sell-to-cover, unvested value (not in net worth). |
+| `GET` and `POST /portfolio/rates/sbi`, `POST /portfolio/rates/sbi/delete` | SBI TT buying rates, entered by hand or pasted. |
+| `GET` and `POST /portfolio/:id/foreign-dividend` | A foreign share's dividend with the tax withheld abroad. |
+| `GET /portfolio/schedule-fa` | Schedule FA helper for a calendar year: initial, peak and closing values, dividends, proceeds, foreign account balances; printable. |
+| `POST /tax/foreign-income` | Whether the estimate adds the perquisite and foreign dividends. |
 | `GET /portfolio/valuations`, `POST` | Update every hand-valued account in one pass. |
 | `GET /portfolio/asset/new`, `GET /portfolio/asset/:id/revalue` and their `POST`s | |
 | `GET`/`POST /portfolio/asset/:id/dispose` | Record a hand-valued asset as sold or gone, with where the proceeds landed. |
 | `GET` and `POST /portfolio/cas`, `POST /portfolio/cas/confirm` | CAS import: plan, then confirm. |
 | `GET` and `POST /portfolio/safegold`, `GET /portfolio/safegold/review`, `POST /portfolio/safegold/confirm` | SafeGold statement import: plan, then confirm. |
 | `GET /portfolio/holdings.csv`, `/lots.csv`, `/prices.csv` | |
+| `GET /portfolio/jewellery`, `GET /portfolio/jewellery/:id` | Gold jewellery: the day's gold rate, each piece with weights, karat, owner, where kept and its worth; one piece, with its photo through its purchase. |
+| `POST /portfolio/jewellery/rate`, `/portfolio/jewellery/new`, `/portfolio/jewellery/:id/edit`, `/portfolio/jewellery/:id/sell`, `/portfolio/jewellery/:id/delete` | The rate revalues every piece; a sale is the portfolio's sale. |
 | `POST /portfolio/refresh` | Refresh prices from the providers, at most once every five minutes; on the demo, shows the prices already fetched. |
+
+## Family handbook
+
+| Route | Purpose |
+|---|---|
+| `GET /handbook` | FAMILY-1 · Every account, deposit, investment, property, active insurance policy, loan and card the reader can see, grouped, each with who holds it, the institution, the nominee, where the papers are, whom to contact and what it is worth (or owes, or covers). Flags each one that takes a nominee and has none, counts them at the top, and carries each member's note to the family. Printable as an "If I'm not around" document. |
+| `GET`/`POST /handbook/account/:id` | One account's nominee, papers and contact, and a nominee and papers for each holding nominated differently from its account. A policy's are on its own form. |
+| `POST /handbook/note` | The member's own note to the family; every member reads it. |
 
 ## Tax
 
@@ -122,6 +157,7 @@ answer 404 when the viewer may not see the entity
 |---|---|
 | `GET`/`POST /tax` | Income tax estimate for the signed-in member, per financial year (`fy`). Both regimes side by side, 80C/80D/HRA, home loan interest under 24(b) carried from loans marked as for a house lived in (with an override), TDS, the balance to pay or refund under each regime, and the advance-tax instalments with what has been paid against each. Capital gains for 2024-25 are split by sale date at 23-07-2024. For the year in progress, a card (`#harvest`, HARVEST-1) shows the s112A exemption still unused, the long-term lots of each listed equity holding of the member's own at the latest stored price, and the units that could be sold FIFO without crossing the exemption; unlisted, hybrid, international and unpriced holdings are listed as left out. Refuses a year whose rates the app does not carry. |
 | `POST /tax/payments`, `/tax/payments/:id/delete` | Record or remove an advance or self-assessment tax payment of the member's own. |
+| `GET`/`POST /tax/residence`, `POST /tax/residence/stays`, `/tax/residence/stays/:id/delete` | NRI-2 · *Days in India*: the member's own stays in India (arrived, left), the answers the residence tests ask, and year by year the days, the four-year look-back and the result (resident, RNOR or non-resident) with the clause of section 6 each step rests on. Reached from the residence card on `/tax`. The estimate uses a year's result once the answers are saved. |
 | `POST /tax/ais`, `/tax/ais/delete` | TAX-AIS · Read the member's own Annual Information Statement PDF (`statement`, optional `password`, `fy`) into figures for that year, replacing any earlier import; or forget them. Refused for another PAN than the member's saved one, a year other than `fy`, a year without slabs, and on the demo. `GET /tax?from=ais` fills the form's gross income and TDS from it (raising, never lowering; nothing saved until the form is). |
 
 ## Financial independence
@@ -139,6 +175,7 @@ answer 404 when the viewer may not see the entity
 | `POST /settings/overspend-model`, `/settings/identity`, `/settings/digest`, `/settings/learning` | |
 | `POST /members/invite`, `GET` and `POST /members/:id/remove` | |
 | `POST /members/:id/password-link` | A one-time link that sets another member's first password, shown once on the page it returns. |
+| `POST /members/:id/role` | FAMILY-2 · Make another member view only, or give them full access again. The invite form also offers *View only*. |
 | `POST /budgets/personal` | Start a personal budget. |
 | `GET` and `POST /tokens`, `POST /tokens/:id/revoke` | |
 | `POST /sessions/revoke` | |
@@ -164,9 +201,12 @@ answer 404 when the viewer may not see the entity
 ## Navigation
 
 Primary: Budget, Accounts, Add, Review, More. Secondary, grouped under
-*Analyse*: Household, Overview, Cards, Reports, Query, Schedules, Goals, Loans,
-Portfolio, Net worth, Independence, Tax. Under *Manage*: Payees, Rules, Import, Activity, Health,
+*Analyse*: Household, Overview, Cards, Reports, Query, Schedules, Forecast, Goals, Insurance, Ledgers, Loans,
+Portfolio, Net worth, Family handbook, Independence, Tax. Under *Manage*: Payees, Rules, Import, Activity, Health,
 Settings.
+
+A view-only member (FAMILY-2) sees only Net worth, Portfolio, Handbook and
+Settings, in the sidebar and in the bottom bar alike, and no Add button.
 
 On viewports below 900px the sidebar is replaced by a bottom bar and `/more`;
 the budget switcher moves into the header.
@@ -189,7 +229,9 @@ Browser print and save-as-PDF give a document rather than a screenshot of the
 app, on every screen; the ones people take to paper also carry a **Print**
 button: `GET /tax`, `GET /reports` (loan interest and realised gains by
 financial year), `GET /months` and `GET /months/:month/close`,
-`GET /net-worth`, and `GET /loans/:id` (the schedule in full).
+`GET /net-worth`, `GET /loans/:id` (the schedule in full), `GET /handbook`
+(the family handbook, each entry kept whole on its page) and `GET /forecast`
+(the what-if forms are left off; the day-by-day list prints open).
 
 - Black on white whatever the theme. Charts keep the light theme's colours so
   their series stay distinguishable.

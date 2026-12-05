@@ -101,6 +101,7 @@ export function renderPortfolio(opts: {
           <!-- Q17: the CAS is the primary route in, so it leads. -->
           <a class="button button-primary" href="/portfolio/cas">Import a CAS</a>
           <a class="button" href="/portfolio/safegold">Import SafeGold</a>
+          <a class="button" href="/portfolio/jewellery">Gold jewellery</a>
           <a class="button" href="/portfolio/add">Add a holding by hand</a>
         </p>
       </div>
@@ -115,6 +116,8 @@ export function renderPortfolio(opts: {
           <button class="button-small" type="submit">Refresh prices</button>
         </form>
         <a class="button" href="/portfolio/allocation">Allocation</a>
+        <a class="button" href="/portfolio/equity">Employer shares</a>
+        <a class="button" href="/portfolio/schedule-fa">Schedule FA</a>
         <!--
           Three exports, three questions: holdings is what you hold, lots is what
           each parcel cost and when — the one a capital-gains return is built
@@ -126,6 +129,7 @@ export function renderPortfolio(opts: {
         <a class="button" href="/portfolio/prices.csv">Prices CSV</a>
         <a class="button" href="/portfolio/cas">Import a CAS</a>
         <a class="button" href="/portfolio/safegold">Import SafeGold</a>
+        <a class="button" href="/portfolio/jewellery">Gold jewellery</a>
         <a class="button" href="/portfolio/asset/new">Add an asset</a>
         <a class="button button-primary" href="/portfolio/add">Add a holding</a>
       </div>
@@ -786,6 +790,9 @@ export function renderHoldingDetail(opts: {
         <a class="button" href="/portfolio/add?instrument=${v.instrument.id}&account=${v.holding.account_id}">Buy more</a>
         <a class="button" href="/portfolio/${v.holding.id}/split">Split or bonus</a>
         <a class="button" href="/portfolio/${v.holding.id}/merge">Merger</a>
+        ${v.instrument.currency !== "INR"
+          ? html`<a class="button" href="/portfolio/${v.holding.id}/foreign-dividend">Dividend</a>`
+          : html``}
         <a class="button button-primary" href="/portfolio/${v.holding.id}/sell">Sell units</a>
       </div>
     </div>
@@ -1739,7 +1746,7 @@ export interface CasReviewRow {
   amount: Paise;
   units: number;
   nav: number;
-  status: "new" | "already-held" | "skipped" | "check";
+  status: "new" | "already-held" | "skipped" | "check" | "merge";
   note: string | null;
 }
 
@@ -1755,6 +1762,10 @@ export interface CasReviewScheme {
   newLots: number;
   invested: Paise;
   unitsDisagreement: number | null;
+  /** CASJAN-4 · No units left and nothing new: folded away by default. */
+  zeroBalance?: boolean;
+  /** CASJAN-6 · A Life Cycle Fund, and the year in its name. */
+  lifeCycle?: { year: number | null } | null;
 }
 
 /**
@@ -1785,7 +1796,85 @@ export function renderCasReview(opts: {
         // IMP-13 · recorded by an import before CAS-1 / CAS-2, with other figures.
         : status === "check"
           ? html`<span class="chip chip-warning">Check</span>`
+          // CASJAN-6 · A scheme merger: carried across, not bought or sold.
+          : status === "merge"
+            ? html`<span class="chip chip-positive">Merger</span>`
           : html`<span class="chip chip-warning">Skipped</span>`;
+
+  const renderScheme = (scheme: CasReviewScheme): SafeHtml => html`
+          <section class="card">
+            <div class="row-between">
+              <div>
+                <strong>${scheme.name}</strong>
+                ${when(scheme.newInstrument, () => html`<span class="chip chip-positive">New scheme</span>`)}
+                <div class="faint">
+                  ${scheme.amc} · Folio ${scheme.folio}
+                  ${when(scheme.isin, () => html` · ISIN ${scheme.isin}`)}
+                </div>
+              </div>
+              <label class="row">
+                <input type="checkbox" name="scheme" value="${scheme.index}"
+                       ${raw((scheme.newLots > 0 || scheme.rows.some((r) => r.status === "merge")) && scheme.unitsDisagreement === null ? "checked" : "")}>
+                Import this one
+              </label>
+            </div>
+
+            ${when(scheme.unitsDisagreement !== null, () => html`
+              <!-- N9: a discrepancy is stated, never absorbed. -->
+              <p class="notice notice-warning">
+                This statement closes at a different number of units than its own
+                rows add up to — off by
+                ${formatUnits(Math.abs(scheme.unitsDisagreement!))}.
+                A row is probably missing. Importing it would leave this holding
+                disagreeing with your statement, so it is unticked by default.
+              </p>
+            `)}
+
+            <div class="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Date</th>
+                    <th scope="col">What</th>
+                    <th scope="col" class="numeric">Amount</th>
+                    <th scope="col" class="numeric">Units</th>
+                    <th scope="col" class="numeric">NAV</th>
+                    <th scope="col">Status</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${scheme.rows.map(
+                    (row) => html`
+                      <tr class="${row.status === "new" ? "" : "faint"}">
+                        <td>${formatDate(row.date)}</td>
+                        <td>
+                          ${row.description}
+                          ${when(row.note, () => html`<div class="faint">${row.note}</div>`)}
+                        </td>
+                        <td class="numeric">${formatPaise(row.amount)}</td>
+                        <td class="numeric">${formatUnits(row.units)}</td>
+                        <td class="numeric">${formatPrice(row.nav)}</td>
+                        <td>${statusChip(row.status)}</td>
+                      </tr>
+                    `,
+                  )}
+                </tbody>
+              </table>
+            </div>
+
+            ${when(scheme.destination, () => html`
+              <p class="field-hint">Lands in ${scheme.destination}.</p>
+            `)}
+            ${when(scheme.lifeCycle, () => html`
+              <p class="field-hint">
+                A Life Cycle Fund${scheme.lifeCycle!.year ? html` maturing in ${scheme.lifeCycle!.year}` : ""}:
+                it holds less in shares as that date nears, so its tax class is yours to set on Allocation.
+              </p>
+            `)}
+          </section>
+        `;
+  const shown = opts.schemes.filter((s) => !s.zeroBalance);
+  const emptied = opts.schemes.filter((s) => s.zeroBalance);
 
   return html`
     <h1>What this statement says</h1>
@@ -1861,74 +1950,22 @@ export function renderCasReview(opts: {
       ${nps.map((p, index) => renderCasNps(p, index))}
       ${when(deposits.length > 0, () => renderCasDeposits(deposits))}
 
-      ${opts.schemes.map(
-        (scheme) => html`
-          <section class="card">
-            <div class="row-between">
-              <div>
-                <strong>${scheme.name}</strong>
-                ${when(scheme.newInstrument, () => html`<span class="chip chip-positive">New scheme</span>`)}
-                <div class="faint">
-                  ${scheme.amc} · Folio ${scheme.folio}
-                  ${when(scheme.isin, () => html` · ISIN ${scheme.isin}`)}
-                </div>
-              </div>
-              <label class="row">
-                <input type="checkbox" name="scheme" value="${scheme.index}"
-                       ${raw(scheme.newLots > 0 && scheme.unitsDisagreement === null ? "checked" : "")}>
-                Import this one
-              </label>
-            </div>
+      ${shown.map(renderScheme)}
 
-            ${when(scheme.unitsDisagreement !== null, () => html`
-              <!-- N9: a discrepancy is stated, never absorbed. -->
-              <p class="notice notice-warning">
-                This statement closes at a different number of units than its own
-                rows add up to — off by
-                ${formatUnits(Math.abs(scheme.unitsDisagreement!))}.
-                A row is probably missing. Importing it would leave this holding
-                disagreeing with your statement, so it is unticked by default.
-              </p>
-            `)}
-
-            <div class="table-scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th scope="col">Date</th>
-                    <th scope="col">What</th>
-                    <th scope="col" class="numeric">Amount</th>
-                    <th scope="col" class="numeric">Units</th>
-                    <th scope="col" class="numeric">NAV</th>
-                    <th scope="col">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  ${scheme.rows.map(
-                    (row) => html`
-                      <tr class="${row.status === "new" ? "" : "faint"}">
-                        <td>${formatDate(row.date)}</td>
-                        <td>
-                          ${row.description}
-                          ${when(row.note, () => html`<div class="faint">${row.note}</div>`)}
-                        </td>
-                        <td class="numeric">${formatPaise(row.amount)}</td>
-                        <td class="numeric">${formatUnits(row.units)}</td>
-                        <td class="numeric">${formatPrice(row.nav)}</td>
-                        <td>${statusChip(row.status)}</td>
-                      </tr>
-                    `,
-                  )}
-                </tbody>
-              </table>
-            </div>
-
-            ${when(scheme.destination, () => html`
-              <p class="field-hint">Lands in ${scheme.destination}.</p>
-            `)}
-          </section>
-        `,
-      )}
+      ${when(emptied.length > 0, () => html`
+        <!-- CASJAN-4 · Folios with no units left and nothing new: there, but out of the way. -->
+        <details class="card cas-empty-folios">
+          <summary>
+            ${emptied.length} ${emptied.length === 1 ? "folio has" : "folios have"} no units left
+            and nothing new, so ${emptied.length === 1 ? "it is" : "they are"} hidden
+          </summary>
+          <p class="faint">
+            A fund you have sold out of keeps appearing on the statement. Nothing
+            from ${emptied.length === 1 ? "it" : "these"} is recorded unless you tick it.
+          </p>
+          ${emptied.map(renderScheme)}
+        </details>
+      `)}
 
       <div class="card">
         <button class="button-primary" type="submit">
@@ -2001,9 +2038,15 @@ function renderCasNps(p: PlannedNps, index: number): SafeHtml {
               </tr>
             </thead>
             <tbody>
-              ${p.account.schemes.map((s) => html`
+              ${p.account.schemes.map((s, i) => html`
                 <tr>
-                  <td>${s.name}${when(s.pfm, () => html`<div class="faint">${s.pfm}</div>`)}</td>
+                  <td>
+                    ${s.name}${when(s.pfm, () => html`<div class="faint">${s.pfm}</div>`)}
+                    ${when(p.renamedFrom?.[i], () => html`
+                      <!-- CASJAN-2 · PFRDA's renaming: the same scheme, not a new one. -->
+                      <div class="faint">Was ${p.renamedFrom![i]}: the same scheme under its new name.</div>
+                    `)}
+                  </td>
                   <td>${s.tier}</td>
                   <td class="numeric">${formatNpsUnits(s.units)}</td>
                   <td class="numeric">${formatPrice(s.nav)}</td>
@@ -2060,7 +2103,9 @@ function renderCasDeposits(deposits: PlannedDeposit[]): SafeHtml {
       <h2>Bank deposits</h2>
       <p class="faint" style="margin-top:-.25rem">
         A deposit already here, with the same bank and last four digits, is
-        never added again, so your net worth does not count it twice.
+        never added again, so your net worth does not count it twice. One
+        entered without its account number is offered as a link when the bank
+        and its amount or maturity date agree.
       </p>
       <div class="table-scroll">
         <table>
@@ -2086,7 +2131,17 @@ function renderCasDeposits(deposits: PlannedDeposit[]): SafeHtml {
                   ${p.deposit.rateBp !== null ? `${(p.deposit.rateBp / 100).toFixed(2)}%` : "—"}
                   ${when(p.deposit.maturity, () => html` · ${formatDate(p.deposit.maturity!)}`)}
                 </td>
-                <td>${p.note}</td>
+                <td>
+                  ${p.note}
+                  ${when(p.action === "link", () => html`
+                    <!-- CASJAN-1 · A link, not a duplicate; the person can still say it is another deposit. -->
+                    <label class="sr-only" for="deposit-as-${index}">What to do with it</label>
+                    <select id="deposit-as-${index}" name="deposit_as_${index}">
+                      <option value="link" selected>Link to ${p.accountName}</option>
+                      <option value="new">It is a different deposit: add it</option>
+                    </select>
+                  `)}
+                </td>
                 <td>
                   ${when(p.action !== "none", () => html`
                     <label class="row">

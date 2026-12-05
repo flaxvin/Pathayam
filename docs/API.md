@@ -590,6 +590,10 @@ only (out of a token's reach).
 | POST | `/accounts/:id/edit` · `/accounts/:id/close` · `/accounts/:id/reopen` | W | Rename, close (never delete) and reopen an account. |
 | POST | `/accounts/:id/deposit` | W | Set or change a deposit's terms (`deposit_kind` `fd`/`rd`/`ppf`/`epf`/`other`, `deposit_principal`, `deposit_instalment`, `deposit_rate` as a percentage (empty on a `ppf` or `epf` to follow the government's rate), `deposit_compounding`, `deposit_start_date`, `deposit_maturity_date`, `deposit_payout` `cumulative`/`periodic`). A fixed deposit, recurring deposit or other-asset tracking account only. `/accounts/new` takes the same fields. |
 | POST | `/accounts/:id/deposit/remove` | W | Take a deposit's terms off; it is worth its balance again. |
+| POST | `/accounts/:id/deposit/epf-ids` | W | EPF-2 · Add a member ID to an EPF (`member_id`, `uan` of 12 digits, `employer`, `joined`, `left`, `transferred`, and the passbook's `employee_share`, `employer_share`, `pension_share` with `shares_as_of`). Refused on an account whose terms are not EPF. |
+| POST | `/accounts/:id/deposit/epf-ids/:mid/transferred` · `/accounts/:id/deposit/epf-ids/:mid/delete` | W | Mark a member ID transferred (`transferred` = `1` or `0`), or remove it. A member ID not on that account is 404. Undone from Activity. |
+| POST | `/accounts/:id/deposit/epf-settings` | W | Whether the EPF's register is the member's own share (`register_own_share`) and whether no employer contributes (`no_employer_contribution`), for the tax note on PF interest over ₹2,50,000 / ₹5,00,000. |
+| POST | `/accounts/:id/residence` | W | NRI-1 · Tag a savings, current or deposit account `nre`, `nro` or `fcnr` (`tag`; empty clears it). Tax module. Undone from Activity. |
 | GET/POST | `/accounts/:id/statement` | R/W | Record a card statement: amount, date, due date, minimum. |
 | POST | `/accounts/:id/billing-cycle` | W | Change a card's billing cycle from a date: new statement day, optional new due day, `from` (YYYY-MM-DD). Cycles before the date keep the old day. Undoable. |
 | GET | `/accounts/:id/cards` | R | Cards on one account, including add-ons. |
@@ -618,9 +622,15 @@ only (out of a token's reach).
 | GET | `/review` | R | The review queue. Imported rows 200 at a time: `?page=N`. |
 | POST | `/review/approve` · `/review/reject` · `/review/merge` | W | Act on one staged item (`staged_id`); an optional `page` redirects back to that page of Review. |
 | POST | `/review/ai/:id/approve` · `/review/ai/:id/reject` | W | Decide on a change one of the member's own AI connections suggested (`AI_WRITE=standard`). Approving makes it as the member; another member's is 404. Not reachable by an AI connection's token. |
-| GET/POST | `/import` | R/W | CSV paste import. At most 20,000 rows per import (2,000 on the demo); a larger file is a 422 and nothing is staged. |
-| POST | `/import/pdf` | W | Statement-PDF upload. |
-| POST | `/import/map` | W | Save a column mapping. |
+| GET | `/review/queue` | R | The review queue one row at a time, 200 a page: filters `account`, `source` (`csv`, `pdf`, `email`, `sms`, `api`), `payee`, `min`, `max` (rupees, either sign), `direction` (`out`, `in`), `from`, `to` (`YYYY-MM-DD`), `page`, and `at` (the row to start on). |
+| POST | `/review/queue/act` | W | `staged_id` and `action`: `accept` or `split` (with `envelope`, an envelope's name), `transfer` (with `transfer_account`), `merge`, `keep`, `dismiss`. Filter fields as `f_<name>` return to the same filtered queue. |
+| POST | `/review/queue/undo` | W | `key`: undo the member's last queue action (a whole batch approval at once). Another member's key is 404; rows changed since are a 422 pointing to Activity. |
+| POST | `/review/bulk` | W | Approve the filtered set (`f_<name>` filters, optional `category_id`). Without `confirm=1` it answers a confirmation page and writes nothing; with `confirm=1` and `ids` (at most 200) it approves those rows still eligible. |
+| GET/POST | `/import` | R/W | CSV paste import. At most 20,000 rows per import (2,000 on the demo); a larger file is a 422 and nothing is staged. With `preview=1` the file is kept as a preview and the answer redirects to it; nothing is imported. |
+| POST | `/import/pdf` | W | Statement-PDF upload. `preview=1` as for `/import`. |
+| POST | `/import/map` | W | Save a column mapping. With `preview=1` the mapping is saved when the preview is confirmed. |
+| GET | `/import/preview/:id` | R | What importing the previewed file would do: counts and its first rows, worked out by running the import and rolling it back. The uploader's only; anyone else's is 404. |
+| POST | `/import/preview/:id/confirm` · `/import/preview/:id/discard` | W | Import the previewed file, or let it go. |
 | POST | `/import/budget-app` | W | Import a YNAB or Actual Budget export: `csv`, `account_<n>` (an account id or `skip`, one per account in the file, in order), and `date_order` when every date reads both ways. Transactions only. |
 | POST | `/import/undo` | W | Undo an import batch. |
 | POST | `/import/profiles/:id/delete` | W | Delete a saved mapping. |
@@ -631,6 +641,7 @@ only (out of a token's reach).
 | GET | `/household` | R | What each member has committed to the shared budget this month. |
 | GET | `/members/:id/remove` | — | What removing a member does, and how the balance between you can end. Session only. |
 | POST | `/members/:id/remove` | — | Remove a member, settling what is outstanding first (`15` §6A). Session only. |
+| POST | `/members/:id/role` | — | `role=viewer` makes another member view only (net worth, investments and the family handbook; every change refused); `role=member` gives them full access again. Not for yourself, and refused when it would leave nobody with full access. Making somebody a viewer revokes their API tokens, AI connections and forwarding address. Session only. |
 | POST | `/members/:id/password-link` | — | A one-time link that sets another member's first password, shown once on the page it returns. Refused (422) for yourself, a member with a password, one who has signed in before, or one holding records you cannot see. For those, run `npm run password-link` on the server. Session only. |
 | POST | `/household/pick-up` | W | Commit more, taking on what the household is behind by. |
 | POST | `/household/call-it-even` | W | Close part of a balance by agreement; it becomes spending on the giving side. |
@@ -639,7 +650,14 @@ only (out of a token's reach).
 | POST | `/categories/new` · `/categories/:id/rename` · `/categories/:id/hide` · `/categories/:id/delete` | W | Manage categories. |
 | GET/POST | `/tax` | R/W | Income tax estimate for the signed-in member and one financial year (`fy`). POST saves gross income, deductions, TDS (`tds`) and an optional own figure for home loan interest under section 24(b) (`s24b`; blank uses the interest accrued on loans marked as for a self-occupied house). Refuses a year whose rates the app does not have. |
 | POST | `/tax/ais` · `/tax/ais/delete` | W | Read the signed-in member's own Annual Information Statement from its PDF (multipart: `statement`, `fy`, optional `password`; without one, the password is worked out from the saved PAN and date of birth) and keep its figures for that year, replacing any earlier import; or forget them (`fy`). Refuses another PAN than the member's saved one, a file for a year other than `fy`, and a year whose rates the app does not have; reading one (`/tax/ais`) is also refused on the demo, while forgetting (`/tax/ais/delete`) is not. `GET /tax?fy=…&from=ais` offers its TDS and income into the form. |
+| POST | `/tax/foreign-income` | W | The signed-in member's choices for `fy`: `add_perquisite` (off by default, since Form 16 normally has it) and `add_dividends` (foreign dividends, on by default), as `1` or absent. |
 | POST | `/tax/payments` · `/tax/payments/:id/delete` | W | Record (`fy`, `kind` = `advance` or `self-assessment`, `date`, `amount`, `note`) or remove a tax payment of the signed-in member's own. Advance tax must be dated inside its financial year. Another member's payment is not found. |
+| POST | `/tax/losses` · `/tax/losses/delete` | W | LOSSES-1 · Save (`fy`, `origin_fy`, `stcl`, `ltcl`) or remove (`fy`, `origin_fy`) the signed-in member's own figure for a capital loss brought into `fy` from `origin_fy`. Refused for a year not earlier, or more than eight back. |
+| POST | `/tax/filing-date` | W | TAX-5 · Save (`fy`, `date` DD-MM-YYYY, empty to clear) the day the return was or will be filed, for 234A and 234B. Refused with no declaration saved for the year. |
+| POST | `/tax/form121` · `/tax/form121/payer` | W | FORM121-1 · Mark (`filed` = `1`) or unmark a Form 121 given for `fy` on one deposit (`account_id`) or every deposit at one bank (`payer`). Only deposits the signed-in member holds; another member's is not found. |
+| GET | `/tax/residence` | R | NRI-2 · The signed-in member's days in India and the section 6 residence result, year by year. |
+| POST | `/tax/residence` | W | Save the answers the tests read (`citizen`, `citizen_or_pio`, `employment_abroad`, `visiting`, `income_over_15l`, `taxed_elsewhere`, `fema_outside_india`, `before_log` = `india` or `abroad`). The member's own. |
+| POST | `/tax/residence/stays` · `/tax/residence/stays/:id/delete` | W | Add a stay in India (`arrived`, `left` blank while still here; overlaps refused; refused on the demo) or remove one of the member's own. |
 | GET | `/categories/:id/merge` | R | The merge page for one category: every other category in its budget it can be merged into. |
 | POST | `/categories/:id/merge` | W | Merge this category into `winner_id`: assignments are summed month by month, history and targets move across, and this one is deleted. Refuses a payment category and a merge across budgets. |
 | POST | `/categories/:id/target` | W | Set or clear a category's target: `amount`, `kind` (`monthly` or `refill`; omitted keeps a stored refill) and optional `target_date` (makes it by-date). |
@@ -651,6 +669,9 @@ only (out of a token's reach).
 |---|---|---|---|
 | GET | `/schedules` | R | Recurring items & cashflow calendar. |
 | GET | `/schedules/new` | R | The form for a new schedule. |
+| GET | `/forecast` | R | The cash-flow forecast: each Budget account's balance day by day for `months` (3, 6 or 12; anything else is 3), its lowest point, and the first day below zero or below `floor` (rupees). `scenario` lays one of the member's saved what-ifs (or a shared one) over it and compares. `budget` as elsewhere. Only with schedules on. |
+| POST | `/forecast/scenarios` · `/forecast/scenarios/:id/edit` · `/forecast/scenarios/:id/delete` | W | Start a what-if (`name`), rename it or share it (`visibility`: `private` or `household`), or remove it (undoable from Activity). A shared what-if may not name anything private to anybody. Another member's private what-if answers 404. Never writes to the ledger. |
+| POST | `/forecast/scenarios/:id/changes` · `/forecast/scenarios/:id/remove-change` | W | Add a change to a what-if, or take one out (`change`, its id). `kind` is `one-off` (`amount`, `direction` in/out, `date`, `account_id`), `recurring` (plus `every`: weekly, fortnightly, monthly, quarterly, yearly, and `until`), `remove` (`item` as `kind:id` of a forecast item, optional `date` from), `change-amount` (`schedule_id`, new `amount` and `direction`, `date` from), `prepayment` (`loan_id`, `amount`, `date`, `mode` tenure or emi) or `new-loan` (`amount`, `rate`, `months`, `first_instalment`, optional `disbursed_on`, `account_id`). |
 | POST | `/schedules/new` · `/schedules/confirm` · `/schedules/dismiss` · `/schedules/:id/paid` · `/schedules/:id/skip` | W | Manage schedules. A schedule may be money in or money out; `/schedules/new` takes envelope lines like `/add`. `recurrence` must be one of the eight the app knows. An unrecognised value is refused, and is never treated as monthly. With `monthly-nth-weekday`, `recurrence_ordinal` (1–4, or −1 for last) and `recurrence_weekday` (0 = Sunday) say which one, and `next_due` is moved to the first such day on or after it. |
 | POST | `/schedules/:id/edit` · `/schedules/:id/delete` | W | Change or remove a schedule, including its envelope lines (`split_category_N` / `split_amount_N`; the first carries no amount and takes the remainder). A new amount with no line fields re-files the stored lines the same way, or is refused when the other lines leave nothing for the first. Removing leaves everything it already recorded. |
 | GET | `/goals` | R | Savings goals. |
@@ -685,8 +706,26 @@ only (out of a token's reach).
 | GET | `/insurance` · `/insurance/:id` | R | The policy register, and one policy. A private policy answers 404 to anyone but its holder. |
 | POST | `/insurance/new` · `/insurance/:id/edit` | W | Record or change a policy. `policy_number` keeps only its last four characters. |
 | POST | `/insurance/:id/paid` | W | Move the next due date on by the premium frequency. Posts no transaction. Optional `back` (a path) to return to. |
+| GET | `/handbook` | R | The family handbook: every account, investment, deposit, loan and active policy the member can see, with holder, nominee, where the papers are and whom to contact, and a count of what has no nominee. Printable. |
+| GET/POST | `/handbook/account/:id` | R/W | One account's `nominee`, `papers_kept` and `contact`, and each of its holdings' `holding_nominee_<id>` and `holding_papers_<id>`. A field not sent is left as it is; an empty one is cleared. At most 300 characters each. A private account answers 404 to anyone but its holder. |
+| POST | `/handbook/note` | W | The member's own `note` to the family (at most 4,000 characters; empty removes it). Every member reads it. |
 | POST | `/insurance/:id/status` | W | `status` = `lapsed`, `ended` or `active`. A lapsed or ended policy is kept. |
 | POST | `/insurance/:id/delete` | W | Remove a policy recorded by mistake (undoable from Activity). |
+| GET | `/portfolio/jewellery` · `/portfolio/jewellery/:id` | R | Gold jewellery and the day's gold rate, and one piece. A piece in a private account answers 404 to anyone but its owner. |
+| POST | `/portfolio/jewellery/rate` | W | `rate` (rupees a gram of 24-carat gold), `as_of`. Revalues every piece. |
+| POST | `/portfolio/jewellery/new` · `/portfolio/jewellery/:id/edit` | W | `name`, `karat` (24, 22, 18 or 14), `gross` and `net` (grams), `kept` (`home`, `locker`, `pledged`), `pledged_loan_id`, `note`; on new also `purchase_date`, `cost`, `making_charges`, `from_account_id`. Net weight and karat cannot change. |
+| POST | `/portfolio/jewellery/:id/sell` · `/portfolio/jewellery/:id/delete` | W | Sell (`date`, `amount`, `to_account_id`) through the portfolio's sale, or remove a piece recorded by mistake (undoable). |
+| GET | `/ledgers` | R | The ledgers this deployment offers. |
+| GET | `/ledgers/chits` · `/ledgers/chits/:id` | R | Chit funds, and one chit month by month with its cost or return a year. |
+| POST | `/ledgers/chits/new` · `/ledgers/chits/:id/edit` · `/ledgers/chits/:id/delete` | W | `name`, `foreman`, `chit_value`, `members_count`, `months`, `instalment`, `start_month` (YYYY-MM), `commission_pct`. |
+| POST | `/ledgers/chits/:id/month` | W | `month_no`, then `discount` (works out the dividend) or `dividend`, `paid`, `paid_on`. |
+| POST | `/ledgers/chits/:id/win` | W | `month_no`, `bid_discount`, `prize_received`, `prize_date`; `clear=1` removes the win. |
+| GET | `/ledgers/help` · `/ledgers/help/:id` | R | Domestic help, and one person's ledger and balance. |
+| POST | `/ledgers/help/new` · `/ledgers/help/:id/edit` · `/ledgers/help/:id/delete` | W | `name`, `role`, `monthly_pay` (new only), `pay_day`, `started_on`, `ended_on`, `payee_id`. |
+| POST | `/ledgers/help/:id/entry` · `/ledgers/help/:id/entry/:entry/delete` | W | `kind` (`rate`, `paid`, `advance`, `recovery`, `bonus`, `deduction`), `amount`, `date`, `note`. |
+| POST | `/ledgers/help/:id/bring-in` | W | `transaction_id`: a payment to the person's payee, added as pay handed over. |
+| GET | `/ledgers/gifts` · `/ledgers/gifts/:id` | R | Gifts by family and every gift; `q` searches person, family and occasion. |
+| POST | `/ledgers/gifts/new` · `/ledgers/gifts/:id/edit` · `/ledgers/gifts/:id/delete` | W | `direction` (`given`, `received`), `person`, `family`, `occasion`, `date`, `amount` and/or `item`, `transaction_id`. |
 
 ### Portfolio, assets & net worth
 
@@ -702,6 +741,13 @@ only (out of a token's reach).
 | GET | `/portfolio/safegold/review` | R | The review of a SafeGold plan a Gmail fetch read, by its `token`. |
 | POST | `/portfolio/safegold/confirm` | W | Confirm a parsed SafeGold statement; `accept_mismatch=1` imports one whose rows miss its closing balance. |
 | GET | `/portfolio/allocation` | R | Allocation by class/region/currency. |
+| GET | `/portfolio/equity` | R | Employer shares (RSU-1): RSU, ESOP and ESPP grants in accounts the member can see, each with its schedule, vests, unvested units and their value (never in net worth). |
+| POST | `/portfolio/equity` | W | Add a grant: `kind` (`rsu`, `esop`, `espp`), `employer`, `account_id` (an investment account), `instrument_id` or a new share's `share_name`, `symbol`, `currency`; `units`, `grant_date`, `vest_start`, `cliff_months`, `every_months`, `total_months`, `exercise_price`. |
+| GET · POST | `/portfolio/equity/:id/vest` | R · W | Check (GET, writes nothing) or record (POST) a vest: `date`, `units`, `fmv` (per unit, in the share's currency), optional `rate` (rupees a unit; blank is SBI's TT buying rate for the last day of the month before, else the reference rate), `cover_units`, `cover_price`. Writes a lot at the FMV and a sale of the units sold to cover. |
+| POST | `/portfolio/equity/:id/cancel` · `/portfolio/equity/:id/delete` · `/portfolio/equity/vest/:id/delete` | W | Forfeit a grant's unvested units; delete a grant with no vests; delete a vest whose lot is untouched. A grant in an account the member cannot see is not found. |
+| GET · POST | `/portfolio/rates/sbi` · `/portfolio/rates/sbi/delete` | R · W | SBI TT buying rates: list; save one (`currency`, `as_of`, `rate`) or a pasted list (`paste`, one `date, rate` per line); delete one (`currency`, `as_of`). |
+| GET · POST | `/portfolio/:id/foreign-dividend` | R · W | A foreign share's dividend: `date`, `gross` and `withheld` in its currency, optional `rate`, optional `to_account_id`. |
+| GET | `/portfolio/schedule-fa` | R | Schedule FA helper for the signed-in member and a calendar year (`year`, default the last complete one): each foreign holding's initial, peak and closing value, dividends and proceeds, foreign accounts' peak and closing balance, and what is missing. Printable. |
 | POST | `/portfolio/instrument/:id/classify` | W | Set an instrument's class. |
 | POST | `/portfolio/instrument/:id/listed` | W | Say whether a bond is listed on an exchange. |
 | POST | `/portfolio/instrument/:id/identifier` | W | Set a share's or ETF's `isin` and `symbol` (NSE symbol or BSE scrip code); blank clears. |
@@ -760,6 +806,7 @@ These return `403` to any token. Use a browser session instead.
 | POST | `/members/invite` | The household allow-list. |
 | GET/POST | `/members/:id/remove` | Removing a member changes who is allowed in. |
 | POST | `/members/:id/password-link` | A link that sets somebody's password is a way in. |
+| POST | `/members/:id/role` | Changing what a member may do. |
 | POST | `/gmail/disconnect` | Unlinking a mailbox. |
 | POST | `/gmail/keys` | Saving or removing your own, or the household's, Google OAuth client. |
 | POST | `/forwarding/create` · `/forwarding/remove` | Making, replacing or turning off a forwarding address. |

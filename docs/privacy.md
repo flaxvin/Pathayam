@@ -13,8 +13,11 @@ individual accounts.
 
 ## Visibility
 
-`accounts`, `loans`, `family_loans` and `insurance_policies` each carry
-`visibility` (`household` or `private`) and `holder_member_id`. The predicate is identical everywhere:
+`accounts`, `loans`, `family_loans`, `insurance_policies`, `chits`, `helpers`
+and `gifts` each carry `visibility` (`household` or `private`) and
+`holder_member_id`. A chit's months and a helper's entries are private with
+their parent. A piece of gold jewellery is private through the commodity
+account it is held in. The predicate is identical everywhere:
 
 ```sql
 (visibility <> 'private' OR holder_member_id IS ?)
@@ -41,6 +44,13 @@ A net-worth snapshot is one shared row per date, read back by every member (the
 history, the change line, `/net-worth.csv`), so it is taken as nobody in
 particular: household accounts only, nothing held privately. Each member's live
 statement still counts their own private accounts; the history does not.
+
+A forecast what-if (`forecast_scenarios`) is its maker's (`member_id`) unless
+shared with the household (`visibility = 'household'`). A shared one may not
+name an account, loan or schedule private to anybody, and a change naming
+something the viewer cannot see is dropped when the what-if is applied. Its
+activity-log events follow the same rule, a member's export carries only their
+own and the shared ones, and an erasure removes the member's private ones.
 
 Categories and groups are scoped by `budget_id`: a member sees envelopes in the
 household budget and in their own.
@@ -76,7 +86,9 @@ viewer may see, then pass the result to the domain:
 | `requireVisibleCategory` | category id | the category's budget |
 | `requireVisibleGroup` | group id | the group's budget |
 | `requireVisibleAttachment` | attachment id | the attachment's transaction |
-| `requireVisibleStaged` | staged statement line id (approve, dismiss, merge) | the account it was imported into |
+| `requireVisibleStaged` | staged statement line id (approve, dismiss, merge, the review queue's actions and each row of a batch approval) | the account it was imported into |
+| `getPreview` | import preview id (look, confirm, discard) | the member who uploaded it, then `requireVisibleAccount` on its account |
+| queue Undo | an `rq:`/`rqb:` key | the key names the member, and every event under it must be theirs |
 | `requireVisibleSchedule`, `requireVisibleGoal`, `requireVisibleHolding`, `requireVisibleInstrument` | schedule, goal, holding, instrument id | `memberScope` (what the thing hangs off) |
 | `requireVisibleEvent` | event id (undo) | `eventVisibility` |
 | `requireVisiblePolicy` | insurance policy id | the policy's own holder and visibility, and the envelope it names (`memberScope.policies`) |
@@ -153,6 +165,25 @@ shown and written to the event log; lines shown as not read on the review
 screen have any run of six or more digits cut to its last four. The plan
 between review and confirmation stays in memory, as for every CAS.
 
+### Employer shares (RSU-1)
+
+A grant and its vests follow the investment account the shares land in
+(`requireVisibleGrant` checks the account). A share named only on a private
+grant is hidden like one held only in a private account (`memberScope`), so
+another member's Activity, export and AI tools never show where somebody
+works. Each vest repeats `account_id`, so the export drops it without a join.
+The tax page's choices (`foreign_income_choices`) are per member. SBI TT
+buying rates are household data, like the reference rates.
+
+### Days in India
+
+A member's stays in India and their answers on the residence screen are
+theirs alone, like the tax declaration: read and written only by member id,
+nothing in the household's activity log, in their own export only, and erased
+with them. Stays are not kept on the public demo. An account's NRE, NRO or
+FCNR tag and an EPF's member IDs follow the account: a private account's are
+its holder's.
+
 ### Event visibility
 
 `eventVisibility(db, viewerMemberId)` returns a predicate over logged events.
@@ -196,6 +227,49 @@ side sees the other's accounts; the household's means increase by the sum of
 commitment envelopes, exposed as `due from other budgets`.
 
 The standing of a commitment is **overfunded**, **underfunded** or **square**.
+
+## View-only members
+
+FAMILY-2 · A member may be **view only** (`members.role = 'viewer'`): a parent
+or a grown child who wants to see the family's net worth without budgeting
+with it. Any full member sets this from Settings, for anybody but themselves.
+
+- A viewer reads `/net-worth` (and its CSV), `/portfolio`, a holding's page,
+  the allocation and portfolio CSVs, `/handbook` and their own settings.
+  Every other screen answers 403, including budgets, envelopes, accounts'
+  registers, transactions, Activity, Review, reports, exports and the AI pages.
+  The list is an allow-list in `src/auth/view-only.ts`: a screen added later is
+  closed to a viewer until it is added there.
+- A viewer changes nothing. Every POST answers 403 before any handler runs,
+  except signing out, accepting the privacy notice, the theme, their own
+  password and their own devices. A test sweeps every POST route in `app.ts`.
+- The privacy of private items is unchanged: a viewer sees what any member
+  sees, so another member's private account is not in their net worth or
+  handbook.
+- A viewer has no API tokens or AI connections. Making somebody a viewer
+  revokes theirs and removes their forwarding address; a token found in a
+  viewer's name is refused.
+- Viewing as a viewer (impersonation) is read-only whatever the write toggle
+  says, and shows what they see.
+- A household always keeps at least one full member: the last one cannot be
+  made a viewer or removed while viewers remain.
+- A viewer counts towards `MAX_MEMBERS`, as one more person who can sign in.
+- A viewer cannot download `/export.json` or `/export.csv`, which carry the
+  household's transactions. The printed handbook is their copy. Erasure on a
+  hosted plan is asked of a full member, who can remove them.
+
+## Family handbook
+
+FAMILY-1 · `/handbook` lists what its reader can see, by the visibility rule
+above: a private account, holding or policy is in its holder's handbook only,
+and every count on the page is over what the reader can see. A change to a
+nominee is logged under the row it belongs to, so Activity shows it only to
+those who can see the row, and its summary never names the nominee. Each
+member's note to the family is readable by every member, and the form says
+so; it is deleted when the member is erased. The member export carries the
+handbook as `familyHandbook`. The AI's `family_handbook` tool and the analysis
+snapshot show a nominee as initials and only whether the papers' location and
+a contact are recorded, never what they say.
 
 ## Impersonation
 

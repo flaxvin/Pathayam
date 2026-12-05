@@ -66,6 +66,7 @@ export function renderMore(features: Features): SafeHtml {
       ["/schedules", "Schedules & cashflow", "Will you make it to the 30th?"],
       ["/goals", "Goals", "Long-horizon savings, kept off the monthly grid"],
       ["/insurance", "Insurance", "Every policy, and which renewal is due next"],
+      ["/ledgers", "Ledgers", "Chit funds, pay for domestic help, and the gift register"],
       ["/tax", "Tax", "This year's estimate, under both regimes"],
     ])}
 
@@ -78,8 +79,10 @@ export function renderMore(features: Features): SafeHtml {
     ${group("Invested", [
       ["/portfolio", "Portfolio", "Holdings as units, with XIRR and what they cost"],
       ["/portfolio/allocation", "Allocation", "By class, geography and currency"],
+      ["/portfolio/jewellery", "Gold jewellery", "Each piece by weight and karat, at the day's gold rate"],
       ["/portfolio/valuations", "Valuations", "Every hand-valued pot, updated in one sitting"],
       ["/net-worth", "Net worth", "Everything owned against everything owed"],
+      ["/handbook", "Family handbook", "Who holds what, the nominees, and where the papers are"],
       ["/fire", "Independence", "How far invested savings are from covering spending"],
     ])}
 

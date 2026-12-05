@@ -199,6 +199,8 @@ export function setNpsAccount(
 export interface NpsSchemeBalance {
   tier: NpsTier;
   scheme: string;
+  /** CASJAN-2 · The scheme's identity across statements; see `continueSchemes`. Null on rows from before it. */
+  schemeKey?: string | null;
   pfm: string | null;
   schemeClass: NpsSchemeClass | null;
   /** Ten-thousandths of a unit: NPS prints units to four places. */
@@ -223,18 +225,96 @@ export function latestNpsSnapshot(db: DB, accountId: string, asOf: IsoDate): Nps
   if (!date) return null;
   const schemes = queryAll<{
     tier: string; scheme: string; pfm: string | null; scheme_class: string | null;
-    units: number; nav: number; value: number;
+    units: number; nav: number; value: number; scheme_key: string | null;
   }>(
     db,
-    `SELECT tier, scheme, pfm, scheme_class, units, nav, value FROM nps_scheme_balances
+    `SELECT tier, scheme, pfm, scheme_class, units, nav, value, scheme_key FROM nps_scheme_balances
       WHERE account_id = ? AND as_of = ? ORDER BY tier, scheme`,
     accountId, date,
   ).map((r): NpsSchemeBalance => ({
     tier: r.tier as NpsTier, scheme: r.scheme, pfm: r.pfm, schemeClass: r.scheme_class as NpsSchemeClass | null,
-    units: r.units, nav: r.nav, value: r.value as Paise,
+    units: r.units, nav: r.nav, value: r.value as Paise, schemeKey: r.scheme_key,
   }));
   const sum = (tier: NpsTier) => schemes.filter((s) => s.tier === tier).reduce((t, s) => t + s.value, 0) as Paise;
   return { asOf: date, schemes, tierI: sum("I"), tierII: sum("II") };
+}
+
+// ---------------------------------------------------------------------------
+// CASJAN-2 · Which scheme is which, across a rename
+// ---------------------------------------------------------------------------
+
+/** A scheme's key from its first name, when nothing better is known. */
+export function schemeKeyOf(s: { tier: NpsTier; scheme: string; schemeKey?: string | null }): string {
+  return s.schemeKey ?? `name:${s.tier}:${s.scheme.toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim()}`;
+}
+
+export interface SchemeContinuity {
+  /** What to record as the scheme's key. */
+  key: string;
+  /** The name it had on the statement before, when that differs. */
+  renamedFrom: string | null;
+}
+
+/** "ALPHA PENSION FUND MANAGEMENT LIMITED" and "ALPHA" are one fund manager: the first word decides. */
+function pfmWord(pfm: string | null, scheme: string): string {
+  const text = (pfm ?? scheme).toUpperCase().replace(/^NPS\s+TRUST\W*(?:A\/C\s+)?/, "");
+  return /[A-Z0-9&]+/.exec(text)?.[0] ?? "";
+}
+
+/**
+ * CASJAN-2 · Each scheme in a new statement, matched to the one it continues
+ * in the statement before, so a scheme PFRDA renamed (from 01-12-2026) is the
+ * same scheme under its new name, not a new one beside the old.
+ *
+ * In order: the scheme ID, when the statement prints one; the same name in
+ * the same tier; then, among what is left in a tier, the one scheme of the
+ * same fund manager, or the one scheme left at all. Two left on each side
+ * with nothing to tell them apart are not guessed: each starts a key of its
+ * own, and nothing is lost but the link between names.
+ */
+export function continueSchemes(
+  previous: readonly NpsSchemeBalance[],
+  next: readonly { tier: NpsTier; scheme: string; pfm: string | null; schemeId?: string | null }[],
+): SchemeContinuity[] {
+  const out: (SchemeContinuity | null)[] = next.map(() => null);
+  const taken = new Set<number>();
+  const norm = (t: string) => t.toUpperCase().replace(/[^A-Z0-9]+/g, " ").trim();
+
+  next.forEach((n, i) => {
+    if (n.schemeId) {
+      const j = previous.findIndex((p, k) => !taken.has(k) && p.schemeKey === n.schemeId);
+      if (j >= 0) {
+        taken.add(j);
+        out[i] = { key: n.schemeId, renamedFrom: norm(previous[j]!.scheme) === norm(n.scheme) ? null : previous[j]!.scheme };
+        return;
+      }
+    }
+    const j = previous.findIndex((p, k) => !taken.has(k) && p.tier === n.tier && norm(p.scheme) === norm(n.scheme));
+    if (j >= 0) {
+      taken.add(j);
+      // A printed ID is better than a name-made key, and is kept from now on.
+      out[i] = { key: n.schemeId ?? schemeKeyOf(previous[j]!), renamedFrom: null };
+    }
+  });
+
+  for (const tier of ["I", "II"] as const) {
+    const left = next.map((n, i) => ({ n, i })).filter(({ n, i }) => out[i] === null && n.tier === tier);
+    const before = previous.map((p, k) => ({ p, k })).filter(({ p, k }) => !taken.has(k) && p.tier === tier);
+    for (const { n, i } of left) {
+      const word = pfmWord(n.pfm, n.scheme);
+      const samePfm = before.filter(({ p, k }) => !taken.has(k) && pfmWord(p.pfm, p.scheme) === word);
+      const stillLeft = before.filter(({ k }) => !taken.has(k));
+      const pick = samePfm.length === 1 && left.filter(({ n: m }) => pfmWord(m.pfm, m.scheme) === word).length === 1
+        ? samePfm[0]
+        : stillLeft.length === 1 && left.length === 1 ? stillLeft[0] : undefined;
+      if (pick) {
+        taken.add(pick.k);
+        out[i] = { key: n.schemeId ?? schemeKeyOf(pick.p), renamedFrom: pick.p.scheme };
+      }
+    }
+  }
+
+  return next.map((n, i) => out[i] ?? { key: n.schemeId ?? schemeKeyOf({ tier: n.tier, scheme: n.scheme }), renamedFrom: null });
 }
 
 /** The note on the valuation a CAS's NPS schemes record, so undo can find it. */
@@ -266,10 +346,10 @@ export function recordNpsSnapshot(
       execute(
         db,
         `INSERT INTO nps_scheme_balances
-           (id, account_id, as_of, tier, scheme, pfm, scheme_class, units, nav, value, created_at, created_by)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
+           (id, account_id, as_of, tier, scheme, pfm, scheme_class, units, nav, value, created_at, created_by, scheme_key)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)`,
         newId(), accountId, asOf, s.tier, s.scheme, s.pfm, s.schemeClass, s.units, s.nav, s.value,
-        nowIST(), actor.memberId,
+        nowIST(), actor.memberId, s.schemeKey ?? schemeKeyOf(s),
       );
     }
     const total = schemes.reduce((t, s) => t + s.value, 0) as Paise;

@@ -45,6 +45,12 @@ export interface MemberScope {
   familyLoans: Set<string>;
   /** INSURANCE-1 · Policies held privately by somebody else, deleted ones included. */
   policies: Set<string>;
+  /**
+   * LEDGERS-1 · Chits, domestic help and gifts held privately by somebody
+   * else (each carries its own holder and flag, as a policy does), and
+   * jewellery in an account the viewer cannot see.
+   */
+  ledgers: Set<string>;
   /** True when `id` names anything above. */
   hides(id: string | null | undefined): boolean;
   /** True when any string anywhere inside `value` names anything above. */
@@ -165,11 +171,16 @@ export function memberScope(db: DB, viewerMemberId: string | null): MemberScope 
   const lots = ids(db,
     `SELECT l.id FROM lots l JOIN holdings h ON h.id = l.holding_id
       WHERE h.account_id IN ${HIDDEN_ACCOUNTS}`, v);
+  // RSU-1 · An employer's share named only on a private grant is as private
+  // as a holding of it: its name says where somebody works.
   const instruments = ids(db,
     `SELECT i.id FROM instruments i
-      WHERE EXISTS (SELECT 1 FROM holdings h WHERE h.instrument_id = i.id)
+      WHERE (EXISTS (SELECT 1 FROM holdings h WHERE h.instrument_id = i.id)
+             OR EXISTS (SELECT 1 FROM equity_grants g WHERE g.instrument_id = i.id))
         AND NOT EXISTS (SELECT 1 FROM holdings h WHERE h.instrument_id = i.id
-                         AND h.account_id NOT IN ${HIDDEN_ACCOUNTS})`, v);
+                         AND h.account_id NOT IN ${HIDDEN_ACCOUNTS})
+        AND NOT EXISTS (SELECT 1 FROM equity_grants g WHERE g.instrument_id = i.id
+                         AND g.account_id NOT IN ${HIDDEN_ACCOUNTS})`, v, v);
   const loans = ids(db, `SELECT id FROM loans WHERE account_id IN ${HIDDEN_ACCOUNTS}`, v);
   const familyLoans = ids(db,
     `SELECT id FROM family_loans WHERE account_id IN ${HIDDEN_ACCOUNTS}`, v);
@@ -184,8 +195,18 @@ export function memberScope(db: DB, viewerMemberId: string | null): MemberScope 
          OR (category_id IS NOT NULL AND category_id ${inCategories})`,
     v, ...hiddenCategory);
 
+  const ledgers = ids(db,
+    `SELECT id FROM chits WHERE NOT (visibility = 'household' OR holder_member_id IS ?)
+     UNION ALL
+     SELECT id FROM helpers WHERE NOT (visibility = 'household' OR holder_member_id IS ?)
+     UNION ALL
+     SELECT id FROM gifts WHERE NOT (visibility = 'household' OR holder_member_id IS ?)
+     UNION ALL
+     SELECT id FROM jewellery WHERE account_id IN ${HIDDEN_ACCOUNTS}`,
+    v, v, v, v);
+
   const all = [budgets, accounts, groups, categories, transactions, cards, schedules,
-    goals, holdings, lots, instruments, loans, familyLoans, policies];
+    goals, holdings, lots, instruments, loans, familyLoans, policies, ledgers];
   const hides = (id: string | null | undefined): boolean =>
     typeof id === "string" && all.some((set) => set.has(id));
   const mentionsHidden = (value: unknown): boolean => {
@@ -198,7 +219,7 @@ export function memberScope(db: DB, viewerMemberId: string | null): MemberScope 
 
   return {
     viewerMemberId, budgets, accounts, groups, categories, transactions, cards,
-    schedules, goals, holdings, lots, instruments, loans, familyLoans, policies, hides,
+    schedules, goals, holdings, lots, instruments, loans, familyLoans, policies, ledgers, hides,
     mentionsHidden,
   };
 }
