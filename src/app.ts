@@ -16,7 +16,7 @@ import { VERSION } from "./version.ts";
 import { devLoginModulePresent, type Config } from "./config.ts";
 import { pathAvailable, FEATURE_NAMES, FEATURE_ENV } from "./features.ts";
 import {
-  Router, field, fieldList, fileField, requiredField, HttpError, NotFound,
+  Router, field, fieldList, fileField, emptyFileField, requiredField, HttpError, NotFound,
   type RequestContext, type Response, rawBodies,
 } from "./http/router.ts";
 import { clientIp, wantsJson, contentSecurityPolicy } from "./http/server.ts";
@@ -66,7 +66,7 @@ import {
   saveClient, clearClient, clientView, clientForConnect, clientForConnection, canSaveClients, HOUSEHOLD,
 } from "./gmail/clients.ts";
 import { fetchGmail } from "./gmail/fetch.ts";
-import { GoogleUnreachable, mailboxAddress } from "./gmail/client.ts";
+import { GmailApiError, GoogleUnreachable, mailboxAddress } from "./gmail/client.ts";
 import { withIdempotency, IdempotencyConflict } from "./core/idempotency.ts";
 import {
   projectForecast, compareForecasts, parseMonths, listScenarios, getScenario, createScenario, updateScenario,
@@ -1664,7 +1664,9 @@ export function buildApp(deps: AppDeps): {
     const host = requestHost(ctx);
     if (host === "") return "";
     const scheme = config.trustProxy && ctx.req.headers["x-forwarded-proto"]
-      ? String(ctx.req.headers["x-forwarded-proto"]).split(",")[0]!.trim()
+      // ISS-11 · The right-most entry is the one our own proxy added; anything
+      // to its left came from whoever sent the request.
+      ? String(ctx.req.headers["x-forwarded-proto"]).split(",").pop()!.trim()
       : (ctx.req.socket as { encrypted?: boolean }).encrypted ? "https" : "http";
     return `${scheme}://${host}`;
   }
@@ -1772,6 +1774,14 @@ export function buildApp(deps: AppDeps): {
       if (err instanceof IdempotencyConflict) throw new HttpError(err.statusCode, err.message);
       throw err;
     }
+  }
+
+  /** ISS-11 · "Choose a file" unless one was chosen and it was empty. */
+  function noFile(ctx: RequestContext, name: string, ask: string): string {
+    const empty = emptyFileField(ctx.req, name);
+    return empty
+      ? `${empty.slice(0, 120)} is empty (0 bytes), so there is nothing to read. Download it again, then choose it.`
+      : ask;
   }
 
   function withNotice(path: string, message?: string): string {
@@ -5873,7 +5883,7 @@ export function buildApp(deps: AppDeps): {
     const id = requireLiveTransaction(ctx, ctx.params.id!).id;
     const upload = fileField(ctx.req, "receipt");
     if (!upload) {
-      return { redirect: withNotice(`/transaction/${id}`, "Choose a photo or PDF first.") };
+      return { redirect: withNotice(`/transaction/${id}`, noFile(ctx, "receipt", "Choose a photo or PDF first.")) };
     }
     addAttachment(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
       transactionId: id, filename: upload.filename, bytes: upload.bytes,
@@ -7257,7 +7267,7 @@ export function buildApp(deps: AppDeps): {
     const upload = fileField(ctx.req, "csv_file");
     const decoded = upload ? decodeCsvBytes(upload.bytes) : null;
     const text = decoded ? decoded.text : (field(ctx.body, "csv") ?? "");
-    if (text.trim() === "") return importPage(ctx, "Paste the CSV or choose its file first.");
+    if (text.trim() === "") return importPage(ctx, noFile(ctx, "csv_file", "Paste the CSV or choose its file first."));
     const encodingNote = decoded?.fellBack
       ? "Some of the file was not UTF-8, so a few characters show as \uFFFD. Saving it from Excel as \u201cCSV UTF-8\u201d avoids that."
       : null;
@@ -7375,7 +7385,7 @@ export function buildApp(deps: AppDeps): {
     const accountId = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id;
     const upload = fileField(ctx.req, "statement");
 
-    if (!upload) return importPage(ctx, "Choose the statement PDF first.");
+    if (!upload) return importPage(ctx, noFile(ctx, "statement", "Choose the statement PDF first."));
 
     /*
      * A typed password wins; otherwise the stored identity derives candidates
@@ -11308,6 +11318,21 @@ export function buildApp(deps: AppDeps): {
       if (error instanceof GmailAuthError) throw new HttpError(400, error.message);
       // DEBUG-WEB-7 · Google down or unreachable: a bad gateway, not a fault here.
       if (error instanceof GoogleUnreachable) throw new HttpError(502, error.message);
+      /*
+       * ISS-04 · Gmail's API refusing (a grant without the read scope, a quota
+       * spent) is Google's answer, not a fault here. It reached the 500 page
+       * and the health page's fault list, and the 500 made the page retry the
+       * whole fetch four more times. Answered as a 4xx, which is not retried.
+       */
+      if (error instanceof GmailApiError) {
+        if (error.status === 429) {
+          throw new HttpError(400, "Gmail is limiting requests from this app just now. Try again in a few minutes.");
+        }
+        if (error.status === 401 || error.status === 403) {
+          throw new HttpError(400, "Gmail refused access to this mailbox. Disconnect and connect Gmail again in Settings.");
+        }
+        throw new HttpError(400, `Gmail refused the request (${error.status}). Try again later.`);
+      }
       throw error;
     }
   }
@@ -11361,7 +11386,15 @@ export function buildApp(deps: AppDeps): {
       throw new HttpError(400, "That Gmail connection link has expired. Try again.");
     }
     const code = ctx.query.get("code");
-    if (!code) return { redirect: "/settings#gmail" };
+    // ISS-11 · "Cancel" on Google's consent screen comes back as error=access_denied.
+    // It used to land on Settings with nothing said.
+    if (!code) {
+      return {
+        redirect: ctx.query.get("error")
+          ? withNotice("/settings#gmail", "Gmail was not connected: Google's screen was closed without allowing access.")
+          : "/settings#gmail",
+      };
+    }
 
     // The code was issued to the client the connect step used; exchange it
     // under that one. If those keys changed in between, start again.
@@ -11789,7 +11822,7 @@ export function buildApp(deps: AppDeps): {
     if (!upload) {
       return render(ctx, "Import a CAS", renderCasUpload({
         accounts: casDestinations(db, viewer(ctx)),
-        error: "Choose the statement PDF first.",
+        error: noFile(ctx, "statement", "Choose the statement PDF first."),
       }));
     }
 
@@ -11975,7 +12008,7 @@ export function buildApp(deps: AppDeps): {
     const again = (error: string) =>
       render(ctx, "Import a SafeGold statement", renderSafeGoldUpload({ error }));
     const upload = fileField(ctx.req, "statement");
-    if (!upload) return again("Choose the statement PDF first.");
+    if (!upload) return again(noFile(ctx, "statement", "Choose the statement PDF first."));
 
     // PR5 · Typed, or worked out from the saved details; used here and gone.
     const typed = field(ctx.body, "password") ?? "";
@@ -13887,7 +13920,7 @@ export function buildApp(deps: AppDeps): {
     }), { print: { caveat: TAX_PRINT_CAVEAT } });
 
     const upload = fileField(ctx.req, "statement");
-    if (!upload) return again("Choose your AIS PDF first.");
+    if (!upload) return again(noFile(ctx, "statement", "Choose your AIS PDF first."));
 
     const typed = field(ctx.body, "password") ?? "";
     const identity = getIdentity(db, a.member.id);

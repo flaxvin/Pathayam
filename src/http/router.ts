@@ -139,6 +139,18 @@ export function fileField(req: IncomingMessage, name: string): UploadedFile | nu
   return uploads.get(req)?.get(name) ?? null;
 }
 
+/*
+ * ISS-11 · A file that was chosen but has nothing in it (a download that never
+ * finished, a placeholder from a cloud drive) is still no upload, but the
+ * household is told that rather than asked to choose a file they just chose.
+ */
+const emptyUploads = new WeakMap<IncomingMessage, Map<string, string>>();
+
+/** The name of a file chosen for this field that had no bytes, or null. */
+export function emptyFileField(req: IncomingMessage, name: string): string | null {
+  return emptyUploads.get(req)?.get(name) ?? null;
+}
+
 /** The request body exactly as it arrived, for routes that need more than form shape. */
 export const rawBodies = new WeakMap<IncomingMessage, string>();
 
@@ -252,6 +264,7 @@ function parseMultipart(
 ): Record<string, string | string[]> {
   const out: Record<string, string | string[]> = emptyBody();
   const files = new Map<string, UploadedFile>();
+  const empty = new Map<string, string>();
   const delimiter = Buffer.from(`--${boundary}`);
 
   let start = raw.indexOf(delimiter);
@@ -289,6 +302,8 @@ function parseMultipart(
         // An empty file input still sends a part; it is not an upload.
         if (fileMatch[1] !== "" && content.length > 0) {
           files.set(name, { filename: fileMatch[1]!, bytes: new Uint8Array(content) });
+        } else if (fileMatch[1] !== "") {
+          empty.set(name, fileMatch[1]!);
         }
       } else {
         const value = content.toString("utf8");
@@ -303,6 +318,7 @@ function parseMultipart(
   }
 
   if (files.size > 0) uploads.set(req, files);
+  if (empty.size > 0) emptyUploads.set(req, empty);
   return out;
 }
 
