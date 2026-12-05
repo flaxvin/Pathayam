@@ -233,6 +233,12 @@ describe("top-down · nothing in the domain went unexercised", () => {
    * the same rule `reachability.test.ts` uses.
    */
   const REACHED_INDIRECTLY: Record<string, string> = {
+    // REVIEW-3 · The scenario imports through ingest() directly; the preview
+    // is a step in front of it that only the upload routes take.
+    dryRunIngest: "An import run and rolled back for its counts; driven through the routes " +
+      "in review-queue-preview.test.ts, where nothing it does may remain.",
+    confirmPreview: "ingest() on a stored preview, then deleting it; driven through the " +
+      "routes in review-queue-preview.test.ts.",
     // 02-12-2026 regulatory changes: each is driven end to end in its own
     // suite; the household scenario holds no NPS, SGB or cycle change yet.
     changeBillingCycle: "A card's billing-cycle move is driven, with its undo, in " +

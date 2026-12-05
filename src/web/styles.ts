@@ -794,7 +794,6 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .preview-count > strong { min-width: 3.5rem; font-size: 1.25rem; }
 .preview-count > span { display: flex; flex-direction: column; }
 .preview-warn > strong { color: var(--warning); }
-@media print { .queue-actions, .queue-filters, .queue-bulk, .queue-undo { display: none; } }
 
 /* ---------------------------------------------------------------------------
    PRINT-1 · Paper
