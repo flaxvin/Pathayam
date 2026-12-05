@@ -5,6 +5,16 @@ HTTP API in [docs/API.md](docs/API.md), the configuration in
 [docs/operations.md](docs/operations.md) and the database migrations are the
 public surface: a change that breaks one of them is a major version.
 
+Only changes to the app get a version. Pull requests merge into `dev` and add
+their lines under **Unreleased**; a release to `main` moves those lines into a
+new version's section. Changes to the docs, README, website, workflows, tooling
+or tests are not listed here and never change the version. See
+[docs/versions.md](docs/versions.md).
+
+## Unreleased
+
+<!-- One line per app change merged into dev, in the style of the sections below. -->
+
 ## 2.9.3 · 05-12-2026
 
 - **Every merge has a version.** The build now reports 2.9.3 from `/healthz` and the Health screen; it said 1.0.0 since October. Each merge to main since 1.0.0 has its own version and release, worked out under Semantic Versioning, and this changelog is split by version. [docs/versions.md](docs/versions.md) lists every version with its pull request and merge commit. From now on every merge bumps the version in package.json and src/version.ts.
