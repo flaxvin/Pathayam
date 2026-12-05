@@ -267,9 +267,12 @@ nominee is logged under the row it belongs to, so Activity shows it only to
 those who can see the row, and its summary never names the nominee. Each
 member's note to the family is readable by every member, and the form says
 so; it is deleted when the member is erased. The member export carries the
-handbook as `familyHandbook`. The AI's `family_handbook` tool and the analysis
-snapshot show a nominee as initials and only whether the papers' location and
-a contact are recorded, never what they say.
+handbook as `familyHandbook`. The AI's `family_handbook` tool shows a nominee as
+initials and only whether the papers' location and a contact are recorded,
+never what they say. The analysis snapshot carries less: only the items with
+something missing, by name and kind, with whether a nominee is needed and
+whether the papers' location and a contact are recorded, and no nominee at
+all.
 
 ## Impersonation
 

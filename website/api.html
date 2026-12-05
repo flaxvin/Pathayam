@@ -1391,7 +1391,7 @@
             <span class="ep__sum">A summary for an AI or a spreadsheet</span>
           </summary>
           <div class="ep__body">
-            <p>A summary of your figures, for pasting into any AI chat or opening in a spreadsheet tool without connecting anything: the overview, each budget&rsquo;s current month and the months before it, spending by envelope and the top 20 payees a month, loans, portfolio, net worth, the next 30 days&rsquo; cashflow, goals, insurance and this financial year&rsquo;s tax estimate. It is the <code>snapshot</code> tool below as a download. Amounts are rupees with two decimals, dates <code>YYYY-MM-DD</code>, and the currency is stated once at the top.</p>
+            <p>A summary of your figures, for pasting into any AI chat or opening in a spreadsheet tool without connecting anything: the overview, each budget&rsquo;s current month and the months before it, spending by envelope and the top 20 payees a month, loans, portfolio, net worth, the next 30 days&rsquo; cashflow, goals, insurance, the family handbook&rsquo;s gaps (only what has no nominee or nowhere recorded for its papers; the whole book is the <code>family_handbook</code> tool) and this financial year&rsquo;s tax estimate. It is the <code>snapshot</code> tool below as a download. Amounts are rupees with two decimals, dates <code>YYYY-MM-DD</code>, and the currency is stated once at the top.</p>
             <p>It is what you see on screen and nothing more: another member&rsquo;s private accounts, loans, policies and personal budget are absent, totals included. It is not a backup, since there is no transaction list. A section whose module is switched off reads <code>{ "enabled": false }</code>. Answers 404 when <code>FEATURE_AI</code> is off.</p>
             <div><h3>Scope</h3><p><span class="pill pill--r">read</span> or higher</p></div>
           <div>
@@ -1485,7 +1485,7 @@
           </div>
         </details>
         <h3>Tools</h3>
-        <p>Seventeen reads, offered to every connection; the change tools are <a href="#ai-changes">below</a>. Money is rupees as decimal numbers, dates are <code>YYYY-MM-DD</code> in IST, and a financial year is named by its first year (<code>2026</code> is FY 2026-27). Each tool calls the same query a screen does, so a figure an AI quotes is the figure on the page.</p>
+        <p>Nineteen reads, offered to every connection; the change tools are <a href="#ai-changes">below</a>. Money is rupees as decimal numbers, dates are <code>YYYY-MM-DD</code> in IST, and a financial year is named by its first year (<code>2026</code> is FY 2026-27). Each tool calls the same query a screen does, so a figure an AI quotes is the figure on the page.</p>
         <div class="table-scroll">
           <table>
             <thead><tr><th>Tool</th><th>Arguments</th><th>Answers</th></tr></thead>
@@ -1508,7 +1508,7 @@
               <tr><td><code>goals</code></td><td class="none">None</td><td>Savings goals and how far each has come.</td></tr>
               <tr><td><code>financial_independence</code></td><td class="none">None</td><td>The target from what the household spent, the assets that could fund it, and the years a locked provident fund leaves uncovered.</td></tr>
               <tr><td><code>explain</code></td><td><code>what</code> (<code>ready_to_assign</code> or <code>category</code>, required); <code>category_id</code> (required for a category), <code>month</code></td><td>How Ready to Assign, or one envelope&rsquo;s available amount, was reached, line by line.</td></tr>
-              <tr><td><code>snapshot</code></td><td><code>months</code> (1 to 36, default 12)</td><td>Everything above in summary, without the transaction list. Large; the narrower tools suit a specific question.</td></tr>
+              <tr><td><code>snapshot</code></td><td><code>months</code> (1 to 36, default 12)</td><td>A summary without the transaction list, as the analysis download above describes: of the family handbook only its gaps, and no forecast. Large; the narrower tools suit a specific question.</td></tr>
             </tbody>
           </table>
         </div>
