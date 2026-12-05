@@ -12,7 +12,7 @@ A product of [Flaxvin Technologies](https://flaxvin.tech).
 harvest, then drawn from carefully through the year.
 
 ```
-v1.0.0 · 0 runtime dependencies · 85 migrations · 267 routes
+v1.0.0 · 0 runtime dependencies · 93 migrations · 341 routes
 ```
 
 **Status: production-ready.** 1.0.0 is the first stable release; see
@@ -103,6 +103,23 @@ v1.0.0 · 0 runtime dependencies · 85 migrations · 267 routes
   For the year in progress it shows how much of the ₹1,25,000 s112A exemption
   on long-term listed equity is still unused, and how many units of each
   holding could be sold, oldest lots first, to use it without crossing it.
+  Capital losses are set off and carried forward for eight years, holdings at
+  a loss are suggested for harvesting while a gain is still taxable, interest
+  under 234A, 234B and 234C is worked out, a Form 121 marked on a deposit
+  takes its TDS to nil, and the year's dates are listed with their sections.
+- **Employer shares and foreign assets.** RSU, ESOP and ESPP grants vest into
+  lots at the employer's price, with the perquisite at SBI's TT buying rate
+  offered to the tax estimate, foreign dividends counted, and a printable
+  Schedule FA helper for the calendar year. NRE, NRO and FCNR accounts are
+  tagged, and a *Days in India* screen runs the residence tests.
+- **Where the money is heading.** A forecast for the next 3, 6 or 12 months,
+  day by day, from schedules, EMIs, card bills, deposit payouts and premiums,
+  with each account's lowest point and saved what-ifs that never touch the
+  ledger.
+- **Indian household registers.** Gold jewellery valued by weight and karat,
+  chit funds with their cost or return, domestic help pay and advances, and a
+  gift register for weddings and functions. EPF member IDs across employers
+  are listed, with UANs that need merging flagged.
 - **Financial independence.** A target based on what the household actually
   spent, measured against the assets that could fund it (your home belongs on
   the net worth statement, not here). It assumes no further earnings, and
@@ -110,7 +127,11 @@ v1.0.0 · 0 runtime dependencies · 85 migrations · 267 routes
   PFRDA's exit rules: Tier II counts now, and of Tier I only the share that can
   come out as a lump sum.
 - **Insurance and paper.** A policy register with premiums due, renewals and
-  the 80C / 80D they suggest for the tax estimate. The tax estimate, reports,
+  the 80C / 80D they suggest for the tax estimate. A family handbook lists
+  every account, investment and policy with its nominee and where its papers
+  are, flags what has no nominee, and prints as an "If I'm not around"
+  document. A parent or grown child can be added view only, to see net worth
+  and the handbook and nothing of the budget. The tax estimate, reports,
   month close, net worth and a loan's schedule print as documents.
 - **Ownership.** One SQLite file in an open format, a complete export and no
   telemetry. No third-party service holds your data unless you connect an AI
