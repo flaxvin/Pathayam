@@ -60,8 +60,9 @@ v1.0.0 · 0 runtime dependencies · 93 migrations · 341 routes
   parsing. Reducing-balance and flat loans, rate changes, prepayment
   comparison, EMI conversion (with the 18% GST on each instalment's interest charged as its own card
   line, and the processing fee counted in the plan's cost). CAS import of
-  funds, shares and NPS (one balance per PRAN, both tiers), ready for the bank
-  deposits the CAS is due to carry from January 2027. UPI Lite top-ups and
+  funds, shares and NPS (one balance per PRAN, both tiers, under PFRDA's
+  December 2026 scheme names too), with fund mergers recorded without a sale,
+  ready for the bank deposits the CAS is due to carry from January 2027. UPI Lite top-ups and
   money from EPFO are proposed as the transfers they are. Realised gains by financial year. Mutual funds,
   and Indian shares and ETFs from NSE's and BSE's end-of-day files, priced
   without any API key and refreshed again every night at midnight IST.
@@ -71,6 +72,11 @@ v1.0.0 · 0 runtime dependencies · 93 migrations · 341 routes
   the cashflow calendar and the overview. A newer value entered by hand still
   takes precedence. Leave the rate empty on a PPF or EPF and it follows the
   government's published rate, quarter by quarter, without re-pricing the past.
+- **Review before anything lands.** A CSV or statement PDF shows what
+  importing it would do before anything is added. The review queue takes one
+  row at a time by keyboard, approves a filtered batch behind one confirmation,
+  and undoes it as one. A bank alert already filed and its statement line days
+  later are offered as one merge that keeps the envelope.
 - **Coming from another app.** YNAB and Actual Budget CSV exports are
   recognised on the import screen and land in Review with their transfers and
   splits intact.
@@ -133,7 +139,8 @@ v1.0.0 · 0 runtime dependencies · 93 migrations · 341 routes
   are, flags what has no nominee, and prints as an "If I'm not around"
   document. A parent or grown child can be added view only, to see net worth
   and the handbook and nothing of the budget. The tax estimate, reports,
-  month close, net worth and a loan's schedule print as documents.
+  month close, net worth, a loan's schedule, the forecast, the handbook and
+  the Schedule FA helper print as documents.
 - **Ownership.** One SQLite file in an open format, a complete export and no
   telemetry. No third-party service holds your data unless you connect an AI
   yourself, and none is needed to sign in. Password sign-in is built in, any
@@ -179,10 +186,11 @@ claude mcp add --transport http pathayam https://budget.example.in/mcp \
   --header "Authorization: Bearer <token>"
 ```
 
-Seventeen read-only tools cover the overview, accounts, transactions, the
+Nineteen read-only tools cover the overview, accounts, transactions, the
 month's budget, spending, loans and their schedules, portfolio, realised gains,
-net worth, the tax estimate, cashflow, insurance, goals, financial
-independence, *explain this number*, and a snapshot. With `AI_WRITE=standard`
+net worth, the tax estimate, cashflow, the forecast, insurance, the family
+handbook, goals, financial independence, *explain this number*, and a
+snapshot. With `AI_WRITE=standard`
 or `full` and "allow changes" ticked for a connection, seven more tools file,
 split and annotate transactions and propose a payee's envelope directly. They
 also add transactions, assign money and record transfers: as suggestions
@@ -216,7 +224,8 @@ self-hosted, with everything on except multi-currency, which waits for
 with `FEATURE_*` (loans, family lending, investments and net worth, deposits,
 insurance, goals, tax, reports, schedules, rules, receipts, the three import
 paths, Gmail with the deployment's Google client, Gmail with your own Google
-keys, API tokens, AI connections, the forwarding address and multi-currency). `MAX_MEMBERS`
+keys, API tokens, AI connections, the forwarding address, multi-currency,
+chit funds, domestic help and the gift register). `MAX_MEMBERS`
 and `BACKUP_RETENTION_DAYS` set the limits. A module that is off disappears
 from every page and keeps its data. The full table, with each plan's values,
 is in [docs/operations.md](docs/operations.md#plans-and-modules).
@@ -229,7 +238,8 @@ Settings → Your privacy, and erasure on request with 48 hours to cancel
 |---|---|---|---|---|
 | Members | unlimited | 1 | 5 | unlimited |
 | Backup retention | 14 newest | 30 days | 90 days | 1 year |
-| Loans, investments, net worth | ✓ | — | ✓ | ✓ |
+| Loans, investments, net worth, employer shares | ✓ | — | ✓ | ✓ |
+| Forecast, tax, family handbook, ledgers | ✓ | ✓ | ✓ | ✓ |
 | API tokens, AI connections | ✓ | — | ✓ | ✓ |
 | Gmail, with your own Google keys | ✓ | ✓ | ✓ | ✓ |
 | Gmail, with the deployment's Google client | ✓ | — | — | — |
@@ -256,9 +266,9 @@ in [docs/operations.md](docs/operations.md#on-flyio).
 | [docs/data-model.md](docs/data-model.md) | Every table and its columns. |
 | [docs/budgeting.md](docs/budgeting.md) | Engine definitions, formulas, overspend models, targets. |
 | [docs/accounts.md](docs/accounts.md) | Account kinds, transactions, transfers, splits, reconciliation, accounts in another currency, card billing cycles, UPI Lite. |
-| [docs/money-in.md](docs/money-in.md) | CSV, YNAB and Actual Budget, PDF statements, Gmail, duplicates, rules. |
-| [docs/loans-and-assets.md](docs/loans-and-assets.md) | Loans, lending, deposits (and the government PPF and EPF rates), insurance, portfolio, the CAS (NPS and deposits), net worth, tax, financial independence. |
-| [docs/privacy.md](docs/privacy.md) | Visibility model and enforcement, and the DPDP controls on hosted instances. |
+| [docs/money-in.md](docs/money-in.md) | CSV, YNAB and Actual Budget, PDF statements, Gmail, the preview before importing, duplicates, rules, the review queue. |
+| [docs/loans-and-assets.md](docs/loans-and-assets.md) | Loans, lending, deposits (and the government PPF and EPF rates), insurance, the family handbook, chit funds, domestic help and gifts, gold jewellery, portfolio, employer shares and Schedule FA, the CAS (NPS and deposits), net worth, tax, financial independence. |
+| [docs/privacy.md](docs/privacy.md) | Visibility model and enforcement, view-only members, and the DPDP controls on hosted instances. |
 | [docs/security.md](docs/security.md) | Authentication, authorisation, headers, input handling. |
 | [docs/screens.md](docs/screens.md) | Every route, and what prints. |
 | [docs/operations.md](docs/operations.md) | Deployment, configuration, backup, restore. |

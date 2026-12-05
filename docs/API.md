@@ -428,7 +428,9 @@ A **summary** of the member's figures, meant for pasting into an AI tool or
 loading into a spreadsheet: the overview, each budget's current month and the
 last `months` months (default 12, 1 to 36), spending by envelope and the top
 20 payees per month, loans, portfolio, net worth, the next 30 days' cashflow,
-goals, insurance and this financial year's tax estimate. Amounts are rupees
+goals, insurance, the family handbook's gaps (`family_handbook`: what has no
+nominee, or nowhere recorded for its papers or a contact; the whole book is
+the MCP `family_handbook` tool) and this financial year's tax estimate. Amounts are rupees
 (two decimals), dates `YYYY-MM-DD`, and `currency` is stated once at the top.
 
 It contains what the member sees on screen and nothing more: another member's
