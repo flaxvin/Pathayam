@@ -53,7 +53,13 @@ parser against a figure it did not derive.
   capital, and hand-valued accounts including one in a foreign currency;
 - goals, schedules, tags, splits, attachments, reconciliations, month closes;
 - rules proposed at month 12, confirmed, and applied to later imports;
-- two members removed at month 24; one restored at month 30.
+- two members removed at month 24; one restored at month 30;
+- the December features: the family handbook's nominees, papers and a note,
+  and a fifth person added view only; RSU vests with sell-to-cover and a
+  foreign dividend; EPF member IDs from two employers; an NRE deposit, stays
+  in India and residence answers; capital losses brought forward and a filing
+  date; a saved what-if; gold jewellery and a gold rate; a chit fund; domestic
+  help with pay, a bonus and an advance; a gift register.
 
 `SCENARIO_MONTHS = 36`, `DEPARTURE_AT = 23`, `RETURN_AT = 29`,
 `SIGNED_IN_AS = "ravi"`.
@@ -67,7 +73,7 @@ the same artefact.
 |---|---|
 | Identity | Zero residual after every month in every budget. |
 | Cache | Rollup and ledger agree for every month. |
-| Coverage | Every exported mutating function in `src/domain/` and `src/import/` is called. The list is read from the source at test time. |
+| Coverage | Every exported mutating function in `src/domain/` and `src/import/` is called, or listed in `REACHED_INDIRECTLY` with the reason and the test that drives it. The list is read from the source at test time. |
 | Production | `rule_applications`, `transaction_splits` and `transaction_tags` are non-empty, and splits sum to their transactions. |
 | Household shape | Removal preserves authorship; restoration finds the same member; the signed-in member is present at the end. |
 | Multi-currency | A foreign-currency account is converted at the dated rate, and allocation shares sum to 1. |
@@ -83,6 +89,7 @@ Tests that constrain the code rather than its behaviour.
 | `web/viewer-required.test.ts` | Every function accepting a viewer is passed one, or is listed with a reason. |
 | `web/privacy-by-id.test.ts` | Every parameterised route answers 404 for another member's private entity. |
 | `web/privacy-by-url.test.ts` | Private loans and arrangements are unreachable by URL and absent from totals. |
+| `web/view-only.test.ts`, `view-only-erasure.test.ts` | A view-only member reaches only the allow-listed reads, and every POST route but the allowed few answers 403; they may erase only their own data. |
 | `web/redirect-safety.test.ts` | No request-supplied redirect target reaches a response unfiltered. |
 | `web/cross-site-writes.test.ts` | A write without a same-origin `Origin` or `Referer` is refused and changes nothing. |
 | `web/dns-rebinding.test.ts` | A write addressed to a host other than `BASE_URL`'s (or an IP literal or `localhost`) is refused, so a rebound page cannot post to the app. |
@@ -100,7 +107,7 @@ Tests that constrain the code rather than its behaviour.
 | Area | Files |
 |---|---|
 | Engine | `engine.test.ts`, `identity.test.ts`, `rollover.test.ts`, `targets.test.ts`, `rollup.test.ts` |
-| Domain | one per module: accounts, budget, transactions, loans, assets, goals, schedules, reconciliation, month-close, departure, commitments, family-loans, insights, networth, deposits, insurance, home-loan-interest, tax-paid; capital gains in `capital-gains-*.test.ts` (tax, FY 2024-25 split, bonds, listed units, foreign, grandfathering, owner) |
+| Domain | one per module: accounts, budget, transactions, loans, assets, goals, schedules, reconciliation, month-close, departure, commitments, family-loans, insights, networth, deposits, insurance, home-loan-interest, tax-paid, handbook, forecast, equity-comp, ledgers, epf, nri-accounts, residency, deposit-tds, tax-losses, tax-interest, tax-residence, tax-surcharge-relief; capital gains in `capital-gains-*.test.ts` (tax, FY 2024-25 split, bonds, listed units, foreign, grandfathering, owner) |
 | Deposits | `deposits/accrual.test.ts` |
 | Import | `csv.test.ts`, `pdf-statements.test.ts`, `pieced-statement.test.ts`, `statement-passwords.test.ts`, `dedupe.test.ts`, `rules.test.ts`, `learning.test.ts`, `pipeline.test.ts`, `cas.test.ts`, `email-alerts.test.ts`, `cross-account-identity.test.ts`, `missing-detail.test.ts` |
 | PDF | `reader.test.ts`, `rc4.test.ts` |
