@@ -24,7 +24,7 @@ restarts on change. Without `BASE_URL` the origin defaults to
 npm run typecheck    # tsc --noEmit
 npm test             # the whole suite
 npm run build        # compile to dist/
-npm start            # run dist/
+npm start            # build, then run dist/
 ```
 
 ### Demo data

@@ -139,7 +139,9 @@ export function renderConnectAi(opts: {
     <section class="card">
       <h2>From Claude Code, Gemini CLI, Claude Desktop or a script</h2>
       <p class="faint">These take a token you paste into their configuration.</p>
-      <form method="post" action="/tokens/ai">
+      <!-- ISS-03 · Not retried: a retry after a lost answer minted a second token,
+           and the first one's secret was never shown. Posted plainly instead. -->
+      <form method="post" action="/tokens/ai" data-no-retry="true">
         <div class="field">
           <label for="ai-name">Which app is it for?</label>
           <input id="ai-name" name="name" required maxlength="80" placeholder="Claude Code on my laptop">

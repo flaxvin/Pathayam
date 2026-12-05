@@ -34,8 +34,8 @@ services:
       # Must match the public URL exactly — OAuth redirects and cookie scoping
       # both depend on it.
       BASE_URL: ${BASE_URL:?set BASE_URL in .env, e.g. https://pathayam.example.com}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
       # The other sign-in methods (docs/operations.md, "Sign-in"): passwords, or
       # any OpenID Connect provider. Without these lines a .env that set them
       # never reached the app, and a household without Google had no way in.
