@@ -48,4 +48,4 @@ When you merge, add a row at the bottom of this table with the new version. `src
 | 2.9.0 | minor | [#46](https://github.com/flaxvin/Pathayam/pull/46) | [`065ce20`](https://github.com/flaxvin/Pathayam/commit/065ce20) | 05-12-2026 | View-only members can erase their own data; in-app privacy page covers the December data |
 | 2.9.1 | patch | [#47](https://github.com/flaxvin/Pathayam/pull/47) | [`1f1e06d`](https://github.com/flaxvin/Pathayam/commit/1f1e06d) | 05-12-2026 | Site and docs brought up to date after #46; WAKE_URLS setup documented |
 | 2.9.2 | patch | [#48](https://github.com/flaxvin/Pathayam/pull/48) | [`f25017e`](https://github.com/flaxvin/Pathayam/commit/f25017e) | 05-12-2026 | ISS-01..11: loan rate preview no longer records the change, plus Gmail, token, env fixes |
-| 2.9.3 | patch | [#49](https://github.com/flaxvin/Pathayam/pull/49) | | | Version 2.9.3: a semver version for every merge since 1.0.0 |
+| 2.9.3 | patch | [#49](https://github.com/flaxvin/Pathayam/pull/49) | [`82b2628`](https://github.com/flaxvin/Pathayam/commit/82b2628) | 05-12-2026 | Version 2.9.3: a semver version for every merge since 1.0.0 |
