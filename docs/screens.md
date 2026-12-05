@@ -236,7 +236,9 @@ button: `GET /tax`, `GET /reports` (loan interest and realised gains by
 financial year), `GET /months` and `GET /months/:month/close`,
 `GET /net-worth`, `GET /loans/:id` (the schedule in full), `GET /handbook`
 (the family handbook, each entry kept whole on its page) and `GET /forecast`
-(the what-if forms are left off; the day-by-day list prints open).
+(the what-if forms are left off; the day-by-day list prints open), and
+`GET /portfolio/schedule-fa` (with the caveat that it is working figures, not a
+filing).
 
 - Black on white whatever the theme. Charts keep the light theme's colours so
   their series stay distinguishable.
