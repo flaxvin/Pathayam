@@ -305,7 +305,9 @@ names the table it used. Limits of this:
 
 - **With no date of birth saved** the under-60 table is used and the card says
   so, which can only overstate a senior's tax.
-- **Residence is assumed**: the higher tables are for a resident.
+- **Residence**: the higher tables are for a resident. A member whose
+  *Days in India* answers make a year non-resident gets the under-60 table
+  for it; with no answers saved, residence is assumed.
 - **The new regime** has one table for every age, so nothing changes there.
 - **Checked** on 02-12-2026 against the department's "Tax Rates" page for
   FY 2025-26 (AY 2026-27). FY 2026-27 carries the same tables, as the Finance

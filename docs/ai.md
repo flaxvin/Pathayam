@@ -86,7 +86,7 @@ are not all in rupees. A rupee-only household sees none of these.
 | `insurance`, `goals`, `financial_independence` | The registers and estimates behind those screens. |
 | `family_handbook` | The family handbook: each account, investment, deposit, loan and policy with its holder and value, whether a nominee is recorded (as initials only) and whether the papers' location and a contact are recorded (never what they say). |
 | `explain` | How Ready to Assign, or one envelope's available amount, was reached. |
-| `snapshot` | Everything above in summary, without the transaction list. |
+| `snapshot` | A summary without the transaction list: the overview, accounts, each budget by month, spending by envelope and payee, loans, portfolio, net worth, the next 30 days' cashflow, goals, insurance, the family handbook's gaps and this year's tax estimate. Of the handbook it carries only what is missing (counts of items with no nominee and with nowhere recorded for the papers, and each such item with what it lacks); the values are under accounts, net worth and insurance already, and the whole book is the `family_handbook` tool. The forecast is its own tool and not in the snapshot. |
 
 Each tool calls the same query a screen does (`src/ai/analysis.ts`,
 `src/web/screen-data.ts`), so a figure an AI quotes is the figure on the page.
@@ -195,7 +195,8 @@ log, which is the budget's history; connecting and disconnecting an app are.
 
 `GET /export/analysis.json` (Health → Data, or the link on the page) is the
 `snapshot` tool as a download: a year of budget and spending by envelope,
-accounts, loans, portfolio, net worth, cashflow and the tax estimate, for
+accounts, loans, portfolio, net worth, cashflow, goals, insurance, the family
+handbook's gaps and the tax estimate, for
 pasting into any chat or opening in a spreadsheet tool without connecting
 anything. `?months=` takes 1 to 36. See [API.md](API.md#get-exportanalysisjson).
 
