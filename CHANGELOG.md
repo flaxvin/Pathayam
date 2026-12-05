@@ -133,6 +133,26 @@ public surface: a change that breaks one of them is a major version.
   would file, which match a transaction you have, which look like duplicates,
   which came in before and which could not be read, with the first rows.
   Nothing reaches Review or your ledger until you choose Import.
+- **The AI snapshot keeps only what the handbook is missing.** The analysis
+  summary (`/export/analysis.json` and the `snapshot` tool) now carries just
+  the handbook's gaps: what has no nominee, or nowhere recorded for its papers
+  or a contact. The values were already under accounts, net worth and
+  insurance, and the whole book is the `family_handbook` tool, so a 36-month
+  summary still fits in a chat. Docker Compose and `.env.example` pass the
+  three ledger switches through.
+- **Guides and the website cover the December features.** Nine new guides,
+  with a new part, *Family and household*: the family handbook, adding a
+  parent or grown child view only, chit funds, domestic help and gifts, where
+  the money is heading (the forecast and its what-ifs), employer shares and
+  Schedule FA, gold jewellery, capital losses carried forward, interest and
+  the year's dates, and living abroad with NRE, NRO and FCNR accounts and days
+  in India. The import, review, CAS, deposit, settings and plan guides cover the
+  preview, the keyboard queue, alert and statement merges, the late-2026 CAS
+  changes, Form 121 and EPF member IDs. The features page gains Forecast and
+  Family sections and the new tax rows; the home page, pricing, privacy policy,
+  API guide, README and docs say what shipped, the tax guide no longer lists
+  losses and 234A, 234B and 234C as left out, and the module count reads
+  twenty-three.
 - **Erasing the whole household needs proof it is you.** On a hosted plan it
   took one click and a tick from any open session, such as a computer left
   signed in. It now asks for your password, or, if you sign in with Google or
