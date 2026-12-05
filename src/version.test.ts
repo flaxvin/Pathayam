@@ -19,8 +19,12 @@ test("the README banner names this version", () => {
   assert.ok(banner.startsWith(`v${VERSION} `), `README banner is "${banner}", VERSION is ${VERSION}`);
 });
 
-test("the newest CHANGELOG section is this version", () => {
-  const top = /^## (\S+)/m.exec(read("../CHANGELOG.md"))?.[1];
+/*
+ * Merges to dev collect under "## Unreleased"; the version is bumped only when
+ * dev is merged to main, so the newest numbered section must be this version.
+ */
+test("the newest CHANGELOG version section is this version", () => {
+  const top = /^## (?!Unreleased\b)(\S+)/m.exec(read("../CHANGELOG.md"))?.[1];
   assert.equal(top, VERSION, "add a CHANGELOG section for the new version");
 });
 
