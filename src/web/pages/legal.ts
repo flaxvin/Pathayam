@@ -242,12 +242,26 @@ export function renderPrivacy(
               <li>
                 <strong>Account identity.</strong> The email address, name and
                 profile picture on the Google account used to sign in — to sign
-                you in, and to attribute each change to a person.
+                you in, and to attribute each change to a person — and whether
+                you are a full member or view only. A view-only member sees net
+                worth, investments and the family handbook, and nothing of the
+                budget, its envelopes or its transactions.
               </li>
               <li>
                 <strong>Household financial data.</strong> Everything entered or
                 imported: accounts, balances, transactions, payees, envelopes,
-                loans, holdings, and attachments such as receipts.
+                loans, holdings, and attachments such as receipts. With them, what
+                the household chooses to keep: the family handbook's nominees,
+                where papers are kept and whom to contact; employer share grants
+                and their vests; gold jewellery; chit funds, domestic help and
+                gifts; EPF member IDs; and what-if forecasts. Some of these name
+                people outside the household, such as a nominee, a helper or the
+                giver of a gift.
+              </li>
+              <li>
+                <strong>Residence.</strong> Optional. Whether an account is NRE,
+                NRO or FCNR, and the dates a member was in India, used to work
+                out their residence for a tax year.
               </li>
               <li>
                 <strong>Statement identity.</strong> Optional. A name, date of
@@ -258,7 +272,9 @@ export function renderPrivacy(
               <li>
                 <strong>Tax figures.</strong> Optional. Gross income for a
                 financial year and the deductions claimed against it — 80C, 80D,
-                rent paid, HRA received — entered on the tax screen. Held per
+                rent paid, HRA received — entered on the tax screen, with losses
+                brought forward from earlier years, the date a return was filed
+                and whether a Form 121 declaration was given. Held per
                 member and per financial year, because income tax is assessed on
                 an individual: one member's figures never enter another's
                 estimate.
@@ -380,6 +396,10 @@ export function renderPrivacy(
         <li>
           <strong>Get a copy.</strong> One endpoint returns everything in an open
           format, at any time.
+          ${demo
+            ? html``
+            : html`A view-only member cannot download it, because it carries the
+                   household's transactions; a full member can give them a copy.`}
         </li>
         <li><strong>Correct it.</strong> Every figure in the app is editable directly.</li>
         <li>
@@ -387,7 +407,10 @@ export function renderPrivacy(
           ${demo
             ? html`Everything here is invented and goes at the next reset regardless.`
             : html`Delete the database file. There is no copy anywhere else to ask
-                   anyone to remove.`}
+                   anyone to remove. A member who is leaving, view-only members
+                   included, is removed from Settings by a full member; where the
+                   app runs as a hosted service, any member can also ask for their
+                   own data to be erased from Settings &rarr; Your privacy.`}
         </li>
         ${demo
           ? html`
