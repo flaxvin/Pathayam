@@ -469,12 +469,23 @@ export function gainsBucketsForYear(db: DB, fy: number, memberId: string): Gains
     const cls = (sale.asset_class ?? null) as AssetClass | null;
 
     if (parcels.length === 0) {
-      const gain = (sale.realised_gain ?? 0) as Paise;
+      /*
+       * ENGINE-nit · A 2024-26 buyback with no lots: its whole proceeds are
+       * already the deemed dividend above, so its realised gain (proceeds less
+       * cost) listed again as unclassified counted the proceeds twice. Under
+       * that regime the sale consideration is nil and the cost is a capital
+       * loss; only which kind of loss is unknown.
+       */
+      const gain = (dividendWindow
+        ? -Math.max(0, (sale.amount ?? 0) - (sale.realised_gain ?? 0))
+        : (sale.realised_gain ?? 0)) as Paise;
       if (gain !== 0) {
         out.unclassified = (out.unclassified + gain) as Paise;
         out.unclassifiedReasons.push({
           instrument: sale.instrument, gain,
-          reason: "the lots behind this sale were not recorded, so its holding period is unknown",
+          reason: dividendWindow
+            ? "this buyback's cost is a capital loss (what it paid is the dividend), but the lots behind it were not recorded, so whether the loss is short- or long-term is unknown"
+            : "the lots behind this sale were not recorded, so its holding period is unknown",
         });
       }
       continue;

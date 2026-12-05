@@ -1352,7 +1352,7 @@ export function projectCashflow(
  * statement day is taken to be paid at the first due date after the charge; a
  * card with no due day at all, on the day (nothing better is known).
  */
-function cardPaymentDate(
+export function cardPaymentDate(
   card: { due_day: number | null; statement_day: number | null; changes?: CycleChange[] }, charged: IsoDate,
 ): IsoDate {
   if (!card.due_day) return charged;

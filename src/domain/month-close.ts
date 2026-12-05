@@ -55,6 +55,14 @@ export interface MonthOutcome {
    * is not a number — N9 forbids showing one anyway.
    */
   savingsRate: number | null;
+  /**
+   * P-6 · Spending on this budget's envelopes that was paid from an account
+   * outside it — a member paying the household's rent from their own salary
+   * account. It is this budget's spending, but none of this budget's money
+   * went out for it, so it is the first thing that separates "came in less
+   * went out" from the money net worth says was saved.
+   */
+  paidFromOutside: Paise;
 }
 
 export interface NextMonthReadiness {
@@ -141,6 +149,12 @@ export function monthCloseView(
    * and is never "came in".
    */
   const { income, spending, byCategory } = spendingAndIncome(db, rows, from, to);
+  const own = new Set(queryAll<{ id: string }>(
+    db, `SELECT id FROM accounts WHERE budget_id = ?`, budget,
+  ).map((a) => a.id));
+  const ownSpending = spendingAndIncome(
+    db, rows.filter((r) => own.has(r.accountId)), from, to,
+  ).spending;
 
   const assigned = [...view.categories.values()].reduce((sum, c) => sum + c.state.assigned, 0);
 
@@ -160,6 +174,7 @@ export function monthCloseView(
       .map((c) => ({ name: c.name, amount: c.amount as Paise })),
     transactionCount: rows.filter((r) => !r.isTransfer).length,
     savingsRate: income > 0 ? (income - spending) / income : null,
+    paidFromOutside: Math.max(0, spending - ownSpending) as Paise,
   };
 
   const following = addMonths(month, 1);

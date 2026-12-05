@@ -24,6 +24,7 @@ import { formatPaise } from "../../core/money.ts";
 import type { Features } from "../../features.ts";
 import type { HostedPrivacy } from "../../privacy/settings.ts";
 import { ERASURE_NOTICE_HOURS } from "../../privacy/settings.ts";
+import { FRESH_SIGN_IN_MINUTES } from "../../privacy/erasure.ts";
 import { NOTICE_VERSION, type ConsentRow } from "../../privacy/consent.ts";
 import type { ErasureRequest } from "../../privacy/erasure.ts";
 import type { Departure } from "../../domain/departure.ts";
@@ -103,7 +104,7 @@ function noticeBody(ctx: NoticeContext): SafeHtml {
             <td>Reading the bank emails you forward into Review.</td>
           </tr>`)}
         <tr>
-          <td>A security log: each sign-in and the address it came from, consents given and withdrawn, exports, erasure requests and AI connections. No amounts and nothing you typed.</td>
+          <td>A security log: each sign-in and the address it came from, failed password sign-ins and lockouts (the address only, not the email typed), consents given and withdrawn, exports and CSV downloads, erasure requests and AI connections. No amounts and nothing you typed.</td>
           <td>Spotting and investigating misuse of your account. Kept ${ctx.hosted.securityLogDays} days, as the DPDP Rules require at least a year, then deleted.</td>
         </tr>
         <tr>
@@ -194,6 +195,14 @@ export interface PrivacySettingsView extends NoticeContext {
   household: ErasureRequest | null;
   departure: Departure | null;
   onlyMember: boolean;
+  /**
+   * SEC-P4 · What asking for a household erasure needs from this member: their
+   * password, or (with none) a sign-in in the last few minutes, which this
+   * session is ("fresh") or is not ("stale").
+   */
+  householdProof: "password" | "fresh" | "stale";
+  /** SEC-P4 · Whether this instance can email members (mail/outbound.ts). */
+  mailOn: boolean;
   requestedByName: (memberId: string) => string;
 }
 
@@ -310,8 +319,9 @@ export function renderPrivacySettings(v: PrivacySettingsView): SafeHtml {
               <p>
                 You will be signed out everywhere and will not be able to sign in
                 again. Your sign-in details, connections, statement details, tax
-                figures and logs of your AI apps are deleted, and your name is
-                replaced by “Former member”.
+                figures, logs of your AI apps, and lines you imported that are
+                still waiting in Review or were dismissed are deleted, and your
+                name is replaced by “Former member”.
               </p>
               <p>
                 What you entered about the household's money stays with the
@@ -335,17 +345,29 @@ export function renderPrivacySettings(v: PrivacySettingsView): SafeHtml {
         <p>
           Every member, account and figure is deleted, and this instance stops
           letting anyone in. Download <a href="/export.json">an export</a> first
-          if you want to keep anything. Every member sees the request here and
-          can cancel it for ${ERASURE_NOTICE_HOURS} hours.
+          if you want to keep anything. Every member ${v.mailOn ? "is emailed, " : ""}sees the
+          request on every page and can cancel it for ${ERASURE_NOTICE_HOURS} hours.
         </p>
-        <form method="post" action="/settings/privacy/erasure">
-          <input type="hidden" name="scope" value="household">
-          <label class="row" style="gap:.5rem;margin:.6rem 0">
-            <input type="checkbox" name="confirm" value="1" required>
-            <span>I understand everyone's data will be deleted and cannot be brought back.</span>
-          </label>
-          <button class="button-danger" type="submit">Erase the household in ${ERASURE_NOTICE_HOURS} hours</button>
-        </form>
+        ${v.householdProof === "stale"
+          ? html`<p class="notice-info">
+                   To ask for this, <strong>sign out and sign in again</strong>, then
+                   come back here within ${FRESH_SIGN_IN_MINUTES} minutes. It makes sure the
+                   person asking is you, not somebody at a computer you left signed in.
+                 </p>`
+          : html`
+              <form method="post" action="/settings/privacy/erasure">
+                <input type="hidden" name="scope" value="household">
+                ${when(v.householdProof === "password", () => html`
+                  <label style="display:block;margin:.6rem 0">
+                    <span>Your password</span>
+                    <input type="password" name="password" autocomplete="current-password" required>
+                  </label>`)}
+                <label class="row" style="gap:.5rem;margin:.6rem 0">
+                  <input type="checkbox" name="confirm" value="1" required>
+                  <span>I understand everyone's data will be deleted and cannot be brought back.</span>
+                </label>
+                <button class="button-danger" type="submit">Erase the household in ${ERASURE_NOTICE_HOURS} hours</button>
+              </form>`}
       </section>`)}
 
     <section class="card">

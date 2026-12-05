@@ -120,6 +120,13 @@ export interface IngestOptions {
    * (every account of one mail fetch). A fresh one per call when absent.
    */
   patternBudget?: PatternBudget;
+  /**
+   * td 03-12 · The minor-unit exponent the records' amounts are in (the
+   * reader's `ParseResult.decimals`). 2, hundredths, when absent: every
+   * alert and rupee statement. A reader told the account's currency gives
+   * its units, so "12.345" from a KWD statement arrives as 12345 fils.
+   */
+  decimals?: number;
 }
 
 /**
@@ -190,18 +197,22 @@ export interface IngestResult {
 export type RowOutcome = "already" | "ignored" | "matched" | "merge" | "duplicate" | "auto" | "new";
 
 /**
- * FX-8 · The statement readers give hundredths, as every rupee statement is
- * written. An account in a currency with other minor units (yen has none, the
- * Kuwaiti dinar three) takes its rows in its own: rounded half to even once,
- * here, so the review queue, the dedupe and the ledger all see the same figure.
+ * FX-8 · Most readers give hundredths, as every rupee statement is written.
+ * An account in a currency with other minor units (yen has none, the Kuwaiti
+ * dinar three) takes its rows in its own: rounded half to even once, here, so
+ * the review queue, the dedupe and the ledger all see the same figure.
+ *
+ * td 03-12 · A reader that was told the account's currency (CSV, PDF, a
+ * budgeting app's export) already gives its units, and says so in `from`:
+ * a KWD statement's "-12.345" used to be refused as three decimals.
  */
-function inAccountMinorUnits(db: DB, accountId: string, records: RawRecord[]): RawRecord[] {
+function inAccountMinorUnits(db: DB, accountId: string, records: RawRecord[], from = 2): RawRecord[] {
   const account = queryOne<{ currency: string }>(db, `SELECT currency FROM accounts WHERE id = ?`, accountId);
   const exponent = account && isCurrency(account.currency) ? exponentOf(account.currency) : 2;
-  if (exponent === 2) return records;
-  const scale = (amount: number) => exponent > 2
-    ? amount * 10 ** (exponent - 2)
-    : Number(divideHalfEven(BigInt(amount), 10n ** BigInt(2 - exponent)));
+  if (exponent === from) return records;
+  const scale = (amount: number) => exponent > from
+    ? amount * 10 ** (exponent - from)
+    : Number(divideHalfEven(BigInt(amount), 10n ** BigInt(from - exponent)));
   return records.map((record) => ({
     ...record,
     amount: scale(record.amount),
@@ -222,7 +233,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
   checkImportSize(opts.records.length + (opts.errors?.length ?? 0), opts.maxRows);
   return transact(db, () => {
     const batchId = newId();
-    const rows = inAccountMinorUnits(db, opts.accountId, opts.records);
+    const rows = inAccountMinorUnits(db, opts.accountId, opts.records, opts.decimals ?? 2);
 
     execute(
       db,

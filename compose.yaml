@@ -36,6 +36,23 @@ services:
       BASE_URL: ${BASE_URL:?set BASE_URL in .env, e.g. https://pathayam.example.com}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
       GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      # The other sign-in methods (docs/operations.md, "Sign-in"): passwords, or
+      # any OpenID Connect provider. Without these lines a .env that set them
+      # never reached the app, and a household without Google had no way in.
+      LOCAL_LOGIN: ${LOCAL_LOGIN:-}
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-}
+      OIDC_CLIENT_SECRET: ${OIDC_CLIENT_SECRET:-}
+      OIDC_LABEL: ${OIDC_LABEL:-}
+      # AIW-1: whether an AI connection may change anything (off by default).
+      AI_WRITE: ${AI_WRITE:-}
+      # DPDP: on by default with a hosted PLAN. A household running its own copy
+      # with PLAN=solo/household/power sets HOSTED=false; an operator hosting
+      # for others names their own grievance contact.
+      HOSTED: ${HOSTED:-}
+      GRIEVANCE_NAME: ${GRIEVANCE_NAME:-}
+      GRIEVANCE_EMAIL: ${GRIEVANCE_EMAIL:-}
+      SECURITY_LOG_DAYS: ${SECURITY_LOG_DAYS:-}
 
       TRUST_PROXY: "true"
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -105,6 +122,7 @@ services:
       CLOUDFLARE_ZONE_ID: ${CLOUDFLARE_ZONE_ID:-}
       ACME_EMAIL: ${ACME_EMAIL:-}
       ACME_DIRECTORY: ${ACME_DIRECTORY:-}
+      ACME_DNS_PROVIDER: ${ACME_DNS_PROVIDER:-}
 
       # DEV_LOGIN is deliberately absent. The bypass is not in this image at
       # all (R38.5), and the app refuses to start if it is enabled anywhere

@@ -317,6 +317,9 @@ describe("BUDGET-23 · picking it up commits a positive amount to the household"
 describe("BUDGET-20 · the buffer divides a budget's envelopes by that budget's spending", () => {
   test("Ravi's household buffer leaves Priya's private spending out of the rate", () => {
     const { db, priyaBudget } = household();
+    // UI-8 · A buffer needs a month of ledger behind it; this household's
+    // accounts are taken to have been open since a while back.
+    execute(db, `UPDATE accounts SET opening_date = '2000-01-01'`);
     const joint = listAccounts(db).find((a) => a.name === "Joint")!;
     const g = createGroup(db, ravi, "Shared", "normal", HH);
     const food = createCategory(db, ravi, { groupId: g.id, name: "Food" });

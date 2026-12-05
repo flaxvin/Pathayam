@@ -28,6 +28,40 @@ import { openDatabase, ensureHousehold, queryOne } from "./db/db.ts";
 import {
   simulateHousehold, SCENARIO_MONTHS, DEPARTURE_AT, RETURN_AT, SIGNED_IN_AS,
 } from "./sim/scenario.ts";
+import { createHash, randomBytes } from "node:crypto";
+import type { DB } from "./db/db.ts";
+import {
+  registerClient, parseAuthorizeRequest, approveAuthorization, tokenRequest, mcpResource,
+} from "./auth/oauth.ts";
+
+/**
+ * td 03-12 · The Connect an AI page with something on it: one AI app Ravi
+ * connected three weeks ago, read-only, through the same register → approve →
+ * token exchange a real app makes. Nothing is kept that could use it: the
+ * tokens are thrown away here and only their hashes are stored, so the
+ * connection can be looked at and disconnected, never used. The demo itself
+ * refuses to connect a new one.
+ */
+function connectDemoAi(db: DB, baseUrl: string, memberId: string): void {
+  const when = new Date(Date.now() - 21 * 86_400_000);
+  const client = registerClient(db, {
+    client_name: "Claude", redirect_uris: ["https://claude.ai/api/mcp/auth_callback"],
+    grant_types: ["authorization_code", "refresh_token"], response_types: ["code"],
+  }, when) as { client_id: string };
+  const verifier = randomBytes(32).toString("base64url");
+  const params: Record<string, string> = {
+    client_id: client.client_id, redirect_uri: "https://claude.ai/api/mcp/auth_callback",
+    response_type: "code", code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+    code_challenge_method: "S256", resource: mcpResource(baseUrl), state: "demo",
+  };
+  const parsed = parseAuthorizeRequest(db, baseUrl, (name) => params[name]);
+  if (!("ok" in parsed) || !parsed.ok) throw new Error("demo: the AI connection did not parse");
+  const code = approveAuthorization(db, { memberId, source: "ui" }, parsed.ok, { redact: false }, when);
+  tokenRequest(db, baseUrl, {
+    grant_type: "authorization_code", code, code_verifier: verifier,
+    redirect_uri: params.redirect_uri!, client_id: client.client_id,
+  }, client.client_id, when);
+}
 
 function main(): void {
   const config = loadConfig();
@@ -41,6 +75,7 @@ function main(): void {
 
   const started = Date.now();
   const sim = simulateHousehold(db);
+  connectDemoAi(db, config.baseUrl, sim.members[SIGNED_IN_AS].id);
 
   const n = (table: string): number =>
     queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM ${table}`)?.n ?? 0;

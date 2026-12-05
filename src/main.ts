@@ -28,7 +28,7 @@ import { closeEndedAiConsents } from "./privacy/consent.ts";
 import { securityLog, pruneSecurityLog } from "./privacy/security-log.ts";
 import { purgeDeleted } from "./domain/transactions.ts";
 import { purgeForwarded } from "./forwarding/held.ts";
-import { runBackupJob, recordJobRun } from "./ops/backup.ts";
+import { runBackupJob, recordJobRun, backupDue } from "./ops/backup.ts";
 import { recordRequestFailure, pruneRequestFailures } from "./ops/errors.ts";
 import { refreshPrices } from "./portfolio/refresh.ts";
 import { everyIstMidnight, everyIstAt, nightlyPriceRefresh } from "./portfolio/nightly.ts";
@@ -198,7 +198,8 @@ function main(): void {
       // R40.2: the scheduled job is a restore *verification*, not merely a
       // backup — being able to recover is the thing being checked. A failure
       // alerts through the webhook rather than only a log line (R40.4).
-      void runBackupJob(db, {
+      // TD3-1 · Not on every start: an on-demand instance is woken hourly.
+      if (backupDue(db)) void runBackupJob(db, {
         backupDir: config.backupDir,
         webhookUrl: config.backupWebhookUrl,
         heartbeatUrl: config.heartbeatUrl,

@@ -36,6 +36,11 @@ export interface CardDue {
   statement: { amount: Paise; date: IsoDate; due: IsoDate; minimum: Paise | null } | null;
   /** UI-9 · With no statement, the next due date by the card's stored due day. */
   dueByDay?: IsoDate | null;
+  /** UI-10 · With no statement, what is owed split by the card's billing cycle. */
+  byCycle?: {
+    billed: Paise; billedDue: IsoDate; lastClose: IsoDate;
+    next: Paise; nextCloses: IsoDate; nextDue: IsoDate;
+  } | null;
   /** Days until the statement's due date (or, with none, `dueByDay`); negative once it has passed. */
   daysToDue: number | null;
   /** B127 · What has come off the card since the statement was issued. */
@@ -161,6 +166,17 @@ function renderCard(card: CardDue, month: string): SafeHtml {
                       : raw("")
                   }
                 `
+              : card.byCycle && card.byCycle.next > 0
+                ? html`
+                    No statement recorded yet. By the card's billing cycle,
+                    ${card.byCycle.billed > 0
+                      ? html`${formatPaise(card.byCycle.billed)}, spent up to ${formatDate(card.byCycle.lastClose)},
+                          is due ${formatDate(card.byCycle.billedDue)};`
+                      : ""}
+                    ${formatPaise(card.byCycle.next)} spent since goes on the statement of
+                    ${formatDate(card.byCycle.nextCloses)}, due ${formatDate(card.byCycle.nextDue)}.
+                    Enter the statement to confirm what the bank asks for.
+                  `
               : card.dueByDay
                 ? html`
                     No statement recorded yet — due ${formatDate(card.dueByDay)} by the card's due day.

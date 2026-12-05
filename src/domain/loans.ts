@@ -50,6 +50,23 @@ export const LOAN_TYPE_LABELS: Record<LoanType, string> = {
 };
 
 /**
+ * UI-14 · A loan's account name when no nickname is given: the lender and the
+ * kind of loan, without saying a word twice. A lender typed "Axis Car" made
+ * "Axis Car Car loan"; one typed "SBI Home Loan" made "SBI Home Loan Home loan".
+ */
+export function loanAccountName(lender: string, loanType: LoanType): string {
+  const label = LOAN_TYPE_LABELS[loanType];
+  const said = lender.trim().toLowerCase();
+  if (said.endsWith(label.toLowerCase()) || /\bloan$/.test(said)) return lender.trim();
+  const words = label.split(" ");
+  // "Axis Car" + "Car loan": the lender already ends with the label's first word.
+  if (words.length > 1 && said.endsWith(` ${words[0]!.toLowerCase()}`)) {
+    return `${lender.trim()} ${words.slice(1).join(" ")}`;
+  }
+  return `${lender.trim()} ${label}`;
+}
+
+/**
  * EMI-GST-1 · The GST an Indian card issuer charges on a card EMI: on the
  * processing fee, and on the interest in every instalment.
  *
@@ -287,7 +304,7 @@ export function createLoan(db: DB, actor: Actor, input: CreateLoanInput): Loan {
   return transact(db, () => {
     // F18.g: a Tracking account, so it can never fund the budget.
     const account = createAccount(db, actor, {
-      name: input.nickname || `${input.lender} ${LOAN_TYPE_LABELS[input.loanType]}`,
+      name: input.nickname || loanAccountName(input.lender, input.loanType),
       kind: "tracking",
       subtype: "loan",
       holderMemberId: input.holderMemberId,
@@ -1232,6 +1249,19 @@ export function recordRateChange(
 // ---------------------------------------------------------------------------
 
 /**
+ * td 03-12 UI-11 · What a payment's bank line says it was. A settlement was
+ * memoed "instalment" like any EMI, so the demo's ₹1,29,999.98 foreclosure
+ * read on the Overview as an instalment 786% above its three-month average.
+ */
+const PAYMENT_MEMO: Record<LoanPayment["kind"], string> = {
+  instalment: "instalment",
+  prepayment: "prepayment",
+  extra: "extra payment",
+  charge: "charge",
+  foreclosure: "settlement",
+};
+
+/**
  * R18 · An instalment is a transfer from a Budget account to the loan account,
  * funded from the loan payment category.
  *
@@ -1387,7 +1417,7 @@ export function recordInstalment(
           date: input.date,
           categoryId: payment?.id ?? null,
           payeeName: loan.lender,
-          memo: `${loan.nickname || loan.lender} instalment`,
+          memo: `${loan.nickname || loan.lender} ${PAYMENT_MEMO[input.kind ?? "instalment"]}`,
           cleared: true,
         });
         transactionId = charge.id;
@@ -1416,7 +1446,7 @@ export function recordInstalment(
           date: input.date,
           categoryId: payment?.id ?? null,
           payeeName: loan.lender,
-          memo: `${loan.nickname || loan.lender} instalment`,
+          memo: `${loan.nickname || loan.lender} ${PAYMENT_MEMO[input.kind ?? "instalment"]}`,
           cleared: true,
         });
         transactionId = out.id;
@@ -1448,7 +1478,7 @@ export function recordInstalment(
           accountId: loan.account_id,
           amount: principal as Paise,
           date: input.date,
-          memo: `${loan.nickname || loan.lender} instalment`,
+          memo: `${loan.nickname || loan.lender} ${PAYMENT_MEMO[input.kind ?? "instalment"]}`,
           cleared: true,
         }).id;
       }

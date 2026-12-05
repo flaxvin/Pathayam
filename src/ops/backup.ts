@@ -580,6 +580,32 @@ export function lastJobRun(db: DB, job: string): JobStatus {
   };
 }
 
+/** How often the housekeeping tick backs up and verifies: every six hours. */
+export const BACKUP_EVERY_MS = 6 * 60 * 60 * 1000;
+
+/**
+ * TD3-1 · Whether the scheduled backup is due: no restore verification that
+ * passed in the last six hours. The housekeeping tick runs a minute after
+ * every start (B51), and an on-demand instance is now woken every hour, so
+ * backing up on every start wrote twenty-four copies a day, each kept for the
+ * plan's whole retention. A start within six hours of a verified backup skips
+ * it; a failed or missing one is still retried at once.
+ */
+export function backupDue(db: DB, now: Date = new Date(), everyMs: number = BACKUP_EVERY_MS): boolean {
+  const last = queryOne<{ started_at: string }>(
+    db,
+    `SELECT started_at FROM job_runs WHERE job = 'restore-verification' AND status = 'ok'
+      ORDER BY started_at DESC LIMIT 1`,
+  );
+  if (!last) return true;
+  const at = new Date(last.started_at).getTime();
+  if (Number.isNaN(at)) return true;
+  // A clock that went backwards (a stamp in the future) is not a reason to
+  // stop backing up. The quarter-hour of slack keeps the six-hourly interval,
+  // which starts a minute before the leading tick, from skipping its own turn.
+  return at > now.getTime() || now.getTime() - at >= everyMs - 15 * 60 * 1000;
+}
+
 /** The whole scheduled job: back up, verify, prune, alert on failure. */
 export async function runBackupJob(
   db: DB,
