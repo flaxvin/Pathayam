@@ -5,3 +5,9 @@
  * need not carry package.json, and version.test.ts keeps the two in step.
  */
 export const VERSION = "2.9.3";
+
+/**
+ * Where this version's release notes are, for the version line under Settings.
+ * Every merge to main gets a GitHub release tagged v<VERSION>.
+ */
+export const RELEASE_URL = `https://github.com/flaxvin/Pathayam/releases/tag/v${VERSION}`;
