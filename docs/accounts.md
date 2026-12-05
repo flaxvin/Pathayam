@@ -376,6 +376,29 @@ empty, so nothing about it changes.
   places for a dinar), matched against the bank figures already entered, and
   converted once when a row is approved.
 
+## NRE, NRO and FCNR accounts
+
+NRI-1 · A savings, current, fixed-deposit or recurring-deposit account can be
+marked NRE, NRO or FCNR under *Held as* on its page (`account_residence_tags`,
+migration 0089), with the tax module on. The tag changes nothing in the budget;
+the tax estimate reads it (`src/domain/nri-accounts.ts`):
+
+- **NRE** interest is exempt while the member answers on *Days in India* that
+  they are a person resident outside India under FEMA (Income-tax Act, 2025,
+  Schedule IV, Sl. No. 1; 1961 Act s10(4)(ii)).
+- **FCNR** interest is exempt while the year's result is non-resident or not
+  ordinarily resident (1961 Act s10(15)(iv)(fa), carried into the 2025 Act by
+  Schedule IV, Sl. No. 14).
+- **NRO** interest is taxable, and the page notes that the bank deducts tax at
+  30% plus surcharge and cess for tax year 2026-27 (s393(2), Table S. No. 17).
+  A treaty rate is not modelled.
+
+A savings or current account's interest is the money in whose memo or payee
+says interest; a deposit's is what its terms accrue in the year. The tag
+follows the account's privacy: a private account's tag is its holder's alone.
+Changing it is an event and undoes from Activity. See
+[limitations](limitations.md#tax) for what residence does and does not change.
+
 ## Account lifecycle
 
 - **Closing** an account keeps its history and removes it from pickers. Closed
