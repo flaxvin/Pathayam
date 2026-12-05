@@ -904,7 +904,9 @@ export function renderTokens(opts: {
 
     <section class="card">
       <h2>Mint a token</h2>
-      <form method="post" action="/tokens">
+      <!-- ISS-03 · Not retried: a retry after a lost answer minted a second token,
+           and the first one's secret was never shown. Posted plainly instead. -->
+      <form method="post" action="/tokens" data-no-retry="true">
         <div class="field">
           <label for="token-name">What is it for?</label>
           <input id="token-name" name="name" required placeholder="Laptop export script">

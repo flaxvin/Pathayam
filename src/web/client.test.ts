@@ -74,6 +74,20 @@ describe("S15 · the client script", () => {
   });
 
   /*
+   * ISS-01 · The loan rate page's preview button is formmethod="get" inside
+   * the POST form that records the change. The submit handler read only
+   * form.method, so the preview was posted and recorded the rate change.
+   */
+  test("ISS-01 · a button that says formmethod=get is left to the browser", () => {
+    const handler = CLIENT_SCRIPT.slice(CLIENT_SCRIPT.indexOf('document.addEventListener("submit"'));
+    assert.match(handler, /submitter\.hasAttribute\("formmethod"\) \? submitter\.formMethod : form\.method/);
+    const methodCheck = handler.indexOf('String(method).toLowerCase() !== "post") return;');
+    assert.ok(methodCheck > 0, "the method check uses the pressed button's method");
+    assert.ok(methodCheck < handler.indexOf("event.preventDefault();\n    submitWithRetry"),
+      "the check comes before the post is taken over");
+  });
+
+  /*
    * UI-18 · Some posts answer with a page rather than a redirect: reconcile's
    * difference, a rule tried on history, a minted token or AI connection whose
    * secret is shown once, an undo that asks first. The script asked for JSON,
