@@ -169,7 +169,7 @@ Each register has its own flag (`FEATURE_CHIT_FUNDS`, `FEATURE_DOMESTIC_HELP`, `
 
 | Route | Purpose |
 |---|---|
-| `GET /fire` | Target from trailing spending, drawable corpus, years at the assumed real return, and the bridge to a locked retirement balance. Assumptions are query parameters: `swr`, `ret`, `age`, `locked`. |
+| `GET /fire` | Target from trailing spending, drawable corpus, years at the assumed real return, and the bridge to a locked retirement balance. Assumptions are query parameters: `swr`, `ret`, `age`, `locked`, and `infl` (inflation, used only to pick the NPS exit rule; default 6). |
 
 ## Household and settings
 

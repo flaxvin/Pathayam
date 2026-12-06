@@ -93,6 +93,12 @@ export interface CorpusLine {
   accountId: string;
   value: Paise;
   subtype: string;
+  /**
+   * ENGINE-P3 (td 06-12) · The currency of a figure in this line that had no
+   * stored rate and was counted one for one in the base currency. Absent when
+   * every figure had a rate.
+   */
+  countedAtOne?: string;
 }
 
 /**
@@ -114,10 +120,15 @@ export interface NpsTreatment {
   rule: string;
   /**
    * ENGINE-P2 · Tier I grown to the unlock age at the real return assumed,
-   * which is the corpus the exit rule is applied to. Null when no age is
-   * given, and the rule then falls back to today's Tier I.
+   * in today's rupees. Null when no age is given, and the rule then falls
+   * back to today's Tier I.
    */
   projectedTierI: Paise | null;
+  /**
+   * ENGINE-P1 (td 06-12) · The same projection in the rupees of the exit year,
+   * at the inflation assumed: what the exit rule is applied to.
+   */
+  projectedTierINominal: Paise | null;
   /** Years from now to the unlock age, when the age is known. */
   projectedYears: number | null;
 }
@@ -141,6 +152,14 @@ export interface FireAssumptions {
    * inflation figure quietly compounding somewhere out of sight.
    */
   realReturnBp: number;
+  /**
+   * ENGINE-P1 (td 06-12) · Inflation assumed, in basis points. Used for one
+   * thing only: the NPS exit rule's ₹8 lakh and ₹12 lakh lines are fixed sums
+   * of rupees, so Tier I is grown to the unlock age at the real return *and*
+   * this, and the rule is picked from that nominal figure. Everything else on
+   * the page stays in today's rupees.
+   */
+  inflationBp: number;
   /** Whether a provident fund counts toward the target at all. */
   includeLocked: boolean;
   /** Age now and the age the locked corpus unlocks, for the bridge. */
@@ -151,6 +170,7 @@ export interface FireAssumptions {
 export const DEFAULT_ASSUMPTIONS: FireAssumptions = {
   withdrawalRateBp: 350,
   realReturnBp: 500,
+  inflationBp: 600,
   includeLocked: true,
   currentAge: null,
   unlockAge: 60,
@@ -200,6 +220,12 @@ export interface FireProjection {
   excludedLines: CorpusLine[];
   /** CAS-NPS · Each NPS account, split by tier and by what can come out as a lump sum. */
   nps: NpsTreatment[];
+  /**
+   * ENGINE-P3 (td 06-12) · Currencies with no stored rate whose figures were
+   * counted one for one, sorted. Febin's decision: keep counting them, and say
+   * so wherever it happens.
+   */
+  countedAtOne: string[];
 
   /** Expenses ÷ withdrawal rate. */
   fireNumber: Paise;
@@ -377,6 +403,7 @@ export function fireProjection(
   const lockedLines: CorpusLine[] = [];
   const excludedLines: CorpusLine[] = [];
   const nps: NpsTreatment[] = [];
+  const atOneCurrencies = new Set<string>();
 
   // Cash in the budget accounts is drawable by definition — it is already being
   // drawn from. Credit balances are not netted off here: the card is settled
@@ -400,11 +427,17 @@ export function fireProjection(
     // Valued the same way the net worth page values it, so the two pages can
     // never disagree about what a holding is worth.
     let value = 0;
+    // ENGINE-P3 (td 06-12) · Set when a figure here had no rate and went in at 1.
+    let atOne: string | undefined;
     const holdings = listHoldings(db, account.id);
     if (holdings.length > 0) {
       for (const holding of holdings) {
         const view = viewHolding(db, holding.id, asOf, baseCurrency);
-        if (view) value += view.marketValue;
+        if (!view) continue;
+        value += view.marketValue;
+        if (view.quote && view.fx === null && view.instrument.currency !== baseCurrency) {
+          atOne = view.instrument.currency;
+        }
       }
     } else {
       /*
@@ -416,20 +449,29 @@ export function fireProjection(
        * number was measured against a corpus missing most of the money.
        */
       const valuation = valuationInBase(db, account, asOf, baseCurrency);
-      if (valuation) value = valuation.value;
-      else if (!DERIVED_VALUE_SUBTYPES.has(account.subtype)) {
+      if (valuation) {
+        value = valuation.value;
+        if (valuation.fx === null && account.currency !== baseCurrency && value !== 0) {
+          atOne = account.currency;
+        }
+      } else if (!DERIVED_VALUE_SUBTYPES.has(account.subtype)) {
         value = balances.get(account.id)?.working ?? 0;
         // DEMO-2 · A tracking account's balance is in its own currency.
         if (value !== 0 && account.currency && account.currency !== baseCurrency && isCurrency(account.currency)) {
-          value = convertMinor(value, account.currency, baseCurrency, rateOn(db, account.currency, baseCurrency, asOf)?.rate ?? 1);
+          const rate = rateOn(db, account.currency, baseCurrency, asOf);
+          // ENGINE-P3 · Still counted at 1 with no rate, as net worth does, but named.
+          if (!rate) atOne = account.currency;
+          value = convertMinor(value, account.currency, baseCurrency, rate?.rate ?? 1);
         }
       } else continue;
     }
     // A liability ("other liability") is not a corpus, and not a negative one.
     if (value <= 0) continue;
+    if (atOne) atOneCurrencies.add(atOne);
 
     const line: CorpusLine = {
       label: account.nickname || account.name, accountId: account.id, value, subtype: account.subtype,
+      ...(atOne ? { countedAtOne: atOne } : {}),
     };
 
     /*
@@ -442,9 +484,9 @@ export function fireProjection(
      * ENGINE-P2 · The rule is about the corpus at exit, not today's: ₹5 lakh
      * today was counted 100% as lump sum, though grown to sixty it is well past
      * ₹12 lakh and only 80% of it can be taken. So Tier I is grown to the
-     * unlock age at the real return assumed, the rule picks its share from
-     * that, and the share is applied to today's Tier I (the page works in
-     * today's rupees). With no age given, today's Tier I is all there is.
+     * unlock age (in the rupees of that year, ENGINE-P1 below), the rule picks
+     * its share from that, and the share is applied to today's Tier I (the
+     * page works in today's rupees). With no age given, today's Tier I is all there is.
      */
     const npsAccount = account.subtype === "retirement" ? getNpsAccount(db, account.id) : null;
     if (npsAccount || (account.subtype === "retirement" && looksLikeNps(account))) {
@@ -460,7 +502,19 @@ export function fireProjection(
       const projectedTierI = projectedYears !== null
         ? Math.round(tierI * Math.pow(1 + assumptions.realReturnBp / 10_000, projectedYears))
         : null;
-      const atExit = npsExitSplit((projectedTierI ?? tierI) as Paise, sector);
+      /*
+       * ENGINE-P1 (td 06-12) · The ₹8 lakh and ₹12 lakh lines are nominal: they
+       * do not rise with prices. Measured against a balance in today's rupees
+       * they read too generously (₹3 lakh at fifty is ₹4.9 lakh today's but
+       * ₹8.7 lakh at exit, past the all-lump-sum line). So the rule is picked
+       * from Tier I grown at the real return and the inflation assumed.
+       */
+      const projectedTierINominal = projectedYears !== null
+        ? Math.round(tierI * Math.pow(
+          (1 + assumptions.realReturnBp / 10_000) * (1 + assumptions.inflationBp / 10_000), projectedYears,
+        ))
+        : null;
+      const atExit = npsExitSplit((projectedTierINominal ?? tierI) as Paise, sector);
       const exitTotal = atExit.lumpSum + atExit.annuity;
       const lumpSum = exitTotal > 0 ? Math.round((tierI * atExit.lumpSum) / exitTotal) : tierI;
       const split = { lumpSum: lumpSum as Paise, annuity: (tierI - lumpSum) as Paise, rule: atExit.rule };
@@ -474,7 +528,8 @@ export function fireProjection(
       nps.push({
         accountId: account.id, label: line.label, sector, sectorAssumed: npsAccount === null,
         tierI: tierI as Paise, tierII: tierII as Paise, lumpSum: split.lumpSum, annuity: split.annuity, rule: split.rule,
-        projectedTierI: projectedTierI as Paise | null, projectedYears,
+        projectedTierI: projectedTierI as Paise | null,
+        projectedTierINominal: projectedTierINominal as Paise | null, projectedYears,
       });
       continue;
     }
@@ -546,6 +601,7 @@ export function fireProjection(
     annualExpenses, annualIncome, annualSavings, savingsRatePct,
     drawableNow, lockedUntilRetirement, corpus, excluded,
     drawableLines, lockedLines, excludedLines, nps,
+    countedAtOne: [...atOneCurrencies].sort(),
     fireNumber, fireNumberAtFourPercent, progressPct, shortfall,
     yearsToFire, fireMonth, bridgeYears, bridgeCovered,
     assumptions,

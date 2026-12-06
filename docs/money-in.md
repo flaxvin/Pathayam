@@ -397,6 +397,10 @@ A strong match with one (an alert awaiting approval when its statement line
 arrives) is folded into the queued row; a weaker match is queued beside it
 with its reason, and approving one and dismissing the other is the decision.
 Rows of the same file are never compared with each other (D2).
+An alert, entry or queued row that one line of a file was matched to is not
+offered to a later line of the same file: that line is matched among the rest
+(a second alert for the same amount, say), or stands as new. Two lines of one
+statement are two payments.
 
 `source_id` is `adapter:sha256(date, amount, narration, reference):occurrence`.
 Because it names its adapter, the exact tier compares it alone; approval keeps

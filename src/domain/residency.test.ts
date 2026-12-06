@@ -64,7 +64,7 @@ describe("NRI-2 · the residence tests", () => {
   });
 
   test("a citizen who left for a job abroad with 91 days is non-resident", () => {
-    const p = { ...DEFAULT_PROFILE, beforeLog: "india" as const, employmentAbroad: true };
+    const p = { ...DEFAULT_PROFILE, beforeLog: "india" as const, employmentAbroad: true, leftForJobFy: 2026 };
     const [y] = residenceByYear(p, [stay("2026-06-30", "2026-06-30")], 2026, 2026, "2027-04-10");
     assert.equal(y!.status, "non-resident");
     assert.ok(y!.reasons.some((r) => /s6\(3\)/.test(r)));
@@ -109,6 +109,46 @@ describe("NRI-2 · the residence tests", () => {
   test("the year in progress says so", () => {
     const [y] = residenceByYear(abroad, [], 2026, 2026, "2026-12-04");
     assert.equal(y!.inProgress, true);
+  });
+});
+
+describe("TD6-P5b · a job abroad lifts the 60-day test only in the year of leaving", () => {
+  // Lived in India to 2022-23, left for a job abroad on 10-05-2023 (tax year 2023-24).
+  const job: ResidencyProfile = {
+    ...DEFAULT_PROFILE, beforeLog: "india", employmentAbroad: true, incomeOver15l: true, leftForJobFy: 2023,
+  };
+  const stays = [
+    stay("2018-04-01", "2023-05-10"),
+    stay("2026-04-01", "2026-08-08"), // 130 days on a visit in 2026-27
+  ];
+  test("the year of leaving: no 60-day (or 120-day) test, s6(3)", () => {
+    const [y] = residenceByYear(job, stays, 2023, 2023, "2027-04-10");
+    assert.equal(y!.status, "non-resident");
+    assert.ok(y!.reasons.some((r) => /s6, Explanation 1\(a\)/.test(r)));
+  });
+  test("a later year: a visit, so with Indian income over ₹15 lakh the 120-day test applies, s6(5)", () => {
+    const [y] = residenceByYear(job, stays, 2026, 2026, "2027-04-10");
+    assert.equal(y!.days, 130);
+    assert.equal(y!.status, "rnor");
+    assert.ok(y!.reasons.some((r) => /s6\(5\)/.test(r)));
+    assert.ok(!y!.reasons.some((r) => /s6\(3\)/.test(r)));
+  });
+  test("a later year with income under ₹15 lakh: a visitor, so no 60-day test, s6(4)", () => {
+    const [y] = residenceByYear({ ...job, incomeOver15l: false }, stays, 2026, 2026, "2027-04-10");
+    assert.equal(y!.status, "non-resident");
+    assert.ok(y!.reasons.some((r) => /s6\(4\)/.test(r)));
+  });
+  test("with no year of leaving given, no year gets s6(3), and the reason asks for it", () => {
+    const [y] = residenceByYear({ ...job, leftForJobFy: null }, stays, 2026, 2026, "2027-04-10");
+    assert.equal(y!.status, "rnor");
+    assert.ok(y!.reasons.some((r) => /which tax year/.test(r)));
+  });
+  test("the year of leaving is saved with the answers, and cleared without a job abroad", () => {
+    const db = freshHousehold();
+    saveResidencyProfile(db, RAVI, job);
+    assert.equal(getResidencyProfile(db, RAVI)!.leftForJobFy, 2023);
+    saveResidencyProfile(db, RAVI, { ...job, employmentAbroad: false });
+    assert.equal(getResidencyProfile(db, RAVI)!.leftForJobFy, null);
   });
 });
 
