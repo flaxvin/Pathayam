@@ -23,6 +23,39 @@ import {
   heatmapCalendar, treemap, sankeyBudget,
 } from "../charts.ts";
 import type { Insight, InsightKind } from "../../domain/insights.ts";
+import type { ReportCurrencyNote } from "../../domain/report-currency.ts";
+import { formatIn } from "../../core/currency.ts";
+import { formatRate } from "./currency.ts";
+
+/**
+ * REPORTS-4 · What the figures on Query or Reports were converted at: the
+ * currency they are in, each rate with its date, and, for a currency with no
+ * stored rate, that its money is not in the totals (never counted 1:1).
+ */
+function renderCurrencyNote(note: ReportCurrencyNote | undefined, what: string): SafeHtml {
+  if (!note) return html``;
+  const have = note.rates.filter((r) => !r.missing);
+  const missing = note.rates.filter((r) => r.missing);
+  return html`
+    <p class="field-hint rate-notes" data-testid="report-currency-note">
+      ${what} in ${note.base}.
+      ${when(have.length > 0, () => html`
+        Amounts in other currencies are converted at the rate stored on or before
+        ${formatDate(note.asOf)}:
+        ${have.map((r, i) => html`${i > 0 ? "; " : " "}1 ${r.currency} = ${formatRate(r.rate!)} ${note.base}
+          <span class="faint">(${formatDate(r.rateDate!)})</span>${
+          r.stale ? html` <span class="chip chip-warning">stale</span>` : ""}`)}.
+      `)}
+      ${missing.map((r) => html`
+        <span class="chip chip-warning">no rate</span>
+        No ${r.currency} rate is stored, so ${r.rowsLeftOut > 0
+          ? html`${r.rowsLeftOut} ${r.rowsLeftOut === 1 ? "row" : "rows"} in ${r.currency}
+              ${r.rowsLeftOut === 1 ? "is" : "are"} listed in ${r.rowsLeftOut === 1 ? "its" : "their"} own
+              currency and`
+          : html`money in ${r.currency} is`} not in these figures until a rate for it is stored.
+      `)}
+    </p>`;
+}
 
 // ---------------------------------------------------------------------------
 // S7 · Query
@@ -68,6 +101,8 @@ export interface QueryOptions {
    */
   base?: "/query" | "/search";
   csv?: boolean;
+  /** REPORTS-4 · Set when a figure here was converted from another currency. */
+  currencyNote?: ReportCurrencyNote;
 }
 
 export function renderQuery(opts: QueryOptions): SafeHtml {
@@ -186,7 +221,7 @@ export function renderQuery(opts: QueryOptions): SafeHtml {
       </div>
       <p class="field-hint">
         ${formatDate(opts.period.from)} to ${formatDate(opts.period.to)}
-      </p>
+      </p>${renderCurrencyNote(opts.currencyNote, "Out, In, Net and the groups are")}
       <!--
         B96 · Say so when the table is a page of the answer rather than all of
         it. The figures above and the groups below are over everything that
@@ -247,8 +282,12 @@ export function renderQuery(opts: QueryOptions): SafeHtml {
                         </td>
                         <td class="faint">${r.account}</td>
                         <td class="faint">${r.owner ?? "—"}</td>
-                        <td class="num amount ${r.amount < 0 ? "amount-negative" : "amount-positive"}">
-                          ${formatPaise(r.amount)}
+                        <td class="num amount ${(r.own?.amount ?? r.amount) < 0 ? "amount-negative" : "amount-positive"}">
+                          ${r.own
+                            // REPORTS-4 · The row's own figure, and what the totals count it as.
+                            ? html`${formatIn(r.own.amount, r.own.currency)}<div class="faint">${
+                                r.noRate ? "no rate, not in the totals" : formatPaise(r.amount)}</div>`
+                            : formatPaise(r.amount)}
                         </td>
                       </tr>
                     `,
@@ -338,6 +377,8 @@ export function renderReports(opts: {
   categorySpend: { label: string; value: Paise }[];
   /** REPORTS-3 · Money out filed to no envelope, the one slice Out does not count. */
   uncategorised?: Paise;
+  /** REPORTS-4 · Set when a figure here was converted from another currency. */
+  currencyNote?: ReportCurrencyNote;
   categoryTrends: { name: string; spent: number[] }[];
   tagSpend: { tag: string; spent: Paise; budget: Paise | null }[];
   spendingCalendar: { date: IsoDate; value: Paise }[];
@@ -423,7 +464,7 @@ export function renderReports(opts: {
         spending, and units bought through the portfolio are saving, not
         spending. In is money that arrived in your budget accounts for no
         envelope; a refund, a loan paid in and a sale's proceeds are left out.
-      </p>
+      </p>${renderCurrencyNote(opts.currencyNote, "Income, spending, the charts by category and tag, the calendar and the money-flow below are")}
       ${opts.trend.length === 0
         ? html`<p class="faint">Not enough history yet.</p>`
         : html`
