@@ -293,6 +293,8 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
     let duplicates = 0;
     let skipped = 0;
     const outcomes: RowOutcome[] = [];
+    /** td 06-12 · Ledger and queued rows an earlier line of this file was matched to. */
+    const claimed = new Set<string>();
 
     for (const [i, record] of rows.entries()) {
       const sourceId = sourceIds[i]!;
@@ -337,20 +339,33 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
         continue;
       }
 
-      let duplicate = findDuplicate(
-        {
-          accountId: opts.accountId,
-          date: record.date,
-          amount: record.amount,
-          payee: outcome.subject.payee,
-          reference: record.reference ?? extracted.reference,
-          source: opts.source,
-          sourceId,
-          narration: record.narration,
-        },
-        // Ledger rows first, so a transaction wins a tie with a queued row.
-        [...existing, ...pending],
-      );
+      const incoming = {
+        accountId: opts.accountId,
+        date: record.date,
+        amount: record.amount,
+        payee: outcome.subject.payee,
+        reference: record.reference ?? extracted.reference,
+        source: opts.source,
+        sourceId,
+        narration: record.narration,
+      };
+      // Ledger rows first, so a transaction wins a tie with a queued row.
+      let duplicate = findDuplicate(incoming, [...existing, ...pending]);
+      /*
+       * td 06-12 · An alert or entry an earlier line of this file was already
+       * matched to is not offered again. Two ₹450 Swiggy lines both pointed at
+       * the first alert (the fuzzy tiers take the first that fits), so the
+       * second alert was never offered and one line could only be refused
+       * (IMPORT-2's guard in mergeStaged). The line is matched among what is
+       * left: the second alert, or nothing, and then it stands as new. The
+       * exact tier is the same row imported before and is left alone.
+       */
+      if (duplicate && duplicate.tier !== "exact" && claimed.has(duplicate.existing.id)) {
+        duplicate = findDuplicate(incoming, [...existing, ...pending].filter((c) => !claimed.has(c.id)));
+      }
+      if (duplicate && duplicate.tier !== "exact" && !duplicate.existing.thisFile) {
+        claimed.add(duplicate.existing.id);
+      }
 
       // IMP-5 · A row of this same file, auto-approved a moment ago, is D2's
       // other real transaction, never the same event arriving twice: it is

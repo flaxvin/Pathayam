@@ -4081,5 +4081,21 @@ ALTER TABLE nps_scheme_balances ADD COLUMN scheme_key TEXT;
 CREATE INDEX idx_nps_scheme_balances_key ON nps_scheme_balances (account_id, scheme_key);
 `,
   },
+  {
+    name: "0094-the-tax-year-a-member-left-india-for-a-job",
+    sql: `
+--------------------------------------------------------------------------------
+-- TD6-P5b · Section 6(3) of the Income-tax Act, 2025 (Explanation 1(a) to s6
+-- of the 1961 Act) lifts the 60-day test for a citizen who "leaves India in
+-- any tax year" for employment outside India or as crew of an Indian ship:
+-- that year only (incometaxindia.gov.in/w/section-6-1, read 06-12-2026).
+-- employment_abroad alone was applied to every year. left_for_job_fy is the
+-- tax year (its first calendar year) they left; null where not given, and
+-- then no year has the exception. Rows saved before this have none.
+--------------------------------------------------------------------------------
+ALTER TABLE member_residency ADD COLUMN left_for_job_fy INTEGER
+  CHECK (left_for_job_fy IS NULL OR left_for_job_fy BETWEEN 1900 AND 2999);
+`,
+  },
 ];
 

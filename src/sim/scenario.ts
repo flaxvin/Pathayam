@@ -2338,6 +2338,7 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
     {
       did("saveResidencyProfile", () => saveResidencyProfile(db, anil.id, {
         citizenOrPio: true, citizen: true, employmentAbroad: true, visiting: false,
+        leftForJobFy: fiscalYearOf(day(months[DEPARTURE_AT]!, 8)),
         incomeOver15l: false, taxedElsewhere: false, femaOutsideIndia: false, beforeLog: "india",
       }));
       did("addStay", () => addStay(db, anil.id, opened, day(months[DEPARTURE_AT]!, 8), today));

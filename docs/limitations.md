@@ -68,10 +68,10 @@ to an envelope, still counts as spending.
 **The NPS pension is not counted.** The share of an NPS that must buy an
 annuity is left out of the corpus, and the pension it pays is not added as
 income either. The exit rule is judged on Tier I projected to the unlock age
-at the assumed real return (today's balance when no age is given), not on the
-balance actually reached at exit, and the projection does not assume continued
-contributions. The ₹8 lakh and ₹12 lakh lines are in rupees of the day the rules
-were set, while the projection is in today's rupees.
+at the assumed real return and inflation (today's balance when no age is
+given), not on the balance actually reached at exit, and the projection does
+not assume continued contributions. The ₹8 lakh and ₹12 lakh lines are taken
+as fixed for good; if PFRDA raises them, the rule picked here is too strict.
 
 **Loans against NPS are not modelled.** PFRDA's December 2025 rules let a
 regulated lender take a lien of up to 25% of the subscriber's own
@@ -156,7 +156,13 @@ not a substitute for an accountant.
 **Residence is an estimate from the days entered (NRI-2).** The Act does not
 say how a day is counted; both the day of arrival and of departure count here.
 The answers about citizenship, a job abroad, visiting, Indian income over ₹15
-lakh and tax elsewhere are one set per member, applied to every year. Days on a
+lakh and tax elsewhere are one set per member, applied to every year. The one
+exception is the tax year the member left India for a job abroad, asked
+separately: only that year has the 60-day test lifted (s6(3), "leaves India in
+any tax year"; 1961 Act, Explanation 1(a)). In later years a member working
+abroad is taken as coming on a visit (s6(4), and 120 days under s6(5) with
+Indian income over ₹15 lakh); before it, as living in India. Answers saved
+before this have no year, and no year has the exception until one is given. Days on a
 foreign-bound ship, treaty tie-breakers and anything a non-resident is taxed
 on beyond the estimate's own changes are not modelled. For a non-resident the
 estimate drops the 87A rebate and its marginal relief, the old regime's senior
@@ -249,7 +255,14 @@ interest and likely TDS to its holder. Limits: savings-bank interest and other
 payers (companies, post-office schemes other than a recorded deposit) are not
 counted; 20% without a PAN is not modelled; interest already credited earlier
 in the year is not read, the year is taken whole; an unknown age uses the
-₹50,000 line.
+₹50,000 line. An NRO deposit is projected at 30%, plus surcharge (10% over
+₹50 lakh of that bank's NRO interest, 15% over ₹1 crore, 25% over ₹2 crore,
+37% over ₹5 crore) and 4% cess, from the first rupee (s393(2), Table S. No.
+17; the surcharge and cess as in the Finance Bill 2026, s3(7) and s3(16)),
+listed apart from the same bank's other deposits and with no Form 121, which is
+a resident's (s393(6)). A treaty rate is not modelled, and the same rate is
+used for years before 2026-27. When the year's residence is non-resident, no
+Form 121 is offered or hinted at.
 
 **Tax year 2026-27 is labelled as the Income-tax Act, 2025 names it
 (TAXYEAR-1).** From the year that began on 01-04-2026 the page, the AI tool and
@@ -574,9 +587,10 @@ liability and the cost a year are the most they can be. Any charges the
 company makes beyond the commission are not modelled, except through the prize
 that reached you.
 
-**Domestic help pay is a monthly salary.** Pay falls due in full on each pay
-day after the start; a part month at the start or end is not pro-rated, and
-leave is recorded as a deduction rather than worked out from days.
+**Domestic help pay is a monthly salary.** Pay falls due on each pay day after
+the start. A part month at the start or end is paid by calendar days, the days
+worked out of the days between its two pay days, not by working days; leave is
+recorded as a deduction rather than worked out from days.
 
 **The AI tools do not read chits, domestic help or gifts.** Net worth, which
 counts chits, and the portfolio, which holds jewellery, do.
@@ -632,8 +646,12 @@ in a foreign account post at the rate on the day they post.
 have none, the Gulf dinars three. A conversion rounds half to even, once, when
 the amount is entered.
 
-**Missing rate.** Where no rate exists for a pair, a valuation is carried at 1
-and marked stale rather than dropped. Entering a foreign transaction with no
+**Missing rate.** Where no rate exists for a pair, a foreign balance, valuation
+or holding is counted one for one (1 USD as ₹1) and marked stale rather than
+dropped, so the figure is wrong by the rate until one is stored. Net worth, the
+allocation view and the financial-independence page each say so in words,
+naming the currency; on the FIRE page the affected lines carry a "counted 1:1"
+mark. Entering a foreign transaction with no
 rate stored on or before its date is refused until you type one. A purchase or sale of a
 foreign instrument is refused the same way.
 

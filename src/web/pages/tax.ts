@@ -1293,7 +1293,9 @@ function interestSection(p: TaxPageProps): SafeHtml {
 function form121Section(p: TaxPageProps): SafeHtml {
   const t = p.depositTds;
   if (!t || t.payers.length === 0) return html``;
-  const newAct = p.fy >= 2026;
+  // TD6-P5a · Form 121 is a resident's: no column, and no button on an NRO deposit.
+  const newAct = p.fy >= 2026 && !t.nonResident;
+  const anyNro = t.payers.some((b) => b.nro);
   return html`
     <section class="card" id="form121">
       <h2>TDS on deposit interest</h2>
@@ -1304,16 +1306,26 @@ function form121Section(p: TaxPageProps): SafeHtml {
         counting all your deposits there together.
         ${newAct ? html`A Form 121 given to the bank for the year stops it (section ${sec(p.fy, "197A")}).` : html``}
       </p>
+      ${when(anyNro, () => html`
+        <p data-testid="nro-tds-note">
+          From interest on an NRO deposit a bank deducts 30%, plus surcharge and 4% cess, from the first
+          rupee (${p.fy >= 2026 ? "section 393(2), Table S. No. 17" : "section 195"}), unless you give it a
+          lower treaty rate. A Form 121 does not stop it.
+        </p>
+      `)}
       <div class="table-scroll">
         <table data-testid="deposit-tds">
           <thead><tr><th>Bank and deposit</th><th class="amount">Interest this year</th><th class="amount">TDS likely</th>${newAct ? html`<th>Form 121</th>` : html``}</tr></thead>
           <tbody>
             ${t.payers.map((b) => html`
               <tr>
-                <td><strong>${b.payer}</strong>${b.crosses ? html` <span class="chip chip-warning">over the line</span>` : html``}</td>
+                <td><strong>${b.payer}</strong>${b.nro
+                  ? html` <span class="chip">NRO</span>`
+                  : b.crosses ? html` <span class="chip chip-warning">over the line</span>` : html``}</td>
                 <td class="amount"><strong>${formatPaise(b.interest)}</strong></td>
                 <td class="amount"><strong>${formatPaise(b.tds)}</strong></td>
-                ${newAct ? html`<td>
+                ${newAct && b.nro ? html`<td class="faint">not for NRO</td>` : html``}
+                ${newAct && !b.nro ? html`<td>
                   <form method="post" action="/tax/form121/payer" class="no-print">
                     <input type="hidden" name="fy" value="${p.fy}"><input type="hidden" name="payer" value="${b.payer}">
                     <input type="hidden" name="filed" value="${b.deposits.every((d) => d.form121) ? "0" : "1"}">
@@ -1325,7 +1337,8 @@ function form121Section(p: TaxPageProps): SafeHtml {
                   <td class="faint">${d.name}</td>
                   <td class="amount">${formatPaise(d.interest)}</td>
                   <td class="amount">${d.form121 ? html`<span class="faint">nil, Form 121</span>` : formatPaise(d.tds)}</td>
-                  ${newAct ? html`<td>
+                  ${newAct && b.nro ? html`<td></td>` : html``}
+                  ${newAct && !b.nro ? html`<td>
                     <form method="post" action="/tax/form121" class="no-print">
                       <input type="hidden" name="fy" value="${p.fy}"><input type="hidden" name="account_id" value="${d.accountId}">
                       <input type="hidden" name="filed" value="${d.form121 ? "0" : "1"}">
