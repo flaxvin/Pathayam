@@ -249,7 +249,14 @@ interest and likely TDS to its holder. Limits: savings-bank interest and other
 payers (companies, post-office schemes other than a recorded deposit) are not
 counted; 20% without a PAN is not modelled; interest already credited earlier
 in the year is not read, the year is taken whole; an unknown age uses the
-₹50,000 line.
+₹50,000 line. An NRO deposit is projected at 30%, plus surcharge (10% over
+₹50 lakh of that bank's NRO interest, 15% over ₹1 crore, 25% over ₹2 crore,
+37% over ₹5 crore) and 4% cess, from the first rupee (s393(2), Table S. No.
+17; the surcharge and cess as in the Finance Bill 2026, s3(7) and s3(16)),
+listed apart from the same bank's other deposits and with no Form 121, which is
+a resident's (s393(6)). A treaty rate is not modelled, and the same rate is
+used for years before 2026-27. When the year's residence is non-resident, no
+Form 121 is offered or hinted at.
 
 **Tax year 2026-27 is labelled as the Income-tax Act, 2025 names it
 (TAXYEAR-1).** From the year that began on 01-04-2026 the page, the AI tool and

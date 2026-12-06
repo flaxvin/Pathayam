@@ -1192,7 +1192,7 @@ export function aiTaxEstimate(
         ? {
             threshold: inr(p.depositTds.threshold), projected_tds: inr(p.depositTds.tds),
             banks: p.depositTds.payers.map((b) => ({
-              bank: b.payer, interest: inr(b.interest), over_threshold: b.crosses, tds: inr(b.tds),
+              bank: b.payer, nro: b.nro, interest: inr(b.interest), over_threshold: b.crosses, tds: inr(b.tds),
               deposits_with_form_121: b.deposits.filter((d) => d.form121).length, deposits: b.deposits.length,
             })),
           }

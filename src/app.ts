@@ -4223,7 +4223,7 @@ export function buildApp(deps: AppDeps): {
                     return payer && line
                       ? { fy, payer: payer.payer, payerInterest: payer.interest, crosses: payer.crosses,
                           threshold: proj.threshold, interest: line.interest, tds: line.tds, form121: line.form121,
-                          form121Applies: fy >= FORM121_FROM_FY }
+                          form121Applies: fy >= FORM121_FROM_FY && !proj.nonResident && !payer.nro, nro: payer.nro }
                       : null;
                   })(),
                   standing: standing && computed

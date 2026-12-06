@@ -1164,7 +1164,9 @@ bank (the account's institution, or its name). Past ₹50,000 at one bank
 own page tells its holder the same. A Form 121 given to the bank for a tax
 year (s393(6), which replaced 15G and 15H from 2026-27) is marked on the tax
 page, per deposit or for every deposit at a bank, and makes that deposit's
-projected TDS nil for that year. It is stored on the terms
+projected TDS nil for that year. An NRO deposit is shown at 30% plus surcharge
+and cess from the first rupee, with no Form 121, and a member whose year is
+non-resident is not offered one. It is stored on the terms
 (`deposit_terms.form121_fy`, migration 0087). The limits are in
 [limitations.md](limitations.md#tax).
 
