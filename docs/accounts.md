@@ -391,7 +391,9 @@ the tax estimate reads it (`src/domain/nri-accounts.ts`):
   Schedule IV, Sl. No. 14).
 - **NRO** interest is taxable, and the page notes that the bank deducts tax at
   30% plus surcharge and cess for tax year 2026-27 (s393(2), Table S. No. 17).
-  A treaty rate is not modelled.
+  A deposit tagged NRO is projected at that rate, from the first rupee, on the
+  tax page's *TDS on deposit interest* card, with no Form 121. A treaty rate is
+  not modelled.
 
 A savings or current account's interest is the money in whose memo or payee
 says interest; a deposit's is what its terms accrue in the year. The tag

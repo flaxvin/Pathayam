@@ -14,7 +14,7 @@ import { setDepositTerms } from "./deposits.ts";
 import { setResidenceTag } from "./nri-accounts.ts";
 import { saveResidencyProfile } from "./residency.ts";
 import {
-  depositInterestInYear, form121Hint, projectedDepositTds, setForm121, setForm121ForPayer,
+  depositInterestInYear, form121Hint, nroTdsRateBp, projectedDepositTds, setForm121, setForm121ForPayer,
 } from "./deposit-tds.ts";
 
 const ravi: Actor = { memberId: RAVI, source: "ui" };
@@ -132,5 +132,60 @@ describe("TD6-ENGINE-2 · interest the Act exempts draws no projected TDS", () =
     saveResidencyProfile(db, RAVI, { ...abroad, femaOutsideIndia: false, beforeLog: "india" });
     const p = projectedDepositTds(db, RAVI, 2026, false);
     assert.ok(p.tds > 0);
+  });
+});
+
+describe("TD6-P5a · an NRO deposit, and a non-resident", () => {
+  const abroad = {
+    citizenOrPio: true, citizen: true, employmentAbroad: false, visiting: false,
+    incomeOver15l: false, taxedElsewhere: true, femaOutsideIndia: true, beforeLog: "abroad" as const,
+  };
+  test("NRO interest is projected at 30% plus 4% cess from the first rupee, with no ₹50,000 line", () => {
+    const db = freshHousehold();
+    const id = fd(db, "NRO FD", 1_00_000, { institution: "Fictional Bank" });
+    setResidenceTag(db, ravi, id, "nro");
+    saveResidencyProfile(db, RAVI, abroad);
+    const p = projectedDepositTds(db, RAVI, 2026, false);
+    const b = p.payers[0]!;
+    assert.ok(b.nro);
+    assert.ok(b.interest < 50_000 * 100);
+    assert.ok(b.crosses);
+    // 30% × 1.04 = 31.2%: no surcharge on interest up to ₹50 lakh.
+    assert.equal(b.tds, Math.round((b.interest * 3120) / 10_000));
+  });
+  test("surcharge by the bank's NRO interest: 10% over ₹50 lakh", () => {
+    assert.equal(nroTdsRateBp(rupees(50_00_000) as Paise), 3120);
+    assert.equal(nroTdsRateBp(rupees(50_00_001) as Paise), 3432);
+    assert.equal(nroTdsRateBp(rupees(1_00_00_001) as Paise), 3588);
+    assert.equal(nroTdsRateBp(rupees(2_00_00_001) as Paise), 3900);
+    assert.equal(nroTdsRateBp(rupees(5_00_00_001) as Paise), 4274);
+  });
+  test("a Form 121 does not stop NRO TDS, and an NRO deposit is kept apart from the same bank's resident ones", () => {
+    const db = freshHousehold();
+    const nro = fd(db, "NRO FD", 4_00_000, { institution: "Fictional Bank" });
+    fd(db, "Old FD", 1_00_000, { institution: "Fictional Bank" });
+    setResidenceTag(db, ravi, nro, "nro");
+    setForm121(db, RAVI, nro, 2026);
+    const p = projectedDepositTds(db, RAVI, 2026, false);
+    assert.equal(p.payers.length, 2);
+    const n = p.payers.find((x) => x.nro)!;
+    assert.ok(n.tds > 0);
+    assert.equal(n.deposits[0]!.form121, false);
+    const r = p.payers.find((x) => !x.nro)!;
+    assert.ok(!r.crosses);
+  });
+  test("no Form 121 hint for a non-resident, even with a resident deposit over the line and nil tax", () => {
+    const db = freshHousehold();
+    fd(db, "FD", 10_00_000, { institution: "Fictional Bank" });
+    const nro = fd(db, "NRO FD", 10_00_000, { institution: "Other Bank" });
+    setResidenceTag(db, ravi, nro, "nro");
+    // Resident (no answers saved): the hint names the resident bank, never the NRO one.
+    const resident = form121Hint(2026, 0 as Paise, projectedDepositTds(db, RAVI, 2026, false));
+    assert.match(resident!, /Fictional Bank/);
+    assert.doesNotMatch(resident!, /Other Bank/);
+    saveResidencyProfile(db, RAVI, abroad);
+    const p = projectedDepositTds(db, RAVI, 2026, false);
+    assert.ok(p.nonResident);
+    assert.equal(form121Hint(2026, 0 as Paise, p), null);
   });
 });
