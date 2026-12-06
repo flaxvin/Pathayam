@@ -1869,6 +1869,25 @@ export function buildApp(deps: AppDeps): {
   }
 
   /**
+   * CUR-4 · The same ceiling on what a foreign-account entry or a transfer
+   * came to in the budget's currency. With the multi-currency module on those
+   * amounts are read by amountIn, in the account's own currency, and nothing
+   * stopped one above ₹100 crore: the ceiling was only on the path taken with
+   * the module off. Checked on the recorded rows, inside the request's one
+   * transaction, so a refusal takes them back.
+   */
+  function refuseAboveCeiling(...rows: Transaction[]): void {
+    for (const row of rows) {
+      if (Math.abs(row.amount) <= TRANSACTION_AMOUNT_MAX) continue;
+      const account = getAccount(db, row.account_id);
+      const code = account ? ledgerCurrency(db, account) : "INR";
+      throw new Refusal(code === "INR"
+        ? "That is more than ₹100 crore — check the amount."
+        : `That is more than ${formatIn(TRANSACTION_AMOUNT_MAX, code)} — check the amount.`);
+    }
+  }
+
+  /**
    * FX · An amount typed in a given currency, as its whole minor units. A
    * two-decimal currency reads exactly as every amount field does (sums,
    * "1,250.50", Dr/Cr); yen and dinars read their own number of decimals.
@@ -4423,7 +4442,7 @@ export function buildApp(deps: AppDeps): {
         );
       }
 
-      breakGuardedCheckpoints(ctx, a, () => createTransaction(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
+      const added = breakGuardedCheckpoints(ctx, a, () => createTransaction(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         accountId: requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id,
         amount: direction === "in" ? magnitude : -magnitude,
         date: dateField(dateRaw),
@@ -4439,6 +4458,8 @@ export function buildApp(deps: AppDeps): {
         ownerMemberId: guardedField(ctx, "owner_member_id", requireMember) ?? undefined,
         ...(fx ? { fx: { ...fx, ledgerAmount: fx.ledgerAmount == null ? null : (direction === "in" ? fx.ledgerAmount : -fx.ledgerAmount) } } : {}),
       }));
+      // CUR-4 · A foreign-account entry is held to the ceiling by its budget figure.
+      refuseAboveCeiling(added);
 
       return { redirect: "/", message: `Saved ${foreignIn ? formatIn(magnitude, foreignIn) : formatPaise(magnitude)}.` };
     });
@@ -4547,7 +4568,7 @@ export function buildApp(deps: AppDeps): {
         ? Math.abs(amountIn(ledgerRaw, ledgerCurrency(db, fxSide), "The budget amount"))
         : null;
 
-      createTransfer(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
+      const moved = createTransfer(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         fromAccountId,
         toAccountId,
         amount: toAmount,
@@ -4558,6 +4579,8 @@ export function buildApp(deps: AppDeps): {
           ? { amount: feeAmount as Paise, categoryId: requireVisibleCategory(ctx, feeCategory!)! }
           : null,
       });
+      // CUR-4 · With the module on the amounts were read without the ceiling.
+      refuseAboveCeiling(...moved);
       return {
         redirect: "/accounts",
         message: fromAmount !== undefined
