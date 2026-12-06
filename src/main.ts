@@ -36,6 +36,13 @@ import { dailyFxRefresh, fxRunMissed, FX_HOUR_IST } from "./portfolio/fx-daily.t
 
 const LEVELS = { debug: 10, info: 20, warn: 30, error: 40 } as const;
 
+/**
+ * OPS-4 · How long a stop waits for requests under way before it closes what
+ * is left. Inside Docker's ten-second stop grace, and inside `kill_timeout`
+ * in fly.toml, which must stay longer than this.
+ */
+const STOP_GRACE_MS = 8000;
+
 function main(): void {
   let config;
   try {
@@ -345,16 +352,63 @@ function main(): void {
     }
   });
 
+  /*
+   * OPS-4 · A stop is bounded. `server.close()` waits for every open
+   * connection to finish, with no limit: one half-sent request (a phone that
+   * lost signal mid-upload, or a socket held open on purpose) kept the process
+   * alive, refusing new connections, until that client went away. Docker and
+   * Fly then killed it, so the database was never closed the way this handler
+   * means to; run bare, a restart could wait five minutes with the app down.
+   *
+   * Requests under way still drain normally. After STOP_GRACE_MS whatever is
+   * left is dropped, the database is closed and the process exits. A second
+   * signal exits at once, for the person at the keyboard who means it.
+   */
+  let stopping = false;
+  let finished = false;
+  const finish = (code: number) => {
+    if (finished) return;
+    finished = true;
+    try {
+      db.close();
+    } catch (err) {
+      log({ level: "error", msg: "could not close the database", error: String(err) });
+    }
+    process.exit(code);
+  };
   for (const signal of ["SIGINT", "SIGTERM"] as const) {
     process.on(signal, () => {
+      if (stopping) {
+        log({ level: "warn", msg: "second signal, exiting now", signal });
+        finish(1);
+        return;
+      }
+      stopping = true;
       log({ level: "info", msg: "shutting down", signal });
       certificates?.stop();
       nightly.stop();
       fxDaily.stop();
-      void httpsFrontend?.close();
-      server.close(() => {
-        db.close();
-        process.exit(0);
+      const deadline = setTimeout(() => {
+        log({ level: "warn", msg: "connections still open after the grace period, closing them", graceMs: STOP_GRACE_MS });
+        server.closeAllConnections();
+        httpsFrontend?.closeAllConnections();
+        // Both servers' close callbacks follow; this is for one that does not.
+        setTimeout(() => finish(0), 500);
+      }, STOP_GRACE_MS);
+      const plainClosed = new Promise<void>((done) => server.close(() => done()));
+      /*
+       * close() drops the connections idle at that moment. One that was busy
+       * and has since been answered sits open on keep-alive for five more
+       * seconds, so the idle ones are swept until none is left.
+       */
+      const sweep = setInterval(() => {
+        server.closeIdleConnections();
+        httpsFrontend?.closeIdleConnections();
+      }, 200);
+      void Promise.all([plainClosed, httpsFrontend?.close()]).then(() => {
+        clearTimeout(deadline);
+        clearInterval(sweep);
+        finish(0);
       });
     });
   }
