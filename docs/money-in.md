@@ -325,7 +325,9 @@ will not say does it show your sign-in address instead.
 `STATEMENT_SENDERS` maps sender addresses to banks; only recognised senders are
 read. Attachments are passed to the PDF path; alert bodies to the email-alert
 parser. The refresh token is stored in `gmail_connections` (sealed with
-`SECRETS_KEY` when one is set) and excluded from every export.
+`SECRETS_KEY` when one is set) and excluded from every export. It is deleted
+when the member disconnects, is removed from the household, is made view only,
+or is erased. On the first three Google is asked to forget the grant as well.
 
 The OAuth client is the member's own, else the household's, else the
 deployment's `GOOGLE_CLIENT_ID` when `FEATURE_GMAIL` is on

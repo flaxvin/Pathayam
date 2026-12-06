@@ -12,6 +12,7 @@ import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
 import { appendEvent, type Actor } from "../core/events.ts";
 import { nowIST, todayIST, addDays } from "../core/dates.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
+import { dropMemberGmail, type GmailConnection } from "../gmail/connection.ts";
 
 export interface Member {
   id: string;
@@ -166,6 +167,15 @@ export function inviteMember(
   });
 }
 
+/**
+ * OPS-3 · Removal and demotion delete the member's Gmail connection. The
+ * caller hears which one, so it can ask Google to forget the grant: a network
+ * call, best-effort, and so never made from in here.
+ */
+export interface MemberGmailHook {
+  gmailDropped?: (connection: GmailConnection) => void;
+}
+
 /** FAMILY-2 · Members who can change things: the ones a household cannot run out of. */
 export function fullMemberCount(db: DB): number {
   return queryOne<{ n: number }>(
@@ -181,7 +191,9 @@ export function fullMemberCount(db: DB): number {
  * tokens, AI connections and their forwarding address all write (or read
  * transactions, which a viewer is not shown). Their sessions stay, now read-only.
  */
-export function setMemberRole(db: DB, actor: Actor, id: string, role: MemberRole): Member {
+export function setMemberRole(
+  db: DB, actor: Actor, id: string, role: MemberRole, opts: MemberGmailHook = {},
+): Member {
   return transact(db, () => {
     if (role !== "member" && role !== "viewer") throw new Refusal("Choose what they may do.");
     const before = getMember(db, id);
@@ -199,6 +211,10 @@ export function setMemberRole(db: DB, actor: Actor, id: string, role: MemberRole
                       AND grant_id IN (SELECT id FROM oauth_grants WHERE member_id = ?)`, now, id);
       execute(db, `UPDATE oauth_grants SET revoked_at = ? WHERE member_id = ? AND revoked_at IS NULL`, now, id);
       execute(db, `DELETE FROM forwarding_addresses WHERE member_id = ?`, id);
+      // OPS-3 · And their mailbox: a viewer is refused every Gmail route, so the
+      // stored access could only wait in the file and its backups.
+      const gmail = dropMemberGmail(db, actor, before);
+      if (gmail) opts.gmailDropped?.(gmail);
       // Impersonation started by them ends: viewing as somebody is a member's tool.
       execute(db, `UPDATE sessions SET impersonating_member_id = NULL, impersonation_writes = 0,
                                        impersonation_expires_at = NULL
@@ -214,7 +230,7 @@ export function setMemberRole(db: DB, actor: Actor, id: string, role: MemberRole
 }
 
 /** F1.6: removable, but every historical attribution is retained. */
-export function removeMember(db: DB, actor: Actor, id: string): void {
+export function removeMember(db: DB, actor: Actor, id: string, opts: MemberGmailHook = {}): void {
   transact(db, () => {
     const before = getMember(db, id);
     if (!before) throw new Missing("That member does not exist.");
@@ -267,6 +283,14 @@ export function removeMember(db: DB, actor: Actor, id: string): void {
      * Reinstated, they make a new one.
      */
     execute(db, `DELETE FROM forwarding_addresses WHERE member_id = ?`, id);
+    /*
+     * OPS-3 · And the mailbox they connected, with their own Google keys. The
+     * refresh token reads their mail, not the household's, and nothing here
+     * could use it again; left in place it sat in the database and every
+     * backup of it. Reinstated, they connect again.
+     */
+    const gmail = dropMemberGmail(db, actor, before);
+    if (gmail) opts.gmailDropped?.(gmail);
     appendEvent(db, actor, {
       entity: "member", entityId: id, action: "remove", before, after: getMember(db, id),
       summary: `Removed ${before.name} from the household`,

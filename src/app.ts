@@ -60,7 +60,7 @@ import {
   beginGmailConnect, exchangeGmailCode, revokeToken as revokeGmailToken, GmailAuthError,
 } from "./gmail/oauth.ts";
 import {
-  saveConnection, deleteConnection, connectionView, getConnection, refreshTokenOf,
+  type GmailConnection, saveConnection, deleteConnection, connectionView, getConnection, refreshTokenOf,
 } from "./gmail/connection.ts";
 import {
   saveClient, clearClient, clientView, clientForConnect, clientForConnection, canSaveClients, HOUSEHOLD,
@@ -478,6 +478,8 @@ export interface AppDeps {
   clock?: () => Date;
   /** SEC-P4 · Sends mail to members; none means anything to be emailed is skipped (mail/outbound.ts). */
   mail?: MailSender | null;
+  /** OPS-3 · The server's log, for a background call that failed after its request was answered. */
+  log?: (line: Record<string, unknown>) => void;
 }
 
 // `/privacy` and `/terms` are public because Google's OAuth reviewer fetches
@@ -5381,6 +5383,29 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /*
+   * OPS-3 · A member removed or made view-only has had their Gmail connection
+   * deleted (auth/sessions.ts). What is left is outside the database: the
+   * grant at Google, and on a hosted plan the consent they gave for it.
+   *
+   * The revoke is best-effort and not awaited: Google being slow or
+   * unreachable must not hold or fail the removal, the stored token is gone
+   * either way, and a failure is logged by member id and reason only.
+   */
+  function forgetGmailOf(ctx: RequestContext, connection: GmailConnection): void {
+    if (hosted && withdrawConsent(db, connection.member_id, "gmail") > 0) {
+      logSecurity(ctx, "consent-withdrawn", connection.member_id, "gmail");
+    }
+    let token: string | null = null;
+    try { token = refreshTokenOf(connection, config.secretsKey); } catch { token = null; }
+    if (!token) return;
+    void revokeGmailToken(token, deps.fetchImpl, {
+      onFailure: (reason) => deps.log?.({
+        level: "warn", msg: "gmail revoke at Google failed", member: connection.member_id, reason,
+      }),
+    });
+  }
+
   router.post("/members/:id/remove", (ctx) => {
     refuseInDemo(config, "Removing members");
     return mutate(ctx, (a) => {
@@ -5398,7 +5423,7 @@ export function buildApp(deps: AppDeps): {
       }
 
       const settled = resolution ? settleDeparture(db, actor, id, resolution) : null;
-      removeMember(db, actor, id);
+      removeMember(db, actor, id, { gmailDropped: (c) => forgetGmailOf(ctx, c) });
       return {
         redirect: "/settings",
         message:
@@ -5458,7 +5483,7 @@ export function buildApp(deps: AppDeps): {
       const id = ctx.params.id!;
       if (id === a.member.id) throw new HttpError(403, "Ask another member to change what you may do.");
       const role = field(ctx.body, "role") === "viewer" ? "viewer" : "member";
-      const member = setMemberRole(db, actorFor(a), id, role);
+      const member = setMemberRole(db, actorFor(a), id, role, { gmailDropped: (c) => forgetGmailOf(ctx, c) });
       return {
         redirect: "/settings",
         message: role === "viewer"
