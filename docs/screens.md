@@ -178,7 +178,7 @@ Each register has its own flag (`FEATURE_CHIT_FUNDS`, `FEATURE_DOMESTIC_HELP`, `
 | `GET /settings` | Household, theme, members, devices, Gmail, statement identity (including the Axis and HDFC customer IDs and an HSBC card's last six, shown masked), notifications, API tokens, and the version this instance runs with a link to its release notes. |
 | `POST /settings/theme`, `POST /settings/theme-toggle` | |
 | `POST /settings/overspend-model`, `/settings/identity`, `/settings/digest`, `/settings/learning` | |
-| `POST /members/invite`, `GET` and `POST /members/:id/remove` | |
+| `POST /members/invite`, `GET` and `POST /members/:id/remove` | The invite takes `email`, `role` and an optional `name` (at most 80 characters). Without one the member is named after the front of the address until their first sign-in gives a name. |
 | `POST /members/:id/password-link` | A one-time link that sets another member's first password, shown once on the page it returns. |
 | `POST /members/:id/role` | FAMILY-2 · Make another member view only, or give them full access again. The invite form also offers *View only*. |
 | `GET /privacy/notice`, `POST /privacy/notice/accept` | Hosted only · The privacy notice each member reads and accepts before anything else, and again when it changes. |
@@ -199,7 +199,7 @@ Each register has its own flag (`FEATURE_CHIT_FUNDS`, `FEATURE_DOMESTIC_HELP`, `
 | `POST /net-worth/snapshot` | Take a net-worth snapshot. |
 | `GET /export.json`, `GET /export.csv` | Complete export, excluding secrets. |
 | `GET /signin`, `POST /signout` | |
-| `GET` and `POST /auth/setup/:token` | A password link, opened signed out: choose a password, and be signed in. Works once, for 72 hours. |
+| `GET` and `POST /auth/setup/:token` | A password link, opened signed out: choose a password, and be signed in. Works once, for 72 hours. The page also asks *Your name* (optional `name`); left empty, the name is kept. |
 | `GET /auth/google`, `GET /auth/google/callback` | |
 | `POST /demo/enter` | Only when `DEMO_MODE` is set. |
 | `GET /terms`, `GET /privacy` | Public; required by Google's consent screen. |
