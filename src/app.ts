@@ -364,7 +364,7 @@ import {
   buildHandbook, setHandbookDetails, setHandbookNote, handbookNote,
 } from "./domain/handbook.ts";
 import { renderHandbook, renderHandbookAccountForm } from "./web/pages/handbook.ts";
-import { viewOnlyMayRead, viewOnlyMayWrite, VIEW_ONLY_REFUSAL, VIEW_ONLY_HOUSEHOLD_ERASURE } from "./auth/view-only.ts";
+import { viewOnlyMayRead, viewOnlyMayWrite, forViewOnly, VIEW_ONLY_REFUSAL, VIEW_ONLY_HOUSEHOLD_ERASURE } from "./auth/view-only.ts";
 import {
   setGoldRate, goldRate, addJewellery, updateJewellery, sellJewellery, deleteJewellery,
   listJewellery, canSeeJewellery, gramsToMg,
@@ -1177,7 +1177,11 @@ export function buildApp(deps: AppDeps): {
            */
           currentBudgetId: a ? currentBudget(ctx, a.member.id) : null,
         },
-        content,
+        // TD6-UI · Only the links and forms a viewer can use (forViewOnly).
+        // Viewing as a viewer, only the ways out of it are sent.
+        viewOnly
+          ? raw(forViewOnly(String(content), isViewOnly(a!.member) ? undefined : (p) => IMPERSONATION_EXITS.has(p)))
+          : content,
       ),
     };
   }
