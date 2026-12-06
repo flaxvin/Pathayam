@@ -56,13 +56,15 @@ test("/reports: the chart, the map and the money-flow leave out the refund and t
       [...page.slice(page.indexOf(from), page.indexOf(to)).matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]!);
 
     const basis = page.slice(page.indexOf('data-testid="category-spend-basis"')).split("</p>")[0]!.replace(/\s+/g, " ");
-    assert.match(basis, /the envelopes add up to ₹6,700, the Out for the period/);
-    assert.match(basis, /Uncategorised \(₹250\) is money out that is filed to no envelope/);
+    assert.match(basis, /the chart adds up to ₹6,700, the Out for the period/);
+    const unfiled = page.slice(page.indexOf('data-testid="category-spend-unfiled"')).split("</p>")[0]!.replace(/\s+/g, " ");
+    assert.match(unfiled, /Not in the chart: ₹250 left your accounts filed to no envelope/);
+    assert.match(unfiled, /href="\/review"/);
 
     const chart = titles("<h2>Spending by category</h2>", "<h2>Spending map</h2>").join(" | ");
     assert.match(chart, /Groceries[^|]*₹6,300/, chart);
     assert.match(chart, /Electronics[^|]*₹400/, chart);
-    assert.match(chart, /Uncategorised[^|]*₹250/, chart);
+    assert.doesNotMatch(chart, /Uncategorised/, chart);
     assert.doesNotMatch(chart, /Investments|50,400|50,000/, chart);
 
     const flow = titles("where it flowed", "</section>\n\n    <!-- PRINT-1").join(" | ");

@@ -5535,7 +5535,9 @@ export function buildApp(deps: AppDeps): {
       const email = String(requiredField(ctx.body, "email"));
       const returning = !!findMemberByEmail(db, email)?.removed_at;
       // FAMILY-2 · View only, or a full member. Absent (an older form, a script) is a full member.
-      const role = field(ctx.body, "role") === "viewer" ? "viewer" : "member";
+      // td 06-12d (UI-1) · Named or not: somebody added back with no role named keeps theirs.
+      const asked = field(ctx.body, "role");
+      const role = asked === "viewer" ? "viewer" : asked ? "member" : undefined;
       // td 06-12 (UI-8) · A name for somebody new. Somebody already here, or coming back, keeps theirs.
       const name = field(ctx.body, "name") ?? undefined;
       const member = inviteMember(db, actorFor(a), { email, role, name }, { maxMembers: config.limits.maxMembers });
@@ -5557,7 +5559,7 @@ export function buildApp(deps: AppDeps): {
       return {
         redirect: "/settings",
         message: returning
-          ? `${member.name} is back in the household. Their old password was ` +
+          ? `${member.name} is back in the household${member.role === "viewer" ? ", view only" : ""}. Their old password was ` +
             `cleared when they were removed, so they will need a new one` +
             (needsLink ? `: ${linkWay}.` : `.`)
           : needsLink
@@ -9091,10 +9093,11 @@ export function buildApp(deps: AppDeps): {
     });
     const uncategorised = ReportCurrency.counted(money ? money.rows(unfiled) : unfiled)
       .reduce((sum, r) => sum - r.amount, 0);
-    const categorySpend = [
-      ...envelopeSpend.map((e) => ({ key: e.categoryId, label: e.category, value: e.spent as number })),
-      ...(uncategorised > 0 ? [{ key: "none", label: "Uncategorised", value: uncategorised }] : []),
-    ].sort((a, b) => b.value - a.value);
+    // Febin 06-12-2026 · The chart and the map are the envelopes alone, so
+    // they add up to Out; money out filed to no envelope is named apart.
+    const categorySpend = envelopeSpend
+      .map((e) => ({ key: e.categoryId, label: e.category, value: e.spent as number }))
+      .sort((a, b) => b.value - a.value);
     // S15 · A 12-month spend sparkline per top category — the shape of each,
     // not just this period's size. Envelopes only: nothing is filed to
     // "Uncategorised", so its line was always flat at zero.
@@ -13005,7 +13008,18 @@ export function buildApp(deps: AppDeps): {
     if (unitsRaw && priceRaw) {
       const quantity = toUnits(Number(unitsRaw));
       const unitPrice = toUnitPrice(parseUnitPrice(priceRaw) ?? NaN);
-      if (quantity > 0 && unitPrice > 0 && quantity <= view.units) {
+      /*
+       * FLOW-2 · A preview that could not be worked out said nothing at all:
+       * selling more units than are held, or typing a price or a unit count
+       * that does not read, showed the bare form again with no reason.
+       */
+      if (!(quantity > 0)) {
+        error = `"${unitsRaw}" isn't a number of units I can read. Enter how many to sell, above zero.`;
+      } else if (!(unitPrice > 0)) {
+        error = `"${priceRaw}" isn't a price I can read.`;
+      } else if (quantity > view.units) {
+        error = `You hold ${formatUnits(view.units)} units, so ${formatUnits(quantity)} cannot be sold.`;
+      } else {
         try {
           preview = previewHoldingSale(db, view.holding.id, quantity, unitPrice, {
             saleDate: todayIST(),
