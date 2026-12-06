@@ -1833,7 +1833,24 @@ export function recordMerger(
   assertCorporateRatio(input.ratio, "merger");
 
   transact(db, () => {
-    const before = holdingOf(db, input.holdingId);
+    /*
+     * WEALTH-7 (06-12-2026) · Only what was held on the merger date is
+     * reissued. A lot bought after it was bought in the merged scheme's units
+     * at its price; scaling it too made 5 units bought after a 2-for-1 merger
+     * into 10 at half the price. A lot bought on the day itself was still in
+     * the old scheme, so it is reissued (a split's own day is the other way
+     * round, because its date is the ex-date).
+     */
+    const open = holdingOf(db, input.holdingId).lots;
+    const before = { lots: open.filter((l) => l.tradeDate <= input.date) };
+    // A holding with no units left is still pointed at the scheme it merged
+    // into, as before; the date is refused only when every lot is after it.
+    if (open.length > 0 && before.lots.length === 0) {
+      throw new Refusal(
+        `Nothing in this holding was bought on or before ${formatDate(input.date)}, so a merger ` +
+          `on that date has nothing to change. Check the date.`,
+      );
+    }
     const after = applyMerger(before, input.ratio);
     assertLotUnits(after.lots, "merger");
     for (const lot of after.lots) {
