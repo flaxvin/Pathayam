@@ -46,6 +46,8 @@ export interface StoredPreview {
   records: RawRecord[];
   errors: ParseError[];
   rowsRead: number;
+  /** td 06-12 · The minor-unit exponent the records' amounts are in (3 for a KWD statement). */
+  decimals?: number;
   extras: PreviewExtras;
 }
 
@@ -125,7 +127,7 @@ export function savePreview(
   memberId: string,
   input: {
     accountId: string; source: "csv" | "pdf"; adapter: string; fileName: string | null;
-    records: RawRecord[]; errors: ParseError[]; rowsRead: number; extras?: PreviewExtras;
+    records: RawRecord[]; errors: ParseError[]; rowsRead: number; decimals?: number; extras?: PreviewExtras;
   },
 ): string {
   prunePreviews(db);
@@ -138,7 +140,10 @@ export function savePreview(
     id, memberId, input.accountId, input.source, input.adapter, input.fileName,
     input.rowsRead,
     JSON.stringify({
-      records: input.records, errors: input.errors, rowsRead: input.rowsRead, extras: input.extras ?? {},
+      records: input.records, errors: input.errors, rowsRead: input.rowsRead,
+      // td 06-12 · Without it, a KWD file's fils were confirmed as hundredths: ten times over.
+      ...(input.decimals !== undefined ? { decimals: input.decimals } : {}),
+      extras: input.extras ?? {},
     }),
     nowIST(),
   );
@@ -159,7 +164,7 @@ export function getPreview(db: DB, id: string, memberId: string): StoredPreview 
     throw new Missing("That import is no longer waiting: it was imported or discarded, or it was left for over a day.");
   }
   const payload = JSON.parse(row.payload_json) as {
-    records: RawRecord[]; errors: ParseError[]; rowsRead: number; extras: PreviewExtras;
+    records: RawRecord[]; errors: ParseError[]; rowsRead: number; decimals?: number; extras: PreviewExtras;
   };
   return {
     id: row.id, memberId: row.member_id, accountId: row.account_id, source: row.source,
@@ -199,7 +204,7 @@ export function confirmPreview(
     const result = ingest(db, actor, {
       accountId: preview.accountId, source: preview.source, adapter: preview.adapter,
       fileName: preview.fileName, records: preview.records, errors: preview.errors,
-      rowsRead: preview.rowsRead, maxRows,
+      rowsRead: preview.rowsRead, decimals: preview.decimals, maxRows,
     });
     deletePreview(db, preview.id, preview.memberId);
     return result;
