@@ -212,6 +212,17 @@ const undoHandlers = new Map<string, UndoHandler>();
 /** Entities whose handler reverses only some of their actions. */
 const undoableActions = new Map<string, Set<string>>();
 const undoPrechecks = new Map<string, UndoPrecheck>();
+/**
+ * MONEY-1 (06-12-2026) · Refusals that hold for events of any entity, asked
+ * after the entity's own precheck: a budget's currency change that rewrote
+ * the figures an older event recorded, for one.
+ */
+const undoGuards: UndoPrecheck[] = [];
+
+/** Register a refusal checked for every event, whatever its entity. */
+export function registerUndoGuard(guard: UndoPrecheck): void {
+  undoGuards.push(guard);
+}
 
 /**
  * `actions` limits the handler to those actions; the rest of the entity's
@@ -270,7 +281,8 @@ export function checkUndo(
     };
   }
 
-  const refusal = undoPrechecks.get(event.entity)?.(db, event) ?? null;
+  let refusal = undoPrechecks.get(event.entity)?.(db, event) ?? null;
+  for (const guard of undoGuards) refusal ??= guard(db, event);
   if (refusal) return { ok: false, reason: refusal, supersededBy: [] };
 
   const superseded = event.entityId

@@ -13,7 +13,7 @@ import { nowIST } from "../core/dates.ts";
 import { newId, transact } from "../db/db.ts";
 import { isCurrency, exponentOf, formatIn } from "../core/currency.ts";
 import { Refusal } from "../core/refusal.ts";
-import { appendEvent, registerUndoHandler, type Actor } from "../core/events.ts";
+import { appendEvent, registerUndoGuard, registerUndoHandler, type Actor } from "../core/events.ts";
 
 export interface Budget {
   id: string;
@@ -437,6 +437,93 @@ registerUndoHandler(
       ? "Changes to budget cannot be undone."
       : null,
 );
+
+/*
+ * MONEY-1 (06-12-2026) · An event recorded before a currency change holds its
+ * figures in the old currency's minor units. The change rewrote the rows
+ * (₹3,000 = 300000 paise became ¥3,000 = 3000), but the event still carries
+ * 300000, and undoing it wrote that into the yen budget as ¥3,00,000. The
+ * same for an event recorded after a change that was itself undone later.
+ * Such an undo is refused, naming the change; the figure can be typed again.
+ */
+const RETYPED_ENTITIES = new Set(["target", "held", "goal", "month-close", "assignment", "schedule", "account"]);
+
+interface RetypeChange { budgetId: string; from: string; to: string; accounts: string[] }
+
+function currencyChangesAfter(db: DB, seq: number): RetypeChange[] {
+  const out: RetypeChange[] = [];
+  for (const row of queryAll<{ entity_id: string; action: string; before_json: string | null; after_json: string | null }>(
+    db,
+    `SELECT entity_id, action, before_json, after_json FROM events
+      WHERE entity = 'budget' AND seq > ? AND action IN ('currency', 'undo') ORDER BY seq`,
+    seq,
+  )) {
+    let old: CurrencyChangeBefore | undefined;
+    let next: { currency?: string } | undefined;
+    try {
+      const before = row.before_json ? JSON.parse(row.before_json) : undefined;
+      const after = row.after_json ? JSON.parse(row.after_json) : undefined;
+      // An undo of a change records the change's two sides the other way round.
+      [old, next] = row.action === "currency" ? [before, after] : [after, before];
+    } catch {
+      continue;
+    }
+    if (!old || !Array.isArray(old.accounts) || !old.currency || !next?.currency) continue;
+    const [from, to] = row.action === "currency" ? [old.currency, next.currency] : [next.currency, old.currency];
+    out.push({ budgetId: row.entity_id, from, to, accounts: old.accounts });
+  }
+  return out;
+}
+
+function eventBudget(db: DB, entity: string, entityId: string, payload: Record<string, unknown>): string | null {
+  const named = (payload.budgetId ?? payload.budget_id) as string | null | undefined;
+  switch (entity) {
+    case "target":
+      return queryOne<{ budget_id: string }>(db, `SELECT budget_id FROM categories WHERE id = ?`, entityId)?.budget_id ?? null;
+    case "assignment": {
+      const categoryId = entityId.split(":")[1] ?? "";
+      return queryOne<{ budget_id: string }>(db, `SELECT budget_id FROM categories WHERE id = ?`, categoryId)?.budget_id ?? null;
+    }
+    case "goal":
+      return named
+        ?? queryOne<{ budget_id: string | null }>(db, `SELECT budget_id FROM goals WHERE id = ?`, entityId)?.budget_id
+        ?? householdBudgetId(db);
+    case "held":
+    case "month-close":
+      return named ?? householdBudgetId(db);
+    default:
+      return null;
+  }
+}
+
+registerUndoGuard((db, event) => {
+  if (!RETYPED_ENTITIES.has(event.entity) || !event.entityId || event.before === undefined || event.before === null) {
+    return null;
+  }
+  const changes = currencyChangesAfter(db, event.seq);
+  if (changes.length === 0) return null;
+  const payload = { ...(event.after ?? {}), ...(event.before ?? {}) } as Record<string, unknown>;
+  let accountId: string | null = null;
+  if (event.entity === "account") {
+    if (event.action === "handbook") return null;
+    accountId = event.entityId;
+  } else if (event.entity === "schedule") {
+    accountId = (payload.account_id as string | undefined)
+      ?? queryOne<{ account_id: string | null }>(db, `SELECT account_id FROM schedules WHERE id = ?`, event.entityId)?.account_id
+      ?? null;
+  }
+  const budgetId = accountId ? null : eventBudget(db, event.entity, event.entityId, payload);
+  for (const c of changes) {
+    const touched = accountId
+      ? c.accounts.includes(accountId) && (event.entity === "account" || exponentOf(c.from) !== exponentOf(c.to))
+      : c.budgetId === budgetId && exponentOf(c.from) !== exponentOf(c.to);
+    if (!touched) continue;
+    const name = getBudget(db, c.budgetId)?.name ?? "The budget";
+    return `${name}'s currency was changed from ${c.from} to ${c.to} after this, and this change recorded its ` +
+      `figures in ${c.from}. Undoing it would read them as ${c.to}, so it can't be undone. Type the figure again instead.`;
+  }
+  return null;
+});
 
 /**
  * FX · A claim between two budgets is one figure both of them hold — a
