@@ -416,7 +416,12 @@ unless said otherwise).
 
 Each person has a monthly pay that can change (a raise is a new pay from a
 date), a pay day and a start (and, once they leave, a last day). Pay falls due
-on the pay day of each month after the start, at the pay in force then. The
+on the pay day of each month after the start, at the pay in force then. A part
+month is paid by the days worked: starting on the 10th with pay on the 7th, the
+first pay on 7 February is 28/31 of a month (7 January to 7 February is 31
+days). Once a last day is set, the days from the pay day before it up to it fall
+due on that day, the same way. The ledger shows such a line as "Pay due, 28 of
+31 days". The
 ledger takes pay handed over, advances, advances kept back from pay, bonuses
 and leave deductions. The balance is pay due plus bonuses, less deductions,
 pay handed over and advances: positive means the household owes them,
@@ -455,8 +460,9 @@ that cost.
   24-carat gold), and the page says which. Only a SafeGold holding the whole
   household can see is used. A piece is worth its net weight times the rate
   times its karat over 24. Each piece's price is written for the rate's date
-  when a rate is saved, when a piece is added and each night. A rate over a
-  week old is marked.
+  when a rate is saved, when a piece is added and each night. A rate typed for
+  an earlier date than the newest one prices that date too, so net worth as of
+  that day reads it. A rate over a week old is marked.
 - **Selling.** The sale form records the date, what it fetched (or the credit
   given in an exchange) and, optionally, the account the money went to. It is
   the portfolio's sale of the whole holding, so the gain is realised and the
@@ -522,11 +528,21 @@ treats it, by the sale date.
 | dividend | Records income. |
 | split | Adjusts the units of every lot bought before its date by ratio, preserving each lot's cost and date. Lots bought after it are already at the new price and are left alone. |
 | bonus | Adds one new lot at nil cost, dated on the allotment (section 55(2)(aa)), sized from the lots bought before the record date; those lots keep their cost and date. A 1:1 bonus is ratio 2. |
-| merger | Replaces holdings in one instrument with another at a ratio. |
+| merger | Replaces holdings in one instrument with another at a ratio. Lots bought on or before its date are reissued, keeping their cost and date; a lot bought after it is already in the merged scheme's units and is left alone. A merger dated before every lot in the holding is refused as a likely wrong date. |
 | return of capital | Reduces cost basis. |
 
 A split or bonus dated before anything in the holding was bought is refused as a
 likely wrong date.
+
+A split or bonus dated on or before a sale already recorded for the instrument
+(in any account) is refused with a sentence naming that sale and its date. The
+sale took its units from the lots as they stood when it was recorded, so a
+split behind it would rescale only what the sale left, and a bonus would be
+sized from the units left rather than the units held on its record date.
+Record a split or bonus before the sales that follow it. A sale typed by hand
+cannot be undone, so where one is already in the way, date the split the day
+after the last sale if those sales were entered in the old unit count;
+otherwise the holding's lots have to be entered again.
 
 **Bonus issues recorded before migration 0044** were stored as splits: every
 lot's units multiplied and price divided, keeping the original date and cost.
@@ -617,6 +633,10 @@ AMFI fallback is skipped when there is no time left for it, and instruments not
 reached in time keep their cached prices; the notice says how many were
 refreshed, how many failed and how many it ran out of time for.
 
+A fund NAV from MFAPI or AMFI is kept only when its date is a real calendar day
+and not after today, the same check an exchange rate's date gets. A NAV dated
+ahead is counted as a failed fetch and the holding keeps the price it had.
+
 The button fetches at most once every five minutes per household
 (`MANUAL_REFRESH_GAP_MS`): a press sooner than that fetches nothing and says
 when prices were last refreshed and when it can be used again. The last press
@@ -645,7 +665,7 @@ for the base currency as of the date being asked about.
 Hand-valued accounts (gold, retirement balances, property) carry dated entries in
 `asset_valuations` rather than a mutable number. A non-base-currency account's
 valuation is converted the same way a holding is; where no rate exists the value
-is carried at 1 and marked stale.
+is carried at 1, marked stale, and the page names the currency as counted at 1.
 
 A **trade** in a non-base instrument is different: the purchase cost and the
 sale proceeds are what left and reached the bank, so they are converted at the
@@ -992,7 +1012,7 @@ screen all read that figure. The arithmetic is pure, in
 | `fd` | the principal, compounded from the start date | quarterly |
 | `rd` | one instalment a month from the start date, each compounded from its own date; none on or after maturity | quarterly |
 | `ppf` | the principal, then the register; interest monthly on the lowest balance between the close of the 5th and the month's end, credited on 31 March | yearly (the only choice) |
-| `epf` | the principal, then the register; interest monthly on the balance the month opened with, credited on 31 March | yearly (the only choice) |
+| `epf` | the principal, then the register; interest monthly on the balance the month opened with, credited on 31 March. A balance brought forward dated the 1st is the balance that month opened with and earns that month; dated any later day it earns from the next month, as a contribution does (Employees' Provident Funds Scheme, 2026, paragraph 42) | yearly (the only choice) |
 | `other` | the principal, then each register entry compounded from its own date | quarterly |
 
 A compounding period is counted in calendar months from the day the money went
@@ -1007,7 +1027,10 @@ an FD or RD ignores its register.
 **Rounding.** Growth is carried as fractional paise and rounded once, to the
 nearest paisa with a half going away from zero. A PPF or EPF's interest is
 rounded when it is credited each 31 March and earns as part of the balance from
-then. ₹1,00,000 at 7% compounded quarterly for a year is 1,00,000 × 1.0175⁴ =
+then. An EPF's year of interest is credited to the nearest rupee, fifty paise
+or more counting as the next rupee, as the Employees' Provident Funds Scheme,
+2026 (paragraph 42) does: ₹1,000 at 8.25% earns ₹82.50 and is credited ₹83.
+Interest still accruing in an unfinished year is shown to the paisa. ₹1,00,000 at 7% compounded quarterly for a year is 1,00,000 × 1.0175⁴ =
 ₹1,07,185.90; ₹5,000 a month for a year at 7% quarterly matures at ₹62,315.00;
 ₹1,50,000 in a PPF on 1 April at 7.1% is ₹1,60,650 on 31 March.
 
@@ -1034,7 +1057,7 @@ are not seen.
 **EPF withdrawal rules: not yet in force.** EPFO's board approved on
 19-11-2026 a smaller balance kept back after a partial withdrawal (10% in place
 of 25%), a 2-month wait for final settlement in place of 12, and a systematic
-withdrawal plan for retiring members. They need the amended scheme to be
+withdrawal plan for retiring members. They need an amendment to the Employees' Provident Funds Scheme, 2026 (which replaced the 1952 Scheme on 29-06-2026) to be
 notified, and as of 04-12-2026 it had not been. The figures are held in
 `src/domain/epf.ts` (`EPF_WITHDRAWAL_PROPOSAL`) with no notification date, and
 nothing shows a "withdrawable now" figure until the notification is read and
@@ -1159,7 +1182,9 @@ bank (the account's institution, or its name). Past ₹50,000 at one bank
 own page tells its holder the same. A Form 121 given to the bank for a tax
 year (s393(6), which replaced 15G and 15H from 2026-27) is marked on the tax
 page, per deposit or for every deposit at a bank, and makes that deposit's
-projected TDS nil for that year. It is stored on the terms
+projected TDS nil for that year. An NRO deposit is shown at 30% plus surcharge
+and cess from the first rupee, with no Form 121, and a member whose year is
+non-resident is not offered one. It is stored on the terms
 (`deposit_terms.form121_fy`, migration 0087). The limits are in
 [limitations.md](limitations.md#tax).
 
@@ -1199,15 +1224,20 @@ age: up to 80% for a non-government subscriber, 60% for a government employee,
 all of it for a corpus up to ₹8 lakh, and between ₹8 and ₹12 lakh the larger of
 ₹6 lakh and that share. The rest buys a pension (an annuity) and is listed
 under Not counted. With your age given, the rule is judged on Tier I grown to
-the unlock age at the real return assumed (a projection, in today's rupees), and
-the share it allows is applied to today's Tier I; with no age, on today's
-balance. The tiers are split as on the latest CAS. A retirement balance typed in by hand whose name
+the unlock age at the real return assumed plus an inflation assumption (6% unless
+you change it), because the ₹8 lakh and ₹12 lakh lines are fixed sums of rupees
+and the balance they are measured against is the one in the rupees of the exit
+year. The share the rule allows is applied to today's Tier I; with no age, the
+rule is judged on today's balance. The inflation figure is used for nothing
+else: the rest of the page stays in today's rupees. The tiers are split as on the latest CAS. A retirement balance typed in by hand whose name
 says NPS is treated the same way, as a non-government NPS. Before this, the
 whole NPS was counted at sixty.
 
 A savings or current account you only watch counts as available now, and one
 in another currency (a Singapore savings account, say) is carried at the rate
-for the day, on this screen and on the net-worth statement.
+for the day, on this screen and on the net-worth statement. With no rate stored
+for its currency it is counted one for one, and the screen says so: the line is
+marked "counted 1:1" and a note above the list names the currency.
 
 A home is on the net-worth statement and not here, because you cannot sell a
 tenth of it each year. Everything excluded is listed on the screen with its reason, so
@@ -1229,8 +1259,9 @@ returns.
 The default withdrawal rate is 3.5%, not 4%. The familiar figure comes from US
 data over a 30-year retirement; Indian inflation has run higher and retiring
 early asks the money to last longer. The page shows what 4% would claim beside
-it rather than hiding the disagreement. Rate, real return, age and whether
-locked balances count are all controls.
+it rather than hiding the disagreement. Rate, real return, age, whether
+locked balances count, and the inflation used for the NPS exit rule are all
+controls.
 
 Totals are per viewer, as everywhere else: a private investment account never
 reaches another member's corpus, since a total including what they cannot see

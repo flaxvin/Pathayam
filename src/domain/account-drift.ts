@@ -176,8 +176,20 @@ export function accountDrifts(
     // The ledger's view of the debt is negative; the projection's is positive.
     // LOAN-1 · Less the instalments due before the loan was added, which the
     // schedule takes as paid and the ledger never saw.
+    // FLOW-1 · And less the principal of payments recorded against the loan
+    // with no account they came from: the schedule counts them, and no money
+    // moved on any ledger, so the app's own prepayment was reported as one
+    // "entered straight onto the account". A payment that moved money (either
+    // leg present) is already in the ledger and is not taken off again.
+    const unledgered = queryOne<{ total: number }>(
+      db,
+      `SELECT COALESCE(SUM(principal), 0) AS total FROM loan_payments
+        WHERE loan_id = ? AND kind <> 'charge'
+          AND transaction_id IS NULL AND loan_transaction_id IS NULL`,
+      loan.id,
+    )?.total ?? 0;
     const owedByLedger = Math.max(
-      0, -ledgerBalance(db, loan.account_id) - (projection.beforeAdded?.principal ?? 0),
+      0, -ledgerBalance(db, loan.account_id) - (projection.beforeAdded?.principal ?? 0) - unledgered,
     ) as Paise;
     const gap = (owedByLedger - projection.outstanding) as Paise;
     if (Math.abs(gap) < DRIFT_THRESHOLD) continue;

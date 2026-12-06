@@ -11,7 +11,7 @@ import { formatDate, formatMonth, type IsoDate } from "../../core/dates.ts";
 import type { Features } from "../../features.ts";
 import { commissionOf, dividendFromDiscount, type Chit, type ChitSummary } from "../../domain/chits.ts";
 import {
-  ENTRY_KINDS, ENTRY_LABELS, type Helper, type HelperBalance, type HelperEntry,
+  ENTRY_KINDS, ENTRY_LABELS, type Helper, type HelperBalance, type HelperEntry, type PayDue,
 } from "../../domain/helpers.ts";
 import type { Gift, GiftParty } from "../../domain/gifts.ts";
 import { renderHolderFields } from "./portfolio.ts";
@@ -328,7 +328,7 @@ export function renderHelper(opts: {
   helper: Helper;
   balance: HelperBalance;
   entries: HelperEntry[];
-  due: { date: IsoDate; amount: Paise }[];
+  due: PayDue[];
   unlinked: { id: string; date: IsoDate; amount: Paise; account: string }[];
   members: Named[];
   payees: Named[];
@@ -338,7 +338,11 @@ export function renderHelper(opts: {
   const b = opts.balance;
   // Pay due and entries, newest first, in one list.
   const lines = [
-    ...opts.due.map((d) => ({ date: d.date, what: "Pay due", amount: d.amount, id: null as string | null, note: null as string | null })),
+    // ENGINE-P5 (td 06-12) · A part month says the days it pays for.
+    ...opts.due.map((d) => ({
+      date: d.date, what: d.days ? `Pay due, ${d.days.worked} of ${d.days.of} days` : "Pay due",
+      amount: d.amount, id: null as string | null, note: null as string | null,
+    })),
     ...opts.entries.map((e) => ({ date: e.date, what: ENTRY_LABELS[e.kind], amount: e.amount, id: e.id, note: e.note })),
   ].sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0));
   return html`

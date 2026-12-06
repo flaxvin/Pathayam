@@ -17,7 +17,7 @@ export function renderDeparture(departure: Departure, month: MonthKey): SafeHtml
   return html`
     <h1>Removing ${memberName}</h1>
     <p class="muted">
-      Nothing is deleted. Every transaction they entered keeps their name, the
+      Nothing they entered is deleted. Every transaction they entered keeps their name, the
       history stays exactly as it is, and adding them back later restores them —
       they pick up where they left off.
     </p>
@@ -28,6 +28,8 @@ export function renderDeparture(departure: Departure, month: MonthKey): SafeHtml
         <li>They can no longer sign in, and their devices are signed out.</li>
         <li>Their password and API tokens are cleared. Adding them back does not
             bring those back: they set a new password.</li>
+        <li>If they connected Gmail, the stored access to their mailbox and
+            their own Google keys are deleted. Added back, they connect again.</li>
         <li>Their name stays on everything they entered (F1.6).</li>
         <li>They stop appearing when you add a transaction.</li>
       </ul>

@@ -124,3 +124,45 @@ export function deleteConnection(db: DB, actor: Actor): void {
     });
   });
 }
+
+/**
+ * OPS-3 · A member who has left, or who may now only look, keeps no mailbox
+ * access here. Removal and demotion used to leave the `gmail_connections` row
+ * (a refresh token for that person's mailbox) and their own `gmail_clients`
+ * row (their Google client secret) in the file and in every backup of it,
+ * though no route could use either again.
+ *
+ * Deletes both and says so in Activity; the household's shared keys
+ * (`owner = 'household'`) are somebody else's too and stay. Returns the
+ * deleted connection so the caller can ask Google to forget the grant, which
+ * is best-effort and never part of this transaction.
+ */
+export function dropMemberGmail(
+  db: DB, actor: Actor, member: { id: string; name: string },
+): GmailConnection | null {
+  return transact(db, () => {
+    const connection = getConnection(db, member.id);
+    if (connection) {
+      execute(db, `DELETE FROM gmail_connections WHERE member_id = ?`, member.id);
+      // Neither the token nor the mailbox's address is logged: an erasure
+      // scrubs this line by the member's name (privacy/erasure.ts).
+      appendEvent(db, actor, {
+        entity: "gmail", entityId: member.id, action: "disconnect",
+        summary: `Disconnected ${member.name}'s Gmail and deleted its stored access`,
+      });
+    }
+    const keys = queryOne<{ client_id: string }>(
+      db, `SELECT client_id FROM gmail_clients WHERE owner = ?`, member.id,
+    );
+    if (keys) {
+      execute(db, `DELETE FROM gmail_clients WHERE owner = ?`, member.id);
+      // The client id is public; the secret is never logged.
+      appendEvent(db, actor, {
+        entity: "gmail", entityId: member.id, action: "clear-client",
+        before: { scope: "member", client_id: keys.client_id },
+        summary: `Deleted ${member.name}'s own Google keys for Gmail`,
+      });
+    }
+    return connection;
+  });
+}

@@ -338,10 +338,34 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     tls: tlsSettings(env),
   };
 
+  assertOwnHttpsTrustsNoProxy(config);
   assertBackupDirIsNotLive(config);
   assertDevLoginIsSafe(config);
   assertDemoModeIsSafe(config);
   return config;
+}
+
+/**
+ * OPS-5 · TLS_ACME_DOMAIN and TRUST_PROXY do not go together. With its own
+ * HTTPS the app is what the internet connects to, so nothing in front has
+ * written `X-Forwarded-For`: whatever arrives in it was typed by the caller.
+ * Trusted, it let anyone choose the address the sign-in limit counts against
+ * (a fresh one per guess) and the address the security log records.
+ *
+ * compose.yaml used to set TRUST_PROXY to "true" in the file and ask for a
+ * hand edit when built-in HTTPS was switched on, which is easy to miss and
+ * silent when missed. Refused at startup instead, as TLS_ACME_DOMAIN with a
+ * non-https BASE_URL already is, with which of the two to change.
+ */
+function assertOwnHttpsTrustsNoProxy(config: Config): void {
+  if (!config.tls || !config.trustProxy) return;
+  throw new InvalidConfiguration(
+    "TLS_ACME_DOMAIN and TRUST_PROXY are both on. With its own HTTPS the app faces the internet " +
+      "directly, and trusting proxy headers there lets any caller choose the address the sign-in " +
+      "limit and the security log see. If this box serves HTTPS itself, set TRUST_PROXY=false " +
+      "(in .env under Docker Compose). If a tunnel or reverse proxy in front ends HTTPS, " +
+      "empty TLS_ACME_DOMAIN instead and keep TRUST_PROXY on.",
+  );
 }
 
 /**

@@ -20,6 +20,26 @@
  *
  * ## What is projected
  *
+ * ## A non-resident, and an NRO deposit (TD6-P5a)
+ *
+ *  - Interest paid to a non-resident is deducted under s393(2) (s195 of the
+ *    1961 Act before tax year 2026-27): Table S. No. 17, "any other income",
+ *    at 30%, increased by surcharge and Health and Education cess, with no
+ *    threshold ("TDS rates", tax year 2026-27, read 06-12-2026). The
+ *    surcharge on tax deducted from a non-resident individual is 10% where
+ *    the sum exceeds ₹50 lakh, 15% over ₹1 crore, 25% over ₹2 crore and 37%
+ *    over ₹5 crore; the cess is 4% of tax and surcharge (Finance Bill 2026,
+ *    s3(7) Table row 2 and s3(16), read 06-12-2026). An NRO deposit is
+ *    projected that way, from its first rupee of interest, the surcharge band
+ *    read from that bank's NRO interest for the year. A treaty rate, which can
+ *    be lower, is not modelled; nor is the 1961 Act's rate for years before
+ *    2026-27, which this applies too.
+ *  - A declaration under s393(6) (Form 121) is, for an individual, one
+ *    "being a resident" (s393(6) Table, Sl. No. 1, read 06-12-2026), and it
+ *    stops deduction under s393(1), not under s393(2). So it changes nothing
+ *    on an NRO deposit, and no hint to give one is shown to a member whose
+ *    residence for the year is non-resident.
+ *
  * Interest accruing in the year on each fixed and recurring deposit the
  * member holds, from its terms: a cumulative deposit's growth over the part
  * of the year it runs, a periodic-payout one's simple interest on its
@@ -48,6 +68,24 @@ export const DEPOSIT_TDS_THRESHOLD = (50_000 * 100) as Paise;
 export const DEPOSIT_TDS_THRESHOLD_SENIOR = (1_00_000 * 100) as Paise;
 /** s393(1) Table S. No. 5(ii) & (iii), with a PAN. */
 export const DEPOSIT_TDS_RATE_BP = 1000;
+/** s393(2) Table S. No. 17: a non-resident's "any other income". */
+export const NRO_TDS_RATE_BP = 3000;
+/** Finance Bill 2026, s3(7) Table row 2: surcharge on TDS from a non-resident individual, highest band first. */
+const NR_SURCHARGE: { above: Paise; rateBp: number }[] = [
+  { above: (5_00_00_000 * 100) as Paise, rateBp: 3700 },
+  { above: (2_00_00_000 * 100) as Paise, rateBp: 2500 },
+  { above: (1_00_00_000 * 100) as Paise, rateBp: 1500 },
+  { above: (50_00_000 * 100) as Paise, rateBp: 1000 },
+];
+/** s3(16): Health and Education cess, on tax and surcharge. */
+const CESS_BP = 400;
+
+/** The rate, in basis points of the interest, a bank deducts from a non-resident's `interest` in the year. */
+export function nroTdsRateBp(interest: Paise): number {
+  const surcharge = NR_SURCHARGE.find((b) => interest > b.above)?.rateBp ?? 0;
+  return Math.round((NRO_TDS_RATE_BP * (10_000 + surcharge) * (10_000 + CESS_BP)) / 1e8);
+}
+
 /** Form 121 is the 2025 Act's; before tax year 2026-27 it was 15G or 15H. */
 export const FORM121_FROM_FY = 2026;
 
@@ -77,12 +115,14 @@ export interface DepositTdsLine {
   name: string;
   interest: Paise;
   form121: boolean;
-  /** 10% of its interest where the bank's total crosses the line and no Form 121 was given; else nil. */
+  /** 10% of its interest where the bank's total crosses the line and no Form 121 was given (NRO: 30% plus surcharge and cess); else nil. */
   tds: Paise;
 }
 
 export interface PayerTds {
   payer: string;
+  /** NRO deposits at this bank: 30% plus surcharge and cess from the first rupee, and no Form 121. */
+  nro: boolean;
   interest: Paise;
   crosses: boolean;
   tds: Paise;
@@ -93,6 +133,8 @@ export interface DepositTdsProjection {
   fy: number;
   threshold: Paise;
   senior: boolean | null;
+  /** The member's residence for the year is non-resident: no Form 121 hint. */
+  nonResident: boolean;
   payers: PayerTds[];
   tds: Paise;
 }
@@ -122,34 +164,41 @@ export function projectedDepositTds(db: DB, memberId: string, fy: number, senior
    */
   const profile = getResidencyProfile(db, memberId);
   let status: ReturnType<typeof residenceFor> | undefined;
-  const exempt = (accountId: string): boolean => {
-    const tag = residenceTagOf(db, accountId);
-    if (!tag) return false;
+  const statusOf = () => {
     if (status === undefined) status = residenceFor(db, memberId, fy);
-    return treatmentOf(tag, status?.status ?? null, profile, fy).treatment === "exempt";
+    return status?.status ?? null;
   };
   const byPayer = new Map<string, PayerTds>();
   for (const r of rows) {
-    if (exempt(r.id)) continue;
+    const tag = residenceTagOf(db, r.id);
+    if (tag && treatmentOf(tag, statusOf(), profile, fy).treatment === "exempt") continue;
     const terms = getDepositTerms(db, r.id)!;
     const interest = depositInterestInYear(terms, fy);
     if (interest <= 0) continue;
+    const nro = tag === "nro";
     const payer = (r.institution ?? "").trim() || r.nickname || r.name;
-    const key = payer.toLowerCase();
-    const p = byPayer.get(key) ?? { payer, interest: 0 as Paise, crosses: false, tds: 0 as Paise, deposits: [] };
+    // An NRO deposit is deducted under another rule, so it is kept apart from the same bank's resident deposits.
+    const key = `${payer.toLowerCase()}${nro ? "\u0000nro" : ""}`;
+    const p = byPayer.get(key) ?? { payer, nro, interest: 0 as Paise, crosses: false, tds: 0 as Paise, deposits: [] };
     p.interest = (p.interest + interest) as Paise;
-    p.deposits.push({ accountId: r.id, name: r.nickname || r.name, interest, form121: r.form121_fy === fy, tds: 0 as Paise });
+    p.deposits.push({
+      accountId: r.id, name: r.nickname || r.name, interest, form121: !nro && r.form121_fy === fy, tds: 0 as Paise,
+    });
     byPayer.set(key, p);
   }
   const payers = [...byPayer.values()];
   for (const p of payers) {
-    p.crosses = p.interest > threshold;
+    p.crosses = p.nro ? p.interest > 0 : p.interest > threshold;
+    const rateBp = p.nro ? nroTdsRateBp(p.interest) : DEPOSIT_TDS_RATE_BP;
     for (const d of p.deposits) {
-      d.tds = (p.crosses && !d.form121 ? Math.round((d.interest * DEPOSIT_TDS_RATE_BP) / 10_000) : 0) as Paise;
+      d.tds = (p.crosses && !d.form121 ? Math.round((d.interest * rateBp) / 10_000) : 0) as Paise;
     }
     p.tds = p.deposits.reduce((t, d) => t + d.tds, 0) as Paise;
   }
-  return { fy, threshold, senior, payers, tds: payers.reduce((t, p) => t + p.tds, 0) as Paise };
+  return {
+    fy, threshold, senior, nonResident: statusOf() === "non-resident", payers,
+    tds: payers.reduce((t, p) => t + p.tds, 0) as Paise,
+  };
 }
 
 /**
@@ -176,7 +225,8 @@ export function setForm121(db: DB, memberId: string, accountId: string, fy: numb
 
 /** Every deposit of the member's at one bank, as one Form 121 per payer would cover. */
 export function setForm121ForPayer(db: DB, memberId: string, fy: number, payer: string, filed: boolean): number {
-  const p = projectedDepositTds(db, memberId, fy, null).payers.find((x) => x.payer.toLowerCase() === payer.trim().toLowerCase());
+  const p = projectedDepositTds(db, memberId, fy, null).payers
+    .find((x) => !x.nro && x.payer.toLowerCase() === payer.trim().toLowerCase());
   if (!p) throw new Missing("No deposit of yours is at that bank.");
   for (const d of p.deposits) setForm121(db, memberId, d.accountId, filed ? fy : null);
   return p.deposits.length;
@@ -184,12 +234,12 @@ export function setForm121ForPayer(db: DB, memberId: string, fy: number, payer: 
 
 /**
  * The hint: tax on the estimate is nil, and a bank's interest crosses the
- * line on a deposit with no Form 121 marked. Null otherwise, and before
- * tax year 2026-27.
+ * line on a deposit with no Form 121 marked. Null otherwise, before tax
+ * year 2026-27, and for a non-resident; an NRO deposit never counts.
  */
 export function form121Hint(fy: number, estimatedTax: Paise | null, projection: DepositTdsProjection): string | null {
-  if (fy < FORM121_FROM_FY || estimatedTax === null || estimatedTax > 0) return null;
-  const open = projection.payers.filter((p) => p.crosses && p.tds > 0);
+  if (fy < FORM121_FROM_FY || estimatedTax === null || estimatedTax > 0 || projection.nonResident) return null;
+  const open = projection.payers.filter((p) => !p.nro && p.crosses && p.tds > 0);
   if (open.length === 0) return null;
   const names = open.map((p) => p.payer).join(", ");
   const tds = open.reduce((t, p) => t + p.tds, 0);

@@ -24,7 +24,8 @@ dated only by the message's received date has no raw date, and stores NULL.
 
 One import stages at most 20,000 rows (2,000 with `DEMO_MODE`), counting rows
 that could not be read. A larger file is refused before anything is staged,
-with the limit and a suggestion to split it by date range. The check is in
+with the limit and a suggestion to split it by date range, shown on the Import
+form (as JSON `error` with a 422 to a caller that asked for JSON). The check is in
 `ingest()`, so CSV, PDF, the mapping step and Gmail share it; a YNAB or Actual
 export is held to it over the whole file, not per account. The Import screen
 states the limit.
@@ -72,6 +73,25 @@ step before it imports. Those are staged straight away as before. A `POST
 
 `POST /import` with a pasted or uploaded delimited file.
 
+A chosen file (`csv_file`) is used instead of anything pasted. It is read as
+UTF-8, or as UTF-16 by its byte-order mark (or, without one, by its zero
+bytes). Bytes that are not UTF-8, as in an old Windows-1252 export, are
+replaced with `�` and the file still imports; a note says so on the mapping
+screen, on the check page and after importing.
+
+A chosen file that cannot be a CSV is refused on the Import form, before the
+mapping screen, with the account, the pasted text and the file name left as
+they were (`whyNotCsv` in `src/import/csv.ts`):
+
+- an empty file (0 bytes), or one with nothing but spaces in it;
+- a PDF, which belongs under "A statement PDF" on the same page;
+- a spreadsheet workbook (`.xlsx`, `.xls`, `.ods`), which needs saving as CSV;
+- a zip file or a picture;
+- any other file that is not text, told by its control characters.
+
+An empty file is refused even when text was also pasted, because the file is
+what the form says it will use.
+
 1. The delimiter is detected.
 2. `guessMapping` proposes which column is date, narration, debit, credit,
    balance and reference, and which row is the header. Where a file has both a
@@ -118,6 +138,10 @@ statement-shaped figure (grouped, or four or more rupee digits: `1200Cr`),
 crore on one or two rupee digits written against it (`3Cr`, `1.25Cr`), and
 refused in between (`450Cr`, `3 Cr`), because reading either way wrongly is
 an error of 10^7.
+
+A typed amount may also end with `/-`, the way rupees are written by hand on a
+cheque or a receipt: `500/-` and `Rs. 500/-` are ₹500. In a file that mark is
+not read.
 
 One transaction typed on Add, the edit form or a transfer can be at most ₹100
 crore. Anything above that is refused as a slip of the finger rather than
@@ -325,7 +349,9 @@ will not say does it show your sign-in address instead.
 `STATEMENT_SENDERS` maps sender addresses to banks; only recognised senders are
 read. Attachments are passed to the PDF path; alert bodies to the email-alert
 parser. The refresh token is stored in `gmail_connections` (sealed with
-`SECRETS_KEY` when one is set) and excluded from every export.
+`SECRETS_KEY` when one is set) and excluded from every export. It is deleted
+when the member disconnects, is removed from the household, is made view only,
+or is erased. On the first three Google is asked to forget the grant as well.
 
 The OAuth client is the member's own, else the household's, else the
 deployment's `GOOGLE_CLIENT_ID` when `FEATURE_GMAIL` is on
@@ -397,6 +423,10 @@ A strong match with one (an alert awaiting approval when its statement line
 arrives) is folded into the queued row; a weaker match is queued beside it
 with its reason, and approving one and dismissing the other is the decision.
 Rows of the same file are never compared with each other (D2).
+An alert, entry or queued row that one line of a file was matched to is not
+offered to a later line of the same file: that line is matched among the rest
+(a second alert for the same amount, say), or stands as new. Two lines of one
+statement are two payments.
 
 `source_id` is `adapter:sha256(date, amount, narration, reference):occurrence`.
 Because it names its adapter, the exact tier compares it alone; approval keeps

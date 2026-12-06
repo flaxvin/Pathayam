@@ -57,7 +57,7 @@
 
 import { inflateRawSync, crc32 } from "node:zlib";
 import type { IsoDate } from "../core/dates.ts";
-import { todayIST, addDays } from "../core/dates.ts";
+import { todayIST, addDays, isIsoDate } from "../core/dates.ts";
 import { price as toMicroRupees } from "./holdings.ts";
 import type { FetchOptions, PriceFailure, PriceOutcome, Provider } from "./providers.ts";
 
@@ -251,7 +251,9 @@ export function parseBhavcopy(text: string, exchange: Exchange): BhavDay | null 
     const f = splitCsv(line);
     const tradeDate = (f[col.TradDt!] ?? "").trim();
     const close = Number((f[col.ClsPric!] ?? "").trim());
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(tradeDate) || !Number.isFinite(close) || close <= 0) continue;
+    // OPS-9 (td 06-12d) · A real calendar day, not only its shape: "2026-02-30"
+    // was stored as a price's date.
+    if (!isIsoDate(tradeDate) || !Number.isFinite(close) || close <= 0) continue;
 
     const row: BhavRow = {
       tradeDate: tradeDate as IsoDate,
@@ -613,6 +615,18 @@ export async function priceFromBhavcopy(
   };
 
   function found(row: BhavRow): PriceOutcome {
+    /*
+     * OPS-9 (td 06-12d) · Checked as a NAV's and a rate's date are (WEALTH-4):
+     * not after today. A row dated ahead was stored and then won as the latest
+     * price over every true close until its date came round. Asked here, not
+     * while parsing, because a parsed day is cached and "today" is the lookup's.
+     */
+    if (row.tradeDate > todayIST(now)) {
+      return {
+        ok: false, reason: "unparseable", source: "bhavcopy",
+        message: `The exchange's file dates that close ${row.tradeDate}, which is not a day it could have been published.`,
+      };
+    }
     return {
       ok: true,
       price: toMicroRupees(row.close),

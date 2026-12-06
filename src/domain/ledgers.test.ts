@@ -29,6 +29,7 @@ import { exportForMember } from "../ops/member-export.ts";
 import { createAccount } from "./accounts.ts";
 import { createTransaction } from "./transactions.ts";
 import { assetAllocation } from "./networth.ts";
+import { renderHelper } from "../web/pages/ledgers.ts";
 
 const RAVI = "m-ravi";
 const PRIYA = "m-priya";
@@ -213,7 +214,8 @@ describe("LEDGERS-1 · chit funds", () => {
 describe("LEDGERS-1 · domestic help", () => {
   test("pay falls due each pay day at the rate in force; a raise is a new rate", () => {
     const db = household();
-    const h = createHelper(db, ravi, { name: "Lakshmi", startedOn: "2026-01-10", payDay: 7, monthlyPay: rupees(8_000) as Paise });
+    // Started on a pay day, so every period is a whole month (ENGINE-P5).
+    const h = createHelper(db, ravi, { name: "Lakshmi", startedOn: "2026-01-07", payDay: 7, monthlyPay: rupees(8_000) as Paise });
     addHelperEntry(db, ravi, h.id, { date: "2026-04-01", kind: "rate", amount: rupees(9_000) as Paise });
     const due = payDue(getHelper(db, h.id)!, helperEntries(db, h.id), "2026-06-30");
     assert.deepEqual(due.map((d) => d.date), ["2026-02-07", "2026-03-07", "2026-04-07", "2026-05-07", "2026-06-07"]);
@@ -225,7 +227,7 @@ describe("LEDGERS-1 · domestic help", () => {
 
   test("an advance is recovered from later pay; bonus and leave move the balance", () => {
     const db = household();
-    const h = createHelper(db, ravi, { name: "Lakshmi", startedOn: "2026-01-10", payDay: 7, monthlyPay: rupees(8_000) as Paise });
+    const h = createHelper(db, ravi, { name: "Lakshmi", startedOn: "2026-01-07", payDay: 7, monthlyPay: rupees(8_000) as Paise });
     addHelperEntry(db, ravi, h.id, { date: "2026-01-20", kind: "advance", amount: rupees(4_000) as Paise });
     // February: ₹2,000 kept back, ₹6,000 handed over.
     addHelperEntry(db, ravi, h.id, { date: "2026-02-07", kind: "recovery", amount: rupees(2_000) as Paise });
@@ -240,6 +242,46 @@ describe("LEDGERS-1 · domestic help", () => {
     // + 8,000 March pay + 8,000 bonus − 500 leave − 2,000 advance still out.
     assert.equal(b.balance, rupees(13_500));
     assert.throws(() => addHelperEntry(db, ravi, h.id, { date: "2026-03-07", kind: "recovery", amount: rupees(3_000) as Paise }), /Only ₹2,000/);
+  });
+
+  test("ENGINE-P5 (td 06-12) · a part month is paid by the days worked, at either end", () => {
+    const db = household();
+    // Started on the 10th with pay on the 7th: the first period is 7 Jan to
+    // 7 Feb, 31 days, of which 28 were worked.
+    const h = createHelper(db, ravi, {
+      name: "Lakshmi", startedOn: "2026-01-10", payDay: 7, monthlyPay: rupees(31_000) as Paise,
+      endedOn: "2026-03-17",
+    });
+    const due = payDue(getHelper(db, h.id)!, helperEntries(db, h.id), "2026-06-30");
+    assert.deepEqual(due.map((d) => [d.date, d.amount, d.days ?? null]), [
+      ["2026-02-07", rupees(28_000), { worked: 28, of: 31 }],
+      ["2026-03-07", rupees(31_000), null],
+      // Left on the 17th: 10 of the 31 days from 7 March to 7 April.
+      ["2026-03-17", rupees(10_000), { worked: 10, of: 31 }],
+    ]);
+    assert.equal(helperBalance(db, getHelper(db, h.id)!, "2026-06-30").payDue, rupees(69_000));
+  });
+
+  test("ENGINE-P5 · started and left inside one period: only those days", () => {
+    const db = household();
+    const h = createHelper(db, ravi, {
+      name: "Ramu", startedOn: "2026-01-10", payDay: 1, monthlyPay: rupees(31_000) as Paise, endedOn: "2026-01-20",
+    });
+    const due = payDue(getHelper(db, h.id)!, helperEntries(db, h.id), "2026-06-30");
+    assert.deepEqual(due.map((d) => [d.date, d.amount]), [["2026-01-20", rupees(10_000)]]);
+  });
+
+  test("ENGINE-P5 · the ledger page says the days", () => {
+    const db = household();
+    const h = createHelper(db, ravi, {
+      name: "Lakshmi", startedOn: "2026-01-10", payDay: 7, monthlyPay: rupees(31_000) as Paise,
+    });
+    const helper = getHelper(db, h.id)!;
+    const out = String(renderHelper({
+      helper, balance: helperBalance(db, helper, "2026-02-28"), entries: helperEntries(db, h.id),
+      due: payDue(helper, helperEntries(db, h.id), "2026-02-28"), unlinked: [], members: [], payees: [], today: "2026-02-28",
+    }));
+    assert.match(out, /Pay due, 28 of 31 days/);
   });
 
   test("payments to the helper's payee can be brought in once each", () => {

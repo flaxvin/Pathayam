@@ -9,6 +9,8 @@ import assert from "node:assert/strict";
 import { rupees } from "../core/money.ts";
 import { createAccount } from "../domain/accounts.ts";
 import { setDepositTerms } from "../domain/deposits.ts";
+import { setResidenceTag } from "../domain/nri-accounts.ts";
+import { saveResidencyProfile } from "../domain/residency.ts";
 import {
   createAssetAccount, findOrCreateInstrument, recordPurchase, recordSale, listHoldings, classifyInstrument,
 } from "../domain/assets.ts";
@@ -136,6 +138,44 @@ describe("FORM121-1 · Form 121 on the page", () => {
       page = await (await app.get("/tax?fy=2026")).text();
       assert.doesNotMatch(page, /data-testid="form121-hint"/);
       assert.match(page, /nil, Form 121/);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
+describe("TD6-P5a · an NRO deposit and a non-resident on the page", () => {
+  test("NRO: 30% note, no Form 121 button on it; a non-resident sees no Form 121 column or hint", async () => {
+    const { db, app } = await setup();
+    try {
+      const mk = (name: string, institution: string) => {
+        const id = createAccount(db, ravi, {
+          name, kind: "tracking", subtype: "fixed-deposit", openingDate: "2026-04-01", holderMemberId: "m",
+        }).id;
+        db.prepare(`UPDATE accounts SET institution = ? WHERE id = ?`).run(institution, id);
+        setDepositTerms(db, ravi, id, {
+          kind: "fd", principal: rupees(10_00_000), rateBp: 700, compounding: "quarterly",
+          startDate: "2026-04-01", maturityDate: "2029-04-01",
+        }, "2026-04-01");
+        return id;
+      };
+      mk("Home FD", "Fictional Bank");
+      setResidenceTag(db, ravi, mk("NRO FD", "Other Bank"), "nro");
+      await app.post("/tax", { fy: "2026", gross: "300000", s80c: "0", s80d: "0", other: "0" });
+      let page = await (await app.get("/tax?fy=2026")).text();
+      assert.match(page, /data-testid="nro-tds-note"/);
+      assert.match(page, /not for NRO/);
+      assert.match(page, /data-testid="form121-hint"/);
+      assert.equal((page.match(/action="\/tax\/form121\/payer"/g) ?? []).length, 1);
+
+      saveResidencyProfile(db, "m", {
+        citizenOrPio: true, citizen: true, employmentAbroad: false, visiting: false,
+        incomeOver15l: false, taxedElsewhere: true, femaOutsideIndia: true, beforeLog: "abroad",
+      });
+      page = await (await app.get("/tax?fy=2026")).text();
+      assert.match(page, /data-testid="deposit-tds"/);
+      assert.doesNotMatch(page, /data-testid="form121-hint"/);
+      assert.doesNotMatch(page, /action="\/tax\/form121/);
     } finally {
       await app.close();
     }

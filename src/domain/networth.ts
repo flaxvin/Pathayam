@@ -17,7 +17,7 @@
  * does not import this module, and `assets.test.ts` asserts that.
  */
 
-import { nativeBalances, ledgerCurrency, rateOn, BaseConverter, type RateNote } from "./fx.ts";
+import { nativeBalances, ledgerCurrency, rateOn, BaseConverter, withCountedAtOne, type RateNote } from "./fx.ts";
 import { getAccount } from "./accounts.ts";
 import { convertMinor, isCurrency } from "../core/currency.ts";
 import type { DB } from "../db/db.ts";
@@ -155,6 +155,8 @@ export function netWorthStatement(
   let fxStale = false;
   const rates = new BaseConverter(db, { base, asOf });
   const atBook = new Set<string>();
+  // ENGINE-P3 (td 06-12) · Foreign figures with no stored rate, counted at 1.
+  const atOne = new Set<string>();
   const inBase = (accountId: string, ledgerBalance: number): { value: number; stale: boolean } => {
     const account = getAccount(db, accountId);
     if (!account) return { value: ledgerBalance, stale: false };
@@ -228,6 +230,13 @@ export function netWorthStatement(
           const view = holdingValueOn(db, holding.id, asOf, baseCurrency);
           if (!view || view.value === 0) continue;
           total += view.value;
+          if (view.quote && view.fx === null) {
+            const c = queryOne<{ currency: string }>(
+              db, `SELECT i.currency FROM holdings h JOIN instruments i ON i.id = h.instrument_id WHERE h.id = ?`,
+              holding.id,
+            )?.currency;
+            if (c) atOne.add(c);
+          }
           if (view.quote) {
             if (!oldest || view.quote.asOf < oldest) oldest = view.quote.asOf;
             if (view.quote.stale) stale = true;
@@ -250,6 +259,7 @@ export function netWorthStatement(
         const view = viewHolding(db, holding.id, asOf, baseCurrency);
         if (!view) continue;
         total += view.marketValue;
+        if (view.quote && view.fx === null) atOne.add(view.instrument.currency);
         if (view.quote) {
           if (!oldest || view.quote.asOf < oldest) oldest = view.quote.asOf;
           // R26.4 / R32.4: a stale price or a stale rate both taint the figure.
@@ -270,6 +280,7 @@ export function netWorthStatement(
     // and R32's currency: an account worth $40,000 is not worth ₹40,000.
     const valuation = valuationInBase(db, account, asOf, baseCurrency);
     if (!valuation) continue;
+    if (valuation.fx === null && valuation.value !== 0) atOne.add(account.currency);
     otherAssetLines.push({
       label: `${shown(account)} (${ASSET_LABELS[account.subtype as AssetSubtype] ?? account.subtype})`,
       accountId: account.id,
@@ -418,6 +429,7 @@ export function netWorthStatement(
      * asset; the register still holds the history either way.
      */
     const stated = valuationInBase(db, account, asOf, baseCurrency);
+    if (stated && stated.fx === null && stated.value !== 0) atOne.add(account.currency);
     /*
      * DEMO-2 · A tracking account's ledger is its own currency (FW1), so a
      * Singapore savings account watched here holds S$ in `working`. It was
@@ -490,12 +502,12 @@ export function netWorthStatement(
   const totalAssets = assetGroups.reduce((sum, g) => sum + g.total, 0);
   const totalLiabilities = liabilityGroups.reduce((sum, g) => sum + g.total, 0);
   const noted = new Set(rates.notes().map((n) => n.currency));
-  const fxRates: RateNote[] = [
+  const fxRates: RateNote[] = withCountedAtOne([
     ...rates.notes(),
-    ...[...atBook].filter((c) => !noted.has(c)).map((currency): RateNote => ({
+    ...[...atBook].filter((c) => !noted.has(c) && !atOne.has(c)).map((currency): RateNote => ({
       currency, base, rate: null, rateDate: null, stale: true, missing: true, atBook: true,
     })),
-  ].sort((a, b) => a.currency.localeCompare(b.currency));
+  ], atOne, base);
 
   return {
     asOf,
@@ -952,6 +964,8 @@ export function assetAllocation(
   } = {},
 ): AssetAllocation {
   const toBase = new BaseConverter(db, { base: baseCurrency, asOf });
+  // ENGINE-P3 (td 06-12) · Foreign figures with no stored rate, counted at 1.
+  const atOne = new Set<string>();
   const hidden = opts.viewerMemberId === undefined
     ? new Set<string>()
     : hiddenAccountIds(db, opts.viewerMemberId ?? null);
@@ -976,6 +990,7 @@ export function assetAllocation(
     if (hidden.has(holding.account_id)) continue;
     const view = viewHolding(db, holding.id, asOf, baseCurrency);
     if (!view || view.marketValue <= 0) continue;
+    if (view.quote && view.fx === null) atOne.add(view.instrument.currency);
 
     const cls = view.instrument.asset_class;
     if (!cls) {
@@ -1003,6 +1018,7 @@ export function assetAllocation(
     // arithmetic, and arithmetic needs one unit.
     const valuation = valuationInBase(db, account, asOf, baseCurrency);
     if (!valuation || valuation.value <= 0) continue;
+    if (valuation.fx === null) atOne.add(account.currency);
 
     addClassified(
       SUBTYPE_CLASS[account.subtype as AssetSubtype] ?? "other",
@@ -1036,6 +1052,7 @@ export function assetAllocation(
         ? toBase.convert(balance, account.currency)
         : balance;
     if (value <= 0) continue;
+    if (stated && stated.fx === null) atOne.add(account.currency);
     // DEPOSITS · A deposit's terms say what it is: a PPF or EPF on an "other
     // asset" account is debt, an FD or RD cash, whatever subtype holds it.
     const kind = getDepositTerms(db, account.id)?.kind;
@@ -1068,6 +1085,7 @@ export function assetAllocation(
       value: unclassifiedValue as Paise,
       holdings: unclassifiedHoldings.sort((a, b) => b.value - a.value),
     },
-    ...(toBase.notes().length > 0 ? { fxRates: toBase.notes() } : {}),
+    ...(toBase.notes().length > 0 || atOne.size > 0
+      ? { fxRates: withCountedAtOne(toBase.notes(), atOne, baseCurrency) } : {}),
   };
 }
