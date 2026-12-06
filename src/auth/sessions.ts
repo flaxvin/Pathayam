@@ -156,7 +156,7 @@ export function inviteMember(
     execute(
       db,
       `INSERT INTO members (id,email,name,created_at,role) VALUES (?,?,?,?,?)`,
-      id, email, input.name?.trim() || email.split("@")[0]!, nowIST(), role,
+      id, email, tidyMemberName(input.name) ?? email.split("@")[0]!, nowIST(), role,
     );
     const member = getMember(db, id)!;
     appendEvent(db, actor, {
@@ -295,6 +295,54 @@ export function removeMember(db: DB, actor: Actor, id: string, opts: MemberGmail
       entity: "member", entityId: id, action: "remove", before, after: getMember(db, id),
       summary: `Removed ${before.name} from the household`,
     });
+  });
+}
+
+/** The longest name a member may be given: a full name with room, not a paragraph. */
+export const MEMBER_NAME_MAX = 80;
+
+/** A member's name as typed, tidied; null when nothing usable was typed. */
+export function tidyMemberName(typed: string | null | undefined): string | null {
+  const name = (typed ?? "").replace(/\s+/g, " ").trim();
+  if (name === "") return null;
+  if (name.length > MEMBER_NAME_MAX) {
+    throw new Refusal(`A name can be at most ${MEMBER_NAME_MAX} characters.`);
+  }
+  return name;
+}
+
+/**
+ * td 06-12 (UI-8) · Whether a member is still called by the front of their
+ * address, exactly as an invite with no name leaves them. Exactly: "Priya"
+ * typed for priya@example.com is a name somebody chose.
+ */
+export function namedAfterAddress(member: Pick<Member, "name" | "email">): boolean {
+  return member.name === member.email.split("@")[0];
+}
+
+/**
+ * td 06-12 (UI-8) · Call a member something else.
+ *
+ * Somebody added by address alone was "arun" on every screen, for good: no
+ * form anywhere changed a member's name. A personal budget still called by
+ * the old name is renamed with them, as erasure does; one that was given a
+ * name of its own is left alone.
+ */
+export function setMemberName(db: DB, actor: Actor, memberId: string, typed: string): Member {
+  return transact(db, () => {
+    const before = getMember(db, memberId);
+    if (!before) throw new Missing("That member does not exist.");
+    const name = tidyMemberName(typed);
+    if (name === null) throw new Refusal("Type a name.");
+    if (name === before.name) return before;
+    execute(db, `UPDATE members SET name = ? WHERE id = ?`, name, memberId);
+    execute(db, `UPDATE budgets SET name = ? WHERE member_id = ? AND name = ?`, name, memberId, before.name);
+    appendEvent(db, actor, {
+      entity: "member", entityId: memberId, action: "rename",
+      before: { name: before.name }, after: { name },
+      summary: `${before.name} is now called ${name}`,
+    });
+    return getMember(db, memberId)!;
   });
 }
 
