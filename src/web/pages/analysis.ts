@@ -401,7 +401,7 @@ export function renderReports(opts: {
   if (tail > 0) catSlices.push({ label: `Other (${opts.categorySpend.length - TOP})`, value: tail as Paise });
 
   // REPORTS-3 · What the envelopes in the chart come to: Out, for the period.
-  const envelopeTotal = (opts.categorySpend.reduce((s, c) => s + c.value, 0) - (opts.uncategorised ?? 0)) as Paise;
+  const envelopeTotal = opts.categorySpend.reduce((s, c) => s + c.value, 0) as Paise;
 
   return html`
     <h1>Reports</h1>
@@ -527,22 +527,25 @@ export function renderReports(opts: {
           `}
     </section>
 
-    ${when(catSlices.length > 0, () => html`
+    ${when(catSlices.length > 0 || (opts.uncategorised ?? 0) > 0, () => html`
       <section class="card">
         <h2>Spending by category</h2>
         <p class="faint" style="margin-top:-.25rem" data-testid="category-spend-basis">
           Over ${periodPhrase(opts.period)}. Each envelope is counted as Out is above, so
           a refund is taken off and units bought through the portfolio are not
-          here${(opts.uncategorised ?? 0) > 0
-            ? html`; the envelopes add up to ${formatPaise(envelopeTotal)}, the Out for the period.
-                Uncategorised (${formatPaise(opts.uncategorised!)}) is money out that is filed to no
-                envelope, which Out leaves out`
-            : html`, and the chart adds up to ${formatPaise(envelopeTotal)}, the Out for the period`}.
+          here, and the chart adds up to ${formatPaise(envelopeTotal)}, the Out for the period.
         </p>
-        ${donutChart({
+        ${when(catSlices.length > 0, () => donutChart({
           title: "Spending by category over the period",
           slices: catSlices,
-        })}
+        }))}
+        ${when((opts.uncategorised ?? 0) > 0, () => html`
+          <p class="faint" data-testid="category-spend-unfiled">
+            Not in the chart: ${formatPaise(opts.uncategorised!)} left your accounts filed to no
+            envelope, so Out leaves it out too. <a href="/review">File it in Review</a>
+            and it joins its envelope here.
+          </p>
+        `)}
       </section>
     `)}
 

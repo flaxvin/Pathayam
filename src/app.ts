@@ -9093,10 +9093,11 @@ export function buildApp(deps: AppDeps): {
     });
     const uncategorised = ReportCurrency.counted(money ? money.rows(unfiled) : unfiled)
       .reduce((sum, r) => sum - r.amount, 0);
-    const categorySpend = [
-      ...envelopeSpend.map((e) => ({ key: e.categoryId, label: e.category, value: e.spent as number })),
-      ...(uncategorised > 0 ? [{ key: "none", label: "Uncategorised", value: uncategorised }] : []),
-    ].sort((a, b) => b.value - a.value);
+    // Febin 06-12-2026 · The chart and the map are the envelopes alone, so
+    // they add up to Out; money out filed to no envelope is named apart.
+    const categorySpend = envelopeSpend
+      .map((e) => ({ key: e.categoryId, label: e.category, value: e.spent as number }))
+      .sort((a, b) => b.value - a.value);
     // S15 · A 12-month spend sparkline per top category — the shape of each,
     // not just this period's size. Envelopes only: nothing is filed to
     // "Uncategorised", so its line was always flat at zero.
