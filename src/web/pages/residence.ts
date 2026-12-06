@@ -9,7 +9,7 @@
 
 import { html, when, type SafeHtml } from "../../http/html.ts";
 import { formatPaise, type Paise } from "../../core/money.ts";
-import { formatDate, type IsoDate } from "../../core/dates.ts";
+import { fiscalYearOf, formatDate, type IsoDate } from "../../core/dates.ts";
 import { formatTaxYear } from "../../domain/tax-year.ts";
 import {
   STATUS_LABELS, stayDays, type ResidencyProfile, type Stay, type YearResidence,
@@ -37,6 +37,15 @@ function check(name: string, on: boolean, label: SafeHtml | string, hint?: strin
       <span>${label}${hint ? html`<br><span class="faint">${hint}</span>` : html``}</span>
     </label>
   `;
+}
+
+/** TD6-P5b · Tax years to choose the year of leaving from: the last 15, and a saved one older than that. */
+function leftYears(today: IsoDate, saved: number | null): number[] {
+  const current = fiscalYearOf(today);
+  const years: number[] = [];
+  for (let y = current; y > current - 15; y--) years.push(y);
+  if (saved !== null && !years.includes(saved)) years.push(saved);
+  return years;
 }
 
 export function renderResidencePage(p: ResidencePageProps): SafeHtml {
@@ -144,6 +153,18 @@ export function renderResidencePage(p: ResidencePageProps): SafeHtml {
       ${check("citizen", f.citizen, "I am a citizen of India")}
       ${check("citizen_or_pio", f.citizenOrPio, "I am a citizen of India or a person of Indian origin")}
       ${check("employment_abroad", f.employmentAbroad, "I left India for a job abroad, or as crew of an Indian ship")}
+      <div class="field" style="margin-left:1.5rem">
+        <label for="left-for-job-fy">The tax year I left</label>
+        <select id="left-for-job-fy" name="left_for_job_fy">
+          <option value="" ${f.leftForJobFy == null ? "selected" : ""}>Not given</option>
+          ${leftYears(p.today, f.leftForJobFy ?? null).map((y) => html`
+            <option value="${y}" ${f.leftForJobFy === y ? "selected" : ""}>${formatTaxYear(y)}</option>`)}
+        </select>
+        <p class="field-hint">
+          The 60-day test is lifted only in the year you left. In later years, coming to India
+          is a visit: no 60-day test, or 120 days where your Indian income is over ₹15 lakh.
+        </p>
+      </div>
       ${check("visiting", f.visiting, "I live outside India and come here on visits")}
       ${check("income_over_15l", f.incomeOver15l, "My total income, other than from foreign sources, is over ₹15 lakh",
         "This is what changes the 60-day test to 120 days for a visitor, and what deemed residence turns on.")}
@@ -156,7 +177,7 @@ export function renderResidencePage(p: ResidencePageProps): SafeHtml {
     <section class="card">
       <h2>What this does not do</h2>
       <ul class="checks">
-        <li>Answers that change from year to year. The ones above apply to every year.</li>
+        <li>Answers that change from year to year. The ones above apply to every year, but for the year you left for a job.</li>
         <li>The rules for days on a foreign-bound ship, which the Act leaves to be prescribed.</li>
         <li>A tie-breaker under a tax treaty, for somebody resident in two countries.</li>
         <li>What a non-resident is taxed on beyond the estimate's own changes: foreign income is never read here.</li>

@@ -156,7 +156,13 @@ not a substitute for an accountant.
 **Residence is an estimate from the days entered (NRI-2).** The Act does not
 say how a day is counted; both the day of arrival and of departure count here.
 The answers about citizenship, a job abroad, visiting, Indian income over ₹15
-lakh and tax elsewhere are one set per member, applied to every year. Days on a
+lakh and tax elsewhere are one set per member, applied to every year. The one
+exception is the tax year the member left India for a job abroad, asked
+separately: only that year has the 60-day test lifted (s6(3), "leaves India in
+any tax year"; 1961 Act, Explanation 1(a)). In later years a member working
+abroad is taken as coming on a visit (s6(4), and 120 days under s6(5) with
+Indian income over ₹15 lakh); before it, as living in India. Answers saved
+before this have no year, and no year has the exception until one is given. Days on a
 foreign-bound ship, treaty tie-breakers and anything a non-resident is taxed
 on beyond the estimate's own changes are not modelled. For a non-resident the
 estimate drops the 87A rebate and its marginal relief, the old regime's senior

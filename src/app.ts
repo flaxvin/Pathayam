@@ -14029,6 +14029,11 @@ export function buildApp(deps: AppDeps): {
       saveResidencyProfile(db, a.member.id, {
         citizen: yes("citizen"), citizenOrPio: yes("citizen_or_pio") || yes("citizen"),
         employmentAbroad: yes("employment_abroad"), visiting: yes("visiting"),
+        // TD6-P5b · The tax year they left for the job: the only year s6(3) lifts the 60-day test.
+        leftForJobFy: (() => {
+          const v = Number(String(field(ctx.body, "left_for_job_fy") ?? "").trim());
+          return Number.isInteger(v) && v >= 1900 && v <= fiscalYearOf(todayIST()) ? v : null;
+        })(),
         incomeOver15l: yes("income_over_15l"), taxedElsewhere: yes("taxed_elsewhere"),
         femaOutsideIndia: yes("fema_outside_india"),
         beforeLog: field(ctx.body, "before_log") === "abroad" ? "abroad" : "india",
