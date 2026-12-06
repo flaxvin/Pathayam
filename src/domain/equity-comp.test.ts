@@ -20,6 +20,7 @@ import {
   recordForeignDividend, scheduleFa, addMonthsToDate,
 } from "./equity-comp.ts";
 import { freshDb, seedMember } from "../web/harness.test-data.ts";
+import { renderScheduleFa } from "../web/pages/equity.ts";
 
 const ravi: Actor = { memberId: "m", source: "ui" };
 
@@ -253,5 +254,37 @@ describe("Schedule FA", () => {
     assert.equal(a.closing.native, 30_000);
     assert.equal(a.closing.inr, 300 * 88 * 100);
     assert.ok(fa.missing.some((m) => /reference rate/.test(m)));
+  });
+
+  test("TD6-ENGINE-3 · a Kuwaiti dinar account and a yen holding show their own currency's figure, not a hundredth-based one", () => {
+    const db = freshDb();
+    seedMember(db, "m", "Ravi");
+    // 500.250 dinars: three decimals, so 500250 minor units.
+    const acc = createAccount(db, ravi, {
+      name: "Kuwait savings", kind: "tracking", subtype: "savings", currency: "KWD",
+      openingDate: "2025-06-01", openingBalance: 500_250,
+    }).id;
+    recordTtRate(db, { currency: "KWD", asOf: "2026-12-31", rate: 280 });
+    const broker = createAssetAccount(db, ravi, { name: "Japan broker", subtype: "investment" }).id;
+    const stock = findOrCreateInstrument(db, ravi, {
+      name: "Fictional Japan KK", kind: "equity", symbol: "FJKK", currency: "JPY", provider: "manual",
+    }).id;
+    execute(db, `INSERT INTO holdings (id, account_id, instrument_id, created_at) VALUES ('h-jp', ?, ?, '2026-01-01')`, broker, stock);
+    execute(db, `INSERT INTO lots (id, holding_id, trade_date, units, price, fees, cost, fx_rate, created_at)
+      VALUES ('l-jp', 'h-jp', '2026-02-02', ?, ?, 0, 5000000, 0.5, '2026-02-02')`, units(10), price(1000));
+    recordPrice(db, { instrumentId: stock, price: price(1200), asOf: "2026-12-31", source: "manual" });
+    recordTtRate(db, { currency: "JPY", asOf: "2026-12-31", rate: 0.5 });
+    const fa = scheduleFa(db, 2026, "m", "2027-01-05");
+    const a = fa.accounts.find((x) => x.accountId === acc)!;
+    assert.equal(a.closing.native, 500_250);
+    assert.equal(a.closing.inr, Math.round(500.25 * 280 * 100));
+    const h = fa.holdings[0]!;
+    // 10 shares at ¥1,200 = ¥12,000, in yen (no minor unit), and ₹6,000.
+    assert.equal(h.closing.native, 12_000);
+    assert.equal(h.closing.inr, 6_000 * 100);
+    const page = renderScheduleFa({ fa, years: [2026], memberName: "Ravi" }).value;
+    assert.match(page, /KWD 500\.250 on/);
+    assert.doesNotMatch(page, /KWD 5,002/);
+    assert.match(page, /JPY 12,000 on/);
   });
 });
