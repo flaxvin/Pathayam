@@ -75,7 +75,7 @@ are not all in rupees. A rupee-only household sees none of these.
 |---|---|
 | `overview` | Ready to Assign, overspent envelopes, card payments no envelope funds, account totals, net worth, the next 14 days. Start here. |
 | `accounts` | Every visible account, balance, cleared and uncleared. |
-| `transactions` | Filtered by date, account, envelope, payee, text and amount; newest first; 100 a page by default, 500 at most, with `next_cursor`. |
+| `transactions` | Filtered by date, account, envelope, payee, text and amount; newest first; 100 a page by default, 500 at most, with `next_cursor`. `min_amount` and `max_amount` are in the currency each row's amount is answered in: its budget's (yen in a budget kept in yen). |
 | `budget_month` | Every envelope for a month: assigned, activity, available, target. |
 | `spending` | Totals between two dates by envelope, payee, month or account. `total_spent` and each group are money out as it left: a refund is not taken off and units bought through the portfolio are included. `net_spent` beside it is the figure Reports calls Out and the Overview calls "Spent this month": each envelope's spending with its refunds taken off, and units bought through the portfolio and money filed to no envelope left out. |
 | `loans`, `loan_schedule` | Outstanding, rate, EMI, tenure; one loan's instalments. |
