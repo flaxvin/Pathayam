@@ -533,6 +533,16 @@ treats it, by the sale date.
 A split or bonus dated before anything in the holding was bought is refused as a
 likely wrong date.
 
+A split or bonus dated on or before a sale already recorded for the instrument
+(in any account) is refused with a sentence naming that sale and its date. The
+sale took its units from the lots as they stood when it was recorded, so a
+split behind it would rescale only what the sale left, and a bonus would be
+sized from the units left rather than the units held on its record date.
+Record a split or bonus before the sales that follow it. A sale typed by hand
+cannot be undone, so where one is already in the way, date the split the day
+after the last sale if those sales were entered in the old unit count;
+otherwise the holding's lots have to be entered again.
+
 **Bonus issues recorded before migration 0044** were stored as splits: every
 lot's units multiplied and price divided, keeping the original date and cost.
 0044 rebuilds them as a nil-cost lot dated on allotment wherever nothing has

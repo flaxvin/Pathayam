@@ -1705,6 +1705,33 @@ export function recordSplit(
           `and it was applied to every holding of it then.`,
       );
     }
+
+    /*
+     * WEALTH-3 (06-12-2026) · A split or bonus has to be recorded before the sales that
+     * follow it. A sale already recorded took its units from the lots as they
+     * stood then; a split dated on or before it would multiply only what the
+     * sale left, and a dated value would read the sold units as if they were
+     * already in the new count (19 bought, 17.887 sold, then a 5-for-1 split
+     * dated on the last sale's day: an earlier day was valued at under half
+     * its worth). A bonus would be sized from the units left, not the units
+     * held on its record date. Re-scaling the sale instead would be a guess at
+     * which units it was typed in, so it is refused, naming the sale.
+     */
+    const laterSale = queryOne<{ date: string; units: number | null }>(
+      db,
+      `SELECT e.date, e.units FROM holding_events e JOIN holdings h ON h.id = e.holding_id
+        WHERE h.instrument_id = ? AND e.kind = 'sale' AND e.date >= ?
+        ORDER BY e.date, e.created_at LIMIT 1`,
+      holdingRow.instrument_id, input.date,
+    );
+    if (laterSale) {
+      const sold = laterSale.units ? `A sale of ${formatUnits(laterSale.units)} units` : "A sale";
+      throw new Refusal(
+        `${sold} on ${formatDate(laterSale.date)} is already recorded for this instrument. ` +
+          `A ${kind} dated ${formatDate(input.date)} would change only the units left after that sale, ` +
+          `not the ones it sold, so it cannot be recorded behind it. Record a ${kind} before the sales that follow it.`,
+      );
+    }
     const holdingIds = queryAll<{ id: string }>(
       db, `SELECT id FROM holdings WHERE instrument_id = ? AND closed_at IS NULL`,
       holdingRow.instrument_id,
