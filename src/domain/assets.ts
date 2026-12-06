@@ -1785,8 +1785,11 @@ export function recordSplit(
 
     // R28.2: the price history is adjusted too, so a chart does not show a
     // false crash on the split date — once, for the instrument.
+    // WEALTH-5 (06-12-2026) · Rounded to the nearest micro-rupee, as a lot's
+    // price is, not cut down; and never to nil, which would read as a price
+    // of nothing rather than as no price.
     execute(
-      db, `UPDATE prices SET price = CAST(price / ? AS INTEGER)
+      db, `UPDATE prices SET price = MAX(1, CAST(ROUND(price / ?) AS INTEGER))
             WHERE instrument_id = ? AND as_of < ?`,
       input.ratio, holdingRow.instrument_id, input.date,
     );
