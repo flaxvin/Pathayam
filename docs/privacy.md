@@ -260,6 +260,10 @@ with it. Any full member sets this from Settings, for anybody but themselves.
 - A household always keeps at least one full member: the last one cannot be
   made a viewer or removed while viewers remain.
 - A viewer counts towards `MAX_MEMBERS`, as one more person who can sign in.
+- A viewer's Settings has their own devices, named by browser and system
+  ("Chrome on Android"), the theme and their password, and the same About card
+  as a full member's: the version the instance runs and links to the Terms of
+  service and Privacy policy.
 - A viewer cannot download `/export.json` or `/export.csv`, which carry the
   household's transactions. The printed handbook is their copy.
 - On a hosted plan a viewer is a data principal like any member: from

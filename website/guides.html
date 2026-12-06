@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guides · Pathayam</title>
-<meta name="description" content="66 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
+<meta name="description" content="67 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
 <link rel="canonical" href="https://pathayam.app/guides.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pathayam">
 <meta property="og:title" content="Guides · Pathayam">
-<meta property="og:description" content="66 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
+<meta property="og:description" content="67 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
 <meta property="og:url" content="https://pathayam.app/guides.html">
 <meta property="og:image" content="https://pathayam.app/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -18,7 +18,7 @@
 <meta property="og:locale" content="en_IN">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Guides · Pathayam">
-<meta name="twitter:description" content="66 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
+<meta name="twitter:description" content="67 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
 <meta name="twitter:image" content="https://pathayam.app/img/og.png">
 <meta name="twitter:image:alt" content="Pathayam: know where every rupee goes, before you spend it. Beside it, the budget screen.">
 <link rel="stylesheet" href="fonts.css">
@@ -74,7 +74,7 @@
       <h1 class="banner__title">How to use Pathayam</h1>
       <div class="banner__side">
         <p class="banner__lede">
-          66 guides covering every screen in the app, in the order you’ll need
+          67 guides covering every screen in the app, in the order you’ll need
           them, including <a href="#connect-ai">asking Claude, ChatGPT or
           Gemini about your own figures</a>, the <a href="#handbook">family
           handbook</a> and <a href="#forecast">where your money is heading</a>.
@@ -171,6 +171,7 @@
             <li><a href="#plans">Plans and modules</a></li>
             <li><a href="#groups">Groups and tidying the grid</a></li>
             <li><a href="#troubleshoot">When something looks wrong</a></li>
+            <li><a href="#whats-new-3">What changed in 3.0.0</a></li>
           </ol>
         </nav>
         <div>
@@ -217,6 +218,9 @@ address. Behind a reverse proxy, have the proxy pass the original
 <code>Host</code> header through, or send <code>X-Forwarded-Host</code> and set
 <code>TRUST_PROXY</code>; otherwise reading works and every save fails. Calls
 made with an API token are not affected.</p>
+<p>If the app serves HTTPS itself with <code>TLS_ACME_DOMAIN</code>, nothing is in
+front of it, so leave <code>TRUST_PROXY</code> off: the app refuses to start with
+both on (see <a href="#whats-new-3">What changed in 3.0.0</a>).</p>
 <p>The first person to sign in becomes a member. Everyone else has to be invited
 from Settings, and the allow-list is checked on every request rather than only at
 sign-in.</p>
@@ -392,7 +396,9 @@ Query.</p>
 transaction takes about five seconds.</p>
 <ul>
   <li><strong>Amounts do arithmetic.</strong> Type <code>450+120</code> and it works
-    out the total, which is useful when splitting a bill.</li>
+    out the total, which is useful when splitting a bill. An amount written the way
+    it is on a cheque or a receipt, <code>500/-</code> or <code>Rs. 500/-</code>, is
+    read as ₹500.</li>
   <li><strong>Money out must name a category.</strong> Leaving it for later is how
     a queue of hundreds builds up. Money in is exempt,
     because its job is to sit in Ready to Assign until you give it one.</li>
@@ -700,6 +706,25 @@ the currency controls simply appear beside it.</p>
     the figure the budget counts. That last one is fixed when you enter it, so a
     rate that moves next month never quietly rewrites this one.</div></li>
 </ol>
+<h4>Changing an empty budget’s currency</h4>
+<p>Targets, goals, schedules, money held for next month and a card’s limit can be
+typed before any money arrives. Changing the currency keeps each of them as typed,
+with nothing converted at a rate: a ₹5,000 target becomes ¥5,000, not ¥5,00,000.
+The budget’s accounts that have nothing in them move to the new currency with it,
+and <em>Undo</em> in Activity puts the old currency, the figures and the accounts
+back.</p>
+<p>The change is refused, and says why, in three cases (see <a
+href="#whats-new-3">What changed in 3.0.0</a>):</p>
+<ul>
+  <li>a figure has more decimal places than the new currency keeps, such as ₹10.50
+    going to yen, which has none. The message names it, so you can round it and try
+    again;</li>
+  <li>a balance between this budget and another has been called even;</li>
+  <li>spending from another budget’s account is filed to its envelopes.</li>
+</ul>
+<p>After a change, Undo in Activity will not put back a figure recorded in the old
+currency, such as a target typed before the change, because it would be read in
+the new one. It says so instead; type the figure again.</p>
 <h4>An example</h4>
 <p>Meera is paid $2,000 into her US account on 1 November, when a dollar is
 ₹88.40. Her rupee budget receives ₹1,76,800 in Ready to Assign, and she gives it
@@ -796,7 +821,18 @@ budget, say dinars to yen in a rupee budget, needs one more figure: what the
 transfer came to in the budget’s currency. Pathayam works it out from the day’s
 stored rate. If there is no rate for that date, or you know the one your bank
 used, open <em>Neither account in the budget’s currency</em> on the transfer form
-and type the rate, or the budget’s figure itself.</p>
+and type the <em>Rate</em>, or <em>Or the budget’s figure</em>. Such a transfer
+is no longer a dead end when no rate is stored. Type either one only for a transfer
+that needs it: on any other transfer they are refused rather than ignored, since
+its two amounts already say what it came to (see <a href="#whats-new-3">What
+changed in 3.0.0</a>).</p>
+<p>After a transfer between two currencies, the notice states the rate the two
+amounts imply. A transfer within one currency carries one amount, the same on
+both sides.</p>
+<div class="note"><b>A ceiling on one entry.</b> With the module on, one transfer or
+one entry in a foreign account that comes to more than ₹100 crore in the budget is
+refused, as it already was with the module off. It is almost always a slip, such
+as a missing decimal point; check the amount.</div>
 <p>A transfer between currencies is not edited afterwards. If one figure is
 wrong, delete it and record it again, so both sides always agree. A statement only
 ever carries one of the two figures, so when an import brings in one side of
@@ -826,7 +862,13 @@ also shows the gap between what foreign balances were booked at and what they
 are worth today, on a line of its own, marked not yet realised.</p>
 <p>A few things work only between budgets in the same currency: a commitment
 envelope, filing a purchase into another budget, and paying another budget’s
-card. They depend on one figure meaning the same thing on both sides.</p>
+card. They depend on one figure meaning the same thing on both sides. Paying a card
+in one budget from another budget’s account, when the two accounts are in different
+foreign currencies, records one figure for both budgets, so the card’s budget still
+adds up.</p>
+<p>Where no rate is stored for a currency at all, a foreign account, valuation or
+holding is still counted one for one on net worth, Allocation and financial
+independence, and each of them now says so, naming the currency.</p>
 <div class="note"><b>Rates every morning.</b> At 04:00 IST the app fetches rates
 for every currency in use, one at a time with retries. If the server was off at
 four, or that run failed, it tries again a minute after it starts. A rate that could not be fetched
@@ -875,8 +917,12 @@ written?</em></p>
 <p>You can choose the file instead of pasting it. If the file turns out to be empty,
 or is a picture, a PDF or an Excel workbook rather than a CSV, we tell you on the
 same form what it is and what to choose instead, and nothing you had filled in is
-lost. An older file that is not saved as UTF-8 still imports; a note tells you a few
-characters may look wrong, before you import and after.</p>
+lost. A chosen file is used instead of anything pasted, so an empty file is
+refused even when you also pasted text (see <a href="#whats-new-3">What changed
+in 3.0.0</a>). A file saved as UTF-16, as some Windows programs write it, is read
+with or without its byte-order mark. An older file that is not saved as UTF-8
+still imports; a note tells you a few characters may look wrong, before you import
+and after.</p>
 <h4>Coming from YNAB or Actual Budget</h4>
 <p>Paste the transaction export from either app on the same CSV screen and it is
 recognised from its header row. One file covers every account you had there, so the
@@ -890,7 +936,9 @@ worked out against its own balances and months, and are never imported.</p>
 imported the moment you send it. The next page shows what importing it would do:
 how many rows are new and will wait in Review, how many a rule would file for you,
 how many match something you already have (and whether they would be merged or
-offered as a merge), possible duplicates, rows already imported or dismissed, and
+offered as a merge; an alert or entry matched to one line of the file is not
+offered to a later line, which is matched among the rest or stands as new, since
+two lines of one statement are two payments), possible duplicates, rows already imported or dismissed, and
 any row that could not be read, with the reason. The first ten rows are listed
 with what will happen to each. <strong>Import these rows</strong> brings them in;
 <strong>Discard the file</strong> forgets it. Until you choose, nothing of the file
@@ -900,7 +948,7 @@ go-ahead</em>. Rows fetched from Gmail, forwarded alerts and a YNAB or Actual
 export do not preview: they go straight to Review as before.</p>
 <h4>Very long files</h4>
 <p>One import brings in at most 20,000 rows (2,000 on the public demo). A longer
-file is turned away before anything is added, with a message saying so: split it
+file is turned away on the Import form before anything is added, with a message saying so: split it
 by date range, a few months at a time, and import each part. Review then shows the
 imported rows 200 at a time, with links to the previous and next page. Each button
 acts on its own row only.</p>
@@ -1053,7 +1101,10 @@ to live updates as a budget can get without a bank integration.</p>
     included: make the client once (<a href="#gmail-keys">ten minutes, step by
     step</a>) and paste its keys into Settings &rarr; Gmail, either for yourself or for the
     whole household.</li>
-  <li>Disconnecting revokes the token and deletes the stored access.</li>
+  <li>Disconnecting revokes the token and deletes the stored access. The same
+    happens when a member is removed or made view only: their Gmail connection and
+    their own Google keys are deleted, Google is asked to forget the access, and
+    Activity says so. Keys the household shares stay.</li>
   <li>An alert is filed to the account or card whose last four digits it names, among
     only the ones the member whose mailbox it came from can see. If two still match it
     is left for you rather than guessed, and an alert that reads like a transaction but
@@ -1419,7 +1470,7 @@ only bank accounts can understate a card-heavy household’s spending by twenty 
           </article>
           <article class="guide" id="reports">
             <h3>Reports</h3>
-<p>There are four reports, all drawn on the server as plain SVG. No charting
+<p>Every chart on Reports is drawn on the server as plain SVG. No charting
 library is used, and none of your figures leave the machine to be drawn.</p>
 <ul>
   <li><strong>Income against spending</strong> by month, with a net-saved line, so
@@ -1430,6 +1481,16 @@ library is used, and none of your figures leave the machine to be drawn.</p>
     as income, so something bought and returned is nothing spent. Units bought
     through the portfolio are saving, not spending, here, on the Overview and at
     the month close.</li>
+  <li><strong>Spending by category</strong> and the <strong>spending map</strong>
+    show your envelopes alone, counted the same way, so they add up to Out for the
+    period. Money that left your accounts filed to no envelope is not a slice of
+    the chart: a line under it says how much, with a link to <em>File it in
+    Review</em>, and once it is filed it joins its envelope here.</li>
+  <li><strong>By tag</strong>, what each tag took, against its budget if it has one.
+    A tagged transfer is not spending, so it is not counted here.</li>
+  <li><strong>Where your money went</strong>, the month’s income flowing into groups
+    and envelopes, with spending counted as Out is and what was invested or not
+    spent shown as <em>Kept</em>.</li>
   <li><strong>Category trends</strong> over time, which show patterns such as groceries
     drifting up ₹500 a month for a year.</li>
   <li><strong>Loan interest by financial year</strong>, April to March: the interest
@@ -1468,7 +1529,8 @@ app offers all three rather than picking one. A transaction that crosses budgets
 depends on the question.</p>
 <p>Query is one table you can filter and group, and every other screen links into it. Filter by
 period, category, account or whose money, and search the text; group by category,
-payee, account, owner, month or tag.</p>
+payee, account, owner, month or tag. Grouped by tag, a transaction counts under
+each of its tags, and under <em>No tag</em> when it has none.</p>
 <div class="note note--good"><b>The totals cover every row that matched</b>, not the
 rows rendered on screen. The table shows a page and says how many matched, and the CSV
 export carries the same uncapped figures.</div>
@@ -1485,6 +1547,13 @@ check they are absent: your statement identity and any connected mail token.</p>
 <code>+</code>, <code>-</code> or <code>@</code> with a leading apostrophe, so a
 narration a stranger wrote opens in a spreadsheet as text rather than running as a
 formula. Plain numbers are left alone, so amounts still add up.</p>
+<p>With the multi-currency module on, Query’s totals are in rupees at today’s
+stored rate, and a row from another currency shows its own amount as well. Once
+the CSV holds such a row, its <code>amount</code> column is the rupee figure for
+every row, so the column still adds up, and three more columns follow:
+<code>currency</code>, <code>own_amount</code> and <code>own_currency</code>. A
+row in a currency with no stored rate has an empty <code>amount</code> rather
+than a figure counted one for one.</p>
             <div class="shots">
               <figure class="shot">
                 <div class="frame"><picture>
@@ -1722,6 +1791,15 @@ changes</strong> box. It is never ticked for you. Tick it for an app and that ap
     Review under <em>Suggested by your AI</em>, with the app’s reason, until you press
     Approve or Reject. With <code>full</code> they are made directly.</li>
 </ul>
+<p>An amount the app gives is read in the account’s or budget’s own currency:
+rupees to the paisa, and with multi-currency on, whole yen or three places of a
+dinar. A transfer between accounts in two currencies needs both figures, what
+left (<code>from_amount</code>) and what arrived, as the Transfer page does; with
+one it is refused rather than writing one figure on both sides. The app sends no
+exchange rate, so a foreign-account entry with no stored rate for its date is
+refused, and you record it on the page, where a rate can be typed. One
+transaction or transfer above ₹100 crore is refused, as on the Add and Transfer
+forms.</p>
 <p>It can never delete anything, or touch loans, investments, month closes, settings,
 members, tokens, imports, rules or schedules, and it can change only what you can see.
 At most 100 changes a day per app. Each change is in Activity (filter <em>AI
@@ -1760,6 +1838,11 @@ envelope, the top payees, accounts, loans, portfolio, net worth, the next 30 day
 the tax estimate, in one JSON file. Paste it into any AI chat, or open it in a
 spreadsheet. It holds what you see and nothing more, and no transaction list. Pasting
 it into a chat sends it to that provider in the same way, and it is not masked.</p>
+<p>Spending comes as two figures, in the summary and from the <code>spending</code>
+tool. <code>total_spent</code> is money out as it left. <code>net_spent</code> is
+the Out that Reports shows and the Overview calls <em>Spent this month</em>:
+refunds taken off, units bought through the portfolio and money filed to no
+envelope left out.</p>
             <div class="note note--good"><b>For a script</b>, the endpoint, the
 sign-in and the nineteen read tools are in the <a href="api.html#ai">API reference</a>.</div>
           </article>
@@ -1782,10 +1865,24 @@ true return figure possible.</p>
   <li><strong>Every price carries its date</strong>, so you can see when a figure is
     out of date.</li>
   <li><strong>Selling shows a preview</strong> naming the exact lots it will consume
-    before you confirm.</li>
+    before you confirm. When it cannot show one, it says why: more units than you
+    hold, a unit count or price it cannot read, or no exchange rate for today on a
+    foreign holding.</li>
   <li><strong>Splits and bonus issues</strong> are recorded as events, once for the
     instrument, so every holding of it changes together (only the lots bought before
-    the date) and the history stays correct.</li>
+    the date) and the history stays correct. The earlier prices a split adjusts are
+    rounded, not cut down. Record a split or bonus before the sales that follow it:
+    one dated on or before a sale already recorded for the instrument is refused,
+    naming the sale, because it would rescale only the units the sale left (see
+    <a href="#whats-new-3">What changed in 3.0.0</a>).</li>
+  <li><strong>Mergers</strong> rescale only the lots bought on or before the merger’s
+    date, and one dated before everything in the holding is refused: check the date.
+    A merger kept under the holding’s own name restates its earlier prices per new
+    unit, as a split does, so its worth is not halved.</li>
+  <li><strong>Prices are checked.</strong> A fund NAV or share price dated after
+    today, or on a day that does not exist, is not stored, and recording a purchase
+    does not replace a price already stored for that day with the price you
+    paid.</li>
 </ul>
 <h4>Getting holdings in</h4>
 <p>The monthly consolidated statement is the primary route: it already covers every
@@ -2114,11 +2211,16 @@ because that money becomes available too late.</p>
 alike. Tier II can be withdrawn at any time, so it counts as money you have now.
 Of Tier I, only what can come out as a lump sum counts towards the target: up to
 80% for most people and 60% for a government employee, or all of it when the
-corpus is ₹8 lakh or less. The rest must buy a pension, and is listed under
+corpus is ₹8 lakh or less, with a fixed ₹6 lakh possible between ₹8 lakh and
+₹12 lakh. The rest must buy a pension, and is listed under
 <em>Not counted</em> with the reason. What matters is the balance at exit, so
 once you give your age the split is judged on Tier I grown to sixty at the
 return you assume, and that share is applied to what you hold today; without
-an age it is judged on today’s balance. The tiers come from your latest <a href="#cas-nps">CAS</a>. An NPS
+an age it is judged on today’s balance. The ₹8 lakh and ₹12 lakh lines are
+fixed sums that will not rise with prices, so Tier I is measured against them in
+the rupees of the exit year, using the <em>Inflation (%), for the NPS exit
+rule</em> assumption (6% by default). The page shows both figures: what Tier I
+would be in today’s rupees, and in the rupees of that year. The tiers come from your latest <a href="#cas-nps">CAS</a>. An NPS
 balance you keep by hand is treated as a non-government NPS.</p>
 <div class="note"><b>The default withdrawal rate is 3.5%, not 4%.</b> The familiar
 figure comes from US data over a 30-year retirement. Indian inflation has run
@@ -2126,6 +2228,9 @@ higher and retiring early asks the money to last longer, so the more cautious fi
 is the default, with the 4% result shown beside it. It is a
 projection on assumptions you set, not advice, and it cannot know what markets
 will do.</div>
+<p>A foreign balance in a currency with no stored rate is still counted one for
+one, each unit as ₹1, and the page says so, naming the currency, so you know which
+lines to read with care.</p>
             <div class="shots">
               <figure class="shot">
                 <div class="frame"><picture>
@@ -2483,11 +2588,19 @@ page shows your days, the four years before, and the result (resident, not
 ordinarily resident, or non-resident) with the part of section 6 each step rests on.
 Once the answers are saved, the estimate uses each year&rsquo;s result: a
 non-resident gets no 87A rebate, no senior-citizen slabs and no 80TTB.</p>
+<p>If you left for a job abroad, also choose <em>The tax year I left</em>. The
+60-day test is lifted only in that year. In the years after, coming to India is a
+visit: there is no 60-day test, or 120 days where your Indian income is over ₹15
+lakh.</p>
 <h4>NRE, NRO and FCNR accounts</h4>
 <p>On an account&rsquo;s page, under <strong>Held as</strong>, mark it NRE, NRO or FCNR.
 NRE interest is then treated as exempt while you are resident outside India under
 FEMA, FCNR interest as exempt while you are non-resident or not ordinarily resident,
-and NRO interest as taxable, with the bank&rsquo;s TDS noted.</p>
+and NRO interest as taxable, with the bank&rsquo;s TDS noted. On an NRO deposit
+with terms, the likely TDS is shown at 30%, plus surcharge and cess, from the
+first rupee, since that is what a bank deducts from a non-resident; a Form 121
+does not stop it, so you are not asked for one. A treaty rate is not modelled. An
+NRE or FCNR deposit whose interest is exempt shows no TDS and no Form 121 prompt.</p>
 <div class="note"><b>An estimate from the days you enter.</b> The Act does not say how
 a day is counted; here both the day of arrival and the day of departure count. Your
 answers apply to every year. Treaty rates, tie-breakers and days on a ship are not
@@ -2600,6 +2713,12 @@ figure.</p>
 <p>A PPF or EPF also reads its register: every transaction from the start date is a
 contribution, and interest is credited each 31 March as the scheme does it. Interest
 that is paid out leaves a deposit worth its principal.</p>
+<p>On an EPF, a balance brought forward and dated the 1st of a month is the balance
+that month opened with, so it earns that month’s interest: ₹10,00,000 on 01-04-2025
+at 8.25% reads ₹10,82,500 on 31-03-2026. Each year’s interest is credited to the
+nearest rupee, fifty paise or more counting up, as paragraph 42 of the Employees’
+Provident Funds Scheme, 2026 says, so ₹82.50 is credited as ₹83. The taxable
+interest on contributions over the limit follows the same rounding.</p>
 <h4>Follow the government’s rate</h4>
 <p>A PPF’s rate is reset every quarter and an EPF’s every financial year. Leave
 the rate empty on a PPF or EPF and each month earns the rate in force that
@@ -2630,7 +2749,8 @@ worked out and added up by bank. Where a bank&rsquo;s total passes ₹50,000
 page and the Tax page show 10% of it as likely TDS. From tax year 2026-27, Form 121
 replaces 15G and 15H: mark one as given on a deposit, or on every deposit at a bank,
 for the year, and its likely TDS is nil. When your estimated tax is nil and a bank
-still crosses the line on a deposit not marked, the Tax page says so.</p>
+still crosses the line on a deposit not marked, the Tax page says so. A deposit
+held as NRO is the exception: see <a href="#nri">Living abroad</a>.</p>
 <h4>An EPF across employers</h4>
 <p>An EPF account&rsquo;s page lists its member IDs, one for each employer under your
 UAN, with joining and leaving dates, whether the balance has been transferred, and
@@ -2697,13 +2817,16 @@ beside someone already there.</p>
     account registers, transactions, reports, Activity and Review are closed to
     them.</li>
   <li><strong>What they can change:</strong> nothing but their own password, theme
-    and devices. On a hosted plan they can also ask, from Settings &rarr; Your
+    and devices. Their Settings name each device the way a member’s do, as
+    “Chrome on Android” and the like, show the version under About, and link the
+    Terms of service and Privacy policy. On a hosted plan they can also ask, from Settings &rarr; Your
     privacy, for their own data to be erased; erasing the whole household is for
     full members.</li>
   <li><strong>Privacy still holds.</strong> Another member&rsquo;s private accounts are
     not in their net worth or handbook.</li>
   <li><strong>No tokens, AI connections or forwarding address</strong>, and no full export: the printed
-    handbook is their copy. Making someone view only takes away any they had.</li>
+    handbook is their copy. Making someone view only takes away any they had,
+    and deletes their Gmail connection and their own Google keys as well.</li>
 </ul>
 <p>A view-only member counts towards your plan&rsquo;s member limit. The household
 always keeps at least one full member. <strong>Let them change things</strong> turns
@@ -2733,7 +2856,9 @@ prize you received.</p>
 <p>Each person has a monthly pay (a raise is a new pay from a date), a pay day and a
 start date. Record pay handed over, advances, advances kept back from pay, bonuses
 and leave deductions. The balance says whether you owe them or they owe you, and
-the advance still outstanding is shown on its own. Name the payee you pay them as,
+the advance still outstanding is shown on its own. A part month at the start or
+the end is paid by the days worked, and the ledger shows them, as in <em>Pay due,
+22 of 31 days</em>. Name the payee you pay them as,
 and payments to that payee are offered for bringing in as pay handed over.</p>
 <h4>Gift register</h4>
 <p>Record each gift given or received at a wedding or function: the person, their
@@ -2742,8 +2867,7 @@ them up by family, with the latest each way, so you know what was given last tim
 A transaction&rsquo;s page offers to record it as a gift and links the two.</p>
 <div class="note">Each register can be switched off on the server
 (<code>FEATURE_CHIT_FUNDS</code>, <code>FEATURE_DOMESTIC_HELP</code>,
-<code>FEATURE_GIFT_REGISTER</code>). Pay is not pro-rated for part of a month, and
-charges on a chit beyond the commission show only through the prize you record.</div>
+<code>FEATURE_GIFT_REGISTER</code>). Charges on a chit beyond the commission show only through the prize you record.</div>
           </article>
           <h2 class="guide-part" id="part-running-it">Running it</h2>
           <article class="guide" id="activity">
@@ -2761,6 +2885,13 @@ reverse it.</p>
     undoing breaks that reconciliation.</li>
   <li><strong>Imports undo as a batch</strong>, taking every row they created except
     ones edited since.</li>
+  <li><strong>A move between envelopes undoes whole.</strong> Undoing either half of
+    it reverses both, so the money never ends up in two envelopes at once.</li>
+  <li><strong>Across a change of a budget’s currency</strong>, a figure recorded
+    before the change (a target, money held, a goal, an assignment, a schedule’s
+    amount or a card’s limit) is not put back, because it would be read in the new
+    currency. The undo says why; type the figure again (see <a
+    href="#whats-new-3">What changed in 3.0.0</a>).</li>
 </ul>
 <h4>Explain this number</h4>
 <p>Ready to Assign and every category balance carry an explain link. Ready to
@@ -2821,7 +2952,9 @@ replaced, and reads the restored copy back before claiming success.</p>
     Choose whether they may change things or only view net worth, investments and the
     family handbook (see <a href="#view-only">Add a parent or grown child, view
     only</a>). Removing someone keeps their historical attributions and stops their
-    API tokens.</li>
+    API tokens. Removing a member, or making one view only, also deletes their Gmail
+    connection and their own Google keys and asks Google to forget the access, with
+    a line in Activity. Given full access again, they connect Gmail again.</li>
   <li><strong>Password</strong>: set or change your own. Changing one asks for the
     current password and signs your other devices out.</li>
   <li><strong>Overspend model</strong>: the choice described in the overspend guide.
@@ -2844,6 +2977,10 @@ replaced, and reads the restored copy back before claiming success.</p>
   <li><strong>Connect an AI</strong>: under API tokens: the address to give an
     AI app, what is connected, what each connection has read, and Disconnect. See
     <a href="#connect-ai">Connect Claude, ChatGPT or Gemini</a>.</li>
+  <li><strong>About</strong>: “Pathayam” and the version this instance runs, with
+    a link to that version’s release notes, so you can tell which release you are
+    on without opening <code>/healthz</code>. A view-only member sees the same
+    line.</li>
   <li><strong>Modules</strong>: any of twenty-three can be switched off on the server,
     and it disappears from every screen rather than appearing greyed out. See
     <a href="#plans">Plans and modules</a>.</li>
@@ -3014,6 +3151,67 @@ BASE_URL</em> (a 403) means the app is being reached by a name or port that is n
 <code>BASE_URL</code>’s. Use the address in <code>BASE_URL</code>, or its IP address.
 Behind a reverse proxy, pass the original <code>Host</code> header through, or send
 <code>X-Forwarded-Host</code> and set <code>TRUST_PROXY</code>.</p>
+<h4>Something I did before is now refused</h4>
+<p>Release 3.0.0 refuses a few kinds of input that it used to accept, because they
+gave wrong figures. Each refusal says why. <a href="#whats-new-3">What changed in
+3.0.0</a> lists them, with what to do instead.</p>
+          </article>
+          <article class="guide" id="whats-new-3">
+            <h3>What changed in 3.0.0</h3>
+<p>Release 3.0.0 refuses some input that earlier releases accepted. Each of these
+was accepted before and gave wrong figures, so it is now refused with a message
+that says why. Nothing you have already recorded changes. Here is each one, and
+what to do instead.</p>
+<ul>
+  <li><strong>A split or bonus dated on or before a recorded sale.</strong> It would
+    rescale only the units the sale left. The refusal names the sale. Record a split
+    or bonus before the sales that follow it (see <a href="#portfolio">Portfolio</a>).</li>
+  <li><strong>A merger dated before everything in the holding.</strong> It has
+    nothing to change. Check the date: a merger rescales the lots bought on or before
+    it.</li>
+  <li><strong>Changing a budget’s currency when a figure cannot survive it.</strong> A
+    target or other typed figure with more decimal places than the new currency keeps
+    (₹10.50 into yen) is named, so round it and try again. A budget whose balance with
+    another budget has been called even, or whose envelopes hold spending from
+    another budget’s account, keeps its currency (see <a href="#currencies">Money in
+    another currency</a>).</li>
+  <li><strong>Undo of a figure recorded before a budget’s currency change.</strong>
+    It would be read in the new currency, so a ₹3,000 target would come back as
+    ¥3,00,000. Type the figure again instead (see <a href="#activity">Activity and
+    undo</a>).</li>
+  <li><strong>A rate or a budget’s figure on a transfer that needs none.</strong>
+    Its two amounts already say what it came to. Leave both blank; they are only for
+    a transfer between two accounts that are both in another currency than the
+    budget (see <a href="#currency-moves">Moving money, revaluing and
+    totals</a>).</li>
+  <li><strong>One transfer or foreign-account entry above ₹100 crore</strong> with
+    multi-currency on, as was already refused with it off. Check the amount.</li>
+  <li><strong>An empty file chosen on Import with text pasted as well.</strong> The
+    file is what the form uses, so it is refused. Paste the text with no file chosen
+    (see <a href="#import">Import statements and CSVs</a>). A script that posts to the
+    Import form should leave out an empty file part.</li>
+</ul>
+<h4>If you connect an AI app</h4>
+<p>An amount the app sends is read in the account’s own currency, and a transfer
+between two currencies needs both amounts, or it is refused (see <a
+href="#connect-ai">Connect Claude, ChatGPT or Gemini</a>).</p>
+<h4>If you run your own server</h4>
+<ul>
+  <li><strong>HTTPS from the app itself.</strong> With <code>TLS_ACME_DOMAIN</code> set
+    and <code>TRUST_PROXY</code> on as well, the server no longer starts, since a
+    caller could then choose the address the sign-in limit sees. Set
+    <code>TRUST_PROXY=false</code> in <code>.env</code>. Behind a reverse proxy,
+    leave <code>TLS_ACME_DOMAIN</code> empty and keep <code>TRUST_PROXY</code>
+    on.</li>
+  <li><strong>The Query CSV.</strong> With multi-currency on, once a row is in another
+    currency, <code>/query.csv</code> gains <code>currency</code>,
+    <code>own_amount</code> and <code>own_currency</code> columns, and
+    <code>amount</code> is the base-currency figure. A script that reads the file by
+    column name keeps working; check one that reads by position (see <a
+    href="#query">Query and export</a>).</li>
+</ul>
+<div class="note">The full list of changes in each release is in the release notes
+on GitHub, linked from Settings under <strong>About</strong>.</div>
           </article>
         </div>
       </div>

@@ -526,9 +526,9 @@ treats it, by the sale date.
 | purchase | Opens a lot; optionally creates the paying transaction. |
 | sale | Closes lots FIFO, computes realised gain, optionally credits an account. |
 | dividend | Records income. |
-| split | Adjusts the units of every lot bought before its date by ratio, preserving each lot's cost and date. Lots bought after it are already at the new price and are left alone. |
+| split | Adjusts the units of every lot bought before its date by ratio, preserving each lot's cost and date. Lots bought after it are already at the new price and are left alone. The earlier prices it divides are rounded, not cut down, and never reach nil. |
 | bonus | Adds one new lot at nil cost, dated on the allotment (section 55(2)(aa)), sized from the lots bought before the record date; those lots keep their cost and date. A 1:1 bonus is ratio 2. |
-| merger | Replaces holdings in one instrument with another at a ratio. Lots bought on or before its date are reissued, keeping their cost and date; a lot bought after it is already in the merged scheme's units and is left alone. A merger dated before every lot in the holding is refused as a likely wrong date. |
+| merger | Replaces holdings in one instrument with another at a ratio. Lots bought on or before its date are reissued, keeping their cost and date; a lot bought after it is already in the merged scheme's units and is left alone. A merger dated before every lot in the holding is refused as a likely wrong date. A merger kept under the holding's own name restates that instrument's prices up to and including its date per new unit, as a split does, when no other open holding is in the instrument; otherwise 1,000 units at ₹100 merged 1-for-2 would read as 500 units at ₹100. |
 | return of capital | Reduces cost basis. |
 
 A split or bonus dated before anything in the holding was bought is refused as a
@@ -635,7 +635,13 @@ refreshed, how many failed and how many it ran out of time for.
 
 A fund NAV from MFAPI or AMFI is kept only when its date is a real calendar day
 and not after today, the same check an exchange rate's date gets. A NAV dated
-ahead is counted as a failed fetch and the holding keeps the price it had.
+ahead is counted as a failed fetch and the holding keeps the price it had. A
+share price from the exchange files or Alpha Vantage gets the same check.
+
+Recording a purchase stores the price paid as that day's price only when no
+price is stored for the day yet, so a holding is never valueless before its
+first refresh. A published close already there for the trade date stands; the
+price paid no longer replaces it and revalues the whole holding.
 
 The button fetches at most once every five minutes per household
 (`MANUAL_REFRESH_GAP_MS`): a press sooner than that fetches nothing and says
@@ -1224,8 +1230,8 @@ age: up to 80% for a non-government subscriber, 60% for a government employee,
 all of it for a corpus up to ₹8 lakh, and between ₹8 and ₹12 lakh the larger of
 ₹6 lakh and that share. The rest buys a pension (an annuity) and is listed
 under Not counted. With your age given, the rule is judged on Tier I grown to
-the unlock age at the real return assumed plus an inflation assumption (6% unless
-you change it), because the ₹8 lakh and ₹12 lakh lines are fixed sums of rupees
+the unlock age at the real return assumed plus an inflation assumption (the
+*Inflation (%), for the NPS exit rule* box, 6% unless you change it), because the ₹8 lakh and ₹12 lakh lines are fixed sums of rupees
 and the balance they are measured against is the one in the rupees of the exit
 year. The share the rule allows is applied to today's Tier I; with no age, the
 rule is judged on today's balance. The inflation figure is used for nothing
