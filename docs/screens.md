@@ -17,7 +17,7 @@ answer 404 when the viewer may not see the entity
 | `GET /auto-assign` | Plan filling the viewed budget's targets from that budget's Ready to Assign. |
 | `POST /assign` | Set one envelope's assignment for a month. |
 | `POST /copy-last-month` | Copy the previous month's assignments. |
-| `POST /move` | Move money between envelopes, including to cover an overspend. A move larger than the source holds is refused unless `allow_below_zero` ("Allow it to go below zero") is ticked. |
+| `POST /move` | Move money between envelopes, including to cover an overspend. A move larger than the source holds is refused unless `allow_below_zero` ("Allow it to go below zero") is ticked. A move shows in Activity as two entries, one for each envelope; undoing either reverses the whole move. |
 | `GET /explain/ready-to-assign`, `GET /explain/category/:id` | Derivation of a displayed figure. |
 | `GET /months`, `GET /months/:month/close`, `POST /months/:month/close`, `POST /months/:month/reopen` | Month close ritual and history. |
 
@@ -67,8 +67,8 @@ answer 404 when the viewer may not see the entity
 | Route | Purpose |
 |---|---|
 | `GET /overview` | Runway, due-soon bills, month at a glance, insights. |
-| `GET /reports` | Income vs spend (Out is envelope spending, as Overview's "Spent this month", so card purchases count on the day), spending by category on the same basis (the chart and the spending map are the envelopes alone and add up to Out; money out filed to no envelope is named under the chart with a link to Review), category trends, tag spend, spending calendar, Sankey (this month, spending counted as Out is), loan interest by financial year, realised gains by financial year. |
-| `GET /query`, `GET /query.csv` | Filterable, groupable transaction table. Totals cover every matching row. Transfers and a loan's own ledger rows are left out, so an EMI is counted once, where the money moved; filter on the loan's account to see its rows. With `FEATURE_MULTI_CURRENCY` on, totals and groups are in the base currency at today's stored rate, a foreign row shows its own amount, and the CSV adds `currency`, `own_amount` and `own_currency` once a row is foreign (see limitations.md). |
+| `GET /reports` | Income vs spend (Out is envelope spending, as Overview's "Spent this month", so card purchases count on the day), spending by category on the same basis (the chart and the spending map are the envelopes alone and add up to Out; money out filed to no envelope is named under the chart with a link to Review), category trends, tag spend (a tagged transfer is money moved and is left out), spending calendar, Sankey (this month, spending counted as Out is), loan interest by financial year, realised gains by financial year. |
+| `GET /query`, `GET /query.csv` | Filterable, groupable transaction table. *Group by* takes category, payee, account, who spent it, month or tag; by tag, a row counts under each of its tags (so the groups can add up to more than the total) and under "No tag" when it has none. Totals cover every matching row. Transfers and a loan's own ledger rows are left out, so an EMI is counted once, where the money moved; filter on the loan's account to see its rows. With `FEATURE_MULTI_CURRENCY` on, totals and groups are in the base currency at today's stored rate, a foreign row shows its own amount, and the CSV adds `currency`, `own_amount` and `own_currency` once a row is foreign (see limitations.md). |
 | `GET /search` | Everything from one box. |
 | `GET /net-worth`, `GET /net-worth.csv` | Statement groups, the change breakdown (adds up to the total), and dated history. |
 | `GET /household` | Per-member standing, commitments, squaring up. |
@@ -175,7 +175,7 @@ Each register has its own flag (`FEATURE_CHIT_FUNDS`, `FEATURE_DOMESTIC_HELP`, `
 
 | Route | Purpose |
 |---|---|
-| `GET /settings` | Household, theme, members, devices, Gmail, statement identity (including the Axis and HDFC customer IDs and an HSBC card's last six, shown masked), notifications, API tokens, and the version this instance runs with a link to its release notes. |
+| `GET /settings` | Household, theme, members, devices, Gmail, statement identity (including the Axis and HDFC customer IDs and an HSBC card's last six, shown masked), notifications, API tokens, and an About card with the version this instance runs ("Pathayam" and the number, linked to that version's release notes on GitHub) and the Terms of service and Privacy policy. *Your devices* names each signed-in device by browser and system ("Chrome on Android") rather than the raw browser identifier. A view-only member's Settings has the same devices and About cards. |
 | `POST /settings/theme`, `POST /settings/theme-toggle` | |
 | `POST /settings/overspend-model`, `/settings/identity`, `/settings/digest`, `/settings/learning` | |
 | `POST /members/invite`, `GET` and `POST /members/:id/remove` | The invite takes `email`, `role` and an optional `name` (at most 80 characters). Without one the member is named after the front of the address until their first sign-in gives a name. Somebody removed earlier and added back takes the `role` posted; with none posted they keep the one they had. |

@@ -563,6 +563,55 @@ There is no manual migration step. The app **refuses to start** against a
 database written by a newer build rather than guessing at a schema it does not
 know.
 
+### Upgrading to 3.0.0
+
+3.0.0 is a major release because some input that 2.10.0 accepted is now
+refused: each of these gave wrong figures. The upgrade itself is the usual one
+above (take a backup first); migration 0094 runs on its own at startup. Some
+figures move a little after it, such as an EPF balance entered on the 1st of a
+month, which now earns that month. What is refused now, and what to do:
+
+- **Built-in HTTPS with `TRUST_PROXY` on.** A server with `TLS_ACME_DOMAIN`
+  set and `TRUST_PROXY` on no longer starts, and says why in
+  `docker compose logs pathayam`. Before upgrading, add `TRUST_PROXY=false` to
+  `.env` (with `docker run`, leave out `-e TRUST_PROXY=true`). If a tunnel or
+  reverse proxy in front ends HTTPS, empty `TLS_ACME_DOMAIN` instead and keep
+  `TRUST_PROXY` on. See [HTTPS without a proxy](#https-without-a-proxy).
+- **`/query.csv` with multi-currency on.** Once any row is in another currency
+  the file gains `currency`, `own_amount` and `own_currency` columns, and
+  `amount` for such a row is the base-currency figure at today's stored rate
+  (empty when no rate is stored). A script that reads the file should find
+  columns by their header names, and take the bank's own figure from
+  `own_amount`. With `FEATURE_MULTI_CURRENCY` off the file is as before.
+- **Import: a named empty file with pasted text.** A form post to `/import`
+  that carries pasted text in `csv` and also a `csv_file` part with a file name
+  and no bytes is refused, because a chosen file is what the form uses. A
+  script posting pasted text should leave the `csv_file` part out. A chosen
+  file that is not a CSV (a PDF, a picture, a workbook, a zip) is refused on
+  the form too, naming what it is.
+- **A split or bonus dated on or before a recorded sale** of the same
+  instrument is refused, naming the sale. Record splits and bonuses before the
+  sales that follow them; where a sale is already in the way, see
+  [loans-and-assets.md](loans-and-assets.md#portfolio).
+- **A merger dated before every lot in the holding** is refused as a likely
+  wrong date. Check the date on the fund house's notice and record it again.
+- **Changing a budget's currency** is refused when a figure typed in it has
+  more decimal places than the new currency keeps (₹10.50 into yen; round it
+  first), or when a balance between it and another budget has been called even
+  (the currency is then fixed). Undo in Activity of a target, money held, a
+  goal, an assignment, a schedule's amount or a card's limit recorded before
+  the change is refused too: type the figure again instead.
+- **A rate on a transfer that needs none.** `fx_rate` or `budget_amount` sent
+  to `/transfer` when either account is in the budget's currency is a 422.
+  Send them only for a transfer between two accounts that are both in another
+  currency than the budget.
+- **Above ₹100 crore with multi-currency on.** One transfer or foreign-account
+  entry that comes to more than ₹100 crore in the budget's currency is refused,
+  as it already was with the module off. Check the amount; it is in rupees,
+  not paise.
+
+The full list of changes is in the [changelog](../CHANGELOG.md).
+
 ## Price refreshes
 
 With `FEATURE_ASSETS` on, prices are refreshed by three things, all inside the

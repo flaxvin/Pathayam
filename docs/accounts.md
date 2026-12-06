@@ -91,6 +91,11 @@ Rules enforced on write:
   Ready to Assign.
 - The envelope must be visible to the member writing it.
 - A split's parts must sum exactly to the transaction amount.
+- One transaction or transfer above ₹100 crore is refused as the slip it
+  almost certainly is, on Add, the edit form and Transfer. With
+  `FEATURE_MULTI_CURRENCY` on the same ceiling applies to what a transfer or a
+  foreign-account entry comes to in the budget's currency, and the refusal
+  takes back anything the request had written.
 - A transaction on a tracking account must not carry a category; tracking
   accounts are outside the budget.
 - Deleting is soft (`deleted_at`). The row remains so the activity log and undo

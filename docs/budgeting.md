@@ -158,7 +158,10 @@ next month funded?" is this budget's Ready to Assign alone.
 envelope, less loans paid in and sale proceeds; a refund, to a card or the
 bank, nets against its envelope's spending, floored at 0, and is never income.
 Money that left filed to no envelope is still counted as spent; a purchase
-recorded through the portfolio is not spent.
+recorded through the portfolio is not spent. Spending another member paid from
+their private account into one of this budget's envelopes is counted too, as
+one total per envelope without the account or payee, so the close each member
+reads agrees with the one on record and with the Overview.
 
 ## Commitments between budgets
 
@@ -206,7 +209,10 @@ another was picked when it was opened. Everything on the budget screen is in it:
 envelopes, assignments, targets, Ready to Assign and the reports. An envelope
 never holds a second currency. Settings › Currencies changes a budget's
 currency while it has no transactions, opening balances or assignments; after
-that it is fixed.
+that it is fixed. Two more things fix it, because each is a figure another
+budget holds too: spending from another budget's account filed to one of its
+envelopes, and a balance between it and another budget that has been called
+even. The refusal names which one is in the way.
 
 Targets, goals, schedules, money held for next month and a card's limit can be
 typed before any money arrives. A change of currency keeps each of them as
@@ -216,6 +222,14 @@ move to the new currency with it. If a figure has more decimal places than the
 new currency keeps (₹10.50 into yen, which has none), the change is refused and
 names the figure, so it can be rounded first. Undo in Activity puts the old
 currency, the figures and the accounts back.
+
+An edit recorded before the change (a target, money held, a goal, an
+assignment, a schedule's amount or a card's limit) holds its figure in the old
+currency. Undoing such an edit in Activity after the change is refused, with a
+sentence naming the change, rather than writing the old figure into the new
+currency (a ₹3,000 target would have come back as ¥3,00,000). Type the figure
+again instead. The same holds the other way, for an edit made after a change
+that has itself been undone.
 
 An account in another currency still funds the budget. Each of its transactions
 is converted once, at the rate on its date, and the budget only ever sees that

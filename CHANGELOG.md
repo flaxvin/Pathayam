@@ -15,6 +15,12 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+## 3.0.0 · 07-12-2026
+
+[#55](https://github.com/flaxvin/Pathayam/pull/55), [#56](https://github.com/flaxvin/Pathayam/pull/56), [#57](https://github.com/flaxvin/Pathayam/pull/57)
+
+**Breaking.** Some input accepted before is now refused, because it gave wrong figures: a split or bonus dated on or before a recorded sale; a merger dated before every lot in a holding; a budget currency change that a typed figure cannot survive, or with a balance called even with another budget; a rate sent on a transfer that needs none; one transfer or foreign-account entry above ₹100 crore with multi-currency on; a named empty file sent with pasted text on Import; Undo of a figure recorded before a budget's currency change. A self-hosted server with TLS_ACME_DOMAIN and TRUST_PROXY both set no longer starts: set TRUST_PROXY=false in .env. `/query.csv` gains columns and reports foreign rows in the base currency.
+
 - **Reports: the chart is Out.** "Spending by category" and the spending map show the envelopes alone, so they add up to Out. Money out filed to no envelope is no longer a slice on top; a line under the chart names it, with a link to file it in Review.
 - **Fixes from a pre-release pass.** Currencies: after a budget's currency is changed, Undo in Activity no longer puts back a target, money held, a goal, an assignment, a schedule's amount or a card's limit recorded in the old currency (a ₹3,000 target came back as ¥3,00,000); it says why. Members: someone removed and added back as View only is view only; they came back able to change everything. Portfolio: a merger kept under the holding's own name no longer halves its worth, as its earlier prices are restated per new unit as a split's are; the Sell preview says why it cannot show a sale instead of showing the form again; a share price from the exchange files or Alpha Vantage dated after today, or on a day that does not exist, is not stored. Net worth no longer warns that a loan's ledger and schedule disagree after a prepayment on a loan with no repayment account.
 - **Financial independence: NPS exit in future rupees.** The NPS exit rule (₹8 lakh / ₹12 lakh) is now judged on Tier I in the rupees of the exit year, using a new Inflation assumption (6% by default).
