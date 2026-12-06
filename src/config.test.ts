@@ -267,3 +267,35 @@ describe("R38.6a · view-as is an operator tool, not a household feature", () =>
     assert.equal(loadConfig({ ...base, ADMIN_DEBUG: "true" }).demoMode, false);
   });
 });
+
+describe("OPS-5 · the app's own HTTPS does not trust proxy headers", () => {
+  const own = {
+    BASE_URL: "https://budget.example.com", TLS_ACME_DOMAIN: "budget.example.com", CLOUDFLARE_API_TOKEN: "tok",
+  };
+
+  test("TLS_ACME_DOMAIN with TRUST_PROXY on refuses to start, and says which to change", () => {
+    for (const on of ["true", "1", "yes", "on", "TRUE"]) {
+      assert.throws(
+        () => loadConfig({ ...own, TRUST_PROXY: on }),
+        (e: unknown) => e instanceof InvalidConfiguration
+          && /TLS_ACME_DOMAIN and TRUST_PROXY are both on/.test(e.message)
+          && /set TRUST_PROXY=false/.test(e.message)
+          && /empty TLS_ACME_DOMAIN instead/.test(e.message),
+        on,
+      );
+    }
+  });
+
+  test("either one alone starts as before", () => {
+    for (const off of [undefined, "", "false", "0"]) {
+      const config = loadConfig({ ...own, ...(off === undefined ? {} : { TRUST_PROXY: off }) });
+      assert.equal(config.trustProxy, false);
+      assert.equal(config.tls?.domains[0], "budget.example.com");
+    }
+    const proxied = loadConfig({ BASE_URL: "https://budget.example.com", TRUST_PROXY: "true" });
+    assert.equal(proxied.trustProxy, true);
+    assert.equal(proxied.tls, null);
+    // An empty TLS_ACME_DOMAIN is unset, as .env.example leaves it.
+    assert.equal(loadConfig({ BASE_URL: "https://budget.example.com", TRUST_PROXY: "true", TLS_ACME_DOMAIN: "" }).tls, null);
+  });
+});
