@@ -1566,6 +1566,8 @@ export function aiFire(db: DB, viewerMemberId: string, _args: Record<string, nev
       inflation_pct_for_nps_exit_rule: f.assumptions.inflationBp / 100,
       include_locked: f.assumptions.includeLocked,
     },
+    // ENGINE-P3 (td 06-12) · Currencies with no stored rate, counted one for one.
+    counted_at_one: f.countedAtOne,
     drawable_lines: lines(f.drawableLines),
     locked_lines: lines(f.lockedLines),
     excluded_lines: lines(f.excludedLines),
