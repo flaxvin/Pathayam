@@ -621,7 +621,9 @@ in against what they are worth now) stays out of the budget until you choose
 
 **Moving money between currencies.** A transfer or card payment between two
 currencies takes both amounts, what left and what arrived, and shows the rate
-they imply. Approving one line of such a transfer from an imported statement is
+they imply. Between two accounts that are both in another currency than the
+budget, the budget's own figure needs a rate for the date: the stored one, or
+one typed on the transfer form. Approving one line of such a transfer from an imported statement is
 refused, because the statement has only one of the two figures.
 
 **Across budgets.** A commitment envelope, filing a purchase into another

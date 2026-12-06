@@ -307,6 +307,8 @@ export function renderTransfer(opts: {
    * account's currency, shown beside its name, and a second amount field.
    */
   currencies?: Record<string, string> | null;
+  /** CUR-2 · Accounts in another currency than their budget, for the rate fields. */
+  foreign?: Record<string, { currency: string; ledger: string }>;
 }): SafeHtml {
   const { accounts, today, categories = [] } = opts;
   /*
@@ -391,6 +393,8 @@ export function renderTransfer(opts: {
                value="${today}">
       </div>
 
+      ${renderTransferRate(opts.foreign)}
+
       ${categories.length > 0
         ? html`
             <details class="field">
@@ -429,6 +433,42 @@ export function renderTransfer(opts: {
       <a class="button button-quiet" href="/accounts">Cancel</a>
     </form>
   `;
+}
+
+/**
+ * CUR-2 · A transfer between two accounts that are both in another currency
+ * than the budget (dinars to yen in a rupee budget) has no figure in the
+ * budget's currency among the two amounts typed, so it is worked out from the
+ * stored rate for the date. With none stored the transfer was refused asking
+ * for a rate, and this form had nowhere to type one. Plain fields inside a
+ * <details>, so it is the same with and without the script.
+ */
+function renderTransferRate(foreign: Record<string, { currency: string; ledger: string }> | undefined): SafeHtml {
+  const accounts = Object.values(foreign ?? {});
+  if (accounts.length === 0) return html``;
+  const pairs = [...new Set(accounts.map((a) => `${a.currency} → ${a.ledger}`))].join(", ");
+  return html`
+    <details class="field" id="fx-entry">
+      <summary>Neither account in the budget's currency (${pairs})</summary>
+      <p class="field-hint">
+        Only for a transfer between two accounts that are both in another currency than
+        their budget. The budget keeps its own figure for the money that moved, worked
+        out from the stored rate for the date. If there is no rate for that date, or you
+        know what your bank used, type the rate for the account the money arrives in
+        (the budget's currency for one unit of it), or what the transfer came to in the
+        budget's currency. Leave both blank otherwise.
+      </p>
+      <div class="row" style="gap:1rem;flex-wrap:wrap">
+        <div class="field" style="margin:0">
+          <label for="fx_rate">Rate</label>
+          <input id="fx_rate" name="fx_rate" inputmode="decimal" autocomplete="off" style="max-width:8rem">
+        </div>
+        <div class="field" style="margin:0">
+          <label for="budget_amount">Or the budget's figure</label>
+          <input id="budget_amount" name="budget_amount" inputmode="decimal" autocomplete="off" style="max-width:10rem">
+        </div>
+      </div>
+    </details>`;
 }
 
 /**
