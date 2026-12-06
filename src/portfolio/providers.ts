@@ -441,12 +441,22 @@ export const alphaVantage: Provider = {
       );
     }
 
+    // OPS-9 (td 06-12d) · The trading day is checked as a NAV's is (WEALTH-4):
+    // a real day, not after today. "2026-02-30" and a day ahead were stored.
+    const asOf = dateField && /^\d{4}-\d{2}-\d{2}$/.test(dateField) ? dateField : todayIST();
+    if (!isPublishedDate(asOf)) {
+      return fail(
+        "alphavantage", "unparseable",
+        `Alpha Vantage dated that price ${dateField}, which is not a day it could have been published.`,
+      );
+    }
+
     return {
       ok: true,
       price: toMicroRupees(value),
       // .BSE means rupees; anything else is assumed the listing currency.
       currency: symbol.endsWith(".BSE") ? "INR" : "USD",
-      asOf: dateField && /^\d{4}-\d{2}-\d{2}$/.test(dateField) ? dateField : todayIST(),
+      asOf,
       source: "alphavantage",
     };
   },

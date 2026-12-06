@@ -67,7 +67,7 @@ answer 404 when the viewer may not see the entity
 | Route | Purpose |
 |---|---|
 | `GET /overview` | Runway, due-soon bills, month at a glance, insights. |
-| `GET /reports` | Income vs spend (Out is envelope spending, as Overview's "Spent this month", so card purchases count on the day), spending by category on the same basis (the envelopes add up to Out; money out filed to no envelope is its own "Uncategorised" slice), category trends, tag spend, spending calendar, Sankey (this month, spending counted as Out is), loan interest by financial year, realised gains by financial year. |
+| `GET /reports` | Income vs spend (Out is envelope spending, as Overview's "Spent this month", so card purchases count on the day), spending by category on the same basis (the chart and the spending map are the envelopes alone and add up to Out; money out filed to no envelope is named under the chart with a link to Review), category trends, tag spend, spending calendar, Sankey (this month, spending counted as Out is), loan interest by financial year, realised gains by financial year. |
 | `GET /query`, `GET /query.csv` | Filterable, groupable transaction table. Totals cover every matching row. Transfers and a loan's own ledger rows are left out, so an EMI is counted once, where the money moved; filter on the loan's account to see its rows. With `FEATURE_MULTI_CURRENCY` on, totals and groups are in the base currency at today's stored rate, a foreign row shows its own amount, and the CSV adds `currency`, `own_amount` and `own_currency` once a row is foreign (see limitations.md). |
 | `GET /search` | Everything from one box. |
 | `GET /net-worth`, `GET /net-worth.csv` | Statement groups, the change breakdown (adds up to the total), and dated history. |
@@ -178,7 +178,7 @@ Each register has its own flag (`FEATURE_CHIT_FUNDS`, `FEATURE_DOMESTIC_HELP`, `
 | `GET /settings` | Household, theme, members, devices, Gmail, statement identity (including the Axis and HDFC customer IDs and an HSBC card's last six, shown masked), notifications, API tokens, and the version this instance runs with a link to its release notes. |
 | `POST /settings/theme`, `POST /settings/theme-toggle` | |
 | `POST /settings/overspend-model`, `/settings/identity`, `/settings/digest`, `/settings/learning` | |
-| `POST /members/invite`, `GET` and `POST /members/:id/remove` | The invite takes `email`, `role` and an optional `name` (at most 80 characters). Without one the member is named after the front of the address until their first sign-in gives a name. |
+| `POST /members/invite`, `GET` and `POST /members/:id/remove` | The invite takes `email`, `role` and an optional `name` (at most 80 characters). Without one the member is named after the front of the address until their first sign-in gives a name. Somebody removed earlier and added back takes the `role` posted; with none posted they keep the one they had. |
 | `POST /members/:id/password-link` | A one-time link that sets another member's first password, shown once on the page it returns. |
 | `POST /members/:id/role` | FAMILY-2 · Make another member view only, or give them full access again. The invite form also offers *View only*. |
 | `GET /privacy/notice`, `POST /privacy/notice/accept` | Hosted only · The privacy notice each member reads and accepts before anything else, and again when it changes. |

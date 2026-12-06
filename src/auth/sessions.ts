@@ -139,6 +139,14 @@ export function inviteMember(
           after: getMember(db, existing.id),
           summary: `Reinstated ${existing.name}`,
         });
+        /*
+         * td 06-12d (UI-1) · What the form asked them to be able to do. Added
+         * back as "View only", a former full member used to return with full
+         * access. With no role named (an older form, a script) they keep theirs.
+         */
+        if (input.role && input.role !== (existing.role ?? "member")) {
+          return setMemberRole(db, actor, existing.id, input.role);
+        }
         return getMember(db, existing.id)!;
       }
       return existing;
