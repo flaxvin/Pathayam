@@ -1883,6 +1883,29 @@ export function recordMerger(
         );
       }
       execute(db, `UPDATE holdings SET instrument_id = ? WHERE id = ?`, into, input.holdingId);
+    } else {
+      /*
+       * FLOW-3 · Kept under its own name, the instrument now stands for the
+       * merged units, but its prices were still per old unit: 1,000 units at
+       * ₹100 merged 1-for-2 became 500 units valued at the old ₹100, and the
+       * holding and net worth showed half its worth as a loss. As a split does
+       * (R28.2), the prices up to the merger are restated per new unit — the
+       * day itself included, because a lot bought that day was still in the
+       * old scheme. Only when nothing else holds the instrument: another
+       * holding of it was not reissued and still reads the old prices.
+       */
+      const others = queryOne<{ n: number }>(
+        db,
+        `SELECT COUNT(*) AS n FROM holdings WHERE instrument_id = ? AND closed_at IS NULL AND id <> ?`,
+        holding.instrument_id, input.holdingId,
+      )!.n;
+      if (others === 0) {
+        execute(
+          db, `UPDATE prices SET price = MAX(1, CAST(ROUND(price / ?) AS INTEGER))
+                WHERE instrument_id = ? AND as_of <= ?`,
+          input.ratio, holding.instrument_id, input.date,
+        );
+      }
     }
 
     execute(
