@@ -202,15 +202,24 @@ export function instalmentDates(terms: DepositTerms, end: IsoDate): IsoDate[] {
  * next month). Money taken out later in the month lowers the eligible balance;
  * money paid in after the cutoff does not raise it. A month still running on
  * the day asked about earns nothing yet.
+ *
+ * WEALTH-2 · The balance brought forward (`terms.principal`) dated the 1st is
+ * the balance that month opened with, so it earns that month under either
+ * cutoff: the EPF Scheme gives twelve months' interest on the amount at a
+ * member's credit when the year opens. Dated any later day it is read as a
+ * contribution of that day, as before, and so is a contribution on the 1st.
  */
 function providentFund(
   terms: DepositTerms, end: IsoDate, contributions: Contribution[], cutoff: number, table: RateTable,
 ): Paise {
   const rateOf = monthlyRate(terms, table);
+  // The balance brought forward goes first and the sort is stable, so on the
+  // start date it stays ahead of that day's contributions.
   const events = [
     { date: terms.startDate, amount: terms.principal },
     ...contributions.filter((c) => c.date >= terms.startDate && c.date <= end),
   ].sort((a, b) => a.date.localeCompare(b.date));
+  const opensItsMonth = terms.startDate.endsWith("-01");
 
   let balance = 0;
   let accrued: Exact = 0;
@@ -226,6 +235,9 @@ function providentFund(
     }
     let running = balance;
     let k = 0;
+    if (opensItsMonth && month === monthOf(terms.startDate) && inMonth.length > 0) {
+      running += inMonth[k++]!.amount;
+    }
     for (; k < inMonth.length && Number(inMonth[k]!.date.slice(8, 10)) <= cutoff; k++) {
       running += inMonth[k]!.amount;
     }
