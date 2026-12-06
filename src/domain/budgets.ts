@@ -95,6 +95,22 @@ export function budgetCurrencyLock(db: DB, budgetId: string): string | null {
     budgetId, budgetId,
   )?.n ?? 0;
   if (assigned > 0) return "money has already been assigned in it";
+  /*
+   * BUDGET-2 · Spending from another budget's account, filed to one of this
+   * budget's envelopes, is in this budget's figures as well. ₹500 from the
+   * joint account filed to Ravi's "Fun" left his budget free to become a
+   * dollar one: the ₹500 read as $500, the envelope carrying what the two
+   * budgets owe each other was removed, and both stopped adding up by ₹500.
+   */
+  const filed = queryOne<{ n: number }>(
+    db,
+    `SELECT COUNT(*) AS n FROM transactions t
+       LEFT JOIN transaction_splits s ON s.transaction_id = t.id
+       JOIN categories c ON c.id = COALESCE(s.category_id, t.category_id)
+      WHERE t.deleted_at IS NULL AND c.budget_id = ?`,
+    budgetId,
+  )?.n ?? 0;
+  if (filed > 0) return "spending from another budget's account is filed to its envelopes";
   return null;
 }
 
