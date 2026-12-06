@@ -192,20 +192,25 @@ export function impliedRate(
 }
 
 /**
- * The rate two typed amounts imply, said the way round a person says it: one
- * unit of the dearer currency in the other, "1 USD = 84.5 INR", whichever way
- * the money went. Two decimals from a hundred up, four below. For a sentence;
- * nothing is computed from it.
+ * The rate two typed amounts imply, said the way round a person says it and
+ * the app shows a rate everywhere else: one unit of the other currency in the
+ * budget's own (`home`), "1 USD = 84.5 INR" and "1 JPY = 0.55 INR", whichever
+ * way the money went. Between two currencies that are both foreign to the
+ * budget, one unit of the dearer. Two decimals from a hundred up, four below,
+ * four significant figures under one. For a sentence; nothing is computed
+ * from it.
  */
 export function rateInWords(
-  fromMinor: number, from: CurrencyCode, toMinor: number, to: CurrencyCode,
+  fromMinor: number, from: CurrencyCode, toMinor: number, to: CurrencyCode, home?: CurrencyCode,
 ): string {
   const fromMajor = Math.abs(fromMinor) / 10 ** exponentOf(from);
   const toMajor = Math.abs(toMinor) / 10 ** exponentOf(to);
   if (fromMajor === 0 || toMajor === 0) throw new RangeError("Cannot imply a rate from nothing");
-  const [unit, other, rate] = toMajor >= fromMajor
+  const fromIsUnit = home === to ? true : home === from ? false : toMajor >= fromMajor;
+  const [unit, other, rate] = fromIsUnit
     ? [from, to, toMajor / fromMajor] : [to, from, fromMajor / toMajor];
-  const figure = rate >= 100 ? rate.toFixed(2) : String(Number(rate.toFixed(4)));
+  const figure = rate >= 100 ? rate.toFixed(2)
+    : rate >= 1 ? String(Number(rate.toFixed(4))) : String(Number(rate.toPrecision(4)));
   return `1 ${unit} = ${figure} ${other}`;
 }
 
