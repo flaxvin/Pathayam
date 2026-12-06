@@ -114,10 +114,15 @@ export interface NpsTreatment {
   rule: string;
   /**
    * ENGINE-P2 · Tier I grown to the unlock age at the real return assumed,
-   * which is the corpus the exit rule is applied to. Null when no age is
-   * given, and the rule then falls back to today's Tier I.
+   * in today's rupees. Null when no age is given, and the rule then falls
+   * back to today's Tier I.
    */
   projectedTierI: Paise | null;
+  /**
+   * ENGINE-P1 (td 06-12) · The same projection in the rupees of the exit year,
+   * at the inflation assumed: what the exit rule is applied to.
+   */
+  projectedTierINominal: Paise | null;
   /** Years from now to the unlock age, when the age is known. */
   projectedYears: number | null;
 }
@@ -141,6 +146,14 @@ export interface FireAssumptions {
    * inflation figure quietly compounding somewhere out of sight.
    */
   realReturnBp: number;
+  /**
+   * ENGINE-P1 (td 06-12) · Inflation assumed, in basis points. Used for one
+   * thing only: the NPS exit rule's ₹8 lakh and ₹12 lakh lines are fixed sums
+   * of rupees, so Tier I is grown to the unlock age at the real return *and*
+   * this, and the rule is picked from that nominal figure. Everything else on
+   * the page stays in today's rupees.
+   */
+  inflationBp: number;
   /** Whether a provident fund counts toward the target at all. */
   includeLocked: boolean;
   /** Age now and the age the locked corpus unlocks, for the bridge. */
@@ -151,6 +164,7 @@ export interface FireAssumptions {
 export const DEFAULT_ASSUMPTIONS: FireAssumptions = {
   withdrawalRateBp: 350,
   realReturnBp: 500,
+  inflationBp: 600,
   includeLocked: true,
   currentAge: null,
   unlockAge: 60,
@@ -442,9 +456,9 @@ export function fireProjection(
      * ENGINE-P2 · The rule is about the corpus at exit, not today's: ₹5 lakh
      * today was counted 100% as lump sum, though grown to sixty it is well past
      * ₹12 lakh and only 80% of it can be taken. So Tier I is grown to the
-     * unlock age at the real return assumed, the rule picks its share from
-     * that, and the share is applied to today's Tier I (the page works in
-     * today's rupees). With no age given, today's Tier I is all there is.
+     * unlock age (in the rupees of that year, ENGINE-P1 below), the rule picks
+     * its share from that, and the share is applied to today's Tier I (the
+     * page works in today's rupees). With no age given, today's Tier I is all there is.
      */
     const npsAccount = account.subtype === "retirement" ? getNpsAccount(db, account.id) : null;
     if (npsAccount || (account.subtype === "retirement" && looksLikeNps(account))) {
@@ -460,7 +474,19 @@ export function fireProjection(
       const projectedTierI = projectedYears !== null
         ? Math.round(tierI * Math.pow(1 + assumptions.realReturnBp / 10_000, projectedYears))
         : null;
-      const atExit = npsExitSplit((projectedTierI ?? tierI) as Paise, sector);
+      /*
+       * ENGINE-P1 (td 06-12) · The ₹8 lakh and ₹12 lakh lines are nominal: they
+       * do not rise with prices. Measured against a balance in today's rupees
+       * they read too generously (₹3 lakh at fifty is ₹4.9 lakh today's but
+       * ₹8.7 lakh at exit, past the all-lump-sum line). So the rule is picked
+       * from Tier I grown at the real return and the inflation assumed.
+       */
+      const projectedTierINominal = projectedYears !== null
+        ? Math.round(tierI * Math.pow(
+          (1 + assumptions.realReturnBp / 10_000) * (1 + assumptions.inflationBp / 10_000), projectedYears,
+        ))
+        : null;
+      const atExit = npsExitSplit((projectedTierINominal ?? tierI) as Paise, sector);
       const exitTotal = atExit.lumpSum + atExit.annuity;
       const lumpSum = exitTotal > 0 ? Math.round((tierI * atExit.lumpSum) / exitTotal) : tierI;
       const split = { lumpSum: lumpSum as Paise, annuity: (tierI - lumpSum) as Paise, rule: atExit.rule };
@@ -474,7 +500,8 @@ export function fireProjection(
       nps.push({
         accountId: account.id, label: line.label, sector, sectorAssumed: npsAccount === null,
         tierI: tierI as Paise, tierII: tierII as Paise, lumpSum: split.lumpSum, annuity: split.annuity, rule: split.rule,
-        projectedTierI: projectedTierI as Paise | null, projectedYears,
+        projectedTierI: projectedTierI as Paise | null,
+        projectedTierINominal: projectedTierINominal as Paise | null, projectedYears,
       });
       continue;
     }
