@@ -606,7 +606,7 @@ function planDeposits(db: DB, deposits: CasDeposit[], periodEnd: IsoDate | null,
   );
   const seen = new Set<string>();
 
-  return deposits.map((deposit): PlannedDeposit => {
+  const planned = deposits.map((deposit): PlannedDeposit => {
     const asOn = deposit.asOn ?? periodEnd;
     const key = bankKey(deposit.bank);
     const base = { deposit, asOn, accountId: null, accountName: null };
@@ -670,6 +670,26 @@ function planDeposits(db: DB, deposits: CasDeposit[], periodEnd: IsoDate | null,
 
     if (!asOn) return { ...base, action: "none", note: "The statement gives no date for this balance." };
     return { ...base, action: "create", note: `A new ${DEPOSIT_WORD[deposit.type]} account will be added.` };
+  });
+
+  /*
+   * td 06-12 · Two of the statement's deposits that both look like the one
+   * account here (two ₹1,00,000 FDs at one bank, one typed in without its
+   * number): linking both gave the account one last four, then the other,
+   * and added neither, so a deposit went missing from net worth. Neither is
+   * guessed, as when two accounts fit one deposit.
+   */
+  const links = new Map<string, number>();
+  for (const p of planned) if (p.action === "link" && p.accountId) links.set(p.accountId, (links.get(p.accountId) ?? 0) + 1);
+  return planned.map((p) => {
+    if (p.action !== "link" || !p.accountId || (links.get(p.accountId) ?? 0) < 2) return p;
+    const others = planned.filter((o) => o !== p && o.action === "link" && o.accountId === p.accountId)
+      .map((o) => o.deposit.last4);
+    return {
+      deposit: p.deposit, asOn: p.asOn, accountId: null, accountName: null, action: "none",
+      note: `Your "${p.accountName}" looks like this deposit and also the one ending ${others.join(", ")}. ` +
+        `Add the last four digits to the right account under Accounts, and read the statement again.`,
+    };
   });
 }
 
