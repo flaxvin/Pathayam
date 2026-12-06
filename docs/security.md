@@ -338,6 +338,13 @@ successful sign-in.
   entered, not the credentials they held: they set a new password, and the
   person re-adding them is told so. Otherwise re-adding somebody silently
   reopened a password known to whoever learned it while they were away.
+- Removing a member, or making one view only, also deletes their Gmail
+  connection (the refresh token for their mailbox) and their own Google client
+  secret, so neither stays in the database or in later backups of it. The
+  grant is revoked at Google best-effort: one request with a five-second
+  limit, never awaited by the removal, and a failure is logged with the member
+  id and the reason, never the token. Backups taken before the removal still
+  hold the sealed token, as they hold everything else of that date.
   Removal also deletes any password link made for them and not yet used.
 
 ### Password links

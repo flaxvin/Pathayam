@@ -97,7 +97,7 @@ function main(): void {
     throw err;
   }
 
-  const { router, middleware } = buildApp({ db, config });
+  const { router, middleware } = buildApp({ db, config, log });
 
   const listener = createRequestListener({
     router,
