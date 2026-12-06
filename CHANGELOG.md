@@ -15,6 +15,14 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- **Financial independence: NPS exit in future rupees.** The NPS exit rule (₹8 lakh / ₹12 lakh) is now judged on Tier I in the rupees of the exit year, using a new Inflation assumption (6% by default).
+- **A missing exchange rate is named.** A foreign account, valuation or holding with no stored rate is still counted one for one, and financial independence, net worth and the allocation now say so, naming the currency.
+- **Domestic help: part months by days.** A part month at the start or end is paid by the days worked, and the ledger shows the days.
+- **Tax: NRO deposits and non-residents.** Interest on an NRO deposit is shown at 30% plus surcharge and cess, and a non-resident is no longer prompted to give a Form 121.
+- **Days in India: the year you left.** A job abroad lifts the 60-day test only in the tax year you left; later visits face the visitor tests (120 days with Indian income over ₹15 lakh). Migration 0094 stores that year.
+- **Import: one match per alert.** When two lines of one file looked like the same alert or entry, both were offered it; a later line is now offered the next match, or stands as new.
+- **Viewer Settings.** Settings for view-only members names each device as "Chrome on Android" and the like instead of the browser's raw identifier, and links the Terms of service and Privacy policy.
+
 ## 2.10.0 · 06-12-2026
 
 [#51](https://github.com/flaxvin/Pathayam/pull/51), [#52](https://github.com/flaxvin/Pathayam/pull/52)
