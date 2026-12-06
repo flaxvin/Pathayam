@@ -298,14 +298,17 @@ curl -sS .../add -X POST \
   -H "Authorization: Bearer bgt_…" \
   -H "Accept: application/json" \
   -H "Idempotency-Key: 6f1c2e9a-2b7d-4c11-9f3e-8a5b1d0c7e42" \
-  --data 'account_id=…&amount=-45000&payee=Chai&category_id=…'
+  --data 'account_id=…&amount=450&direction=out&payee=Chai&category_id=…'
 ```
 
 - **Same key, same payload** → the stored result is replayed; nothing new
   happens.
-- **Same key, *different* payload** → the request is rejected as a conflict with
-  the status code recorded for the original (an `IdempotencyConflict` surfaces
-  as an HTTP error). Use a fresh key for a genuinely new action.
+- **Same key, *different* payload** → refused with `422`
+  `{ "error": "This idempotency key was already used for a different request." }`
+  and nothing is written. Use a fresh key for a genuinely new action.
+- **Same key while the first attempt is still running** → `409`
+  `{ "error": "That request is still being processed." }`. Retry with the same
+  key a moment later.
 
 Generate a UUID per logical action. Reusing a key across unrelated writes will
 mask the second one.
@@ -323,8 +326,11 @@ repeated reconcile shows the same checkpoint again rather than recording another
 *would* have followed, and a message:
 
 ```json
-{ "redirect": "/accounts/9f2…", "message": "Saved." }
+{ "redirect": "/", "message": "Saved ₹450.", "location": "/?notice=Saved%20%E2%82%B9450.&ns=…" }
 ```
+
+`location` is `redirect` with the message signed into its query, which is what
+the app's own pages navigate to; a script can ignore it.
 
 **Redirect (JSON mode):** the same, for plain redirects:
 
@@ -344,7 +350,7 @@ an HTML page):
 | Origin | Status |
 |---|---|
 | The auth / token layer | `401`, `403`, `429` |
-| A handler's answer | `400` malformed input · `404` an id, in the URL or a form field, that does not exist or is not yours · `409` idempotency conflict · `422` the app refuses what was asked, and says why |
+| A handler's answer | `400` malformed input · `404` an id, in the URL or a form field, that does not exist or is not yours · `409` the first attempt with this idempotency key is still running · `422` the app refuses what was asked, and says why (an idempotency key reused for a different request included) |
 | An unexpected server fault | `500`, `Something went wrong on the server. Nothing you typed has been lost.` (details go to the structured log, never the response) |
 
 So a script should branch on the **status code** and show `.error` to a
@@ -353,7 +359,7 @@ person. A financial value is never placed in a log line or an error body (S7).
 Common statuses: `200` OK · `204` No Content · `303` See Other (HTML redirect) ·
 `400` bad input · `401` not authenticated · `403` forbidden / read-only / out of
 a token's reach · `404` not found · `405` method not allowed · `409`
-idempotency conflict · `422` refused, with the reason · `429` rate-limited · `500` server fault · `503` health
+the same idempotency key is still being processed · `422` refused, with the reason · `429` rate-limited · `500` server fault · `503` health
 check failing (from `/healthz`).
 
 ---
@@ -361,7 +367,8 @@ check failing (from `/healthz`).
 ## Machine-readable endpoints
 
 These are the routes built to be scripted. All are `GET`, all are reachable by a
-`read` token, and all require authentication.
+`read` token, and all but the signed-out answer of `/healthz` require
+authentication.
 
 ### `GET /healthz`
 
@@ -546,14 +553,20 @@ curl -fsS "$BASE/add" -X POST \
   -H "Accept: application/json" \
   -H "Idempotency-Key: $KEY" \
   --data-urlencode "account_id=$ACCOUNT" \
-  --data-urlencode "amount=-45000" \
+  --data-urlencode "amount=450" \
+  --data-urlencode "direction=out" \
   --data-urlencode "payee=Chai" \
   --data-urlencode "category_id=$CATEGORY"
-# → { "redirect": "/accounts/…", "message": "Saved." }
+# → { "redirect": "/", "message": "Saved ₹450.", "location": "/?notice=…" }
 # Retrying with the same $KEY is a no-op.
 ```
 
-Amounts are **integer paise** (`-45000` = −₹450.00). See
+An amount posted to a route is **rupees, as a person types them on the form**
+(`450`, `1,250.50`), never paise: `amount=45000` records ₹45,000. Its sign is
+ignored; `direction` (`out`, the default, or `in`) says which way the money
+went. In an account kept in another currency it is an amount of that currency.
+The files the app writes are the other way round: `/export.json` and
+`/export.csv` give **integer paise** (`-45000` = −₹450.00). See
 [`docs/02-*`](README.md) for the money model.
 
 ---
