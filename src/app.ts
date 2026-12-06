@@ -5535,7 +5535,9 @@ export function buildApp(deps: AppDeps): {
       const email = String(requiredField(ctx.body, "email"));
       const returning = !!findMemberByEmail(db, email)?.removed_at;
       // FAMILY-2 · View only, or a full member. Absent (an older form, a script) is a full member.
-      const role = field(ctx.body, "role") === "viewer" ? "viewer" : "member";
+      // td 06-12d (UI-1) · Named or not: somebody added back with no role named keeps theirs.
+      const asked = field(ctx.body, "role");
+      const role = asked === "viewer" ? "viewer" : asked ? "member" : undefined;
       // td 06-12 (UI-8) · A name for somebody new. Somebody already here, or coming back, keeps theirs.
       const name = field(ctx.body, "name") ?? undefined;
       const member = inviteMember(db, actorFor(a), { email, role, name }, { maxMembers: config.limits.maxMembers });
@@ -5557,7 +5559,7 @@ export function buildApp(deps: AppDeps): {
       return {
         redirect: "/settings",
         message: returning
-          ? `${member.name} is back in the household. Their old password was ` +
+          ? `${member.name} is back in the household${member.role === "viewer" ? ", view only" : ""}. Their old password was ` +
             `cleared when they were removed, so they will need a new one` +
             (needsLink ? `: ${linkWay}.` : `.`)
           : needsLink
