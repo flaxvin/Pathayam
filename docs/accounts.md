@@ -360,7 +360,12 @@ empty, so nothing about it changes.
   already on it. Changing the rate is a separate, deliberate edit.
 - **Transfers and card payments** between two currencies take what left and
   what arrived, and record the rate they imply. Their amounts are not edited
-  afterwards: delete and record the transfer again.
+  afterwards: delete and record the transfer again. When neither account is in
+  the budget's currency (dinars to yen in a rupee budget), the budget's figure
+  comes from the stored rate for the date; the transfer form's **Rate** or
+  **the budget's figure** field takes one that is typed, and is needed when no
+  rate is stored for that date. Typed on a transfer that needs neither, they
+  are refused rather than ignored.
 - **Register.** The balance is the bank's, with the budget's figure beside it.
   Each row shows its bank figure, and the budget's where it differs.
 - **Reconciliation** compares the bank's statement balance in the account's

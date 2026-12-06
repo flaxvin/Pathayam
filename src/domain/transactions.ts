@@ -98,7 +98,7 @@ export function resolveFx(
   const rate = fx?.rate ?? rateOn(db, account.currency, ledgerCode, date)?.rate ?? null;
   if (rate === null) {
     throw new Refusal(
-      `There is no ${account.currency} to ${ledgerCode} rate stored for ${date}. Type the rate ` +
+      `There is no ${account.currency} to ${ledgerCode} rate stored for ${formatDate(date)}. Type the rate ` +
       `(${ledgerCode} for one ${account.currency}), or the ${ledgerCode} amount, and it will be kept with it.`,
     );
   }
@@ -902,6 +902,15 @@ export interface TransferInput {
    * currency.
    */
   fromAmount?: Paise;
+  /**
+   * CUR-2 · For a transfer whose budget figure has to be worked out (neither
+   * account is in the budget's currency, as dinars to yen in a rupee budget):
+   * the rate somebody typed (budget currency for one unit of the account's),
+   * or the budget's figure itself, as on a foreign-account entry. Without it
+   * the stored rate for the date is used, and there may be none. Refused when
+   * the transfer needs no such figure, so a typed rate is never dropped.
+   */
+  fx?: { rate?: number | null; ledgerAmount?: Paise | null } | null;
   date?: IsoDate;
   memo?: string | null;
   cleared?: boolean;
@@ -1113,7 +1122,11 @@ export function createTransfer(db: DB, actor: Actor, input: TransferInput): [Tra
      */
     const fromAmount = input.fromAmount ?? input.amount;
     if (fromAmount <= 0) throw new Refusal("Enter what left the first account, above zero.");
-    const legs = transferLedger(db, from, to, fromAmount, input.amount, date);
+    const typedFx = input.fx && (input.fx.rate != null || input.fx.ledgerAmount != null) ? input.fx : null;
+    if (typedFx?.ledgerAmount != null && typedFx.ledgerAmount <= 0) {
+      throw new Refusal("Enter the budget's figure for the transfer, above zero.");
+    }
+    const legs = transferLedger(db, from, to, fromAmount, input.amount, date, typedFx);
 
     const out = createTransaction(db, actor, {
       accountId: input.fromAccountId,
@@ -1180,14 +1193,51 @@ export function createTransfer(db: DB, actor: Actor, input: TransferInput): [Tra
  * FX · Each leg's budget figure, or null for a leg whose account is not
  * foreign (its own figure is already its budget's). Positive magnitudes.
  */
+type TransferSide = { kind: string; currency: string; budget_id: string | null; name: string };
+
+/**
+ * CUR-2 · Which side of a transfer has its budget figure worked out from a
+ * rate, and so can take one that was typed: "to" or "from", or null when the
+ * two amounts already settle it (one of the accounts is in the budget's own
+ * currency). The currency of a typed budget figure is that side's budget's.
+ *
+ * Between two budgets in different currencies, each with a foreign account,
+ * both sides need a rate; the typed one goes to the side with none stored.
+ */
+export function transferFxSide(db: DB, from: TransferSide, to: TransferSide, date: IsoDate): "from" | "to" | null {
+  const fromForeign = isForeignAccount(db, from);
+  const toForeign = isForeignAccount(db, to);
+  const fromLedger = ledgerCurrency(db, from);
+  const toLedger = ledgerCurrency(db, to);
+  const internal = from.kind !== "tracking" && to.kind !== "tracking" &&
+    (from.budget_id === to.budget_id || fromLedger === toLedger);
+  if (internal) return fromForeign && toForeign && from.currency !== toLedger ? "to" : null;
+  const toNeeds = toForeign && from.currency !== toLedger;
+  const fromNeeds = fromForeign && to.currency !== fromLedger;
+  if (toNeeds && fromNeeds) {
+    const lacks = (account: TransferSide, ledger: string): boolean =>
+      rateOn(db, account.currency, ledger, date) === null;
+    return lacks(to, toLedger) || !lacks(from, fromLedger) ? "to" : "from";
+  }
+  return toNeeds ? "to" : fromNeeds ? "from" : null;
+}
+
 function transferLedger(
   db: DB,
-  from: { kind: string; currency: string; budget_id: string | null; name: string },
-  to: { kind: string; currency: string; budget_id: string | null; name: string },
+  from: TransferSide,
+  to: TransferSide,
   fromNative: Paise, toNative: Paise, date: IsoDate,
+  typed?: FxInput | null,
 ): { from: Paise | null; to: Paise | null } {
   const fromForeign = isForeignAccount(db, from);
   const toForeign = isForeignAccount(db, to);
+  const side = transferFxSide(db, from, to, date);
+  if (typed && side === null) {
+    throw new Refusal(
+      "This transfer needs no rate: the two amounts already say what it came to in the budget's " +
+      "currency. Leave the rate and the budget's figure blank.",
+    );
+  }
   if (!fromForeign && !toForeign) return { from: null, to: null };
   const fromLedger = ledgerCurrency(db, from);
   const toLedger = ledgerCurrency(db, to);
@@ -1197,7 +1247,8 @@ function transferLedger(
     account: typeof from, native: Paise, ledger: string, other: typeof from, otherNative: Paise,
   ): Paise => {
     if (other.currency === ledger) return otherNative;
-    return resolveFx(db, account, native, date, undefined)!.ledger;
+    const mine = typed && side === (account === to ? "to" : "from") ? typed : undefined;
+    return resolveFx(db, account, native, date, mine)!.ledger;
   };
 
   /*

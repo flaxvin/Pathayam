@@ -170,7 +170,7 @@ import {
   mergeCategories,
 } from "./domain/budget.ts";
 import {
-  createTransaction, createTransfer, updateTransaction, deleteTransaction,
+  createTransaction, createTransfer, transferFxSide, updateTransaction, deleteTransaction,
   getTransaction, getSplits, listPayees, payeeStats, payeeAliases, tagsFor, type Transaction, DELETED_TRANSACTION,
   resolveCategoryLines,
   outgoingLacksEnvelope,
@@ -4479,6 +4479,11 @@ export function buildApp(deps: AppDeps): {
         currencies: config.features.multiCurrency && new Set(accounts.map((x) => x.currency)).size > 1
           ? Object.fromEntries(accounts.map((x) => [x.id, x.currency]))
           : null,
+        // CUR-2 · The rate fields, when an account is in another currency than its budget.
+        foreign: config.features.multiCurrency
+          ? Object.fromEntries(accounts.filter((x) => isForeignAccount(db, x))
+            .map((x) => [x.id, { currency: x.currency, ledger: ledgerCurrency(db, x) }]))
+          : undefined,
       }),
     );
   });
@@ -4521,13 +4526,34 @@ export function buildApp(deps: AppDeps): {
       if (feeAmount > 0 && !feeCategory) {
         throw new Refusal("A bank charge needs an envelope to come out of.");
       }
+      /*
+       * CUR-2 · Between two accounts that are both in another currency than
+       * the budget, the budget's figure comes from a rate. With none stored
+       * for the date the transfer was refused asking for one, and the form
+       * had nowhere to type it. The same two fields as Add: a rate, or the
+       * budget's figure. The domain refuses them on a transfer that needs
+       * neither, so nothing typed is dropped.
+       */
+      const transferDate = dateField(field(ctx.body, "date"));
+      const rateRaw = String(field(ctx.body, "fx_rate") ?? "").trim();
+      const ledgerRaw = String(field(ctx.body, "budget_amount") ?? "").trim();
+      if ((rateRaw || ledgerRaw) && !config.features.multiCurrency) {
+        throw new HttpError(400, "This household keeps everything in one currency.");
+      }
+      const typedRate = rateRaw ? parseRate(rateRaw) : null;
+      if (rateRaw && typedRate === null) throw new Refusal("Type the rate as a number above zero, like 84.12.");
+      const fxSide = transferFxSide(db, fromAccount, toAccount, transferDate) === "from" ? fromAccount : toAccount;
+      const typedLedger = ledgerRaw
+        ? Math.abs(amountIn(ledgerRaw, ledgerCurrency(db, fxSide), "The budget amount"))
+        : null;
 
       createTransfer(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         fromAccountId,
         toAccountId,
         amount: toAmount,
         ...(fromAmount !== undefined ? { fromAmount } : {}),
-        date: dateField(field(ctx.body, "date")),
+        ...(typedRate !== null || typedLedger !== null ? { fx: { rate: typedRate, ledgerAmount: typedLedger } } : {}),
+        date: transferDate,
         fee: feeAmount > 0
           ? { amount: feeAmount as Paise, categoryId: requireVisibleCategory(ctx, feeCategory!)! }
           : null,
