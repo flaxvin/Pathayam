@@ -142,6 +142,17 @@ export function roundPaise(value: Exact): Paise {
   return (value < 0 ? -Math.round(-value) : Math.round(value)) as Paise;
 }
 
+/**
+ * EPF-ROUND (06-12-2026) · Nearest rupee, fifty paise or more counted as the
+ * next rupee: how the Employees' Provident Funds Scheme, 2026, paragraph
+ * 42(1)(a)(iv), rounds the year's total interest credited to an EPF. Interest
+ * still accruing in an unfinished year is not credited and stays to the paisa.
+ */
+export function roundRupee(value: Exact): Paise {
+  const r = value < 0 ? -Math.round(-value / 100) : Math.round(value / 100);
+  return (r * 100) as Paise;
+}
+
 /** `date` plus `months` calendar months, landing on the last day of a shorter month. */
 export function addMonthsToDate(date: IsoDate, months: number): IsoDate {
   const target = addMonths(monthOf(date), months);
@@ -202,15 +213,28 @@ export function instalmentDates(terms: DepositTerms, end: IsoDate): IsoDate[] {
  * next month). Money taken out later in the month lowers the eligible balance;
  * money paid in after the cutoff does not raise it. A month still running on
  * the day asked about earns nothing yet.
+ *
+ * WEALTH-2 (06-12-2026) · The balance brought forward (`terms.principal`) dated the 1st is
+ * the balance that month opened with, so it earns that month under either
+ * cutoff: the Employees' Provident Funds Scheme, 2026 (G.S.R. 525(E),
+ * 29-06-2026, which replaced the 1952 Scheme), paragraph 42(1)(a), gives
+ * twelve months' interest on the amount at a member's credit on the last day
+ * of the preceding year, and interest on a sum credited during the year from
+ * the 1st of the month after the month of credit. Dated any later day it is read as a
+ * contribution of that day, as before, and so is a contribution on the 1st.
  */
 function providentFund(
   terms: DepositTerms, end: IsoDate, contributions: Contribution[], cutoff: number, table: RateTable,
+  credit: (interest: Exact) => Paise = roundPaise,
 ): Paise {
   const rateOf = monthlyRate(terms, table);
+  // The balance brought forward goes first and the sort is stable, so on the
+  // start date it stays ahead of that day's contributions.
   const events = [
     { date: terms.startDate, amount: terms.principal },
     ...contributions.filter((c) => c.date >= terms.startDate && c.date <= end),
   ].sort((a, b) => a.date.localeCompare(b.date));
+  const opensItsMonth = terms.startDate.endsWith("-01");
 
   let balance = 0;
   let accrued: Exact = 0;
@@ -226,6 +250,9 @@ function providentFund(
     }
     let running = balance;
     let k = 0;
+    if (opensItsMonth && month === monthOf(terms.startDate) && inMonth.length > 0) {
+      running += inMonth[k++]!.amount;
+    }
     for (; k < inMonth.length && Number(inMonth[k]!.date.slice(8, 10)) <= cutoff; k++) {
       running += inMonth[k]!.amount;
     }
@@ -238,7 +265,7 @@ function providentFund(
     accrued += (Math.max(0, lowest) * rateOf(month)) / 12;
 
     if (month.endsWith("-03")) {
-      balance += roundPaise(accrued);
+      balance += credit(accrued);
       accrued = 0;
     }
   }
@@ -296,7 +323,7 @@ export function depositValueOn(
     case "ppf":
       return providentFund(terms, end, counted, 5, table);
     case "epf":
-      return providentFund(terms, end, counted, 0, table);
+      return providentFund(terms, end, counted, 0, table, roundRupee);
     case "rd": {
       const each = terms.instalment ?? 0;
       let total: Exact = 0;

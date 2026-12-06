@@ -44,10 +44,10 @@ describe("ENG-9 · a recorded interest credit is not a contribution", () => {
 
   test("so does one whose payee is the interest credit", () => {
     const { db, id } = ppf("epf");
-    createTransaction(db, ravi, { accountId: id, amount: rupees(9_762.5), date: "2026-03-31", payeeName: "PPF interest credit" });
-    // EPF earns on the balance each month opened with, so April 2025 (opened at 0)
-    // earns nothing: 1,50,000 × 7.1% × 11/12 = 9,762.50.
-    assert.equal(computedDepositValue(db, id, "2026-03-31")!.value, 1_59_76_250);
+    createTransaction(db, ravi, { accountId: id, amount: rupees(10_650), date: "2026-03-31", payeeName: "PPF interest credit" });
+    // WEALTH-2 · EPF earns on the balance each month opened with, and a balance
+    // brought forward on 1 April is what April opened with: 1,50,000 × 7.1%.
+    assert.equal(computedDepositValue(db, id, "2026-03-31")!.value, rupees(1_60_650));
   });
 
   test("an ordinary contribution still counts", () => {

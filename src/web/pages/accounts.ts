@@ -332,7 +332,7 @@ export function renderAccountDetail(opts: {
     /** FORM121-1 · This tax year's interest and likely TDS, shown to the deposit's holder only. */
     tds?: {
       fy: number; payer: string; payerInterest: Paise; crosses: boolean; threshold: Paise;
-      interest: Paise; tds: Paise; form121: boolean; form121Applies: boolean;
+      interest: Paise; tds: Paise; form121: boolean; form121Applies: boolean; nro?: boolean;
     } | null;
   } | null;
   /**
@@ -835,6 +835,9 @@ function renderDepositPanel(
               const t = deposit.tds!;
               return html`
                 <p class="field-hint" data-testid="deposit-tds-hint">
+                  ${t.nro ? html`About ${formatPaise(t.interest)} of interest this tax year. On an NRO deposit a bank
+                  deducts 30%, plus surcharge and cess, from the first rupee, so about ${formatPaise(t.tds)} may be
+                  deducted, unless you give it a lower treaty rate. A Form 121 does not stop it.` : html`
                   About ${formatPaise(t.interest)} of interest this tax year;
                   ${formatPaise(t.payerInterest)} from ${t.payer} in all, which is
                   ${t.crosses ? html`over` : html`within`} the ${formatPaise(t.threshold)} at which a bank deducts tax.
@@ -845,7 +848,7 @@ function renderDepositPanel(
                           ? html` If your tax for the year will be nil, a Form 121 given to the bank stops it: see
                               <a href="/tax#form121">the tax page</a>.`
                           : html``}`
-                      : html``}
+                      : html``}`}
                 </p>`;
             })}
             ${deposit.maturity

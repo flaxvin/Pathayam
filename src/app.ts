@@ -28,7 +28,7 @@ import { APP_ICON_SVG, APP_ICON_SMALL_SVG } from "./web/icon.ts";
 import { ICON_FILES } from "./web/icon-files.ts";
 import {
   authenticate, parseCookies, sessionCookie, clearedSessionCookie, SESSION_COOKIE,
-  actorFor, setTheme, listMembers, memberCount, inviteMember, setMemberRole, createSession,
+  actorFor, setTheme, listMembers, memberCount, inviteMember, setMemberName, namedAfterAddress, MEMBER_NAME_MAX, setMemberRole, createSession,
   startImpersonation, stopImpersonation, setImpersonationWrites, listSessions,
   revokeSession, recordAuthAttempt, isRateLimited, findMemberByEmail, getMember, isViewOnly,
   removeMember, revokeAllSessions, describeDevice,
@@ -60,7 +60,7 @@ import {
   beginGmailConnect, exchangeGmailCode, revokeToken as revokeGmailToken, GmailAuthError,
 } from "./gmail/oauth.ts";
 import {
-  saveConnection, deleteConnection, connectionView, getConnection, refreshTokenOf,
+  type GmailConnection, saveConnection, deleteConnection, connectionView, getConnection, refreshTokenOf,
 } from "./gmail/connection.ts";
 import {
   saveClient, clearClient, clientView, clientForConnect, clientForConnection, canSaveClients, HOUSEHOLD,
@@ -124,12 +124,12 @@ import {
   guardHistoricalEdit, breakCheckpoints, CheckpointConfirmationRequired,
   intactCheckpointBalances, checkpointsMovedSince, previewReconciliation, type Checkpoint,
 } from "./domain/reconciliation.ts";
-import { parseStatement, detectDelimiter, dateOrderOf, parseDelimited, decodeCsvBytes } from "./import/csv.ts";
+import { parseStatement, detectDelimiter, dateOrderOf, parseDelimited, decodeCsvBytes, whyNotCsv } from "./import/csv.ts";
 import { parseBudgetApp, BUDGET_APP_NAMES, type BudgetAppParse } from "./import/budget-apps.ts";
 import { importBudgetApp } from "./import/budget-app-import.ts";
 import {
   ingest, listStaged, approveStaged, approveStagedAsTransfer, rejectStaged, mergeStaged, undoBatch, listBatches, batchUndoDates,
-  countStaged, importRowLimit, checkImportSize, REVIEW_PAGE_SIZE, type StagedFilter, type StagedRow,
+  countStaged, importRowLimit, checkImportSize, ImportTooLarge, REVIEW_PAGE_SIZE, type StagedFilter, type StagedRow,
 } from "./import/pipeline.ts";
 import {
   dryRunIngest, summarise, savePreview, getPreview, listPreviews, deletePreview, confirmPreview, type PreviewExtras,
@@ -140,8 +140,9 @@ import {
   householdBudgetId, budgetsFor, lastBudget, rememberBudget, ensurePersonalBudget, listBudgets, getBudget,
   personalBudgetFor, budgetCurrencyLock, setBudgetCurrency,
 } from "./domain/budgets.ts";
-import { isCurrency, parseRate, parseMajor, exponentOf, formatIn, impliedRate, convertMinor } from "./core/currency.ts";
+import { isCurrency, parseRate, parseMajor, exponentOf, formatIn, rateInWords, convertMinor } from "./core/currency.ts";
 import { baseCurrency, budgetCurrency, nativeBalances, isForeignAccount, ledgerCurrency, rateOn } from "./domain/fx.ts";
+import { ReportCurrency } from "./domain/report-currency.ts";
 import { withDisplayCurrency, displayCurrency } from "./core/money.ts";
 import { fxPosition, revalueAccount } from "./domain/revalue.ts";
 import { renderBudgetCurrencies, currencyField } from "./web/pages/currency.ts";
@@ -169,7 +170,7 @@ import {
   mergeCategories,
 } from "./domain/budget.ts";
 import {
-  createTransaction, createTransfer, updateTransaction, deleteTransaction,
+  createTransaction, createTransfer, transferFxSide, updateTransaction, deleteTransaction,
   getTransaction, getSplits, listPayees, payeeStats, payeeAliases, tagsFor, type Transaction, DELETED_TRANSACTION,
   resolveCategoryLines,
   outgoingLacksEnvelope,
@@ -218,7 +219,7 @@ import {
 import {
   queryTransactions, hiddenSourceRows, hiddenSourceSpending, hiddenSourceSentence, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
   outstandingReimbursements, capitalGainsByYear, loanInterestByFinancialYear, categoryTrend,
-  spendingCalendar, spendByTag, rowsToCsv, type GroupBy, type TransactionFilter, type QueryRow,
+  spendingCalendar, spendByTag, rowsToCsv, envelopeSpendCells, envelopeSpendByCategory, unfiledSpendRows, GROUP_BYS, tagsByTransaction, type GroupBy, type TransactionFilter, type QueryRow,
 } from "./domain/reports.ts";
 import { spendingInsights } from "./domain/insights.ts";
 import {
@@ -412,7 +413,7 @@ import {
 } from "./import/cas-plan.ts";
 import {
   createAssetAccount, listAssetAccounts, listValuableAccounts, findOrCreateInstrument,
-  setInstrumentListed, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, recordSplit, recordMerger,
+  setInstrumentListed, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, latestPrice, recordSplit, recordMerger,
   recordValuation, latestValuation, listHoldings, viewHolding, priceHistory, previewHoldingSale,
   getInstrument, findManualInstrument, listInstruments, classifyInstrument, ASSET_CLASSES,
   ASSET_CLASS_LABELS, exportHoldingsCsv, exportLotsCsv, exportPriceHistoryCsv, exportNetWorthCsv,
@@ -477,6 +478,8 @@ export interface AppDeps {
   clock?: () => Date;
   /** SEC-P4 · Sends mail to members; none means anything to be emailed is skipped (mail/outbound.ts). */
   mail?: MailSender | null;
+  /** OPS-3 · The server's log, for a background call that failed after its request was answered. */
+  log?: (line: Record<string, unknown>) => void;
 }
 
 // `/privacy` and `/terms` are public because Google's OAuth reviewer fetches
@@ -1866,6 +1869,25 @@ export function buildApp(deps: AppDeps): {
   }
 
   /**
+   * CUR-4 · The same ceiling on what a foreign-account entry or a transfer
+   * came to in the budget's currency. With the multi-currency module on those
+   * amounts are read by amountIn, in the account's own currency, and nothing
+   * stopped one above ₹100 crore: the ceiling was only on the path taken with
+   * the module off. Checked on the recorded rows, inside the request's one
+   * transaction, so a refusal takes them back.
+   */
+  function refuseAboveCeiling(...rows: Transaction[]): void {
+    for (const row of rows) {
+      if (Math.abs(row.amount) <= TRANSACTION_AMOUNT_MAX) continue;
+      const account = getAccount(db, row.account_id);
+      const code = account ? ledgerCurrency(db, account) : "INR";
+      throw new Refusal(code === "INR"
+        ? "That is more than ₹100 crore — check the amount."
+        : `That is more than ${formatIn(TRANSACTION_AMOUNT_MAX, code)} — check the amount.`);
+    }
+  }
+
+  /**
    * FX · An amount typed in a given currency, as its whole minor units. A
    * two-decimal currency reads exactly as every amount field does (sums,
    * "1,250.50", Dr/Cr); yen and dinars read their own number of decimals.
@@ -2315,6 +2337,20 @@ export function buildApp(deps: AppDeps): {
     return { redirect: start.url, headers: { "Set-Cookie": oauthStateCookie(start.state) } };
   });
 
+  /*
+   * td 06-12 (UI-8) · Somebody added by address alone, signing in for the
+   * first time through a provider that says what they are called: that name
+   * replaces the front of their address. The refresh above was written to do
+   * this but only fills an empty name, and an invite never leaves one. A name
+   * the household typed for them, and anybody who has signed in before, is
+   * left alone.
+   */
+  function takeProviderName(member: { id: string; name: string; email: string; last_seen_at: string | null }, provided: string | null | undefined): void {
+    const name = (provided ?? "").replace(/\s+/g, " ").trim().slice(0, MEMBER_NAME_MAX);
+    if (name === "" || member.last_seen_at !== null || !namedAfterAddress(member)) return;
+    setMemberName(db, { memberId: member.id, source: "system" }, member.id, name);
+  }
+
   router.get("/auth/oidc/callback", async (ctx) => {
     const source = clientIp(ctx, config.trustProxy);
     if (isRateLimited(db, source)) {
@@ -2365,6 +2401,7 @@ export function buildApp(deps: AppDeps): {
      */
     db.prepare(`UPDATE members SET avatar_url = COALESCE(?, avatar_url), name = COALESCE(NULLIF(name,''), ?) WHERE id = ?`)
       .run(profile.picture, profile.name, member.id);
+    takeProviderName(member, profile.name);
 
     const { token } = createSession(db, member.id, {
       userAgent: ctx.req.headers["user-agent"] ?? null,
@@ -2439,6 +2476,7 @@ export function buildApp(deps: AppDeps): {
       db.prepare(`UPDATE members SET google_sub = ?, avatar_url = ?, name = COALESCE(NULLIF(name,''), ?) WHERE id = ?`)
         .run(profile.sub, profile.picture, profile.name, member.id);
     });
+    takeProviderName(member, profile.name);
 
     const { token } = createSession(db, member.id, {
       userAgent: ctx.req.headers["user-agent"] ?? null,
@@ -2723,6 +2761,18 @@ export function buildApp(deps: AppDeps): {
               <input type="text" name="username" value="${link.member.email}"
                      autocomplete="username" hidden>
               <div class="field">
+                <label for="setup-name">Your name</label>
+                <input id="setup-name" name="name" autocomplete="name" maxlength="${MEMBER_NAME_MAX}"
+                       value="${namedAfterAddress(link.member) ? "" : link.member.name}"
+                       placeholder="${link.member.name}">
+                <p class="field-hint">
+                  What the household's screens call you.
+                  ${namedAfterAddress(link.member)
+                    ? `Leave it empty to stay ${link.member.name}.`
+                    : "Change it here if it is not right."}
+                </p>
+              </div>
+              <div class="field">
                 <label for="setup-password">New password</label>
                 <input id="setup-password" type="password" name="password" required
                        autocomplete="new-password" minlength="12">
@@ -2772,7 +2822,15 @@ export function buildApp(deps: AppDeps): {
     }
 
     // Checks the link again inside its own transaction, and spends it there.
-    const member = redeemSetupLink(db, token, password);
+    // td 06-12 (UI-8) · With the name they typed, if any: one unit, so a name
+    // that is refused leaves the link unspent to try again.
+    const typedName = String(field(ctx.body, "name") ?? "").trim();
+    const member = transact(db, () => {
+      const redeemed = redeemSetupLink(db, token, password);
+      return typedName === ""
+        ? redeemed
+        : setMemberName(db, { memberId: redeemed.id, source: "ui" }, redeemed.id, typedName);
+    });
     const { token: session } = createSession(db, member.id, {
       userAgent: ctx.req.headers["user-agent"] ?? null,
       ipHint: source,
@@ -4223,7 +4281,7 @@ export function buildApp(deps: AppDeps): {
                     return payer && line
                       ? { fy, payer: payer.payer, payerInterest: payer.interest, crosses: payer.crosses,
                           threshold: proj.threshold, interest: line.interest, tds: line.tds, form121: line.form121,
-                          form121Applies: fy >= FORM121_FROM_FY }
+                          form121Applies: fy >= FORM121_FROM_FY && !proj.nonResident && !payer.nro, nro: payer.nro }
                       : null;
                   })(),
                   standing: standing && computed
@@ -4420,7 +4478,7 @@ export function buildApp(deps: AppDeps): {
         );
       }
 
-      breakGuardedCheckpoints(ctx, a, () => createTransaction(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
+      const added = breakGuardedCheckpoints(ctx, a, () => createTransaction(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         accountId: requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id,
         amount: direction === "in" ? magnitude : -magnitude,
         date: dateField(dateRaw),
@@ -4436,6 +4494,8 @@ export function buildApp(deps: AppDeps): {
         ownerMemberId: guardedField(ctx, "owner_member_id", requireMember) ?? undefined,
         ...(fx ? { fx: { ...fx, ledgerAmount: fx.ledgerAmount == null ? null : (direction === "in" ? fx.ledgerAmount : -fx.ledgerAmount) } } : {}),
       }));
+      // CUR-4 · A foreign-account entry is held to the ceiling by its budget figure.
+      refuseAboveCeiling(added);
 
       return { redirect: "/", message: `Saved ${foreignIn ? formatIn(magnitude, foreignIn) : formatPaise(magnitude)}.` };
     });
@@ -4476,6 +4536,11 @@ export function buildApp(deps: AppDeps): {
         currencies: config.features.multiCurrency && new Set(accounts.map((x) => x.currency)).size > 1
           ? Object.fromEntries(accounts.map((x) => [x.id, x.currency]))
           : null,
+        // CUR-2 · The rate fields, when an account is in another currency than its budget.
+        foreign: config.features.multiCurrency
+          ? Object.fromEntries(accounts.filter((x) => isForeignAccount(db, x))
+            .map((x) => [x.id, { currency: x.currency, ledger: ledgerCurrency(db, x) }]))
+          : undefined,
       }),
     );
   });
@@ -4518,22 +4583,46 @@ export function buildApp(deps: AppDeps): {
       if (feeAmount > 0 && !feeCategory) {
         throw new Refusal("A bank charge needs an envelope to come out of.");
       }
+      /*
+       * CUR-2 · Between two accounts that are both in another currency than
+       * the budget, the budget's figure comes from a rate. With none stored
+       * for the date the transfer was refused asking for one, and the form
+       * had nowhere to type it. The same two fields as Add: a rate, or the
+       * budget's figure. The domain refuses them on a transfer that needs
+       * neither, so nothing typed is dropped.
+       */
+      const transferDate = dateField(field(ctx.body, "date"));
+      const rateRaw = String(field(ctx.body, "fx_rate") ?? "").trim();
+      const ledgerRaw = String(field(ctx.body, "budget_amount") ?? "").trim();
+      if ((rateRaw || ledgerRaw) && !config.features.multiCurrency) {
+        throw new HttpError(400, "This household keeps everything in one currency.");
+      }
+      const typedRate = rateRaw ? parseRate(rateRaw) : null;
+      if (rateRaw && typedRate === null) throw new Refusal("Type the rate as a number above zero, like 84.12.");
+      const fxSide = transferFxSide(db, fromAccount, toAccount, transferDate) === "from" ? fromAccount : toAccount;
+      const typedLedger = ledgerRaw
+        ? Math.abs(amountIn(ledgerRaw, ledgerCurrency(db, fxSide), "The budget amount"))
+        : null;
 
-      createTransfer(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
+      const moved = createTransfer(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         fromAccountId,
         toAccountId,
         amount: toAmount,
         ...(fromAmount !== undefined ? { fromAmount } : {}),
-        date: dateField(field(ctx.body, "date")),
+        ...(typedRate !== null || typedLedger !== null ? { fx: { rate: typedRate, ledgerAmount: typedLedger } } : {}),
+        date: transferDate,
         fee: feeAmount > 0
           ? { amount: feeAmount as Paise, categoryId: requireVisibleCategory(ctx, feeCategory!)! }
           : null,
       });
+      // CUR-4 · With the module on the amounts were read without the ceiling.
+      refuseAboveCeiling(...moved);
       return {
         redirect: "/accounts",
         message: fromAmount !== undefined
-          ? `Transfer recorded: ${formatIn(fromAmount, fromAccount.currency)} for ${formatIn(toAmount, toAccount.currency)}, ` +
-            `${impliedRate(fromAmount, fromAccount.currency, toAmount, toAccount.currency)} ${toAccount.currency} to the ${fromAccount.currency}.`
+          // CUR-7 · "0.01183431953 USD to the INR" said the rate upside down, to eleven places.
+          ? `Transfer recorded: ${formatIn(fromAmount, fromAccount.currency)} for ${formatIn(toAmount, toAccount.currency)} ` +
+            `(${rateInWords(fromAmount, fromAccount.currency, toAmount, toAccount.currency, ledgerCurrency(db, toAccount))}).`
           : "Transfer recorded.",
       };
     }),
@@ -4786,7 +4875,6 @@ export function buildApp(deps: AppDeps): {
   });
 
   function renderViewOnlySettings(ctx: RequestContext, a: AuthContext) {
-    const sessions = listSessions(db, a.member.id).filter((s) => !config.demoMode || s.id === a.session.id);
     return html`
       <h1>Settings</h1>
       <section class="card">
@@ -4823,12 +4911,32 @@ export function buildApp(deps: AppDeps): {
           <h2>Password</h2>
           <p><a href="/settings/password">Set or change your password</a></p>
         </section>`)}
+      ${renderDevicesCard(a)}
+      ${renderAboutCard({ gmail: false })}
+      <section class="card">
+        <form method="post" action="/signout">
+          <button class="button-danger" type="submit">Sign out of this device</button>
+        </form>
+      </section>
+    `;
+  }
+
+  /*
+   * td 06-12 · One "Your devices" card and one "About" card for the member's
+   * Settings and the viewer's. The viewer's had its own copies, which printed
+   * the raw user-agent after members got describeDevice, and lost the Terms
+   * and Privacy links.
+   */
+  function renderDevicesCard(a: AuthContext) {
+    // A demo visitor shares one member with every other visitor: only their own sign-in is theirs.
+    const sessions = listSessions(db, a.member.id).filter((s) => !config.demoMode || s.id === a.session.id);
+    return html`
       <section class="card">
         <h2>Your devices</h2>
         ${sessions.map((s) => html`
           <div class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border)">
             <div>
-              <div>${s.user_agent ?? "Unknown device"}</div>
+              <div>${describeDevice(s.user_agent)}</div>
               <div class="faint">Last seen ${formatDate(s.last_seen_at.slice(0, 10))}</div>
             </div>
             ${s.id === a.session.id
@@ -4839,17 +4947,25 @@ export function buildApp(deps: AppDeps): {
                     <button class="button-small" type="submit">Sign out</button>
                   </form>`}
           </div>`)}
-      </section>
+      </section>`;
+  }
+
+  /** The version line and the Terms and Privacy links; the Gmail note where Gmail can be connected. */
+  function renderAboutCard(opts: { gmail: boolean }) {
+    return html`
       <section class="card">
         <h2>About</h2>
         ${renderVersionLine()}
-      </section>
-      <section class="card">
-        <form method="post" action="/signout">
-          <button class="button-danger" type="submit">Sign out of this device</button>
-        </form>
-      </section>
-    `;
+        <p class="faint">
+          <a href="/terms">Terms of service</a> ·
+          <a href="/privacy">Privacy policy</a>
+        </p>
+        ${when(opts.gmail, () => html`
+          <p class="faint">
+            The privacy policy is what Google's consent screen points at, and it
+            describes exactly what the Gmail connection reads and keeps.
+          </p>`)}
+      </section>`;
   }
 
   /** SET-VER · Which release this instance runs, linked to its release notes. */
@@ -4870,9 +4986,6 @@ export function buildApp(deps: AppDeps): {
       .filter((m) => m.removed_at !== null);
     // PLAN-1 · At MAX_MEMBERS, a form to add one more would only be refused.
     const canAddMember = config.limits.maxMembers === null || members.length < config.limits.maxMembers;
-    // SEC-1 · On the demo the member is shared by every visitor: this device only.
-    const sessions = listSessions(db, a.member.id)
-      .filter((s) => !config.demoMode || s.id === a.session.id);
     const overspendModel = householdSettings(db)?.overspend_model ?? "reduce-rta";
     const learning = learningEnabled(db);
 
@@ -5145,6 +5258,15 @@ export function buildApp(deps: AppDeps): {
                   </p>
                 </div>
                 <div class="field">
+                  <label for="invite-name">Their name <span class="faint">(optional)</span></label>
+                  <input id="invite-name" name="name" autocomplete="off" maxlength="${MEMBER_NAME_MAX}"
+                         placeholder="Priya">
+                  <p class="field-hint">
+                    What the household's screens call them. Left empty, it is the
+                    front of their address until they sign in and say.
+                  </p>
+                </div>
+                <div class="field">
                   <label for="invite-role">What they may do</label>
                   <select id="invite-role" name="role">
                     <option value="member" selected>Everything, like you</option>
@@ -5157,40 +5279,9 @@ export function buildApp(deps: AppDeps): {
           )}
         </section>
 
-        <section class="card">
-          <h2>Your devices</h2>
-          ${sessions.map(
-            (s) => html`
-              <div class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border)">
-                <div>
-                  <div>${describeDevice(s.user_agent)}</div>
-                  <div class="faint">Last seen ${formatDate(s.last_seen_at.slice(0, 10))}</div>
-                </div>
-                ${s.id === a.session.id
-                  ? html`<span class="chip chip-positive">This device</span>`
-                  : html`
-                      <form method="post" action="/sessions/revoke">
-                        <input type="hidden" name="session_id" value="${s.id}">
-                        <button class="button-small" type="submit">Sign out</button>
-                      </form>
-                    `}
-              </div>
-            `,
-          )}
-        </section>
+        ${renderDevicesCard(a)}
 
-        <section class="card">
-          <h2>About</h2>
-          ${renderVersionLine()}
-          <p class="faint">
-            <a href="/terms">Terms of service</a> ·
-            <a href="/privacy">Privacy policy</a>
-          </p>
-          <p class="faint">
-            The privacy policy is what Google's consent screen points at, and it
-            describes exactly what the Gmail connection reads and keeps.
-          </p>
-        </section>
+        ${renderAboutCard({ gmail: true })}
 
         <section class="card">
           <form method="post" action="/signout">
@@ -5387,6 +5478,29 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /*
+   * OPS-3 · A member removed or made view-only has had their Gmail connection
+   * deleted (auth/sessions.ts). What is left is outside the database: the
+   * grant at Google, and on a hosted plan the consent they gave for it.
+   *
+   * The revoke is best-effort and not awaited: Google being slow or
+   * unreachable must not hold or fail the removal, the stored token is gone
+   * either way, and a failure is logged by member id and reason only.
+   */
+  function forgetGmailOf(ctx: RequestContext, connection: GmailConnection): void {
+    if (hosted && withdrawConsent(db, connection.member_id, "gmail") > 0) {
+      logSecurity(ctx, "consent-withdrawn", connection.member_id, "gmail");
+    }
+    let token: string | null = null;
+    try { token = refreshTokenOf(connection, config.secretsKey); } catch { token = null; }
+    if (!token) return;
+    void revokeGmailToken(token, deps.fetchImpl, {
+      onFailure: (reason) => deps.log?.({
+        level: "warn", msg: "gmail revoke at Google failed", member: connection.member_id, reason,
+      }),
+    });
+  }
+
   router.post("/members/:id/remove", (ctx) => {
     refuseInDemo(config, "Removing members");
     return mutate(ctx, (a) => {
@@ -5404,7 +5518,7 @@ export function buildApp(deps: AppDeps): {
       }
 
       const settled = resolution ? settleDeparture(db, actor, id, resolution) : null;
-      removeMember(db, actor, id);
+      removeMember(db, actor, id, { gmailDropped: (c) => forgetGmailOf(ctx, c) });
       return {
         redirect: "/settings",
         message:
@@ -5421,8 +5535,12 @@ export function buildApp(deps: AppDeps): {
       const email = String(requiredField(ctx.body, "email"));
       const returning = !!findMemberByEmail(db, email)?.removed_at;
       // FAMILY-2 · View only, or a full member. Absent (an older form, a script) is a full member.
-      const role = field(ctx.body, "role") === "viewer" ? "viewer" : "member";
-      const member = inviteMember(db, actorFor(a), { email, role }, { maxMembers: config.limits.maxMembers });
+      // td 06-12d (UI-1) · Named or not: somebody added back with no role named keeps theirs.
+      const asked = field(ctx.body, "role");
+      const role = asked === "viewer" ? "viewer" : asked ? "member" : undefined;
+      // td 06-12 (UI-8) · A name for somebody new. Somebody already here, or coming back, keeps theirs.
+      const name = field(ctx.body, "name") ?? undefined;
+      const member = inviteMember(db, actorFor(a), { email, role, name }, { maxMembers: config.limits.maxMembers });
       /*
        * Somebody added back had their password cleared when they were removed
        * (removeMember). "Can now sign in" would tell the person re-adding them
@@ -5441,7 +5559,7 @@ export function buildApp(deps: AppDeps): {
       return {
         redirect: "/settings",
         message: returning
-          ? `${member.name} is back in the household. Their old password was ` +
+          ? `${member.name} is back in the household${member.role === "viewer" ? ", view only" : ""}. Their old password was ` +
             `cleared when they were removed, so they will need a new one` +
             (needsLink ? `: ${linkWay}.` : `.`)
           : needsLink
@@ -5464,7 +5582,7 @@ export function buildApp(deps: AppDeps): {
       const id = ctx.params.id!;
       if (id === a.member.id) throw new HttpError(403, "Ask another member to change what you may do.");
       const role = field(ctx.body, "role") === "viewer" ? "viewer" : "member";
-      const member = setMemberRole(db, actorFor(a), id, role);
+      const member = setMemberRole(db, actorFor(a), id, role, { gmailDropped: (c) => forgetGmailOf(ctx, c) });
       return {
         redirect: "/settings",
         message: role === "viewer"
@@ -6478,6 +6596,9 @@ export function buildApp(deps: AppDeps): {
         `Reconcile ${account.name}`,
         renderReconcileDifference({
           account, preview: previewReconciliation(db, account.id, bankBalance, asOf),
+          canSee: ((seen) => (id: string) => seen.has(id))(
+            new Set(listAccounts(db, { viewerMemberId: viewer(ctx), includeClosed: true }).map((x) => x.id)),
+          ),
         }),
       );
     }
@@ -7251,8 +7372,10 @@ export function buildApp(deps: AppDeps): {
   function importPage(
     ctx: RequestContext, error: string | null = null,
     pdf: { accountId: string; askDigits: 4 | 6; error: string } | null = null,
+    csv: { accountId: string; text: string; fileName: string } | null = null,
   ) {
     return render(ctx, "Import", renderImport({
+      csv,
       accounts: listAccounts(db, { viewerMemberId: viewer(ctx) }),
       batches: listBatches(db, { viewerMemberId: viewer(ctx) }),
       profiles: visibleProfiles(ctx).map((p) => ({
@@ -7271,9 +7394,41 @@ export function buildApp(deps: AppDeps): {
     }));
   }
 
+  /*
+   * td 06-12 (UI-9) · A file over the row limit is refused on the Import form.
+   * The sentence was right but stood on the "Something went wrong" page, whose
+   * only way out is "Back to the budget". Still a 422, and a caller that asked
+   * for JSON still gets the sentence as `error`.
+   */
+  function tooLargeOnForm(ctx: RequestContext, err: unknown): Response {
+    if (!(err instanceof ImportTooLarge) || wantsJson(ctx)) throw err;
+    const accountId = field(ctx.body, "account_id") ?? "";
+    const csv = ctx.url.pathname === "/import"
+      ? { accountId, fileName: field(ctx.body, "file_name") ?? "", text: "" }
+      : null;
+    return { ...importPage(ctx, err.message, null, csv), status: 422 };
+  }
+  function onImportForm(handler: (ctx: RequestContext) => Response): (ctx: RequestContext) => Response;
+  function onImportForm(handler: (ctx: RequestContext) => Promise<Response>): (ctx: RequestContext) => Promise<Response>;
+  function onImportForm(
+    handler: (ctx: RequestContext) => Response | Promise<Response>,
+  ): (ctx: RequestContext) => Response | Promise<Response> {
+    return (ctx) => {
+      try {
+        const answer = handler(ctx);
+        return answer instanceof Promise ? answer.catch((err) => tooLargeOnForm(ctx, err)) : answer;
+      } catch (err) {
+        return tooLargeOnForm(ctx, err);
+      }
+    };
+  }
+
+  const NOT_UTF8_NOTE =
+    "Some of the file was not UTF-8, so a few characters show as \uFFFD. Saving it from Excel as \u201cCSV UTF-8\u201d avoids that.";
+
   router.get("/import", (ctx) => importPage(ctx));
 
-  router.post("/import", (ctx) => {
+  router.post("/import", onImportForm((ctx) => {
     const accountId = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id;
     /*
      * IMP-6 · A chosen file wins over the textarea. Its bytes are decoded
@@ -7283,11 +7438,26 @@ export function buildApp(deps: AppDeps): {
      */
     const upload = fileField(ctx.req, "csv_file");
     const decoded = upload ? decodeCsvBytes(upload.bytes) : null;
-    const text = decoded ? decoded.text : (field(ctx.body, "csv") ?? "");
-    if (text.trim() === "") return importPage(ctx, noFile(ctx, "csv_file", "Paste the CSV or choose its file first."));
-    const encodingNote = decoded?.fellBack
-      ? "Some of the file was not UTF-8, so a few characters show as \uFFFD. Saving it from Excel as \u201cCSV UTF-8\u201d avoids that."
+    const pasted = field(ctx.body, "csv") ?? "";
+    /*
+     * td 06-12 (decision 12) · A chosen file that cannot be a CSV is refused
+     * here, on the form, with the account, the pasted text and the file name
+     * still as they were. An empty file used to fall back to whatever was
+     * pasted, under a hint that says a chosen file is used instead; a picture
+     * or a workbook went on to "Which column is which?" as a table of \uFFFD.
+     */
+    const refuse = (why: string) => importPage(ctx, why, null, {
+      accountId, fileName: field(ctx.body, "file_name") ?? "",
+      text: pasted.length <= 200_000 ? pasted : "",
+    });
+    if (!upload && emptyFileField(ctx.req, "csv_file")) return refuse(noFile(ctx, "csv_file", ""));
+    const notCsv = upload && decoded
+      ? whyNotCsv(upload, decoded.text, { pdfForm: config.features.importPdf })
       : null;
+    if (notCsv) return refuse(notCsv);
+    const text = decoded ? decoded.text : pasted;
+    if (text.trim() === "") return refuse("Paste the CSV or choose its file first.");
+    const encodingNote = decoded?.fellBack ? NOT_UTF8_NOTE : null;
     const fileName = field(ctx.body, "file_name") || upload?.filename || "pasted.csv";
     // An unknown account id reached the INSERT and failed its foreign key — a
     // 500 — and a private account of another member's was importable. Both
@@ -7388,7 +7558,7 @@ export function buildApp(deps: AppDeps): {
           (encodingNote ? ` ${encodingNote}` : ""),
       };
     });
-  });
+  }));
 
   /**
    * `04` §3.3 · A statement PDF.
@@ -7397,7 +7567,7 @@ export function buildApp(deps: AppDeps): {
    * review queue and the auto-approve gate are shared rather than reimplemented
    * — `04` §1's whole point.
    */
-  router.post("/import/pdf", async (ctx) => {
+  router.post("/import/pdf", onImportForm(async (ctx) => {
     const a = auth(ctx);
     const accountId = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id;
     const upload = fileField(ctx.req, "statement");
@@ -7643,13 +7813,13 @@ export function buildApp(deps: AppDeps): {
           `${parts.join(", ")}.${opened}${savedDigits}${reconciled}`,
       ),
     };
-  });
+  }));
 
   /**
    * `04` §3.2 · The mapping UI. Reached when a file matches nothing known —
    * a mapping task, not an error, so nothing here reports a failure.
    */
-  router.post("/import/map", (ctx) =>
+  router.post("/import/map", onImportForm((ctx) =>
     mutate(ctx, (a) => {
       const text = requiredField(ctx.body, "csv");
       const accountId = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id;
@@ -7707,6 +7877,8 @@ export function buildApp(deps: AppDeps): {
             accountId, source: "csv", adapter: "csv", fileName,
             records: result.records, errors: result.errors, rowsRead: result.rowsRead, decimals: result.decimals,
             extras: {
+              // td 06-12 · The mapping screen said so; the check page says it again.
+              encodingNote: text.includes("\uFFFD") ? NOT_UTF8_NOTE : null,
               profile: worked
                 ? { name: requiredField(ctx.body, "profile_name"), headers: recognition.rows[mapping.headerRow] ?? [], mapping }
                 : null,
@@ -7738,7 +7910,7 @@ export function buildApp(deps: AppDeps): {
             `so these columns were not remembered. The import history shows why each row was skipped.`,
       };
     }),
-  );
+  ));
 
   /** IMPORT-1 · The account step for a budgeting app's export. */
   function budgetAppPrompt(
@@ -7772,7 +7944,7 @@ export function buildApp(deps: AppDeps): {
    * accounts goes to. Every chosen account's rows go through `ingest()` as a
    * batch of their own, so each can be undone from the import log.
    */
-  router.post("/import/budget-app", (ctx) => {
+  router.post("/import/budget-app", onImportForm((ctx) => {
     const text = requiredField(ctx.body, "csv");
     const fileName = field(ctx.body, "file_name") || "budget-export.csv";
     const order = field(ctx.body, "date_order");
@@ -7830,7 +8002,7 @@ export function buildApp(deps: AppDeps): {
           "Budget assignments were not imported.",
       };
     });
-  });
+  }));
 
   // -------------------------------------------------------------------------
   // REVIEW-3 · Check before importing. The import forms send preview=1: the
@@ -7865,6 +8037,7 @@ export function buildApp(deps: AppDeps): {
       accountName: account.nickname || account.name,
       fileName: preview.fileName,
       summary: summarise(preview.records, preview.errors, preview.rowsRead, result),
+      encodingNote: preview.extras.encodingNote ?? null,
     }));
   });
 
@@ -8778,18 +8951,29 @@ export function buildApp(deps: AppDeps): {
 
   function queryPage(ctx: RequestContext, title?: string) {
     const { filter, period } = filterFromQuery(ctx);
-    const groupBy = (ctx.query.get("group_by") ?? "category") as GroupBy;
+    // REPORTS-5 · A group_by this screen does not know is the default, not
+    // months under a heading that repeats whatever was typed.
+    const askedGroup = ctx.query.get("group_by") ?? "category";
+    const groupBy = (GROUP_BYS as readonly string[]).includes(askedGroup) ? askedGroup as GroupBy : "category";
     /*
      * B96 · Load everything the filter matches, render a page of it, and do all
      * the arithmetic over the whole set. The cap was always about how much HTML
      * to produce; it had quietly become the basis of the totals as well.
      */
     // UI-12 · With a total per hidden source, so the figures match the budget's.
-    const all = withHiddenSources(
+    const matched = withHiddenSources(
       queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER }), filter,
     );
+    /*
+     * REPORTS-4 · With other currencies in use, every figure is in the base
+     * currency: a row keeps its own amount for the list, and a row with no
+     * stored rate is listed and left out of the totals rather than counted 1:1.
+     */
+    const money = config.features.multiCurrency ? new ReportCurrency(db) : null;
+    const all = money ? money.rows(matched) : matched;
+    const counted = ReportCurrency.counted(all);
 
-    return render(
+    return withDisplayCurrency(money?.base ?? "INR", () => render(
       ctx,
       title ?? "Query",
       renderQuery({
@@ -8797,11 +8981,12 @@ export function buildApp(deps: AppDeps): {
         matched: all.length,
         csvQuery: ctx.url.search,
         totals: {
-          net: all.reduce((sum, r) => sum + r.amount, 0) as Paise,
-          outflow: all.filter((r) => r.amount < 0).reduce((sum, r) => sum + r.amount, 0) as Paise,
-          inflow: all.filter((r) => r.amount > 0).reduce((sum, r) => sum + r.amount, 0) as Paise,
+          net: counted.reduce((sum, r) => sum + r.amount, 0) as Paise,
+          outflow: counted.filter((r) => r.amount < 0).reduce((sum, r) => sum + r.amount, 0) as Paise,
+          inflow: counted.filter((r) => r.amount > 0).reduce((sum, r) => sum + r.amount, 0) as Paise,
         },
-        groups: groupTotals(all, groupBy),
+        groups: groupTotals(counted, groupBy, groupBy === "tag" ? tagsByTransaction(db, counted) : undefined),
+        currencyNote: money?.note() ?? undefined,
         groupBy,
         period,
         periods: periodPresets(),
@@ -8817,7 +9002,7 @@ export function buildApp(deps: AppDeps): {
         base: config.features.reports ? "/query" : "/search",
         csv: config.features.reports,
       }),
-    );
+    ));
   }
 
   // S16 · Overview — the read-only home that gathers the five most-checked
@@ -8855,10 +9040,14 @@ export function buildApp(deps: AppDeps): {
     const a = auth(ctx);
     const { filter } = filterFromQuery(ctx);
     logExport(ctx, a.member.id);
+    const matched = withHiddenSources(queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER }), filter);
+    // REPORTS-4 · The same base-currency figures as the screen, with each
+    // foreign row's own amount beside it.
+    const money = config.features.multiCurrency ? new ReportCurrency(db) : null;
     return {
       // B96 · No cap here. A CSV is carried off and totalled elsewhere, so a
       // silently partial one is worse than a slow one.
-      body: rowsToCsv(withHiddenSources(queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER }), filter)),
+      body: rowsToCsv(money ? money.rows(matched) : matched, { base: money?.base }),
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="query-${todayIST()}.csv"`,
@@ -8879,30 +9068,59 @@ export function buildApp(deps: AppDeps): {
         ? asked
         : undefined;
 
-    const spendFilter: TransactionFilter = {
-      from: period.from, to: period.to, direction: "out", budgetId: scope,
-      viewerMemberId: viewer(ctx),
-    };
-    // UI-12 · Hidden sources count toward their envelope, unnamed.
-    const categorySpend = groupTotals(
-      withHiddenSources(queryTransactions(db, spendFilter), spendFilter),
-      "category",
-    )
-      .map((g) => ({ key: g.key, label: g.label, value: Math.abs(g.total) }))
-      .filter((g) => g.value > 0)
+    /*
+     * REPORTS-3 · One definition of spending on this page. The chart is the
+     * envelopes that make up Out: refunds taken off, units bought through the
+     * portfolio left out, hidden sources counted in their envelope (UI-12).
+     * Money out filed to no envelope is its own slice, which Out leaves out.
+     */
+    /*
+     * REPORTS-4 · With other currencies in use, the page is in the base
+     * currency: each envelope's spending is converted from its budget's
+     * currency and each row from its account's, at today's stored rate. A
+     * currency with no rate is left out and named in the note.
+     */
+    const money = config.features.multiCurrency ? new ReportCurrency(db) : null;
+    const onAccount = money
+      ? (amount: number, accountId: string) => money.toBase(amount, money.accountCurrency(accountId))
+      : undefined;
+    const spendCells = money
+      ? money.spendCells(period.from, period.to, scope, viewer(ctx))
+      : envelopeSpendCells(db, period.from, period.to, scope, viewer(ctx));
+    const envelopeSpend = envelopeSpendByCategory(spendCells);
+    const unfiled = unfiledSpendRows(db, {
+      from: period.from, to: period.to, budgetId: scope, viewerMemberId: viewer(ctx),
+    });
+    const uncategorised = ReportCurrency.counted(money ? money.rows(unfiled) : unfiled)
+      .reduce((sum, r) => sum - r.amount, 0);
+    // Febin 06-12-2026 · The chart and the map are the envelopes alone, so
+    // they add up to Out; money out filed to no envelope is named apart.
+    const categorySpend = envelopeSpend
+      .map((e) => ({ key: e.categoryId, label: e.category, value: e.spent as number }))
       .sort((a, b) => b.value - a.value);
     // S15 · A 12-month spend sparkline per top category — the shape of each,
-    // not just this period's size.
-    const categoryTrends = categorySpend.slice(0, 12).map((g) => ({
-      name: g.label,
-      spent: categoryTrend(db, g.key, 12).map((m) => m.spent / 100),
+    // not just this period's size. Envelopes only: nothing is filed to
+    // "Uncategorised", so its line was always flat at zero.
+    const categoryTrends = envelopeSpend.slice(0, 12).map((e) => ({
+      name: e.category,
+      spent: categoryTrend(db, e.categoryId, 12).map((m) => m.spent / 100),
     }));
 
     // S15 · The money-flow Sankey uses this month: income in, and where it went
     // by group → category. Built from the budget view's own group structure.
     const bview = buildBudgetView(db, undefined, scope, viewer(ctx));
-    const monthIncome =
-      (incomeVsExpense(db, `${bview.month}-01`, todayIST(), scope, viewer(ctx)).at(-1)?.income ?? 0) as Paise;
+    const monthIncome = (money
+      ? money.incomeAndSpending(`${bview.month}-01`, todayIST(), scope, viewer(ctx)).at(-1)?.income ?? 0
+      : incomeVsExpense(db, `${bview.month}-01`, todayIST(), scope, viewer(ctx)).at(-1)?.income ?? 0) as Paise;
+    // REPORTS-3 · Each envelope's spending as Out counts it for the month: a
+    // SIP bought through the portfolio is saving and stays in "Kept", and a
+    // refund takes back its own envelope's spending.
+    const sankeySpent = new Map(
+      (money
+        ? money.spendCells(`${bview.month}-01`, lastDayOfMonth(bview.month), scope, viewer(ctx))
+        : envelopeSpendCells(db, `${bview.month}-01`, lastDayOfMonth(bview.month), scope, viewer(ctx)))
+        .map((c) => [c.categoryId, c.spent]),
+    );
     const sankeyGroups = bview.groups
       .map((g) => ({
         name: g.name,
@@ -8916,23 +9134,32 @@ export function buildApp(deps: AppDeps): {
          */
         categories: g.categories
           .filter((c) => !c.isPaymentCategory && !c.commitsToBudgetId)
-          .map((c) => ({ name: c.name, value: -c.state.activity as Paise }))
+          .map((c) => ({ name: c.name, value: (sankeySpent.get(c.id) ?? 0) as Paise }))
           .filter((c) => c.value > 0),
       }))
       .filter((g) => g.categories.length > 0);
 
-    return render(
+    // Built before the page reads the note, so every rate used is in it.
+    const trend = money
+      ? money.incomeAndSpending(period.from, period.to, scope, viewer(ctx))
+      // DECA-2 · Out is envelope spending, as on the Overview (B78): card swipes count.
+      : incomeAndSpending(db, period.from, period.to, scope, viewer(ctx));
+    const tagSpend = spendByTag(db, period.from, period.to, viewer(ctx), onAccount);
+    const calendar = spendingCalendar(db, addDays(todayIST(), -119), todayIST(), viewer(ctx), onAccount);
+
+    return withDisplayCurrency(money?.base ?? "INR", () => render(
       ctx, "Reports",
       renderReports({
         tax: config.features.tax,
         insights: spendingInsights(db, todayIST(), 6, viewer(ctx)),
         gains: config.features.assets ? capitalGainsByYear(db, viewer(ctx)) : [],
-        // DECA-2 · Out is envelope spending, as on the Overview (B78): card swipes count.
-        trend: incomeAndSpending(db, period.from, period.to, scope, viewer(ctx)),
+        trend,
+        currencyNote: money?.note() ?? undefined,
         categorySpend: categorySpend.map((g) => ({ label: g.label, value: g.value })),
+        uncategorised: uncategorised as Paise,
         categoryTrends,
-        tagSpend: spendByTag(db, period.from, period.to, viewer(ctx)),
-        spendingCalendar: spendingCalendar(db, addDays(todayIST(), -119), todayIST(), viewer(ctx)),
+        tagSpend,
+        spendingCalendar: calendar,
         sankey: { income: monthIncome, month: bview.month, groups: sankeyGroups },
         period,
         periods: periodPresets(),
@@ -8942,7 +9169,7 @@ export function buildApp(deps: AppDeps): {
       }),
       // PRINT-1 · Interest and realised gains by year go to whoever files.
       { print: {} },
-    );
+    ));
   });
 
   // -------------------------------------------------------------------------
@@ -11779,6 +12006,14 @@ export function buildApp(deps: AppDeps): {
       if (!Number.isFinite(value) || value <= 0 || value > 100) return fallback;
       return Math.round(value * 100);
     };
+    // ENGINE-P1 (td 06-12) · Zero is a fair answer here (it restores the old
+    // reading of the NPS exit rule), so it is not refused like a zero rate.
+    const inflation = (): number => {
+      const raw = ctx.query.get("infl")?.trim();
+      const value = raw ? Number(raw) : NaN;
+      return Number.isFinite(value) && value >= 0 && value <= 50
+        ? Math.round(value * 100) : DEFAULT_ASSUMPTIONS.inflationBp;
+    };
     const ageRaw = ctx.query.get("age")?.trim();
     const age = ageRaw ? Number(ageRaw) : NaN;
 
@@ -11788,6 +12023,7 @@ export function buildApp(deps: AppDeps): {
       assumptions: {
         withdrawalRateBp: percent("swr", DEFAULT_ASSUMPTIONS.withdrawalRateBp),
         realReturnBp: percent("ret", DEFAULT_ASSUMPTIONS.realReturnBp),
+        inflationBp: inflation(),
         includeLocked: (ctx.query.get("locked") ?? "1") !== "0",
         currentAge: Number.isFinite(age) && age > 0 && age < 120 ? age : null,
       },
@@ -12251,10 +12487,19 @@ export function buildApp(deps: AppDeps): {
 
       // R26.7: the purchase price seeds the history, so a holding is never
       // valueless just because no refresh has run yet.
-      recordPrice(db, {
-        instrumentId: instrument.id, price: lot.price,
-        asOf: lot.tradeDate, source: "purchase",
-      });
+      /*
+       * WEALTH-1 (td 06-12b) · Only for a date with no price yet. It was
+       * written over whatever was stored for the trade date, so five shares
+       * bought at ₹2,400 on a day whose close of ₹2,450 was already here
+       * revalued the whole holding at ₹2,400 until the next refresh, and left
+       * that date's history at the price paid. A published price stands.
+       */
+      if (latestPrice(db, instrument.id, lot.tradeDate)?.asOf !== lot.tradeDate) {
+        recordPrice(db, {
+          instrumentId: instrument.id, price: lot.price,
+          asOf: lot.tradeDate, source: "purchase",
+        });
+      }
 
       return {
         redirect: "/portfolio",
@@ -12763,7 +13008,18 @@ export function buildApp(deps: AppDeps): {
     if (unitsRaw && priceRaw) {
       const quantity = toUnits(Number(unitsRaw));
       const unitPrice = toUnitPrice(parseUnitPrice(priceRaw) ?? NaN);
-      if (quantity > 0 && unitPrice > 0 && quantity <= view.units) {
+      /*
+       * FLOW-2 · A preview that could not be worked out said nothing at all:
+       * selling more units than are held, or typing a price or a unit count
+       * that does not read, showed the bare form again with no reason.
+       */
+      if (!(quantity > 0)) {
+        error = `"${unitsRaw}" isn't a number of units I can read. Enter how many to sell, above zero.`;
+      } else if (!(unitPrice > 0)) {
+        error = `"${priceRaw}" isn't a price I can read.`;
+      } else if (quantity > view.units) {
+        error = `You hold ${formatUnits(view.units)} units, so ${formatUnits(quantity)} cannot be sold.`;
+      } else {
         try {
           preview = previewHoldingSale(db, view.holding.id, quantity, unitPrice, {
             saleDate: todayIST(),
@@ -14020,6 +14276,11 @@ export function buildApp(deps: AppDeps): {
       saveResidencyProfile(db, a.member.id, {
         citizen: yes("citizen"), citizenOrPio: yes("citizen_or_pio") || yes("citizen"),
         employmentAbroad: yes("employment_abroad"), visiting: yes("visiting"),
+        // TD6-P5b · The tax year they left for the job: the only year s6(3) lifts the 60-day test.
+        leftForJobFy: (() => {
+          const v = Number(String(field(ctx.body, "left_for_job_fy") ?? "").trim());
+          return Number.isInteger(v) && v >= 1900 && v <= fiscalYearOf(todayIST()) ? v : null;
+        })(),
         incomeOver15l: yes("income_over_15l"), taxedElsewhere: yes("taxed_elsewhere"),
         femaOutsideIndia: yes("fema_outside_india"),
         beforeLog: field(ctx.body, "before_log") === "abroad" ? "abroad" : "india",

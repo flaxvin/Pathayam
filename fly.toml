@@ -13,6 +13,13 @@
 app = 'pathayam-demo'
 primary_region = 'iad'
 
+# OPS-4 · On a stop the app lets requests under way finish and, after eight
+# seconds, closes whatever is still open, closes the database and exits
+# (src/main.ts, STOP_GRACE_MS). Fly's default is to kill the machine five
+# seconds after the signal, which would cut that short every time a connection
+# was still open, so this must stay longer than eight seconds.
+kill_timeout = '15s'
+
 [build]
   # Without this Fly would build the default (last) stage, which happens to be
   # `demo` today but would silently become whatever is appended tomorrow. The
