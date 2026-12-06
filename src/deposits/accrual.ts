@@ -203,7 +203,7 @@ export function instalmentDates(terms: DepositTerms, end: IsoDate): IsoDate[] {
  * money paid in after the cutoff does not raise it. A month still running on
  * the day asked about earns nothing yet.
  *
- * WEALTH-2 · The balance brought forward (`terms.principal`) dated the 1st is
+ * WEALTH-2 (06-12-2026) · The balance brought forward (`terms.principal`) dated the 1st is
  * the balance that month opened with, so it earns that month under either
  * cutoff: the EPF Scheme gives twelve months' interest on the amount at a
  * member's credit when the year opens. Dated any later day it is read as a
