@@ -133,6 +133,35 @@ describe("DEPOSITS · PPF and EPF", () => {
   });
 });
 
+describe("WEALTH-2 · an EPF balance brought forward on the 1st earns that month", () => {
+  const epf: DepositTerms = {
+    kind: "epf", principal: rupees(10_00_000), rateBp: 825, startDate: "2025-04-01",
+    compounding: "yearly", rateSource: "own",
+  };
+
+  test("the balance April opened with earns twelve months by 31 March", () => {
+    assert.equal(depositValueOn(epf, "2026-03-31"), rupees(10_82_500));
+    assert.equal(depositValueOn(epf, "2025-04-30"), rupees(10_06_875), "April's interest is there at the month end");
+  });
+
+  test("a contribution on the 1st still earns from the next month", () => {
+    const paidIn = [{ date: "2025-04-01", amount: rupees(12_000) }];
+    // 12,000 × 8.25% × 11/12 = 907.50 on top of the opening balance's 82,500.
+    assert.equal(depositValueOn(epf, "2026-03-31", paidIn), rupees(10_82_500 + 12_000 + 907.5));
+  });
+
+  test("a balance brought forward on any later day earns from the next month, as before", () => {
+    // 10,00,000 × 8.25% × 11/12 = 75,625.
+    assert.equal(depositValueOn({ ...epf, startDate: "2025-04-02" }, "2026-03-31"), rupees(10_75_625));
+  });
+
+  test("money taken out in the opening month lowers that month's balance", () => {
+    const out = [{ date: "2025-04-20", amount: -rupees(4_00_000) }];
+    // Twelve months on the 6,00,000 that stayed: 49,500.
+    assert.equal(depositValueOn(epf, "2026-03-31", out), rupees(6_49_500));
+  });
+});
+
 describe("DEPOSITS · other deposits read the register", () => {
   test("each contribution grows from its own date", () => {
     const other: DepositTerms = {
