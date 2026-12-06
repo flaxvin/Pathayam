@@ -121,3 +121,24 @@ describe("WEALTH-16 · an instalment credits the loan with its principal", () =>
     assert.equal(outstandingPrincipal(db, loan.id), 0);
   });
 });
+
+describe("FLOW-1 · a loan paid with no repayment account set", () => {
+  test("a prepayment recorded on the loan is not reported as entered straight onto the account", () => {
+    const db = openDatabase({ path: ":memory:", verbose: false });
+    ensureHousehold(db);
+    execute(db, `INSERT INTO members (id,email,name,created_at) VALUES (?,?,?,?)`,
+      "m", "ravi@example.com", "Ravi", nowIST());
+    const loan = createLoan(db, actor, {
+      lender: "Fictional Bank", loanType: "personal", sanctioned: rupees(10_00_000),
+      sanctionDate: "2025-01-01", interestModel: "reducing", annualRatePct: 9,
+      tenureMonths: 60, currentOutstanding: rupees(10_00_000),
+      firstInstalmentDate: "2025-02-05",
+    });
+    execute(db, `UPDATE loans SET created_at = ? WHERE id = ?`, `${"2025-01-01"}T10:00:00+05:30`, loan.id);
+    recordPrepayment(db, actor, {
+      loanId: loan.id, date: "2025-01-20", amount: rupees(1_00_000) as Paise, mode: "tenure",
+    });
+    assert.equal(outstandingPrincipal(db, loan.id), rupees(9_00_000));
+    assert.deepEqual(accountDrifts(db, { viewerMemberId: "m", asOf: "2025-01-20" }).map((d) => d.explanation), []);
+  });
+});
