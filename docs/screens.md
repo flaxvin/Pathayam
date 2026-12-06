@@ -67,7 +67,7 @@ answer 404 when the viewer may not see the entity
 | Route | Purpose |
 |---|---|
 | `GET /overview` | Runway, due-soon bills, month at a glance, insights. |
-| `GET /reports` | Income vs spend (Out is envelope spending, as Overview's "Spent this month", so card purchases count on the day), category trends, tag spend, spending calendar, Sankey, loan interest by financial year, realised gains by financial year. |
+| `GET /reports` | Income vs spend (Out is envelope spending, as Overview's "Spent this month", so card purchases count on the day), spending by category on the same basis (the envelopes add up to Out; money out filed to no envelope is its own "Uncategorised" slice), category trends, tag spend, spending calendar, Sankey (this month, spending counted as Out is), loan interest by financial year, realised gains by financial year. |
 | `GET /query`, `GET /query.csv` | Filterable, groupable transaction table. Totals cover every matching row. Transfers and a loan's own ledger rows are left out, so an EMI is counted once, where the money moved; filter on the loan's account to see its rows. |
 | `GET /search` | Everything from one box. |
 | `GET /net-worth`, `GET /net-worth.csv` | Statement groups, the change breakdown (adds up to the total), and dated history. |

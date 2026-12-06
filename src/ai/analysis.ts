@@ -47,7 +47,9 @@ import {
 } from "../domain/loans.ts";
 import { assetAllocation, netWorthStatement, netWorthHistory, netWorthChange } from "../domain/networth.ts";
 import { formatTaxYear, sectionLabel, itrFormHint } from "../domain/tax-year.ts";
-import { capitalGainsByYear, queryTransactions, groupTotals, type QueryRow } from "../domain/reports.ts";
+import {
+  capitalGainsByYear, queryTransactions, groupTotals, envelopeSpendCells, envelopeSpendByMonth, type QueryRow,
+} from "../domain/reports.ts";
 import { listSchedules, projectCashflow, describeCashflow, type Cashflow } from "../domain/schedules.ts";
 import { listMaturities } from "../domain/deposits.ts";
 import {
@@ -70,7 +72,7 @@ import {
 import { explainLineFor } from "../web/pages/actions.ts";
 import { withDisplayCurrency, displayCurrency } from "../core/money.ts";
 import { exponentOf, isCurrency } from "../core/currency.ts";
-import { ledgerCurrency, nativeBalances, BaseConverter, type RateNote } from "../domain/fx.ts";
+import { ledgerCurrency, budgetCurrency, nativeBalances, BaseConverter, type RateNote } from "../domain/fx.ts";
 
 // ---------------------------------------------------------------------------
 // Shape
@@ -720,6 +722,12 @@ export type SpendingGroupBy = "category" | "payee" | "month" | "account";
  * figure, with the other groupings over the same rows: transfers and a loan's
  * own ledger left out, card spending counted when it was charged, refunds not
  * netted (they are money in).
+ *
+ * REPORTS-3 · `total_spent` and the groups stay gross: scripts read them.
+ * `net_spent` beside it is the Reports "Out" for the same dates, the figure
+ * the Overview's "Spent this month" and `spent_this_month` use: each
+ * envelope's spending with its refunds taken off, units bought through the
+ * portfolio and money filed to no envelope left out.
  */
 export function aiSpending(
   db: DB, viewerMemberId: string,
@@ -748,11 +756,17 @@ export function aiSpending(
     .filter((g) => g.total > 0)
     .sort((a, b) => b.total - a.total);
   const total = groups.reduce((s, g) => s + g.total, 0);
+  const multi = on(opts, "multiCurrency");
+  const net = envelopeSpendCells(db, from, to, undefined, viewerMemberId).reduce((sum, c) => {
+    const own = multi ? budgetCurrency(db, c.budgetId) : CURRENCY;
+    return sum + (own === CURRENCY || !isCurrency(own) ? c.spent : toBase.convert(c.spent, own));
+  }, 0);
 
   return {
     currency: CURRENCY,
     from, to, group_by: by,
     total_spent: inr(total),
+    net_spent: inr(net),
     groups: groups.map((g) => ({
       [`${by}_id`]: by === "category" ? (g.key === "none" ? null : g.key)
         : by === "account" ? g.key
@@ -1705,6 +1719,9 @@ export function aiSnapshot(
     const list = byMonth.get(m);
     if (list) list.push(r); else byMonth.set(m, [r]);
   }
+  // REPORTS-3 · Reports' "Out" for each month, beside the gross figure.
+  const netByMonth = new Map(envelopeSpendByMonth(db, from, today, undefined, viewerMemberId)
+    .map((p) => [p.month, p.spent]));
   const spendingByMonth = monthList.map((m) => {
     const rows = byMonth.get(m) ?? [];
     const cat = groupTotals(rows, "category")
@@ -1720,6 +1737,7 @@ export function aiSnapshot(
       month: m,
       partial: m === current,
       total_spent: inr(rows.reduce((s, r) => s - r.amount, 0)),
+      net_spent: inr(netByMonth.get(m) ?? 0),
       by_category: cat,
       top_payees: payees,
     };

@@ -218,7 +218,7 @@ import {
 import {
   queryTransactions, hiddenSourceRows, hiddenSourceSpending, hiddenSourceSentence, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
   outstandingReimbursements, capitalGainsByYear, loanInterestByFinancialYear, categoryTrend,
-  spendingCalendar, spendByTag, rowsToCsv, type GroupBy, type TransactionFilter, type QueryRow,
+  spendingCalendar, spendByTag, rowsToCsv, envelopeSpendCells, envelopeSpendByCategory, unfiledSpendRows, type GroupBy, type TransactionFilter, type QueryRow,
 } from "./domain/reports.ts";
 import { spendingInsights } from "./domain/insights.ts";
 import {
@@ -8872,23 +8872,27 @@ export function buildApp(deps: AppDeps): {
         ? asked
         : undefined;
 
-    const spendFilter: TransactionFilter = {
-      from: period.from, to: period.to, direction: "out", budgetId: scope,
-      viewerMemberId: viewer(ctx),
-    };
-    // UI-12 · Hidden sources count toward their envelope, unnamed.
-    const categorySpend = groupTotals(
-      withHiddenSources(queryTransactions(db, spendFilter), spendFilter),
-      "category",
-    )
-      .map((g) => ({ key: g.key, label: g.label, value: Math.abs(g.total) }))
-      .filter((g) => g.value > 0)
-      .sort((a, b) => b.value - a.value);
+    /*
+     * REPORTS-3 · One definition of spending on this page. The chart is the
+     * envelopes that make up Out: refunds taken off, units bought through the
+     * portfolio left out, hidden sources counted in their envelope (UI-12).
+     * Money out filed to no envelope is its own slice, which Out leaves out.
+     */
+    const spendCells = envelopeSpendCells(db, period.from, period.to, scope, viewer(ctx));
+    const envelopeSpend = envelopeSpendByCategory(spendCells);
+    const uncategorised = unfiledSpendRows(db, {
+      from: period.from, to: period.to, budgetId: scope, viewerMemberId: viewer(ctx),
+    }).reduce((sum, r) => sum - r.amount, 0);
+    const categorySpend = [
+      ...envelopeSpend.map((e) => ({ key: e.categoryId, label: e.category, value: e.spent as number })),
+      ...(uncategorised > 0 ? [{ key: "none", label: "Uncategorised", value: uncategorised }] : []),
+    ].sort((a, b) => b.value - a.value);
     // S15 · A 12-month spend sparkline per top category — the shape of each,
-    // not just this period's size.
-    const categoryTrends = categorySpend.slice(0, 12).map((g) => ({
-      name: g.label,
-      spent: categoryTrend(db, g.key, 12).map((m) => m.spent / 100),
+    // not just this period's size. Envelopes only: nothing is filed to
+    // "Uncategorised", so its line was always flat at zero.
+    const categoryTrends = envelopeSpend.slice(0, 12).map((e) => ({
+      name: e.category,
+      spent: categoryTrend(db, e.categoryId, 12).map((m) => m.spent / 100),
     }));
 
     // S15 · The money-flow Sankey uses this month: income in, and where it went
@@ -8896,6 +8900,13 @@ export function buildApp(deps: AppDeps): {
     const bview = buildBudgetView(db, undefined, scope, viewer(ctx));
     const monthIncome =
       (incomeVsExpense(db, `${bview.month}-01`, todayIST(), scope, viewer(ctx)).at(-1)?.income ?? 0) as Paise;
+    // REPORTS-3 · Each envelope's spending as Out counts it for the month: a
+    // SIP bought through the portfolio is saving and stays in "Kept", and a
+    // refund takes back its own envelope's spending.
+    const sankeySpent = new Map(
+      envelopeSpendCells(db, `${bview.month}-01`, lastDayOfMonth(bview.month), scope, viewer(ctx))
+        .map((c) => [c.categoryId, c.spent]),
+    );
     const sankeyGroups = bview.groups
       .map((g) => ({
         name: g.name,
@@ -8909,7 +8920,7 @@ export function buildApp(deps: AppDeps): {
          */
         categories: g.categories
           .filter((c) => !c.isPaymentCategory && !c.commitsToBudgetId)
-          .map((c) => ({ name: c.name, value: -c.state.activity as Paise }))
+          .map((c) => ({ name: c.name, value: (sankeySpent.get(c.id) ?? 0) as Paise }))
           .filter((c) => c.value > 0),
       }))
       .filter((g) => g.categories.length > 0);
@@ -8923,6 +8934,7 @@ export function buildApp(deps: AppDeps): {
         // DECA-2 · Out is envelope spending, as on the Overview (B78): card swipes count.
         trend: incomeAndSpending(db, period.from, period.to, scope, viewer(ctx)),
         categorySpend: categorySpend.map((g) => ({ label: g.label, value: g.value })),
+        uncategorised: uncategorised as Paise,
         categoryTrends,
         tagSpend: spendByTag(db, period.from, period.to, viewer(ctx)),
         spendingCalendar: spendingCalendar(db, addDays(todayIST(), -119), todayIST(), viewer(ctx)),
