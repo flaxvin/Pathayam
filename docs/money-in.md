@@ -119,6 +119,10 @@ crore on one or two rupee digits written against it (`3Cr`, `1.25Cr`), and
 refused in between (`450Cr`, `3 Cr`), because reading either way wrongly is
 an error of 10^7.
 
+A typed amount may also end with `/-`, the way rupees are written by hand on a
+cheque or a receipt: `500/-` and `Rs. 500/-` are ₹500. In a file that mark is
+not read.
+
 One transaction typed on Add, the edit form or a transfer can be at most ₹100
 crore. Anything above that is refused as a slip of the finger rather than
 filed.
