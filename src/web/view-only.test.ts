@@ -27,7 +27,7 @@ import { units, price } from "../portfolio/holdings.ts";
 import { createPolicy } from "../domain/insurance.ts";
 import { setHandbookDetails, handbookNote } from "../domain/handbook.ts";
 import { mintToken } from "../auth/tokens.ts";
-import { getMember, inviteMember, setMemberRole, removeMember } from "../auth/sessions.ts";
+import { createSession, getMember, inviteMember, setMemberRole, removeMember } from "../auth/sessions.ts";
 import { viewOnlyMayRead, viewOnlyMayWrite } from "../auth/view-only.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -165,6 +165,26 @@ describe("FAMILY-2 · a view-only member, signed in", () => {
     const minted = mintToken(app.db, { memberId: VANI, source: "ui" }, { name: "script", scope: "read" });
     const res = await fetch(app.baseUrl + "/net-worth", { headers: { Authorization: `Bearer ${minted.secret}` } });
     assert.equal(res.status, 403);
+  });
+});
+
+describe("td 06-12 · a viewer's Settings, like a member's", () => {
+  test("her devices are named the way members see them, and About links the terms and privacy policy", async () => {
+    const h = household();
+    const phone = "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    createSession(h.db, VANI, { userAgent: phone, ipHint: null, days: 30 });
+    const app = await startTestApp(h.db, { memberId: VANI });
+    try {
+      const page = await (await app.get("/settings")).text();
+      assert.ok(page.includes("View-only access"));
+      assert.ok(page.includes("Chrome on Android"), "the device is named");
+      assert.ok(!page.includes("Pixel 8"), "not the raw user-agent");
+      assert.ok(page.includes('href="/terms"'), "Terms of service");
+      assert.ok(page.includes('href="/privacy"'), "Privacy policy");
+      assert.deepEqual(app.failures, []);
+    } finally {
+      await app.close();
+    }
   });
 });
 
