@@ -859,6 +859,12 @@ export function spendingAndIncome(
 /**
  * F12 · Spend per tag over a window — tags work as ad-hoc budgets, so this is
  * how much each one has actually taken, with its budget where one was set.
+ *
+ * REPORTS-6 · A tagged transfer is money moved, not spent: cash drawn for a
+ * trip and tagged "Goa" counted once as the withdrawal and again as each
+ * thing the cash bought. Transfers are left out, as every other spending
+ * figure leaves them out. A split counts whole (the tag is on the
+ * transaction), and a tagged refund is not taken off.
  */
 export function spendByTag(
   db: DB, from: IsoDate, to: IsoDate, viewerMemberId?: string | null,
@@ -875,7 +881,8 @@ export function spendByTag(
        JOIN transaction_tags tt ON tt.tag_id = g.id
        JOIN transactions t ON t.id = tt.transaction_id
        JOIN accounts a ON a.id = t.account_id
-      WHERE t.deleted_at IS NULL AND t.date >= ? AND t.date <= ?${seen.sql}
+      WHERE t.deleted_at IS NULL AND t.transfer_pair_id IS NULL
+        AND t.date >= ? AND t.date <= ?${seen.sql}
       GROUP BY g.id, t.account_id
       ORDER BY g.id, t.account_id`,
     from, to, ...seen.params,
