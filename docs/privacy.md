@@ -251,6 +251,10 @@ with it. Any full member sets this from Settings, for anybody but themselves.
 - A viewer has no API tokens or AI connections. Making somebody a viewer
   revokes theirs and removes their forwarding address; a token found in a
   viewer's name is refused.
+- A viewer has no connected mailbox. Making somebody a viewer deletes their
+  Gmail connection and their own Google keys, asks Google to forget the grant,
+  and says so in Activity. The household's shared Google keys stay. If they are
+  let change things again, they connect Gmail afresh.
 - Viewing as a viewer (impersonation) is read-only whatever the write toggle
   says, and shows what they see.
 - A household always keeps at least one full member: the last one cannot be
@@ -299,6 +303,16 @@ name remains on it. Before removal the household settles any balance between
 budgets: the whole of their commitment, including what they had already
 assigned to later months. A removed member can be restored, and is found by the
 same identity.
+
+What let them in, or let the app read on their behalf, does end. Removal
+revokes their sessions, API tokens and AI connections, and deletes their
+password, their forwarding address, their Gmail connection (the stored access
+to their mailbox) and their own Google keys. Pathayam also asks Google to
+forget the grant. If Google cannot be reached the removal still goes through,
+the stored access is deleted all the same, and the person can remove Pathayam
+themselves at myaccount.google.com under third-party access. Activity records
+the disconnection. Google keys the household shares are not theirs alone and
+stay. Restored, they connect Gmail again.
 
 ## Hosted instances
 

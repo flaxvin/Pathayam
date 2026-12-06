@@ -383,6 +383,16 @@ function pseudonymise(db: DB, memberId: string, email: string, name: string): vo
      WHERE entity = 'member' AND entity_id = ?4`,
     name, FORMER_MEMBER_NAME, row, memberId,
   );
+  /*
+   * OPS-3 · Removing them wrote "Disconnected <name>'s Gmail" and "Deleted
+   * <name>'s own Google keys" under the gmail entity, keyed by their id, so
+   * the name there is certainly theirs too.
+   */
+  execute(
+    db,
+    `UPDATE events SET summary = REPLACE(summary, ?1, ?2) WHERE entity = 'gmail' AND entity_id = ?3`,
+    name, FORMER_MEMBER_NAME, memberId,
+  );
 }
 
 /** Tables a household erasure keeps: the request itself, the security log, and SQLite's own. */

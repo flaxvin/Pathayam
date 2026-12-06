@@ -120,19 +120,39 @@ export async function refreshAccessToken(opts: {
   return { accessToken: body.access_token, expiresIn: body.expires_in ?? 3600 };
 }
 
-/** Tell Google to forget the grant, on revocation. Best-effort. */
+/** How long a best-effort revoke may take before it is given up on. */
+export const REVOKE_TIMEOUT_MS = 5000;
+
+/**
+ * Tell Google to forget the grant, on revocation. Best-effort: it never
+ * throws, and gives up after `timeoutMs` so nothing waits on Google.
+ *
+ * `onFailure` hears why it did not happen, for the log. The reason is a status
+ * or an error's name and code, never its message or the request: the token is
+ * in the request body and must not reach a log line.
+ */
 export async function revokeToken(
   token: string, fetchImpl: typeof fetch = fetch,
+  opts: { timeoutMs?: number; onFailure?: (reason: string) => void } = {},
 ): Promise<void> {
   try {
-    await fetchImpl(REVOKE_ENDPOINT, {
+    const response = await fetchImpl(REVOKE_ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({ token }),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? REVOKE_TIMEOUT_MS),
     });
-  } catch {
+    // 400 is Google's answer for a grant already gone, which is the aim.
+    if (response && !response.ok && response.status !== 400) {
+      opts.onFailure?.(`status ${response.status}`);
+    }
+  } catch (error) {
     // The local token is deleted regardless; a failed remote revoke must not
     // block that.
+    const e = error as { name?: unknown; code?: unknown; cause?: { code?: unknown } } | null;
+    const name = typeof e?.name === "string" ? e.name : "Error";
+    const code = typeof e?.code === "string" ? e.code : typeof e?.cause?.code === "string" ? e.cause.code : null;
+    try { opts.onFailure?.(code ? `${name} ${code}` : name); } catch { /* a log that throws changes nothing */ }
   }
 }
 

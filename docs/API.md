@@ -70,8 +70,8 @@ to the server (F30.4). Copy it straight away. If you lose it, revoke it and mint
 a new one.
 
 A view-only member cannot mint a token or connect an AI app. Making a member
-view only revokes the tokens and AI connections they had, and a token found in
-a viewer's name is refused.
+view only revokes the tokens and AI connections they had and disconnects their
+Gmail, and a token found in a viewer's name is refused.
 
 A token looks like:
 
@@ -659,8 +659,8 @@ only (out of a token's reach).
 | POST | `/payees/merge` | W | Merge two payees. |
 | GET | `/household` | R | What each member has committed to the shared budget this month. |
 | GET | `/members/:id/remove` | — | What removing a member does, and how the balance between you can end. Session only. |
-| POST | `/members/:id/remove` | — | Remove a member, settling what is outstanding first (`15` §6A). Session only. |
-| POST | `/members/:id/role` | — | `role=viewer` makes another member view only (net worth, investments and the family handbook; every change refused); `role=member` gives them full access again. Not for yourself, and refused when it would leave nobody with full access. Making somebody a viewer revokes their API tokens, AI connections and forwarding address. Session only. |
+| POST | `/members/:id/remove` | — | Remove a member, settling what is outstanding first (`15` §6A). Their sessions, tokens, AI connections, password and forwarding address end, and their Gmail connection and their own Google keys are deleted. Session only. |
+| POST | `/members/:id/role` | — | `role=viewer` makes another member view only (net worth, investments and the family handbook; every change refused); `role=member` gives them full access again. Not for yourself, and refused when it would leave nobody with full access. Making somebody a viewer revokes their API tokens, AI connections and forwarding address, and deletes their Gmail connection and their own Google keys. Session only. |
 | POST | `/members/:id/password-link` | — | A one-time link that sets another member's first password, shown once on the page it returns. Refused (422) for yourself, a member with a password, one who has signed in before, or one holding records you cannot see. For those, run `npm run password-link` on the server. Session only. |
 | POST | `/household/pick-up` | W | Commit more, taking on what the household is behind by. |
 | POST | `/household/call-it-even` | W | Close part of a balance by agreement; it becomes spending on the giving side. |
