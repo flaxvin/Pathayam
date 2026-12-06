@@ -574,9 +574,10 @@ liability and the cost a year are the most they can be. Any charges the
 company makes beyond the commission are not modelled, except through the prize
 that reached you.
 
-**Domestic help pay is a monthly salary.** Pay falls due in full on each pay
-day after the start; a part month at the start or end is not pro-rated, and
-leave is recorded as a deduction rather than worked out from days.
+**Domestic help pay is a monthly salary.** Pay falls due on each pay day after
+the start. A part month at the start or end is paid by calendar days, the days
+worked out of the days between its two pay days, not by working days; leave is
+recorded as a deduction rather than worked out from days.
 
 **The AI tools do not read chits, domestic help or gifts.** Net worth, which
 counts chits, and the portfolio, which holds jewellery, do.

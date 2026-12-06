@@ -416,7 +416,12 @@ unless said otherwise).
 
 Each person has a monthly pay that can change (a raise is a new pay from a
 date), a pay day and a start (and, once they leave, a last day). Pay falls due
-on the pay day of each month after the start, at the pay in force then. The
+on the pay day of each month after the start, at the pay in force then. A part
+month is paid by the days worked: starting on the 10th with pay on the 7th, the
+first pay on 7 February is 28/31 of a month (7 January to 7 February is 31
+days). Once a last day is set, the days from the pay day before it up to it fall
+due on that day, the same way. The ledger shows such a line as "Pay due, 28 of
+31 days". The
 ledger takes pay handed over, advances, advances kept back from pay, bonuses
 and leave deductions. The balance is pay due plus bonuses, less deductions,
 pay handed over and advances: positive means the household owes them,
