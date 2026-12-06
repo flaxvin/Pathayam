@@ -24,7 +24,8 @@ dated only by the message's received date has no raw date, and stores NULL.
 
 One import stages at most 20,000 rows (2,000 with `DEMO_MODE`), counting rows
 that could not be read. A larger file is refused before anything is staged,
-with the limit and a suggestion to split it by date range. The check is in
+with the limit and a suggestion to split it by date range, shown on the Import
+form (as JSON `error` with a 422 to a caller that asked for JSON). The check is in
 `ingest()`, so CSV, PDF, the mapping step and Gmail share it; a YNAB or Actual
 export is held to it over the whole file, not per account. The Import screen
 states the limit.
