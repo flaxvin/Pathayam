@@ -31,7 +31,7 @@ import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
 import type { Actor } from "../core/events.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { type Paise } from "../core/money.ts";
-import { exponentOf, formatIn, isCurrency } from "../core/currency.ts";
+import { exponentOf, formatIn, isCurrency, rateInWords } from "../core/currency.ts";
 import { budgetCurrency, ledgerCurrency } from "../domain/fx.ts";
 import {
   todayIST, nowIST, isMonthKey, monthOf, parseDate, formatDate, formatMonth, type IsoDate, type MonthKey,
@@ -443,24 +443,49 @@ function planFor(db: DB, memberId: string, tool: SuggestedTool, args: Record<str
       /*
        * AI-1 (td 06-12b) · Between two currencies the page asks for both
        * amounts, what left and what arrived, and converts nothing. This tool
-       * has one, and wrote it on both sides: ₹100 out, $100 in.
+       * had one, and wrote it on both sides: ₹100 out, $100 in.
+       *
+       * CUR-3 · It takes both now, as POST /transfer does: `amount` is what
+       * arrived, in the destination's currency, and `from_amount` what left,
+       * in the source's. Required between two currencies; the rate is the one
+       * the two imply, never one applied here.
        */
       const code = currencyOf(to.currency);
-      if (currencyOf(from.currency) !== code) {
+      const fromCode = currencyOf(from.currency);
+      const given = args.from_amount !== undefined && args.from_amount !== null;
+      if (fromCode !== code && !given) {
         throw new Refusal(
-          `${accountName(from)} is in ${currencyOf(from.currency)} and ${accountName(to)} in ${code}. A transfer between two ` +
-          "currencies needs both amounts, what left and what arrived, and this tool takes one. " +
-          "Ask the member to record it in the app, under Transfer.",
+          `${accountName(from)} is in ${fromCode} and ${accountName(to)} in ${code}. A transfer between two ` +
+          `currencies needs both amounts, as the two banks show them: "amount" is what arrived, in ${code}, ` +
+          `and "from_amount" is what left, in ${fromCode}. Ask the member for the one you do not have; do not work it out from a rate.`,
         );
       }
       const amount = amountArg(args.amount, "amount", code);
       refuseAbsurd(amount, code);
+      const fromAmount = given ? amountArg(args.from_amount, "from_amount", fromCode) : null;
+      if (fromAmount !== null) refuseAbsurd(fromAmount, fromCode);
+      // In one currency what leaves is what arrives; a second figure that
+      // differs is a mistake to name, not a figure to drop.
+      if (fromAmount !== null && fromCode === code && fromAmount !== amount) {
+        throw new Refusal(
+          `${accountName(from)} and ${accountName(to)} are both in ${code}, so what leaves one is what arrives in the other. ` +
+          `Leave "from_amount" out. A bank charge on the transfer is recorded in the app, under Transfer.`,
+        );
+      }
+      const twoAmounts = fromAmount !== null && fromCode !== code;
       const date = dateArg(args.date);
       const memo = textArg(args.memo);
       return {
-        summary: `Move ${formatIn(amount, code)} from ${accountName(from)} to ${accountName(to)} on ${formatDate(date)}`,
+        summary: twoAmounts
+          ? `Move ${formatIn(fromAmount, fromCode)} from ${accountName(from)} to ${accountName(to)}, where ` +
+            `${formatIn(amount, code)} arrived (${rateInWords(fromAmount, fromCode, amount, code)}), on ${formatDate(date)}`
+          : `Move ${formatIn(amount, code)} from ${accountName(from)} to ${accountName(to)} on ${formatDate(date)}`,
         apply: (actor) => {
-          createTransfer(db, actor, { fromAccountId: from.id, toAccountId: to.id, amount, date, memo, fee: null });
+          createTransfer(db, actor, {
+            fromAccountId: from.id, toAccountId: to.id, amount,
+            ...(twoAmounts ? { fromAmount } : {}),
+            date, memo, fee: null,
+          });
         },
       };
     }

@@ -352,13 +352,14 @@ function writeTools(ctx: AiWriteContext): McpTool[] {
       (a) => aiSuggestedWrite(ctx, "assign_to_envelope", a), true),
 
     write("transfer", suggests ? "Suggest a transfer" : "Record a transfer",
-      "Record money moved between two of the member's accounts, such as paying a credit card from a bank account. Not spending, so no envelope. Both accounts must be in one currency." + suggestNote,
+      "Record money moved between two of the member's accounts, such as paying a credit card from a bank account. Not spending, so no envelope. Between accounts in two currencies give both figures as the banks show them: amount is what arrived, from_amount what left. Never work one out from a rate; ask the member." + suggestNote,
       {
         type: "object", additionalProperties: false, required: ["from_account_id", "to_account_id", "amount", "why"],
         properties: {
           from_account_id: { ...ID, description: "an id from accounts" },
           to_account_id: { ...ID, description: "an id from accounts" },
-          amount: RUPEES,
+          amount: { ...RUPEES, description: "what arrived in the destination account, in that account's own currency: rupees to two decimal places, whole yen, three places of a dinar" },
+          from_amount: { type: "number", minimum: 0, description: "what left the source account, in that account's own currency. Required when the two accounts are in different currencies; leave out otherwise" },
           date: { ...DATE, description: "a date, YYYY-MM-DD; defaults to today" },
           memo: { type: "string", maxLength: 200 },
           why: WHY,
