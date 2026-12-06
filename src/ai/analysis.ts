@@ -1419,8 +1419,10 @@ export function maskPersonName(name: string | null): string | null {
  * recorded, never what they say. Where a locker key is kept is the one thing
  * here worth more to a stranger than to an assistant.
  */
-export function aiHandbook(db: DB, viewerMemberId: string, _args: Record<string, never> = {}, _opts: AnalysisOptions = {}) {
-  const book = buildHandbook(db, viewerMemberId);
+export function aiHandbook(db: DB, viewerMemberId: string, _args: Record<string, never> = {}, opts: AnalysisOptions = {}) {
+  // OPS (td 06-12 b) · With the insurance module off the policies are left
+  // out, as on the /handbook page and as the insurance tool is.
+  const book = buildHandbook(db, viewerMemberId, todayIST(), { policies: on(opts, "insurance") });
   return {
     currency: CURRENCY,
     as_of: book.asOf,
