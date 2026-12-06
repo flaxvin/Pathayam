@@ -1200,7 +1200,15 @@ function transferLedger(
     return resolveFx(db, account, native, date, undefined)!.ledger;
   };
 
-  const internal = from.kind !== "tracking" && to.kind !== "tracking" && from.budget_id === to.budget_id;
+  /*
+   * BUDGET-1 · Two budgets that keep the same currency share one figure too.
+   * A euro account in one rupee budget paying a dollar card in another had
+   * each leg priced at its own currency's rate: the claim between the budgets
+   * took the payer's ₹83,996 and the card's payment envelope moved by the
+   * card's ₹84,100, so the card's budget was out by ₹104 from that month on.
+   */
+  const internal = from.kind !== "tracking" && to.kind !== "tracking" &&
+    (from.budget_id === to.budget_id || fromLedger === toLedger);
   if (internal) {
     // One figure for both: the plain leg's, else the destination's converted.
     const shared = !toForeign ? toNative : !fromForeign ? fromNative
