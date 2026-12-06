@@ -86,7 +86,7 @@ docker compose --profile test up test # the suite and the typecheck
 ```
 
 The production service binds to **loopback** (the tunnel reaches it, the LAN
-does not), sets `TRUST_PROXY`, and mounts a named volume at `/data`. `BASE_URL`
+does not), sets `TRUST_PROXY` (unless `.env` sets it otherwise), and mounts a named volume at `/data`. `BASE_URL`
 is required and the stack refuses to come up without it.
 
 The image builds in four stages: `deps`, `dev`, `build`, `runtime`. The
@@ -124,12 +124,20 @@ HTTPS itself, with a Let's Encrypt certificate it gets and renews on its own:
 ```bash
 BASE_URL=https://budget.example.com
 TLS_ACME_DOMAIN=budget.example.com
+TRUST_PROXY=false              # nothing is in front, so no proxy headers to believe
 CLOUDFLARE_API_TOKEN=...       # Cloudflare token: Zone · DNS · Edit, this zone only
 ACME_EMAIL=you@example.com     # optional
 ```
 
-In `compose.yaml`, uncomment the `443:8443` and `80:8080` lines and set
-`TRUST_PROXY` to `"false"`. The app proves the domain with a `_acme-challenge`
+All four go in `.env`. In `compose.yaml`, uncomment the `443:8443` and
+`80:8080` lines; nothing else in that file changes. `TRUST_PROXY=false` matters:
+the app refuses to start with `TLS_ACME_DOMAIN` and `TRUST_PROXY` both on, and
+says so in `docker compose logs pathayam`. With its own HTTPS the app is what
+the internet connects to, so a forwarded-for header would be whatever the
+caller typed, and the sign-in limit and the security log would believe it.
+Without compose, leave `-e TRUST_PROXY=true` out of the `docker run` line.
+
+The app proves the domain with a `_acme-challenge`
 TXT record made through the Cloudflare API (the domain's DNS has to be on
 Cloudflare; port 80 is not used for it), keeps the account key and certificate
 in `/data/acme` (0600), checks every 12 hours and renews when fewer than 30
@@ -351,7 +359,7 @@ Everything the app reads, and nothing it does not:
 | `INBOUND_ROUTE` | None | This household's prefix on a receiver shared by several (`hh1` makes `hh1.<token>@…`). Empty when the receiver serves this instance alone. Letters and digits, at most 32. |
 | `INBOUND_SECRET` | None | Signs each hand-off from the receiver; the receiver's `MX_ROUTES` entry carries the same value. At least 32 characters (`openssl rand -base64 32`). Without it and `INBOUND_DOMAIN`, Settings says forwarding is not set up. |
 | `PORT` | `8080` | |
-| `TLS_ACME_DOMAIN` | None | Serve HTTPS with a Let's Encrypt certificate for this name, got and renewed by the app ([HTTPS without a proxy](#https-without-a-proxy)). Off unless set; `BASE_URL` must then be `https://`. |
+| `TLS_ACME_DOMAIN` | None | Serve HTTPS with a Let's Encrypt certificate for this name, got and renewed by the app ([HTTPS without a proxy](#https-without-a-proxy)). Off unless set; `BASE_URL` must then be `https://` and `TRUST_PROXY` off, or the app refuses to start. |
 | `HTTPS_PORT` | `443` | Where HTTPS listens when `TLS_ACME_DOMAIN` is set. Compose uses `8443` and publishes it as 443, because the container runs unprivileged. |
 | `CLOUDFLARE_API_TOKEN` | None | Required with `TLS_ACME_DOMAIN` (and the mail receiver's `MX_TLS_ACME_DOMAIN`): a Cloudflare API token with *Zone · DNS · Edit* for the zone. A Fly secret or `.env`, never committed. |
 | `CLOUDFLARE_ZONE_ID` | found by name | |
@@ -365,7 +373,7 @@ Everything the app reads, and nothing it does not:
 | `ATTACHMENT_DIR` | `$DATA_DIR/attachments` | |
 | `SESSION_DAYS` | `30` | How long a session lasts from sign-in (absolute, not extended by use). 1 to 3650; anything else stops startup. |
 | `LOG_LEVEL` | `info` in production | `debug`, `info`, `warn` or `error` (any case); anything else refuses to start. No financial value is ever logged. |
-| `TRUST_PROXY` | `false` | Read the client IP and forwarded host from proxy headers. Set it behind a tunnel. The IP is the right-most `X-Forwarded-For` entry, so exactly one proxy hop is assumed (see security.md). |
+| `TRUST_PROXY` | `false` | Read the client IP and forwarded host from proxy headers. Set it behind a tunnel. The IP is the right-most `X-Forwarded-For` entry, so exactly one proxy hop is assumed (see security.md). `compose.yaml` turns it on unless `.env` sets it; from source and with `docker run` it is off unless set. Not together with `TLS_ACME_DOMAIN`: the app refuses to start with both. |
 | `HEARTBEAT_URL` | None | **Set this.** Pinged on a *successful* verified restore. |
 | `BACKUP_WEBHOOK_URL` | None | Alerted when a backup or its verification fails. |
 | `ALPHA_VANTAGE_KEY` | None | Only for foreign shares, or an Indian one the exchange files cannot price; mutual funds and Indian shares and ETFs use keyless sources. |

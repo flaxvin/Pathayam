@@ -45,6 +45,10 @@ a password, described under [Passwords](#passwords).
   to its left are written by the client and would let it choose a fresh
   address per attempt. This assumes exactly one trusted hop (Fly's proxy, or
   one tunnel); with two, every request would appear to come from the first.
+  With nothing in front, as when the app serves its own HTTPS
+  (`TLS_ACME_DOMAIN`), every entry is the caller's, so the app refuses to
+  start with `TRUST_PROXY` on as well and reads the address from the
+  connection.
 
 **Sessions.** 32 random bytes, base64url. Stored as a SHA-256 hash; the
 plaintext exists only in the cookie. Cookie flags: `HttpOnly`, `SameSite=Lax`,
