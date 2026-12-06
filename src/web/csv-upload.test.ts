@@ -242,6 +242,8 @@ describe("the CSV form refuses a file that is not a CSV, and stays where it was"
     assert.doesNotMatch(page, /Which column is which/);
     assert.match(page, /<h1>Import a statement<\/h1>/);
     assert.match(page, /role="alert"[^>]*>statement\.png is a picture/);
+    // Under the heading, above the PDF card: on a phone it was below the first screen.
+    assert.ok(page.indexOf('id="import-error"') < page.indexOf("A statement PDF"), "the refusal is not at the top");
     assert.match(page, new RegExp(`<option value="${second}" selected>`));
     assert.doesNotMatch(page, new RegExp(`<option value="${first}" selected>`));
     assert.match(page, /name="file_name"[^>]*value="sept-statement"/);

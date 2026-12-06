@@ -901,6 +901,8 @@ export function renderImport(opts: {
   const ways = opts.ways ?? { csv: true, pdf: true, budgetApp: true };
   return html`
     <h1>Import a statement</h1>
+    <!-- td 06-12 · Under the heading: below the PDF card it was off the first screen of a phone. -->
+    ${when(opts.error, () => html`<p class="notice notice-error" role="alert" id="import-error">${opts.error}</p>`)}
     ${when(ways.pdf, () => html`
     <section class="card">
       <h2>A statement PDF</h2>
@@ -962,7 +964,6 @@ export function renderImport(opts: {
         mutual funds — is a PDF and goes in over there.
       </p>
     `)}
-    ${when(opts.error, () => html`<p class="notice notice-error" role="alert" id="import-error">${opts.error}</p>`)}
 
     ${when(ways.csv || ways.budgetApp, () => html`
     <form method="post" action="/import" class="card" enctype="multipart/form-data">
