@@ -1443,8 +1443,8 @@ registerUndoHandler("category", (db, event) => {
     const crossings = commitmentCrossings(db, event.entityId!);
     if (crossings.length > 0) {
       throw new Refusal(
-        `This envelope carries what the two budgets owe each other, and there is ` +
-        `${crossings.join(" and ")} that needs it. Removing it would lose track of ` +
+        `This envelope carries what the two budgets owe each other, and is still needed by ` +
+        `${crossings.join(" and ")}. Removing it would lose track of ` +
         `that — undo those first, or leave it in place.`,
       );
     }
