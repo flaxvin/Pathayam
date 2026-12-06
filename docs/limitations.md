@@ -632,8 +632,12 @@ in a foreign account post at the rate on the day they post.
 have none, the Gulf dinars three. A conversion rounds half to even, once, when
 the amount is entered.
 
-**Missing rate.** Where no rate exists for a pair, a valuation is carried at 1
-and marked stale rather than dropped. Entering a foreign transaction with no
+**Missing rate.** Where no rate exists for a pair, a foreign balance, valuation
+or holding is counted one for one (1 USD as ₹1) and marked stale rather than
+dropped, so the figure is wrong by the rate until one is stored. Net worth, the
+allocation view and the financial-independence page each say so in words,
+naming the currency; on the FIRE page the affected lines carry a "counted 1:1"
+mark. Entering a foreign transaction with no
 rate stored on or before its date is refused until you type one. A purchase or sale of a
 foreign instrument is refused the same way.
 

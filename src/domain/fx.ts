@@ -241,3 +241,20 @@ export class BaseConverter {
     return this.notes().some((n) => n.stale);
   }
 }
+
+/**
+ * ENGINE-P3 (td 06-12) · The notes a total rests on, with every currency in
+ * `countedAtOne` marked as missing and counted at 1. A hand valuation or a
+ * holding with no rate is converted at 1 by assets.ts, which reads the stored
+ * pair only; this makes the note say so even where `rateOn` would have found
+ * a rate through the inverse or the rupee. The base itself is skipped (a
+ * valuation in the base also comes back with no rate). Sorted by code.
+ */
+export function withCountedAtOne(notes: RateNote[], countedAtOne: Iterable<string>, base: string): RateNote[] {
+  const out = new Map(notes.map((n) => [n.currency, n]));
+  for (const currency of countedAtOne) {
+    if (currency === base) continue;
+    out.set(currency, { currency, base, rate: null, rateDate: null, stale: true, missing: true });
+  }
+  return [...out.values()].sort((a, b) => a.currency.localeCompare(b.currency));
+}
