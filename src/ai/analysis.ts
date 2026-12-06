@@ -1192,7 +1192,7 @@ export function aiTaxEstimate(
         ? {
             threshold: inr(p.depositTds.threshold), projected_tds: inr(p.depositTds.tds),
             banks: p.depositTds.payers.map((b) => ({
-              bank: b.payer, interest: inr(b.interest), over_threshold: b.crosses, tds: inr(b.tds),
+              bank: b.payer, nro: b.nro, interest: inr(b.interest), over_threshold: b.crosses, tds: inr(b.tds),
               deposits_with_form_121: b.deposits.filter((d) => d.form121).length, deposits: b.deposits.length,
             })),
           }
@@ -1563,8 +1563,11 @@ export function aiFire(db: DB, viewerMemberId: string, _args: Record<string, nev
     assumptions: {
       withdrawal_rate_pct: f.assumptions.withdrawalRateBp / 100,
       real_return_pct: f.assumptions.realReturnBp / 100,
+      inflation_pct_for_nps_exit_rule: f.assumptions.inflationBp / 100,
       include_locked: f.assumptions.includeLocked,
     },
+    // ENGINE-P3 (td 06-12) · Currencies with no stored rate, counted one for one.
+    counted_at_one: f.countedAtOne,
     drawable_lines: lines(f.drawableLines),
     locked_lines: lines(f.lockedLines),
     excluded_lines: lines(f.excludedLines),

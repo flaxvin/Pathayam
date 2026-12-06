@@ -416,7 +416,12 @@ unless said otherwise).
 
 Each person has a monthly pay that can change (a raise is a new pay from a
 date), a pay day and a start (and, once they leave, a last day). Pay falls due
-on the pay day of each month after the start, at the pay in force then. The
+on the pay day of each month after the start, at the pay in force then. A part
+month is paid by the days worked: starting on the 10th with pay on the 7th, the
+first pay on 7 February is 28/31 of a month (7 January to 7 February is 31
+days). Once a last day is set, the days from the pay day before it up to it fall
+due on that day, the same way. The ledger shows such a line as "Pay due, 28 of
+31 days". The
 ledger takes pay handed over, advances, advances kept back from pay, bonuses
 and leave deductions. The balance is pay due plus bonuses, less deductions,
 pay handed over and advances: positive means the household owes them,
@@ -645,7 +650,7 @@ for the base currency as of the date being asked about.
 Hand-valued accounts (gold, retirement balances, property) carry dated entries in
 `asset_valuations` rather than a mutable number. A non-base-currency account's
 valuation is converted the same way a holding is; where no rate exists the value
-is carried at 1 and marked stale.
+is carried at 1, marked stale, and the page names the currency as counted at 1.
 
 A **trade** in a non-base instrument is different: the purchase cost and the
 sale proceeds are what left and reached the bank, so they are converted at the
@@ -1159,7 +1164,9 @@ bank (the account's institution, or its name). Past ₹50,000 at one bank
 own page tells its holder the same. A Form 121 given to the bank for a tax
 year (s393(6), which replaced 15G and 15H from 2026-27) is marked on the tax
 page, per deposit or for every deposit at a bank, and makes that deposit's
-projected TDS nil for that year. It is stored on the terms
+projected TDS nil for that year. An NRO deposit is shown at 30% plus surcharge
+and cess from the first rupee, with no Form 121, and a member whose year is
+non-resident is not offered one. It is stored on the terms
 (`deposit_terms.form121_fy`, migration 0087). The limits are in
 [limitations.md](limitations.md#tax).
 
@@ -1199,15 +1206,20 @@ age: up to 80% for a non-government subscriber, 60% for a government employee,
 all of it for a corpus up to ₹8 lakh, and between ₹8 and ₹12 lakh the larger of
 ₹6 lakh and that share. The rest buys a pension (an annuity) and is listed
 under Not counted. With your age given, the rule is judged on Tier I grown to
-the unlock age at the real return assumed (a projection, in today's rupees), and
-the share it allows is applied to today's Tier I; with no age, on today's
-balance. The tiers are split as on the latest CAS. A retirement balance typed in by hand whose name
+the unlock age at the real return assumed plus an inflation assumption (6% unless
+you change it), because the ₹8 lakh and ₹12 lakh lines are fixed sums of rupees
+and the balance they are measured against is the one in the rupees of the exit
+year. The share the rule allows is applied to today's Tier I; with no age, the
+rule is judged on today's balance. The inflation figure is used for nothing
+else: the rest of the page stays in today's rupees. The tiers are split as on the latest CAS. A retirement balance typed in by hand whose name
 says NPS is treated the same way, as a non-government NPS. Before this, the
 whole NPS was counted at sixty.
 
 A savings or current account you only watch counts as available now, and one
 in another currency (a Singapore savings account, say) is carried at the rate
-for the day, on this screen and on the net-worth statement.
+for the day, on this screen and on the net-worth statement. With no rate stored
+for its currency it is counted one for one, and the screen says so: the line is
+marked "counted 1:1" and a note above the list names the currency.
 
 A home is on the net-worth statement and not here, because you cannot sell a
 tenth of it each year. Everything excluded is listed on the screen with its reason, so
@@ -1229,8 +1241,9 @@ returns.
 The default withdrawal rate is 3.5%, not 4%. The familiar figure comes from US
 data over a 30-year retirement; Indian inflation has run higher and retiring
 early asks the money to last longer. The page shows what 4% would claim beside
-it rather than hiding the disagreement. Rate, real return, age and whether
-locked balances count are all controls.
+it rather than hiding the disagreement. Rate, real return, age, whether
+locked balances count, and the inflation used for the NPS exit rule are all
+controls.
 
 Totals are per viewer, as everywhere else: a private investment account never
 reaches another member's corpus, since a total including what they cannot see
