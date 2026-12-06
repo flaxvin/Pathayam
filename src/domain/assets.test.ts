@@ -567,6 +567,39 @@ describe("R28 · corporate actions through the database", () => {
     db.close();
   });
 
+  test("FLOW-3 · kept under its own name, a merger restates the prices per new unit, so the worth is unchanged", () => {
+    const { db, demat, fund } = setup();
+    recordPurchase(db, actor, {
+      accountId: demat.id, instrumentId: fund.id, tradeDate: "2026-01-01", price: price(100), units: units(1000),
+    });
+    // The Add-a-holding form stores the price paid as the day's price.
+    recordPrice(db, { instrumentId: fund.id, price: price(100), asOf: "2026-01-01", source: "purchase" });
+    const holding = listHoldings(db, demat.id)[0]!;
+    // One new unit for every two held: 500 units, still ₹1,00,000 at ₹200.
+    recordMerger(db, actor, { holdingId: holding.id, date: "2026-08-01", ratio: 0.5 });
+    const after = viewHolding(db, holding.id, "2026-08-26")!;
+    assert.equal(after.units, units(500));
+    assert.equal(after.marketValue, rupees(1_00_000), "not ₹50,000 at the old unit's price");
+    assert.equal(after.unrealisedGain, 0);
+    db.close();
+  });
+
+  test("FLOW-3 · with the same instrument held elsewhere and not merged, its prices are left alone", () => {
+    const { db, demat, fund } = setup();
+    const other = createAssetAccount(db, actor, { name: "Second folio", subtype: "investment" });
+    for (const accountId of [demat.id, other.id]) {
+      recordPurchase(db, actor, {
+        accountId, instrumentId: fund.id, tradeDate: "2026-01-01", price: price(100), units: units(10),
+      });
+    }
+    recordPrice(db, { instrumentId: fund.id, price: price(100), asOf: "2026-01-01", source: "purchase" });
+    const holding = listHoldings(db, demat.id)[0]!;
+    recordMerger(db, actor, { holdingId: holding.id, date: "2026-08-01", ratio: 0.5 });
+    const untouched = viewHolding(db, listHoldings(db, other.id)[0]!.id, "2026-08-26")!;
+    assert.equal(untouched.marketValue, rupees(1_000));
+    db.close();
+  });
+
   test("WEALTH-7 (06-12-2026) · a lot bought after the merger date is not reissued", () => {
     const { db, demat, fund } = setup();
     recordPurchase(db, actor, {
