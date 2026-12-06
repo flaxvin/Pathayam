@@ -7343,7 +7343,7 @@ export function buildApp(deps: AppDeps): {
         return {
           redirect: startPreview(a, {
             accountId, source: "csv", adapter: "csv", fileName,
-            records: result.records, errors: result.errors, rowsRead: result.rowsRead,
+            records: result.records, errors: result.errors, rowsRead: result.rowsRead, decimals: result.decimals,
             extras: {
               encodingNote,
               profile: recognition.kind === "guessed" && result.records.length > 0
@@ -7590,7 +7590,7 @@ export function buildApp(deps: AppDeps): {
       return {
         redirect: startPreview(a, {
           accountId, source: "pdf", adapter: parsed.bank?.id ?? "pdf", fileName: upload.filename,
-          records: parsed.records, errors: parsed.errors, rowsRead: parsed.rowsRead,
+          records: parsed.records, errors: parsed.errors, rowsRead: parsed.rowsRead, decimals: parsed.decimals,
           extras: { note: `${opened}${savedDigits}${reconciles}`.trim() || null },
         }),
       };
@@ -7701,7 +7701,7 @@ export function buildApp(deps: AppDeps): {
         return {
           redirect: startPreview(a, {
             accountId, source: "csv", adapter: "csv", fileName,
-            records: result.records, errors: result.errors, rowsRead: result.rowsRead,
+            records: result.records, errors: result.errors, rowsRead: result.rowsRead, decimals: result.decimals,
             extras: {
               profile: worked
                 ? { name: requiredField(ctx.body, "profile_name"), headers: recognition.rows[mapping.headerRow] ?? [], mapping }
@@ -7854,7 +7854,7 @@ export function buildApp(deps: AppDeps): {
     const result = dryRunIngest(db, actorFor(a, "import"), {
       accountId: preview.accountId, source: preview.source, adapter: preview.adapter,
       fileName: preview.fileName, records: preview.records, errors: preview.errors,
-      rowsRead: preview.rowsRead, maxRows: importRowLimit(config),
+      rowsRead: preview.rowsRead, decimals: preview.decimals, maxRows: importRowLimit(config),
     });
     return render(ctx, "Check before importing", renderImportPreview({
       id: preview.id,
