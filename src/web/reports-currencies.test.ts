@@ -138,8 +138,9 @@ describe("REPORTS-4 · Reports across currencies", () => {
     try {
       const page = await (await app.get("/reports?period=this-month")).text();
       const basis = flat(page.slice(page.indexOf('data-testid="category-spend-basis"')).split("</p>")[0]!);
-      assert.match(basis, /the envelopes add up to ₹1,340, the Out for the period/);
-      assert.match(basis, /Uncategorised \(₹2,750\)/);
+      assert.match(basis, /the chart adds up to ₹1,340, the Out for the period/);
+      const unfiled = flat(page.slice(page.indexOf('data-testid="category-spend-unfiled"')).split("</p>")[0]!);
+      assert.match(unfiled, /Not in the chart: ₹2,750/);
       const chart = [...page.slice(page.indexOf("<h2>Spending by category</h2>"), page.indexOf("<h2>Spending map</h2>"))
         .matchAll(/<title>([^<]*)<\/title>/g)].map((m) => m[1]).join(" | ");
       assert.match(chart, /Books[^|]*₹840/, chart);
