@@ -2766,8 +2766,10 @@ export function buildApp(deps: AppDeps): {
                        value="${namedAfterAddress(link.member) ? "" : link.member.name}"
                        placeholder="${link.member.name}">
                 <p class="field-hint">
-                  What the household's screens call you. Leave it as it is to keep
-                  ${link.member.name}.
+                  What the household's screens call you.
+                  ${namedAfterAddress(link.member)
+                    ? `Leave it empty to stay ${link.member.name}.`
+                    : "Change it here if it is not right."}
                 </p>
               </div>
               <div class="field">
