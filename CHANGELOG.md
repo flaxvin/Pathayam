@@ -16,6 +16,7 @@ or tests are not listed here and never change the version. See
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
 - **Settings shows the version.** The About card under Settings reads "Pathayam" and the version number, with a link to that version's release notes on GitHub, so anyone can tell which release their instance runs without opening `/healthz`. A view-only member sees the same line.
+- **Fixes from a top-down pass.** Tax: a non-resident aged 60 or over now sees interest under 234B and 234C, as only a resident senior is spared advance tax; an NRE or FCNR deposit whose interest is exempt no longer shows tax a bank would deduct or suggests a Form 121. The Schedule FA helper shows dinar and yen amounts in their own currency correctly. Import: a KWD, BHD or OMR statement confirmed from Check before importing keeps its three decimals instead of ten times its amounts; two lines of one statement can no longer both be merged into one alert, losing a payment; two CAS deposits that both fit one FD here are no longer both linked to it, dropping one from net worth. An AI app reads a policy's nominee as initials only. A view-only member's net worth, portfolio and holding pages no longer show links and buttons that only answer "view-only access".
 
 ## 2.9.3 · 05-12-2026
 
