@@ -28,7 +28,7 @@ import { APP_ICON_SVG, APP_ICON_SMALL_SVG } from "./web/icon.ts";
 import { ICON_FILES } from "./web/icon-files.ts";
 import {
   authenticate, parseCookies, sessionCookie, clearedSessionCookie, SESSION_COOKIE,
-  actorFor, setTheme, listMembers, memberCount, inviteMember, setMemberRole, createSession,
+  actorFor, setTheme, listMembers, memberCount, inviteMember, setMemberName, namedAfterAddress, MEMBER_NAME_MAX, setMemberRole, createSession,
   startImpersonation, stopImpersonation, setImpersonationWrites, listSessions,
   revokeSession, recordAuthAttempt, isRateLimited, findMemberByEmail, getMember, isViewOnly,
   removeMember, revokeAllSessions, describeDevice,
@@ -2337,6 +2337,20 @@ export function buildApp(deps: AppDeps): {
     return { redirect: start.url, headers: { "Set-Cookie": oauthStateCookie(start.state) } };
   });
 
+  /*
+   * td 06-12 (UI-8) · Somebody added by address alone, signing in for the
+   * first time through a provider that says what they are called: that name
+   * replaces the front of their address. The refresh above was written to do
+   * this but only fills an empty name, and an invite never leaves one. A name
+   * the household typed for them, and anybody who has signed in before, is
+   * left alone.
+   */
+  function takeProviderName(member: { id: string; name: string; email: string; last_seen_at: string | null }, provided: string | null | undefined): void {
+    const name = (provided ?? "").replace(/\s+/g, " ").trim().slice(0, MEMBER_NAME_MAX);
+    if (name === "" || member.last_seen_at !== null || !namedAfterAddress(member)) return;
+    setMemberName(db, { memberId: member.id, source: "system" }, member.id, name);
+  }
+
   router.get("/auth/oidc/callback", async (ctx) => {
     const source = clientIp(ctx, config.trustProxy);
     if (isRateLimited(db, source)) {
@@ -2387,6 +2401,7 @@ export function buildApp(deps: AppDeps): {
      */
     db.prepare(`UPDATE members SET avatar_url = COALESCE(?, avatar_url), name = COALESCE(NULLIF(name,''), ?) WHERE id = ?`)
       .run(profile.picture, profile.name, member.id);
+    takeProviderName(member, profile.name);
 
     const { token } = createSession(db, member.id, {
       userAgent: ctx.req.headers["user-agent"] ?? null,
@@ -2461,6 +2476,7 @@ export function buildApp(deps: AppDeps): {
       db.prepare(`UPDATE members SET google_sub = ?, avatar_url = ?, name = COALESCE(NULLIF(name,''), ?) WHERE id = ?`)
         .run(profile.sub, profile.picture, profile.name, member.id);
     });
+    takeProviderName(member, profile.name);
 
     const { token } = createSession(db, member.id, {
       userAgent: ctx.req.headers["user-agent"] ?? null,
@@ -2745,6 +2761,16 @@ export function buildApp(deps: AppDeps): {
               <input type="text" name="username" value="${link.member.email}"
                      autocomplete="username" hidden>
               <div class="field">
+                <label for="setup-name">Your name</label>
+                <input id="setup-name" name="name" autocomplete="name" maxlength="${MEMBER_NAME_MAX}"
+                       value="${namedAfterAddress(link.member) ? "" : link.member.name}"
+                       placeholder="${link.member.name}">
+                <p class="field-hint">
+                  What the household's screens call you. Leave it as it is to keep
+                  ${link.member.name}.
+                </p>
+              </div>
+              <div class="field">
                 <label for="setup-password">New password</label>
                 <input id="setup-password" type="password" name="password" required
                        autocomplete="new-password" minlength="12">
@@ -2794,7 +2820,15 @@ export function buildApp(deps: AppDeps): {
     }
 
     // Checks the link again inside its own transaction, and spends it there.
-    const member = redeemSetupLink(db, token, password);
+    // td 06-12 (UI-8) · With the name they typed, if any: one unit, so a name
+    // that is refused leaves the link unspent to try again.
+    const typedName = String(field(ctx.body, "name") ?? "").trim();
+    const member = transact(db, () => {
+      const redeemed = redeemSetupLink(db, token, password);
+      return typedName === ""
+        ? redeemed
+        : setMemberName(db, { memberId: redeemed.id, source: "ui" }, redeemed.id, typedName);
+    });
     const { token: session } = createSession(db, member.id, {
       userAgent: ctx.req.headers["user-agent"] ?? null,
       ipHint: source,
@@ -5222,6 +5256,15 @@ export function buildApp(deps: AppDeps): {
                   </p>
                 </div>
                 <div class="field">
+                  <label for="invite-name">Their name <span class="faint">(optional)</span></label>
+                  <input id="invite-name" name="name" autocomplete="off" maxlength="${MEMBER_NAME_MAX}"
+                         placeholder="Priya">
+                  <p class="field-hint">
+                    What the household's screens call them. Left empty, it is the
+                    front of their address until they sign in and say.
+                  </p>
+                </div>
+                <div class="field">
                   <label for="invite-role">What they may do</label>
                   <select id="invite-role" name="role">
                     <option value="member" selected>Everything, like you</option>
@@ -5491,7 +5534,9 @@ export function buildApp(deps: AppDeps): {
       const returning = !!findMemberByEmail(db, email)?.removed_at;
       // FAMILY-2 · View only, or a full member. Absent (an older form, a script) is a full member.
       const role = field(ctx.body, "role") === "viewer" ? "viewer" : "member";
-      const member = inviteMember(db, actorFor(a), { email, role }, { maxMembers: config.limits.maxMembers });
+      // td 06-12 (UI-8) · A name for somebody new. Somebody already here, or coming back, keeps theirs.
+      const name = field(ctx.body, "name") ?? undefined;
+      const member = inviteMember(db, actorFor(a), { email, role, name }, { maxMembers: config.limits.maxMembers });
       /*
        * Somebody added back had their password cleared when they were removed
        * (removeMember). "Can now sign in" would tell the person re-adding them

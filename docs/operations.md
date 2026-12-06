@@ -325,7 +325,8 @@ left implicit.
 
 The first person to sign in becomes the household's first member. After that,
 members are invited from Settings; an email that has not been invited is turned
-away and the attempt is recorded.
+away and the attempt is recorded. A member invited without a name is called by
+the name the provider gives at their first sign-in.
 
 Gmail ingestion is a **separate, later grant** with `gmail.readonly`, asked for
 only when you turn it on and revocable from Settings.
