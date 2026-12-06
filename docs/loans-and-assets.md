@@ -1199,9 +1199,12 @@ age: up to 80% for a non-government subscriber, 60% for a government employee,
 all of it for a corpus up to ₹8 lakh, and between ₹8 and ₹12 lakh the larger of
 ₹6 lakh and that share. The rest buys a pension (an annuity) and is listed
 under Not counted. With your age given, the rule is judged on Tier I grown to
-the unlock age at the real return assumed (a projection, in today's rupees), and
-the share it allows is applied to today's Tier I; with no age, on today's
-balance. The tiers are split as on the latest CAS. A retirement balance typed in by hand whose name
+the unlock age at the real return assumed plus an inflation assumption (6% unless
+you change it), because the ₹8 lakh and ₹12 lakh lines are fixed sums of rupees
+and the balance they are measured against is the one in the rupees of the exit
+year. The share the rule allows is applied to today's Tier I; with no age, the
+rule is judged on today's balance. The inflation figure is used for nothing
+else: the rest of the page stays in today's rupees. The tiers are split as on the latest CAS. A retirement balance typed in by hand whose name
 says NPS is treated the same way, as a non-government NPS. Before this, the
 whole NPS was counted at sixty.
 
@@ -1229,8 +1232,9 @@ returns.
 The default withdrawal rate is 3.5%, not 4%. The familiar figure comes from US
 data over a 30-year retirement; Indian inflation has run higher and retiring
 early asks the money to last longer. The page shows what 4% would claim beside
-it rather than hiding the disagreement. Rate, real return, age and whether
-locked balances count are all controls.
+it rather than hiding the disagreement. Rate, real return, age, whether
+locked balances count, and the inflation used for the NPS exit rule are all
+controls.
 
 Totals are per viewer, as everywhere else: a private investment account never
 reaches another member's corpus, since a total including what they cannot see

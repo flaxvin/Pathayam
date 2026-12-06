@@ -57,10 +57,16 @@ function lineTable(lines: CorpusLine[], withReason = false): SafeHtml {
   `;
 }
 
+/** Basis points as the form shows a percentage: 350 is "3.5", 600 is "6". */
+function pct(bp: number): string {
+  return (bp / 100).toFixed(2).replace(/\.?0+$/, "") || "0";
+}
+
 export function renderFire(opts: { projection: FireProjection }): SafeHtml {
   const p = opts.projection;
   const rate = (p.assumptions.withdrawalRateBp / 100).toFixed(2).replace(/\.?0+$/, "");
   const realReturn = (p.assumptions.realReturnBp / 100).toFixed(2).replace(/\.?0+$/, "");
+  const inflation = pct(p.assumptions.inflationBp);
 
   return html`
     <div class="row-between" style="margin-bottom:1rem">
@@ -230,7 +236,10 @@ export function renderFire(opts: { projection: FireProjection }): SafeHtml {
                 ? html`Tier I is ${formatPaise(n.tierI)} today; grown at
                     ${(p.assumptions.realReturnBp / 100).toFixed(1)}% a year after inflation, it
                     would be about ${formatPaise(n.projectedTierI)} at ${p.assumptions.unlockAge}
-                    (projected, in today's rupees). At that size: ${n.rule}`
+                    (projected, in today's rupees), about ${formatPaise(n.projectedTierINominal!)}
+                    in the rupees of that year at ${inflation}% inflation. The exit rule's ₹8 lakh
+                    and ₹12 lakh are fixed sums, so they are measured against that second figure.
+                    At that size: ${n.rule}`
                 : html`Tier I is ${formatPaise(n.tierI)} today. ${n.rule}
                     Give your age under Assumptions and the rule is applied to what it would grow to by
                     ${p.assumptions.unlockAge}, which is what counts at exit.`}
@@ -311,6 +320,13 @@ export function renderFire(opts: { projection: FireProjection }): SafeHtml {
                 <option value="1" ${p.assumptions.includeLocked ? "selected" : ""}>Yes</option>
                 <option value="0" ${p.assumptions.includeLocked ? "" : "selected"}>No</option>
               </select>
+            </div>
+          </div>
+          <div class="grid-2">
+            <div class="field">
+              <!-- ENGINE-P1 (td 06-12) · Used only to pick the NPS exit rule. -->
+              <label for="infl">Inflation (%), for the NPS exit rule</label>
+              <input id="infl" name="infl" type="text" inputmode="decimal" value="${inflation}">
             </div>
           </div>
           <button class="button button-primary" type="submit">Recalculate</button>

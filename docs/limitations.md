@@ -68,10 +68,10 @@ to an envelope, still counts as spending.
 **The NPS pension is not counted.** The share of an NPS that must buy an
 annuity is left out of the corpus, and the pension it pays is not added as
 income either. The exit rule is judged on Tier I projected to the unlock age
-at the assumed real return (today's balance when no age is given), not on the
-balance actually reached at exit, and the projection does not assume continued
-contributions. The ₹8 lakh and ₹12 lakh lines are in rupees of the day the rules
-were set, while the projection is in today's rupees.
+at the assumed real return and inflation (today's balance when no age is
+given), not on the balance actually reached at exit, and the projection does
+not assume continued contributions. The ₹8 lakh and ₹12 lakh lines are taken
+as fixed for good; if PFRDA raises them, the rule picked here is too strict.
 
 **Loans against NPS are not modelled.** PFRDA's December 2025 rules let a
 regulated lender take a lien of up to 25% of the subscriber's own
