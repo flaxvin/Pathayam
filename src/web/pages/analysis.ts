@@ -325,12 +325,19 @@ function insightMark(kind: InsightKind): string {
   return kind === "up" ? "▲" : kind === "down" ? "▼" : kind === "new" ? "＋" : "·";
 }
 
+/** A period inside a sentence: "this month", "last 12 months", but "FY 2025-26". */
+function periodPhrase(period: Period): string {
+  return /^FY /.test(period.label) ? period.label : period.label.toLowerCase();
+}
+
 export function renderReports(opts: {
   /** PLAN-1 · Whether the tax estimate exists to be pointed at. Omitted is yes. */
   tax?: boolean;
   insights: Insight[];
   trend: TrendPoint[];
   categorySpend: { label: string; value: Paise }[];
+  /** REPORTS-3 · Money out filed to no envelope, the one slice Out does not count. */
+  uncategorised?: Paise;
   categoryTrends: { name: string; spent: number[] }[];
   tagSpend: { tag: string; spent: Paise; budget: Paise | null }[];
   spendingCalendar: { date: IsoDate; value: Paise }[];
@@ -351,6 +358,9 @@ export function renderReports(opts: {
   const catSlices = opts.categorySpend.slice(0, TOP).map((c) => ({ label: c.label, value: c.value }));
   const tail = opts.categorySpend.slice(TOP).reduce((s, c) => s + c.value, 0);
   if (tail > 0) catSlices.push({ label: `Other (${opts.categorySpend.length - TOP})`, value: tail as Paise });
+
+  // REPORTS-3 · What the envelopes in the chart come to: Out, for the period.
+  const envelopeTotal = (opts.categorySpend.reduce((s, c) => s + c.value, 0) - (opts.uncategorised ?? 0)) as Paise;
 
   return html`
     <h1>Reports</h1>
@@ -479,7 +489,15 @@ export function renderReports(opts: {
     ${when(catSlices.length > 0, () => html`
       <section class="card">
         <h2>Spending by category</h2>
-        <p class="faint" style="margin-top:-.25rem">Over ${opts.period.label.toLowerCase()}.</p>
+        <p class="faint" style="margin-top:-.25rem" data-testid="category-spend-basis">
+          Over ${periodPhrase(opts.period)}. Each envelope is counted as Out is above, so
+          a refund is taken off and units bought through the portfolio are not
+          here${(opts.uncategorised ?? 0) > 0
+            ? html`; the envelopes add up to ${formatPaise(envelopeTotal)}, the Out for the period.
+                Uncategorised (${formatPaise(opts.uncategorised!)}) is money out that is filed to no
+                envelope, which Out leaves out`
+            : html`, and the chart adds up to ${formatPaise(envelopeTotal)}, the Out for the period`}.
+        </p>
         ${donutChart({
           title: "Spending by category over the period",
           slices: catSlices,
@@ -491,7 +509,7 @@ export function renderReports(opts: {
       <section class="card">
         <h2>Spending map</h2>
         <p class="faint" style="margin-top:-.25rem">
-          Every category sized by what it took, ${opts.period.label.toLowerCase()}.
+          Every category sized by what it took, ${periodPhrase(opts.period)}.
         </p>
         ${treemap({
           title: "Spending by category as a treemap",
@@ -504,7 +522,7 @@ export function renderReports(opts: {
       <section class="card">
         <h2>By tag</h2>
         <p class="faint" style="margin-top:-.25rem">
-          Tags work as ad-hoc budgets — here's what each took, ${opts.period.label.toLowerCase()}.
+          Tags work as ad-hoc budgets — here's what each took, ${periodPhrase(opts.period)}.
         </p>
         ${horizontalBars({
           title: "Spending by tag",
@@ -546,6 +564,7 @@ export function renderReports(opts: {
         <h2>Where your money went</h2>
         <p class="faint" style="margin-top:-.25rem">
           ${formatMonth(opts.sankey.month)}: income in, and where it flowed by group and category.
+          Spending is counted as Out is above; what was invested or not spent is in "Kept".
         </p>
         ${sankeyBudget({
           title: "Income to spending flow for the month",

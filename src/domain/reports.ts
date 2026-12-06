@@ -602,6 +602,92 @@ export function incomeAndSpending(
 export function envelopeSpendByMonth(
   db: DB, from: IsoDate, to: IsoDate, budgetId?: string, viewerMemberId?: string | null,
 ): { month: string; spent: Paise }[] {
+  const q = envelopeSpendQuery(from, to, budgetId, viewerMemberId);
+  return queryAll<{ month: string; spent: number }>(
+    db,
+    `${q.cte}
+     SELECT month, SUM(net) AS spent
+       FROM by_envelope WHERE net > 0
+      GROUP BY month ORDER BY month`,
+    ...q.params,
+  ).map((r) => ({ month: r.month, spent: r.spent as Paise }));
+}
+
+/** One envelope's spending in one month, on the basis `envelopeSpendByMonth` totals. */
+export interface EnvelopeSpendCell {
+  month: MonthKey;
+  categoryId: string;
+  category: string;
+  /** The budget that planned for it, whose currency the figure is in. */
+  budgetId: string | null;
+  spent: Paise;
+}
+
+/**
+ * REPORTS-3 · The cells `envelopeSpendByMonth` adds up, envelope by envelope.
+ *
+ * Reports drew "Spending by category" from gross money out, under a paragraph
+ * that says a refund takes back its envelope's spending and a SIP is saving.
+ * A ₹50,000 phone refunded the next day and a ₹10,000 SIP gave a pie of
+ * ₹66,950 beside Out ₹6,700. The chart is built from these instead, so its
+ * envelopes add up to Out, to the paisa, for any period and scope.
+ */
+export function envelopeSpendCells(
+  db: DB, from: IsoDate, to: IsoDate, budgetId?: string, viewerMemberId?: string | null,
+): EnvelopeSpendCell[] {
+  const q = envelopeSpendQuery(from, to, budgetId, viewerMemberId);
+  return queryAll<{ month: string; category_id: string; category: string; budget_id: string | null; net: number }>(
+    db,
+    `${q.cte}
+     SELECT month, category_id, category, budget_id, net
+       FROM by_envelope WHERE net > 0
+      ORDER BY month, category, category_id`,
+    ...q.params,
+  ).map((r) => ({
+    month: r.month as MonthKey, categoryId: r.category_id, category: r.category,
+    budgetId: r.budget_id, spent: r.net as Paise,
+  }));
+}
+
+/** REPORTS-3 · The same cells, one total per envelope over the window, largest first. */
+export function envelopeSpendByCategory(
+  cells: readonly EnvelopeSpendCell[],
+): { categoryId: string; category: string; spent: Paise }[] {
+  const byEnvelope = new Map<string, { categoryId: string; category: string; spent: number }>();
+  for (const c of cells) {
+    const e = byEnvelope.get(c.categoryId) ?? { categoryId: c.categoryId, category: c.category, spent: 0 };
+    e.spent += c.spent;
+    byEnvelope.set(c.categoryId, e);
+  }
+  return [...byEnvelope.values()]
+    .filter((e) => e.spent > 0)
+    .sort((x, y) => y.spent - x.spent || x.category.localeCompare(y.category))
+    .map((e) => ({ ...e, spent: e.spent as Paise }));
+}
+
+/**
+ * REPORTS-3 · Money out that is filed to no envelope: the "Uncategorised"
+ * slice. Out does not count it (nothing planned for it), so the chart names
+ * it apart from the envelopes. A purchase recorded through the portfolio is
+ * saving here too, filed or not.
+ */
+export function unfiledSpendRows(
+  db: DB, filter: Pick<TransactionFilter, "from" | "to" | "budgetId" | "viewerMemberId">,
+): QueryRow[] {
+  const rows = queryTransactions(db, { ...filter, direction: "out", uncategorisedOnly: true });
+  if (rows.length === 0) return rows;
+  const invested = new Set(queryAll<{ id: string }>(
+    db,
+    `SELECT t.id FROM transactions t WHERE t.id IN (${PORTFOLIO_PURCHASE_IDS_SQL})`
+      + (filter.from ? ` AND t.date >= ?` : ``) + (filter.to ? ` AND t.date <= ?` : ``),
+    ...(filter.from ? [filter.from] : []), ...(filter.to ? [filter.to] : []),
+  ).map((r) => r.id));
+  return rows.filter((r) => !invested.has(r.id));
+}
+
+function envelopeSpendQuery(
+  from: IsoDate, to: IsoDate, budgetId?: string, viewerMemberId?: string | null,
+): { cte: string; params: (string | null)[] } {
   /*
    * UI-12 · Envelope spend is judged by the envelope alone. A member's private
    * account paying into a household envelope is spending the household's
@@ -618,9 +704,8 @@ export function envelopeSpendByMonth(
   const splitLine = visible("s.category_id");
   // 15 · Spending belongs to the envelope's budget, which is the budget that
   // planned for it — the same rule the engine uses (15 §3A.4).
-  return queryAll<{ month: string; spent: number }>(
-    db,
-    `WITH categorised AS (
+  return {
+    cte: `WITH categorised AS (
        SELECT t.id AS transaction_id, t.date AS date, t.category_id AS category_id,
               ${SPENT_AMOUNT_SQL} AS amount
          FROM transactions t JOIN accounts a ON a.id = t.account_id
@@ -635,19 +720,17 @@ export function envelopeSpendByMonth(
           AND t.date >= ? AND t.date <= ?${splitLine.sql}
      ),
      by_envelope AS (
-       SELECT substr(c.date,1,7) AS month, SUM(-c.amount) AS net
+       SELECT substr(c.date,1,7) AS month, c.category_id AS category_id,
+              cat.name AS category, cat.budget_id AS budget_id, SUM(-c.amount) AS net
          FROM categorised c
          JOIN categories cat ON cat.id = c.category_id
         WHERE cat.payment_account_id IS NULL
           AND c.transaction_id NOT IN (${PORTFOLIO_PURCHASE_IDS_SQL})
           ${budgetId ? "AND cat.budget_id = ?" : ""}
         GROUP BY month, c.category_id
-     )
-     SELECT month, SUM(net) AS spent
-       FROM by_envelope WHERE net > 0
-      GROUP BY month ORDER BY month`,
-    from, to, ...filed.params, from, to, ...splitLine.params, ...(budgetId ? [budgetId] : []),
-  ).map((r) => ({ month: r.month, spent: r.spent as Paise }));
+     )`,
+    params: [from, to, ...filed.params, from, to, ...splitLine.params, ...(budgetId ? [budgetId] : [])],
+  };
 }
 
 /**

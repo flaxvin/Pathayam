@@ -77,7 +77,7 @@ are not all in rupees. A rupee-only household sees none of these.
 | `accounts` | Every visible account, balance, cleared and uncleared. |
 | `transactions` | Filtered by date, account, envelope, payee, text and amount; newest first; 100 a page by default, 500 at most, with `next_cursor`. |
 | `budget_month` | Every envelope for a month: assigned, activity, available, target. |
-| `spending` | Totals between two dates by envelope, payee, month or account. |
+| `spending` | Totals between two dates by envelope, payee, month or account. `total_spent` and each group are money out as it left: a refund is not taken off and units bought through the portfolio are included. `net_spent` beside it is the figure Reports calls Out and the Overview calls "Spent this month": each envelope's spending with its refunds taken off, and units bought through the portfolio and money filed to no envelope left out. |
 | `loans`, `loan_schedule` | Outstanding, rate, EMI, tenure; one loan's instalments. |
 | `portfolio`, `realised_gains` | Holdings, value, gain, XIRR, allocation; gains by financial year. |
 | `net_worth` | The statement and its history. |
@@ -205,7 +205,10 @@ log, which is the budget's history; connecting and disconnecting an app are.
 accounts, loans, portfolio, net worth, cashflow, goals, insurance, the family
 handbook's gaps and the tax estimate, for
 pasting into any chat or opening in a spreadsheet tool without connecting
-anything. `?months=` takes 1 to 36. See [API.md](API.md#get-exportanalysisjson).
+anything. Each month under `spending_by_month` carries both figures the
+`spending` tool gives: `total_spent`, money out as it left, and `net_spent`,
+the Out that Reports shows for that month, which is also what
+`overview.budgets[].spent_this_month` counts. `?months=` takes 1 to 36. See [API.md](API.md#get-exportanalysisjson).
 
 ## Protocol
 
