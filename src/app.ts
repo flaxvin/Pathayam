@@ -124,7 +124,7 @@ import {
   guardHistoricalEdit, breakCheckpoints, CheckpointConfirmationRequired,
   intactCheckpointBalances, checkpointsMovedSince, previewReconciliation, type Checkpoint,
 } from "./domain/reconciliation.ts";
-import { parseStatement, detectDelimiter, dateOrderOf, parseDelimited, decodeCsvBytes } from "./import/csv.ts";
+import { parseStatement, detectDelimiter, dateOrderOf, parseDelimited, decodeCsvBytes, whyNotCsv } from "./import/csv.ts";
 import { parseBudgetApp, BUDGET_APP_NAMES, type BudgetAppParse } from "./import/budget-apps.ts";
 import { importBudgetApp } from "./import/budget-app-import.ts";
 import {
@@ -7320,8 +7320,10 @@ export function buildApp(deps: AppDeps): {
   function importPage(
     ctx: RequestContext, error: string | null = null,
     pdf: { accountId: string; askDigits: 4 | 6; error: string } | null = null,
+    csv: { accountId: string; text: string; fileName: string } | null = null,
   ) {
     return render(ctx, "Import", renderImport({
+      csv,
       accounts: listAccounts(db, { viewerMemberId: viewer(ctx) }),
       batches: listBatches(db, { viewerMemberId: viewer(ctx) }),
       profiles: visibleProfiles(ctx).map((p) => ({
@@ -7340,6 +7342,9 @@ export function buildApp(deps: AppDeps): {
     }));
   }
 
+  const NOT_UTF8_NOTE =
+    "Some of the file was not UTF-8, so a few characters show as \uFFFD. Saving it from Excel as \u201cCSV UTF-8\u201d avoids that.";
+
   router.get("/import", (ctx) => importPage(ctx));
 
   router.post("/import", (ctx) => {
@@ -7352,11 +7357,26 @@ export function buildApp(deps: AppDeps): {
      */
     const upload = fileField(ctx.req, "csv_file");
     const decoded = upload ? decodeCsvBytes(upload.bytes) : null;
-    const text = decoded ? decoded.text : (field(ctx.body, "csv") ?? "");
-    if (text.trim() === "") return importPage(ctx, noFile(ctx, "csv_file", "Paste the CSV or choose its file first."));
-    const encodingNote = decoded?.fellBack
-      ? "Some of the file was not UTF-8, so a few characters show as \uFFFD. Saving it from Excel as \u201cCSV UTF-8\u201d avoids that."
+    const pasted = field(ctx.body, "csv") ?? "";
+    /*
+     * td 06-12 (decision 12) · A chosen file that cannot be a CSV is refused
+     * here, on the form, with the account, the pasted text and the file name
+     * still as they were. An empty file used to fall back to whatever was
+     * pasted, under a hint that says a chosen file is used instead; a picture
+     * or a workbook went on to "Which column is which?" as a table of \uFFFD.
+     */
+    const refuse = (why: string) => importPage(ctx, why, null, {
+      accountId, fileName: field(ctx.body, "file_name") ?? "",
+      text: pasted.length <= 200_000 ? pasted : "",
+    });
+    if (!upload && emptyFileField(ctx.req, "csv_file")) return refuse(noFile(ctx, "csv_file", ""));
+    const notCsv = upload && decoded
+      ? whyNotCsv(upload, decoded.text, { pdfForm: config.features.importPdf })
       : null;
+    if (notCsv) return refuse(notCsv);
+    const text = decoded ? decoded.text : pasted;
+    if (text.trim() === "") return refuse("Paste the CSV or choose its file first.");
+    const encodingNote = decoded?.fellBack ? NOT_UTF8_NOTE : null;
     const fileName = field(ctx.body, "file_name") || upload?.filename || "pasted.csv";
     // An unknown account id reached the INSERT and failed its foreign key — a
     // 500 — and a private account of another member's was importable. Both
@@ -7776,6 +7796,8 @@ export function buildApp(deps: AppDeps): {
             accountId, source: "csv", adapter: "csv", fileName,
             records: result.records, errors: result.errors, rowsRead: result.rowsRead, decimals: result.decimals,
             extras: {
+              // td 06-12 · The mapping screen said so; the check page says it again.
+              encodingNote: text.includes("\uFFFD") ? NOT_UTF8_NOTE : null,
               profile: worked
                 ? { name: requiredField(ctx.body, "profile_name"), headers: recognition.rows[mapping.headerRow] ?? [], mapping }
                 : null,
@@ -7934,6 +7956,7 @@ export function buildApp(deps: AppDeps): {
       accountName: account.nickname || account.name,
       fileName: preview.fileName,
       summary: summarise(preview.records, preview.errors, preview.rowsRead, result),
+      encodingNote: preview.extras.encodingNote ?? null,
     }));
   });
 
