@@ -160,7 +160,7 @@ export function renderQuery(opts: QueryOptions): SafeHtml {
         <div class="field">
           <label for="group_by">Group by</label>
           <select id="group_by" name="group_by">
-            ${(["category", "payee", "account", "owner", "month"] as GroupBy[]).map(
+            ${(["category", "payee", "account", "owner", "month", "tag"] as GroupBy[]).map(
               (g) => html`
                 <option value="${g}" ${raw(g === opts.groupBy ? "selected" : "")}>
                   ${g === "owner" ? "Who spent it" : g}
