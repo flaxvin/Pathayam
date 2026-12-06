@@ -20,12 +20,16 @@ services:
       target: runtime
     image: pathayam:latest
     restart: unless-stopped
+    # OPS-4 · A stop lets requests under way finish, closes what is left after
+    # eight seconds, then closes the database. Docker's own ten seconds would
+    # do; fifteen leaves room on a slow disk. Keep it above eight.
+    stop_grace_period: 15s
     # Bound to loopback: the tunnel reaches it, the LAN does not.
     ports:
       - "127.0.0.1:${PORT:-8080}:8080"
-      # TLS-1 · Facing the internet with no tunnel? Set TLS_ACME_DOMAIN in .env,
-      # uncomment these two, and set TRUST_PROXY to "false" below. The app gets
-      # its own Let's Encrypt certificate and serves HTTPS on 8443 inside.
+      # TLS-1 · Facing the internet with no tunnel? Set TLS_ACME_DOMAIN and
+      # TRUST_PROXY=false in .env and uncomment these two. The app gets its own
+      # Let's Encrypt certificate and serves HTTPS on 8443 inside.
       # - "443:8443"
       # - "80:8080"
     volumes:
@@ -54,7 +58,11 @@ services:
       GRIEVANCE_EMAIL: ${GRIEVANCE_EMAIL:-}
       SECURITY_LOG_DAYS: ${SECURITY_LOG_DAYS:-}
 
-      TRUST_PROXY: "true"
+      # On unless .env says otherwise: this service sits behind a tunnel or a
+      # reverse proxy. With TLS_ACME_DOMAIN (the app's own HTTPS, nothing in
+      # front) put TRUST_PROXY=false in .env; the app refuses to start with
+      # both on, because proxy headers would then be the caller's own.
+      TRUST_PROXY: "${TRUST_PROXY:-true}"
       LOG_LEVEL: ${LOG_LEVEL:-info}
       SESSION_DAYS: ${SESSION_DAYS:-30}
 

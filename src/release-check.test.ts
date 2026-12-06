@@ -125,3 +125,62 @@ test("a missing Unreleased section is refused on either branch", () => {
   );
   assert.match(check({ target: "dev", files: ["CHANGELOG.md"], read }).problems.join(" "), /no "## Unreleased"/);
 });
+
+/*
+ * OPS (td 06-12 b) · The command line, on a real repository: dev gains another
+ * pull request's changelog line after a branch is cut. The branch changes the
+ * app and adds no line of its own.
+ */
+test("into dev: another pull request's changelog line does not stand in for this one's", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync, mkdirSync, rmSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join, resolve } = await import("node:path");
+  const dir = mkdtempSync(join(tmpdir(), "release-check-"));
+  const git = (...args: string[]) => execFileSync("git", args, {
+    cwd: dir, encoding: "utf8",
+    env: { ...process.env, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_SYSTEM: "/dev/null" },
+  }).trim();
+  const commit = (message: string) => {
+    git("add", "-A");
+    git("-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", "commit", "-q", "-m", message);
+  };
+  const run = (head: string) => {
+    try {
+      execFileSync(process.execPath, [
+        resolve(import.meta.dirname, "../tools/release-check.mjs"),
+        "--target", "dev", "--base", git("rev-parse", "dev"), "--head", git("rev-parse", head),
+      ], { cwd: dir, encoding: "utf8" });
+      return 0;
+    } catch (err) {
+      return (err as { status: number }).status;
+    }
+  };
+  try {
+    git("init", "-q", "-b", "dev");
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src/a.ts"), "export const a = 1;\n");
+    writeFileSync(join(dir, "package.json"), JSON.stringify(pkg("2.9.3")));
+    writeFileSync(join(dir, "CHANGELOG.md"), log("\n- first\n"));
+    commit("start");
+
+    git("checkout", "-q", "-b", "silent");
+    writeFileSync(join(dir, "src/a.ts"), "export const a = 2;\n");
+    commit("an app change with no changelog line");
+
+    git("checkout", "-q", "-b", "noted", "dev");
+    writeFileSync(join(dir, "src/a.ts"), "export const a = 3;\n");
+    writeFileSync(join(dir, "CHANGELOG.md"), log("\n- first\n- mine\n"));
+    commit("an app change with its line");
+
+    git("checkout", "-q", "dev");
+    writeFileSync(join(dir, "src/b.ts"), "export const b = 1;\n");
+    writeFileSync(join(dir, "CHANGELOG.md"), log("\n- first\n- somebody else's\n"));
+    commit("another pull request, merged meanwhile");
+
+    assert.equal(run("silent"), 1, "the branch with no line of its own passed");
+    assert.equal(run("noted"), 0);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

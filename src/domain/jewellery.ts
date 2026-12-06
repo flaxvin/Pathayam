@@ -122,6 +122,10 @@ export function setGoldRate(db: DB, actor: Actor, input: { rate: Paise; asOf: Is
       after: { rate: input.rate },
       summary: `Set the 24-carat gold rate for ${formatDate(input.asOf)} to ${formatPaise(input.rate)} a gram`,
     });
+    // WEALTH-6 (06-12-2026) · The rate's own date gets its price too. Read as
+    // of today alone, a rate typed for an earlier day than the newest wrote
+    // nothing, and that day's net worth kept the price from before it.
+    if (input.asOf < todayIST()) syncJewelleryPrices(db, input.asOf);
     syncJewelleryPrices(db);
   });
 }

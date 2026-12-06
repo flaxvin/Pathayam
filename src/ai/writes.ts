@@ -30,13 +30,15 @@ import type { DB } from "../db/db.ts";
 import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
 import type { Actor } from "../core/events.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
-import { formatPaise, rupees, type Paise } from "../core/money.ts";
+import { type Paise } from "../core/money.ts";
+import { exponentOf, formatIn, isCurrency, rateInWords } from "../core/currency.ts";
+import { budgetCurrency, ledgerCurrency } from "../domain/fx.ts";
 import {
   todayIST, nowIST, isMonthKey, monthOf, parseDate, formatDate, formatMonth, type IsoDate, type MonthKey,
 } from "../core/dates.ts";
 import type { Features } from "../features.ts";
 import type { AiWriteMode } from "../config.ts";
-import { listAccounts, DERIVED_VALUE_SUBTYPES, type Account } from "../domain/accounts.ts";
+import { listAccounts, getAccount, DERIVED_VALUE_SUBTYPES, type Account } from "../domain/accounts.ts";
 import { listCategories, getCategory, setAssigned } from "../domain/budget.ts";
 import {
   getTransaction, updateTransaction, createTransaction, createTransfer, resolveCategoryLines,
@@ -127,20 +129,61 @@ function accountName(a: Account): string {
 // Argument readers: rupees in, paise out, and strict dates
 // ---------------------------------------------------------------------------
 
-function amountArg(value: unknown, what: string): Paise {
+/**
+ * AI-1 (td 06-12b) · An amount is in a currency, and the currency sets its
+ * minor units: the page reads ¥1,200 as 1,200 yen and KWD 1.250 as 1,250 fils
+ * (amountField and amountIn in app.ts). This reader multiplied every figure
+ * by a hundred, so 1200 on a yen account was written as ¥1,20,000 and 1.25 on
+ * a dinar account as 125 fils.
+ */
+function currencyOf(code: string | null | undefined): string {
+  return isCurrency(code) ? code : "INR";
+}
+
+function amountArg(value: unknown, what: string, code: string = "INR"): Paise {
+  const unit = code === "INR" ? "rupees" : code;
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) {
-    throw new Refusal(`"${what}" must be a number of rupees above zero.`);
+    throw new Refusal(`"${what}" must be a number of ${unit} above zero.`);
   }
-  if (Math.abs(value * 100 - Math.round(value * 100)) > 1e-6) {
-    throw new Refusal(`"${what}" has more than two decimal places; rupees go to paise and no further.`);
+  const exponent = exponentOf(code);
+  const scaled = value * 10 ** exponent;
+  if (Math.abs(scaled - Math.round(scaled)) > 1e-6) {
+    throw new Refusal(exponent === 2 && code === "INR"
+      ? `"${what}" has more than two decimal places; rupees go to paise and no further.`
+      : `"${what}" has more decimal places than ${code} has (${exponent}).`);
   }
   // AI-1 · The page's reader (parseAmount) refuses what paise cannot hold
   // exactly; ₹1e20 from a model was written, as a float, into the ledger.
-  const paise = rupees(value);
-  if (!Number.isSafeInteger(paise)) {
-    throw new Refusal(`"${what}" is too large to be an amount of rupees.`);
+  const minor = Math.round(scaled);
+  if (!Number.isSafeInteger(minor)) {
+    throw new Refusal(`"${what}" is too large to be an amount of ${unit}.`);
   }
-  return paise as Paise;
+  return minor as Paise;
+}
+
+/**
+ * AI-2 (td 06-12b) · One transaction or transfer above ₹100 crore is the slip
+ * the page takes it for (UI-11, transactionAmountField in app.ts): a model
+ * that passed paise for rupees, or a figure from another row, recorded
+ * ₹20,000 crore of income into Ready to Assign in one call.
+ */
+const TRANSACTION_AMOUNT_MAX = 100_00_00_000 * 100;
+function refuseAbsurd(amount: Paise, code: string): void {
+  if (code === "INR" && amount > TRANSACTION_AMOUNT_MAX) {
+    throw new Refusal("That is more than ₹100 crore, which no one transaction here is. Check the amount; it is in rupees, not paise.");
+  }
+}
+
+/** The currency a transaction's amount is typed in: its account's own. */
+function typedCurrencyOf(db: DB, t: Transaction): string {
+  return currencyOf(getAccount(db, t.account_id)?.currency);
+}
+
+/** "₹1,038.04", or "$12.34" for an entry in a foreign account, as the page says it. */
+function saidAmount(db: DB, t: Transaction): string {
+  const account = getAccount(db, t.account_id);
+  if (t.native_amount != null && account) return formatIn(Math.abs(t.native_amount), currencyOf(account.currency));
+  return formatIn(Math.abs(t.amount), account ? currencyOf(ledgerCurrency(db, account)) : "INR");
 }
 
 function dateArg(value: unknown): IsoDate {
@@ -239,7 +282,7 @@ export function aiSetEnvelope(ctx: AiWriteContext, args: Record<string, unknown>
     updateTransaction(db, actor, t.id, t.is_split === 1 ? { splits: null, categoryId: category.id } : { categoryId: category.id });
     // B100 · Filing is the signal for learning, wherever it happened.
     if (learningEnabled(db) && ctx.features.rules) proposeCategoryRules(db, actor);
-    return changed(db, actor, before, `Filed the ${formatPaise(Math.abs(t.amount) as Paise)} transaction of ${formatDate(t.date)} under ${category.name}.`);
+    return changed(db, actor, before, `Filed the ${saidAmount(db, t)} transaction of ${formatDate(t.date)} under ${category.name}.`);
   });
 }
 
@@ -254,30 +297,39 @@ export function aiSplitTransaction(ctx: AiWriteContext, args: Record<string, unk
   if (raw.length < 2 || raw.length > 25) {
     throw new Refusal(`"lines" takes 2 to 25 envelope lines; for one envelope use set_envelope.`);
   }
-  const sign = t.amount < 0 ? -1 : 1;
+  /*
+   * AI-1 (td 06-12b) · Lines are in the account's own currency, as the page's
+   * are, and add up to what the bank shows (in_own_currency for an entry in a
+   * foreign account). Read as the budget's figure they were converted a second
+   * time: a $12.34 entry split 500 + 538.04 filed −₹42,060 under one envelope
+   * and +₹41,021.96 under the other.
+   */
+  const code = typedCurrencyOf(db, t);
+  const own = (t.native_amount ?? t.amount) as Paise;
+  const sign = own < 0 ? -1 : 1;
   const lines = raw.map((l, i) => {
     if (typeof l !== "object" || l === null || Array.isArray(l)) throw new Refusal(`Line ${i + 1} must be an object with category_id and amount.`);
     const line = l as Record<string, unknown>;
     if (typeof line.category_id !== "string") throw new Refusal(`Line ${i + 1} has no category_id.`);
     const category = visibleCategory(db, memberId, line.category_id);
-    return { categoryId: category.id, amount: (sign * amountArg(line.amount, `lines[${i}].amount`)) as Paise };
+    return { categoryId: category.id, amount: (sign * amountArg(line.amount, `lines[${i}].amount`, code)) as Paise };
   });
   const total = lines.reduce((s, l) => s + l.amount, 0);
-  if (total !== t.amount) {
+  if (total !== own) {
     throw new Refusal(
-      `The lines come to ${formatPaise(Math.abs(total) as Paise)}, but the transaction is ` +
-      `${formatPaise(Math.abs(t.amount) as Paise)}. They have to add up to it exactly.`,
+      `The lines come to ${formatIn(Math.abs(total), code)}, but the transaction is ` +
+      `${formatIn(Math.abs(own), code)}. They have to add up to it exactly.`,
     );
   }
   // The page's own reader of envelope lines, so every refusal it makes is made here.
-  const filed = resolveCategoryLines(t.amount, [{ categoryId: lines[0]!.categoryId, amount: null }, ...lines.slice(1)]);
-  if (outgoingLacksEnvelope(t.amount, filed)) throw new Refusal("Every line of spending needs an envelope.");
+  const filed = resolveCategoryLines(own, [{ categoryId: lines[0]!.categoryId, amount: null }, ...lines.slice(1)]);
+  if (outgoingLacksEnvelope(own, filed)) throw new Refusal("Every line of spending needs an envelope.");
   const actor = aiActor(ctx);
   const before = lastSeq(db);
   return transact(db, () => {
     withForwardRecompute(db, actor, { month: monthOf(t.date), cause: "Split a transaction" }, () =>
       updateTransaction(db, actor, t.id, filed.splits ? { splits: filed.splits } : { splits: null, categoryId: filed.categoryId }));
-    return changed(db, actor, before, `Split the ${formatPaise(Math.abs(t.amount) as Paise)} transaction of ${formatDate(t.date)} into ${lines.length} envelopes.`);
+    return changed(db, actor, before, `Split the ${saidAmount(db, t)} transaction of ${formatDate(t.date)} into ${lines.length} envelopes.`);
   });
 }
 
@@ -291,8 +343,8 @@ export function aiSetMemo(ctx: AiWriteContext, args: Record<string, unknown>): u
   return transact(db, () => {
     updateTransaction(db, actor, t.id, { memo });
     return changed(db, actor, before, memo
-      ? `Set the memo of the ${formatPaise(Math.abs(t.amount) as Paise)} transaction of ${formatDate(t.date)}.`
-      : `Cleared the memo of the ${formatPaise(Math.abs(t.amount) as Paise)} transaction of ${formatDate(t.date)}.`);
+      ? `Set the memo of the ${saidAmount(db, t)} transaction of ${formatDate(t.date)}.`
+      : `Cleared the memo of the ${saidAmount(db, t)} transaction of ${formatDate(t.date)}.`);
   });
 }
 
@@ -340,7 +392,10 @@ function planFor(db: DB, memberId: string, tool: SuggestedTool, args: Record<str
       if (DERIVED_VALUE_SUBTYPES.has(account.subtype)) {
         throw new Refusal(`${accountName(account)} is valued on its own screen; transactions are not added to it directly.`);
       }
-      const magnitude = amountArg(args.amount, "amount");
+      // In the account's own currency, as the Add form takes it.
+      const code = currencyOf(account.currency);
+      const magnitude = amountArg(args.amount, "amount", code);
+      refuseAbsurd(magnitude, code);
       const direction = args.direction === "in" ? "in" : "out";
       const signed = (direction === "in" ? magnitude : -magnitude) as Paise;
       const date = dateArg(args.date);
@@ -354,7 +409,7 @@ function planFor(db: DB, memberId: string, tool: SuggestedTool, args: Record<str
       const memo = textArg(args.memo);
       return {
         summary:
-          `${direction === "in" ? "Record" : "Record spending of"} ${formatPaise(magnitude)}` +
+          `${direction === "in" ? "Record" : "Record spending of"} ${formatIn(magnitude, code)}` +
           `${direction === "in" ? " received into" : " from"} ${accountName(account)}` +
           `${payee ? (direction === "in" ? ` from ${payee}` : ` at ${payee}`) : ""} on ${formatDate(date)}` +
           `${category ? `, filed under ${category.name}` : ", into Ready to Assign"}`,
@@ -370,9 +425,11 @@ function planFor(db: DB, memberId: string, tool: SuggestedTool, args: Record<str
       const category = visibleCategory(db, memberId, String(args.category_id));
       const month = typeof args.month === "string" && args.month ? args.month : monthOf(todayIST());
       if (!isMonthKey(month)) throw new Refusal(`"${month}" is not a month. Use YYYY-MM.`);
-      const amount = args.amount === 0 ? 0 as Paise : amountArg(args.amount, "amount");
+      // ENGINE-FX-1 · In the envelope's own budget's currency.
+      const code = currencyOf(budgetCurrency(db, getCategory(db, category.id)?.budget_id));
+      const amount = args.amount === 0 ? 0 as Paise : amountArg(args.amount, "amount", code);
       return {
-        summary: `Set what is assigned to ${category.name} for ${formatMonth(month as MonthKey)} to ${formatPaise(amount)}`,
+        summary: `Set what is assigned to ${category.name} for ${formatMonth(month as MonthKey)} to ${formatIn(amount, code)}`,
         apply: (actor) => {
           withForwardRecompute(db, actor, { month: month as MonthKey, cause: `Changed what ${category.name} was assigned` },
             () => setAssigned(db, actor, month as MonthKey, category.id, amount));
@@ -383,13 +440,52 @@ function planFor(db: DB, memberId: string, tool: SuggestedTool, args: Record<str
       const from = visibleAccount(db, memberId, String(args.from_account_id));
       const to = visibleAccount(db, memberId, String(args.to_account_id));
       if (from.id === to.id) throw new Refusal("A transfer needs two different accounts.");
-      const amount = amountArg(args.amount, "amount");
+      /*
+       * AI-1 (td 06-12b) · Between two currencies the page asks for both
+       * amounts, what left and what arrived, and converts nothing. This tool
+       * had one, and wrote it on both sides: ₹100 out, $100 in.
+       *
+       * CUR-3 · It takes both now, as POST /transfer does: `amount` is what
+       * arrived, in the destination's currency, and `from_amount` what left,
+       * in the source's. Required between two currencies; the rate is the one
+       * the two imply, never one applied here.
+       */
+      const code = currencyOf(to.currency);
+      const fromCode = currencyOf(from.currency);
+      const given = args.from_amount !== undefined && args.from_amount !== null;
+      if (fromCode !== code && !given) {
+        throw new Refusal(
+          `${accountName(from)} is in ${fromCode} and ${accountName(to)} in ${code}. A transfer between two ` +
+          `currencies needs both amounts, as the two banks show them: "amount" is what arrived, in ${code}, ` +
+          `and "from_amount" is what left, in ${fromCode}. Ask the member for the one you do not have; do not work it out from a rate.`,
+        );
+      }
+      const amount = amountArg(args.amount, "amount", code);
+      refuseAbsurd(amount, code);
+      const fromAmount = given ? amountArg(args.from_amount, "from_amount", fromCode) : null;
+      if (fromAmount !== null) refuseAbsurd(fromAmount, fromCode);
+      // In one currency what leaves is what arrives; a second figure that
+      // differs is a mistake to name, not a figure to drop.
+      if (fromAmount !== null && fromCode === code && fromAmount !== amount) {
+        throw new Refusal(
+          `${accountName(from)} and ${accountName(to)} are both in ${code}, so what leaves one is what arrives in the other. ` +
+          `Leave "from_amount" out. A bank charge on the transfer is recorded in the app, under Transfer.`,
+        );
+      }
+      const twoAmounts = fromAmount !== null && fromCode !== code;
       const date = dateArg(args.date);
       const memo = textArg(args.memo);
       return {
-        summary: `Move ${formatPaise(amount)} from ${accountName(from)} to ${accountName(to)} on ${formatDate(date)}`,
+        summary: twoAmounts
+          ? `Move ${formatIn(fromAmount, fromCode)} from ${accountName(from)} to ${accountName(to)}, where ` +
+            `${formatIn(amount, code)} arrived (${rateInWords(fromAmount, fromCode, amount, code, ledgerCurrency(db, to))}), on ${formatDate(date)}`
+          : `Move ${formatIn(amount, code)} from ${accountName(from)} to ${accountName(to)} on ${formatDate(date)}`,
         apply: (actor) => {
-          createTransfer(db, actor, { fromAccountId: from.id, toAccountId: to.id, amount, date, memo, fee: null });
+          createTransfer(db, actor, {
+            fromAccountId: from.id, toAccountId: to.id, amount,
+            ...(twoAmounts ? { fromAmount } : {}),
+            date, memo, fee: null,
+          });
         },
       };
     }

@@ -2529,6 +2529,18 @@ export function simulateHousehold(db: DB, opts: SimOptions = {}): SimResult {
   }
 
   /*
+   * REPORTS-2 · The newest net-worth snapshot, taken again now that everything
+   * is in. It was written inside the month loop, before the steps above added
+   * jewellery, the pension accounts, the employer share plan and the chit, so
+   * the Net worth headline and the last "Over time" row disagreed for the
+   * same date. The same date is written over, never a later one.
+   */
+  const lastSnapshot = queryAll<{ as_of: string }>(
+    db, `SELECT MAX(as_of) AS as_of FROM net_worth_snapshots`,
+  )[0]?.as_of;
+  if (lastSnapshot) did("snapshotNetWorth", () => snapshotNetWorth(db, actor, lastSnapshot));
+
+  /*
    * Seal the closed months once more, the way the first page view would: a
    * back-dated write late in the run drops the rollup, and the demo's first
    * page then wrote it back mid-request and built its budget twice.

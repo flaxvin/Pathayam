@@ -268,6 +268,9 @@ const UNGROUPED = /^\d*$/;
 const INDIAN_GROUPS = /^\d{1,2}(?:,\d{2})*,\d{3}$/;
 const WESTERN_GROUPS = /^\d{1,3}(?:,\d{3})+$/;
 
+// The handwritten "rupees only" mark after a figure: "500/-", "500 /-".
+const RUPEES_ONLY_MARK = /\s*\/-$/;
+
 /** Whether a figure's rupee digits are ungrouped or grouped either way — not "1,23". */
 export function wellGrouped(whole: string): boolean {
   return UNGROUPED.test(whole) || INDIAN_GROUPS.test(whole) || WESTERN_GROUPS.test(whole);
@@ -281,7 +284,8 @@ export function wellGrouped(whole: string): boolean {
  * Accepts: "1234", "1,234", "12,34,567.89", "₹450", "Rs. 450", "INR 450",
  * "450.5", "−450" (the Unicode minus PDFs and phone keyboards produce),
  * "(450)" (accounting negative), the "Dr"/"Cr" markers Indian statements use
- * (`04` §3.2), and — typed only — "1.2L", "45k" and "3Cr".
+ * (`04` §3.2), and — typed only — "1.2L", "45k", "3Cr" and the handwritten
+ * "500/-".
  *
  * **The crore rule.** "Cr" means two things in India: a bank's credit marker
  * and crore. The old reader decided by whether a space came first, so
@@ -319,6 +323,15 @@ export function parseAmount(
   // Weekly 25-11 · The Dr/Cr test below backtracks over a run of spaces: one
   // 200 KB amount cell in a CSV held the server 17 s. No amount is this long.
   if (s.length > AMOUNT_TEXT_MAX) return null;
+
+  // td 06-12 · "500/-" and "Rs. 500/-": how a rupee amount is written by hand
+  // on a cheque, a receipt or a rent note. The mark says "and no paise,
+  // nothing follows"; it carries no sign. Typed only: no bank prints it.
+  if (context === "typed") {
+    const only = RUPEES_ONLY_MARK.exec(s);
+    if (only) s = s.slice(0, only.index);
+    if (s === "") return null;
+  }
 
   let negatives = 0;
   let positives = 0;
@@ -412,6 +425,10 @@ export function evaluateAmountExpression(input: string): Paise | null {
   // as "1,23" is, rather than stripped to 123+5.
   const src = input.trim().replace(/[₹\s]/g, "");
   if (src === "") return null;
+
+  // "500/-" is a plain amount with the "rupees only" mark, not a division.
+  // Only on a plain amount: "450+120/-" stays refused, as a sum cut short.
+  if (src.endsWith("/-") && !/[+\-*/()]/.test(src.slice(1, -2))) return parseAmount(input);
 
   // A plain amount (possibly with a L/Cr/K suffix) is not an expression.
   if (!/[+\-*/()]/.test(src.slice(1))) return parseAmount(input);
