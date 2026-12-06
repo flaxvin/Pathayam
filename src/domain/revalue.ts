@@ -70,7 +70,7 @@ export function revalueAccount(
   const rate = opts.rate ?? position.rate;
   if (rate === null) {
     throw new Refusal(
-      `There is no ${account.currency} to ${position.ledgerCurrency} rate stored for ${date}. Type one.`,
+      `There is no ${account.currency} to ${position.ledgerCurrency} rate stored for ${formatDate(date)}. Type one.`,
     );
   }
   // td 03-12 · A typed rate far past any real one made the balance too large

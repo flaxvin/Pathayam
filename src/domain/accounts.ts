@@ -325,7 +325,7 @@ export function createAccount(db: DB, actor: Actor, input: CreateAccountInput): 
       openingRate = input.openingFxRate ?? rateOn(db, currency, ledger, openingDate)?.rate ?? null;
       if (opening !== 0 && openingRate === null) {
         throw new Refusal(
-          `There is no ${currency} to ${ledger} rate stored for ${openingDate}. Type the rate ` +
+          `There is no ${currency} to ${ledger} rate stored for ${formatDate(openingDate)}. Type the rate ` +
           "the opening balance was worth, and it will be kept with it.",
         );
       }

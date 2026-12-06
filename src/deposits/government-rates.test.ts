@@ -120,9 +120,10 @@ describe("RATES-1 · a PPF following the government", () => {
       ...PPF, kind: "epf", principal: rupees(1_00_000), startDate: "2025-04-01", rateBp: 800,
       rateSource: "government",
     };
-    // The balance April opened with is nil, so eleven months: 1,00,000 × 8.25% × 11/12.
-    assert.equal(depositValueOn(epf, "2026-03-31"), 1_07_562_50);
-    assert.equal(depositValueOn({ ...epf, rateSource: "own" }, "2026-03-31"), 1_07_333_33);
+    // WEALTH-2 · A balance brought forward on the 1st is the balance April
+    // opened with, so twelve months: 1,00,000 × 8.25%.
+    assert.equal(depositValueOn(epf, "2026-03-31"), 1_08_250_00);
+    assert.equal(depositValueOn({ ...epf, rateSource: "own" }, "2026-03-31"), 1_08_000_00);
   });
 
   test("only a PPF or EPF may follow the government; the default is its own rate", () => {

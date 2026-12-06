@@ -208,6 +208,15 @@ never holds a second currency. Settings › Currencies changes a budget's
 currency while it has no transactions, opening balances or assignments; after
 that it is fixed.
 
+Targets, goals, schedules, money held for next month and a card's limit can be
+typed before any money arrives. A change of currency keeps each of them as
+typed: a target of 5,000 is still 5,000, now in the new currency. Nothing is
+converted at a rate. The budget's accounts that have nothing recorded in them
+move to the new currency with it. If a figure has more decimal places than the
+new currency keeps (₹10.50 into yen, which has none), the change is refused and
+names the figure, so it can be rounded first. Undo in Activity puts the old
+currency, the figures and the accounts back.
+
 An account in another currency still funds the budget. Each of its transactions
 is converted once, at the rate on its date, and the budget only ever sees that
 converted figure. So the identity above holds exactly with foreign accounts in

@@ -12,7 +12,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { queryOne, type DB } from "../db/db.ts";
-import { undoEvent, appendEvent, type Actor } from "../core/events.ts";
+import { undoEvent, checkUndo, appendEvent, type Actor } from "../core/events.ts";
 import { Refusal } from "../core/refusal.ts";
 import { createAccount } from "./accounts.ts";
 import { createGroup, createCategory, setAssigned, getAssigned, moveMoney } from "./budget.ts";
@@ -101,5 +101,41 @@ describe("BUDGET-5 · money moves between envelopes of one budget only", () => {
     );
     assert.deepEqual([rtaOf(db, M, "budget-household"), rtaOf(db, M, mine)], before);
     assert.equal(getAssigned(db, M, a), 100_000);
+  });
+});
+
+describe("UI-1 · undoing the source's half of a move reverses the whole move", () => {
+  const lastMoveOut = (db: DB) =>
+    queryOne<{ id: string }>(
+      db, `SELECT id FROM events WHERE entity = 'assignment' AND action = 'move-out' ORDER BY seq DESC LIMIT 1`,
+    )!.id;
+
+  test("Undo on \"Moved ... out to B\" puts both envelopes back and leaves Ready to Assign alone", () => {
+    const { db, a, b } = setup();
+    setAssigned(db, actor, M, a, 500_000);
+    const rta = rtaOf(db, M);
+    moveMoney(db, actor, { month: M, fromCategoryId: a, toCategoryId: b, amount: 200_000 });
+
+    const done = undoEvent(db, lastMoveOut(db), actor);
+    assert.equal(done.ok, true);
+    assert.equal(getAssigned(db, M, a), 500_000);
+    assert.equal(getAssigned(db, M, b), 0, "the destination must not keep the money");
+    assert.equal(rtaOf(db, M), rta);
+    assert.deepEqual(identityProblems(db, M), []);
+    // The move itself is now spent, and says so.
+    assert.equal(checkUndo(db, lastMove(db)).ok, false);
+  });
+
+  test("once the move is reversed, its other half offers no undo", () => {
+    const { db, a, b } = setup();
+    setAssigned(db, actor, M, a, 500_000);
+    moveMoney(db, actor, { month: M, fromCategoryId: a, toCategoryId: b, amount: 200_000 });
+    assert.equal(undoEvent(db, lastMove(db), actor).ok, true);
+
+    const check = checkUndo(db, lastMoveOut(db));
+    assert.equal(check.ok, false);
+    assert.match(check.reason ?? "", /already been reversed/);
+    assert.equal(getAssigned(db, M, a), 500_000);
+    assert.equal(getAssigned(db, M, b), 0);
   });
 });

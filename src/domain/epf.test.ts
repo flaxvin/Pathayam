@@ -122,7 +122,8 @@ describe("EPF-2 · interest on own contributions over the limit", () => {
     assert.equal(e.contributed, rupees(4_00_000));
     assert.equal(e.overThreshold, rupees(1_50_000));
     // EPF earns on the balance each month opened with: May to March, 11 months.
-    assert.equal(e.taxableInterest, Math.round(rupees(1_50_000) * 0.0825 * 11 / 12));
+    // 11,343.75, credited to the rupee (EPF-ROUND): 11,344.
+    assert.equal(e.taxableInterest, rupees(11_344));
   });
 
   test("with no employer contributing the threshold is ₹5,00,000 and nothing is taxable here", () => {

@@ -75,9 +75,9 @@ are not all in rupees. A rupee-only household sees none of these.
 |---|---|
 | `overview` | Ready to Assign, overspent envelopes, card payments no envelope funds, account totals, net worth, the next 14 days. Start here. |
 | `accounts` | Every visible account, balance, cleared and uncleared. |
-| `transactions` | Filtered by date, account, envelope, payee, text and amount; newest first; 100 a page by default, 500 at most, with `next_cursor`. |
+| `transactions` | Filtered by date, account, envelope, payee, text and amount; newest first; 100 a page by default, 500 at most, with `next_cursor`. `min_amount` and `max_amount` are in the currency each row's amount is answered in: its budget's (yen in a budget kept in yen). |
 | `budget_month` | Every envelope for a month: assigned, activity, available, target. |
-| `spending` | Totals between two dates by envelope, payee, month or account. |
+| `spending` | Totals between two dates by envelope, payee, month or account. `total_spent` and each group are money out as it left: a refund is not taken off and units bought through the portfolio are included. `net_spent` beside it is the figure Reports calls Out and the Overview calls "Spent this month": each envelope's spending with its refunds taken off, and units bought through the portfolio and money filed to no envelope left out. |
 | `loans`, `loan_schedule` | Outstanding, rate, EMI, tenure; one loan's instalments. |
 | `portfolio`, `realised_gains` | Holdings, value, gain, XIRR, allocation; gains by financial year. |
 | `net_worth` | The statement and its history. |
@@ -116,8 +116,18 @@ Three locks, all of which must be open:
 | `set_payee_default` | direct | direct | Proposes a payee's usual envelope as a rule waiting in Review → Proposed rules. It files nothing until the member confirms it (a payee has no stored default since B82; the rule is it). Needs `FEATURE_RULES`. |
 | `add_transaction` | suggestion | direct | Records money in or out of one account, uncleared. Money out needs an envelope. |
 | `assign_to_envelope` | suggestion | direct | Sets what one envelope has assigned for a month. |
-| `transfer` | suggestion | direct | Records money moved between two of the member's accounts. |
+| `transfer` | suggestion | direct | Records money moved between two of the member's accounts. `amount` is what arrived, in the destination account's currency. Between accounts in two currencies `from_amount` (what left, in the source account's currency) is required too, as on the Transfer page: both figures are kept as the banks show them, the rate is the one they imply, and the summary states it. With one amount it is refused. Between accounts in one currency `from_amount` is left out; one that differs from `amount` is refused. |
 | Anything else | never | never | No deletes of anything, and nothing on loans, investments or assets, month closes, settings, members, tokens, imports, rules or schedules. The instructions given to the model say so. |
+
+An amount is read in its own currency, with that currency's decimals: rupees
+to two places, and with `FEATURE_MULTI_CURRENCY` on, whole yen or three places
+of a dinar in an account or budget kept in those. Split lines are in the
+account's own currency and add up to the bank's figure (`in_own_currency`).
+One transaction or transfer above ₹100 crore is refused, as on the page.
+The tools take no exchange rate. A foreign-account entry, and a transfer
+between two accounts that are both in another currency than the budget, use the
+stored rate for the date; when there is none the tool is refused, and the
+member records it on the page, where a rate can be typed.
 
 Every tool calls the domain function its page calls, after the same checks the
 route makes, so every refusal a person would meet the model meets too, worded
@@ -199,7 +209,10 @@ log, which is the budget's history; connecting and disconnecting an app are.
 accounts, loans, portfolio, net worth, cashflow, goals, insurance, the family
 handbook's gaps and the tax estimate, for
 pasting into any chat or opening in a spreadsheet tool without connecting
-anything. `?months=` takes 1 to 36. See [API.md](API.md#get-exportanalysisjson).
+anything. Each month under `spending_by_month` carries both figures the
+`spending` tool gives: `total_spent`, money out as it left, and `net_spent`,
+the Out that Reports shows for that month, which is also what
+`overview.budgets[].spent_this_month` counts. `?months=` takes 1 to 36. See [API.md](API.md#get-exportanalysisjson).
 
 ## Protocol
 

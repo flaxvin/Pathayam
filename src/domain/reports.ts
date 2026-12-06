@@ -21,6 +21,7 @@ import {
   heldMoreThanMonths, lastDayOfMonth, type IsoDate, type MonthKey,
 } from "../core/dates.ts";
 import { csvCell } from "../core/csv.ts";
+import { exponentOf } from "../core/currency.ts";
 import {
   SPENT_AMOUNT_SQL, PORTFOLIO_PURCHASE_IDS_SQL, convertedPrincipalByTransaction,
 } from "../engine/repository.ts";
@@ -120,6 +121,14 @@ export interface QueryRow {
    * links nowhere.
    */
   hiddenSource?: string;
+  /**
+   * REPORTS-4 · Set by ReportCurrency on a row whose account keeps another
+   * currency than the household's base: the row's own figure. `amount` is
+   * then the base-currency figure the totals add up.
+   */
+  own?: { amount: number; currency: string };
+  /** REPORTS-4 · No rate is stored for `own.currency`: listed, not totalled. */
+  noRate?: boolean;
 }
 
 /**
@@ -394,22 +403,63 @@ export function hiddenSourceRows(db: DB, filter: TransactionFilter): QueryRow[] 
   });
 }
 
-/** F10.3 · Group the same query by any dimension. */
-export function groupTotals(rows: QueryRow[], by: GroupBy): GroupedTotal[] {
+/** The dimensions a query can be grouped by, for reading one from a URL. */
+export const GROUP_BYS: readonly GroupBy[] = ["category", "payee", "account", "owner", "month", "tag"];
+
+/**
+ * REPORTS-5 · Each transaction's tag names, for grouping rows by tag. Asked
+ * only about rows a query already returned, so it shows nothing new.
+ */
+export function tagsByTransaction(db: DB, rows: readonly QueryRow[]): Map<string, string[]> {
+  const wanted = new Set(rows.map((r) => r.id).filter((id) => id !== ""));
+  const out = new Map<string, string[]>();
+  if (wanted.size === 0) return out;
+  for (const r of queryAll<{ id: string; tag: string }>(
+    db,
+    `SELECT tt.transaction_id AS id, g.name AS tag
+       FROM transaction_tags tt JOIN tags g ON g.id = tt.tag_id
+      ORDER BY g.name`,
+  )) {
+    if (!wanted.has(r.id)) continue;
+    const list = out.get(r.id);
+    if (list) list.push(r.tag); else out.set(r.id, [r.tag]);
+  }
+  return out;
+}
+
+/**
+ * F10.3 · Group the same query by any dimension.
+ *
+ * REPORTS-5 · `tag` had no branch and fell through to month, so
+ * /query?group_by=tag listed months under the heading "By tag". A row counts
+ * under each of its transaction's tags (so the groups can add up to more than
+ * the total when a transaction has two), and under "No tag" when it has none.
+ */
+export function groupTotals(
+  rows: QueryRow[], by: GroupBy, tags?: ReadonlyMap<string, readonly string[]>,
+): GroupedTotal[] {
   const groups = new Map<string, GroupedTotal>();
+  const add = (key: string, label: string, row: QueryRow) => {
+    const existing = groups.get(key) ?? { key, label, total: 0, count: 0 };
+    existing.total += row.amount;
+    existing.count++;
+    groups.set(key, existing);
+  };
 
   for (const row of rows) {
+    if (by === "tag") {
+      const names = tags?.get(row.id) ?? [];
+      if (names.length === 0) add("none", "No tag", row);
+      for (const name of names) add(`tag:${name}`, name, row);
+      continue;
+    }
     const [key, label] =
       by === "category" ? [row.categoryId ?? "none", row.category ?? "Uncategorised"]
       : by === "payee" ? [row.payee ?? "none", row.payee ?? "No payee"]
       : by === "account" ? [row.accountId, row.account]
       : by === "owner" ? [row.owner ?? "none", row.owner ?? "Unattributed"]
       : [monthOf(row.date), monthOf(row.date)];
-
-    const existing = groups.get(key) ?? { key, label, total: 0, count: 0 };
-    existing.total += row.amount;
-    existing.count++;
-    groups.set(key, existing);
+    add(key, label, row);
   }
 
   // Largest spend first — what a household actually wants to see.
@@ -602,6 +652,92 @@ export function incomeAndSpending(
 export function envelopeSpendByMonth(
   db: DB, from: IsoDate, to: IsoDate, budgetId?: string, viewerMemberId?: string | null,
 ): { month: string; spent: Paise }[] {
+  const q = envelopeSpendQuery(from, to, budgetId, viewerMemberId);
+  return queryAll<{ month: string; spent: number }>(
+    db,
+    `${q.cte}
+     SELECT month, SUM(net) AS spent
+       FROM by_envelope WHERE net > 0
+      GROUP BY month ORDER BY month`,
+    ...q.params,
+  ).map((r) => ({ month: r.month, spent: r.spent as Paise }));
+}
+
+/** One envelope's spending in one month, on the basis `envelopeSpendByMonth` totals. */
+export interface EnvelopeSpendCell {
+  month: MonthKey;
+  categoryId: string;
+  category: string;
+  /** The budget that planned for it, whose currency the figure is in. */
+  budgetId: string | null;
+  spent: Paise;
+}
+
+/**
+ * REPORTS-3 · The cells `envelopeSpendByMonth` adds up, envelope by envelope.
+ *
+ * Reports drew "Spending by category" from gross money out, under a paragraph
+ * that says a refund takes back its envelope's spending and a SIP is saving.
+ * A ₹50,000 phone refunded the next day and a ₹10,000 SIP gave a pie of
+ * ₹66,950 beside Out ₹6,700. The chart is built from these instead, so its
+ * envelopes add up to Out, to the paisa, for any period and scope.
+ */
+export function envelopeSpendCells(
+  db: DB, from: IsoDate, to: IsoDate, budgetId?: string, viewerMemberId?: string | null,
+): EnvelopeSpendCell[] {
+  const q = envelopeSpendQuery(from, to, budgetId, viewerMemberId);
+  return queryAll<{ month: string; category_id: string; category: string; budget_id: string | null; net: number }>(
+    db,
+    `${q.cte}
+     SELECT month, category_id, category, budget_id, net
+       FROM by_envelope WHERE net > 0
+      ORDER BY month, category, category_id`,
+    ...q.params,
+  ).map((r) => ({
+    month: r.month as MonthKey, categoryId: r.category_id, category: r.category,
+    budgetId: r.budget_id, spent: r.net as Paise,
+  }));
+}
+
+/** REPORTS-3 · The same cells, one total per envelope over the window, largest first. */
+export function envelopeSpendByCategory(
+  cells: readonly EnvelopeSpendCell[],
+): { categoryId: string; category: string; spent: Paise }[] {
+  const byEnvelope = new Map<string, { categoryId: string; category: string; spent: number }>();
+  for (const c of cells) {
+    const e = byEnvelope.get(c.categoryId) ?? { categoryId: c.categoryId, category: c.category, spent: 0 };
+    e.spent += c.spent;
+    byEnvelope.set(c.categoryId, e);
+  }
+  return [...byEnvelope.values()]
+    .filter((e) => e.spent > 0)
+    .sort((x, y) => y.spent - x.spent || x.category.localeCompare(y.category))
+    .map((e) => ({ ...e, spent: e.spent as Paise }));
+}
+
+/**
+ * REPORTS-3 · Money out that is filed to no envelope: the "Uncategorised"
+ * slice. Out does not count it (nothing planned for it), so the chart names
+ * it apart from the envelopes. A purchase recorded through the portfolio is
+ * saving here too, filed or not.
+ */
+export function unfiledSpendRows(
+  db: DB, filter: Pick<TransactionFilter, "from" | "to" | "budgetId" | "viewerMemberId">,
+): QueryRow[] {
+  const rows = queryTransactions(db, { ...filter, direction: "out", uncategorisedOnly: true });
+  if (rows.length === 0) return rows;
+  const invested = new Set(queryAll<{ id: string }>(
+    db,
+    `SELECT t.id FROM transactions t WHERE t.id IN (${PORTFOLIO_PURCHASE_IDS_SQL})`
+      + (filter.from ? ` AND t.date >= ?` : ``) + (filter.to ? ` AND t.date <= ?` : ``),
+    ...(filter.from ? [filter.from] : []), ...(filter.to ? [filter.to] : []),
+  ).map((r) => r.id));
+  return rows.filter((r) => !invested.has(r.id));
+}
+
+function envelopeSpendQuery(
+  from: IsoDate, to: IsoDate, budgetId?: string, viewerMemberId?: string | null,
+): { cte: string; params: (string | null)[] } {
   /*
    * UI-12 · Envelope spend is judged by the envelope alone. A member's private
    * account paying into a household envelope is spending the household's
@@ -618,9 +754,8 @@ export function envelopeSpendByMonth(
   const splitLine = visible("s.category_id");
   // 15 · Spending belongs to the envelope's budget, which is the budget that
   // planned for it — the same rule the engine uses (15 §3A.4).
-  return queryAll<{ month: string; spent: number }>(
-    db,
-    `WITH categorised AS (
+  return {
+    cte: `WITH categorised AS (
        SELECT t.id AS transaction_id, t.date AS date, t.category_id AS category_id,
               ${SPENT_AMOUNT_SQL} AS amount
          FROM transactions t JOIN accounts a ON a.id = t.account_id
@@ -635,19 +770,17 @@ export function envelopeSpendByMonth(
           AND t.date >= ? AND t.date <= ?${splitLine.sql}
      ),
      by_envelope AS (
-       SELECT substr(c.date,1,7) AS month, SUM(-c.amount) AS net
+       SELECT substr(c.date,1,7) AS month, c.category_id AS category_id,
+              cat.name AS category, cat.budget_id AS budget_id, SUM(-c.amount) AS net
          FROM categorised c
          JOIN categories cat ON cat.id = c.category_id
         WHERE cat.payment_account_id IS NULL
           AND c.transaction_id NOT IN (${PORTFOLIO_PURCHASE_IDS_SQL})
           ${budgetId ? "AND cat.budget_id = ?" : ""}
         GROUP BY month, c.category_id
-     )
-     SELECT month, SUM(net) AS spent
-       FROM by_envelope WHERE net > 0
-      GROUP BY month ORDER BY month`,
-    from, to, ...filed.params, from, to, ...splitLine.params, ...(budgetId ? [budgetId] : []),
-  ).map((r) => ({ month: r.month, spent: r.spent as Paise }));
+     )`,
+    params: [from, to, ...filed.params, from, to, ...splitLine.params, ...(budgetId ? [budgetId] : [])],
+  };
 }
 
 /**
@@ -726,30 +859,57 @@ export function spendingAndIncome(
 /**
  * F12 · Spend per tag over a window — tags work as ad-hoc budgets, so this is
  * how much each one has actually taken, with its budget where one was set.
+ *
+ * REPORTS-6 · A tagged transfer is money moved, not spent: cash drawn for a
+ * trip and tagged "Goa" counted once as the withdrawal and again as each
+ * thing the cash bought. Transfers are left out, as every other spending
+ * figure leaves them out. A split counts whole (the tag is on the
+ * transaction), and a tagged refund is not taken off.
  */
 export function spendByTag(
   db: DB, from: IsoDate, to: IsoDate, viewerMemberId?: string | null,
+  /** REPORTS-4 · A row's amount in the currency the chart is in; null leaves it out. */
+  convert?: AccountAmount,
 ): { tag: string; spent: Paise; budget: Paise | null }[] {
   const seen = hiddenClause(viewerMemberId);
-  return queryAll<{ tag: string; spent: number; budget: number | null }>(
+  const rows = queryAll<{ id: string; tag: string; account_id: string; spent: number; budget: number | null }>(
     db,
-    `SELECT g.name AS tag,
+    `SELECT g.id AS id, g.name AS tag, t.account_id AS account_id,
             COALESCE(SUM(CASE WHEN t.amount < 0 THEN -t.amount ELSE 0 END),0) AS spent,
             g.budget_amount AS budget
        FROM tags g
        JOIN transaction_tags tt ON tt.tag_id = g.id
        JOIN transactions t ON t.id = tt.transaction_id
        JOIN accounts a ON a.id = t.account_id
-      WHERE t.deleted_at IS NULL AND t.date >= ? AND t.date <= ?${seen.sql}
-      GROUP BY g.id HAVING spent > 0
-      ORDER BY spent DESC`,
+      WHERE t.deleted_at IS NULL AND t.transfer_pair_id IS NULL
+        AND t.date >= ? AND t.date <= ?${seen.sql}
+      GROUP BY g.id, t.account_id
+      ORDER BY g.id, t.account_id`,
     from, to, ...seen.params,
-  ).map((r) => ({ tag: r.tag, spent: r.spent as Paise, budget: r.budget as Paise | null }));
+  );
+  const byTag = new Map<string, { tag: string; spent: number; budget: number | null }>();
+  for (const r of rows) {
+    const spent = convert ? convert(r.spent, r.account_id) : r.spent;
+    if (spent === null) continue;
+    const e = byTag.get(r.id) ?? { tag: r.tag, spent: 0, budget: r.budget };
+    e.spent += spent;
+    byTag.set(r.id, e);
+  }
+  // A stable sort over tags in id order: the order SQLite gave equal totals.
+  return [...byTag.values()]
+    .filter((e) => e.spent > 0)
+    .sort((x, y) => y.spent - x.spent)
+    .map((e) => ({ tag: e.tag, spent: e.spent as Paise, budget: e.budget as Paise | null }));
 }
+
+/** REPORTS-4 · An amount on an account, in the currency a report is drawn in. */
+export type AccountAmount = (amount: number, accountId: string) => number | null;
 
 /** S15 · Total spend per day over a window, for the heatmap calendar. */
 export function spendingCalendar(
   db: DB, from: IsoDate, to: IsoDate, viewerMemberId?: string | null,
+  /** REPORTS-4 · As for `spendByTag`. */
+  convert?: AccountAmount,
 ): { date: IsoDate; value: Paise }[] {
   const seen = hiddenClause(viewerMemberId);
   /*
@@ -760,23 +920,31 @@ export function spendingCalendar(
    * spends nothing of it.
    */
   const spend = ` AND t.transfer_pair_id IS NULL AND a.kind <> 'tracking'`;
-  return queryAll<{ date: string; value: number }>(
+  const rows = queryAll<{ date: string; account_id: string; value: number }>(
     db,
     `WITH lines AS (
-       SELECT t.date AS date, t.amount AS amount
+       SELECT t.date AS date, t.account_id AS account_id, t.amount AS amount
          FROM transactions t JOIN accounts a ON a.id = t.account_id
         WHERE t.is_split = 0 AND t.deleted_at IS NULL${spend}${seen.sql}
        UNION ALL
-       SELECT t.date, s.amount FROM transaction_splits s
+       SELECT t.date, t.account_id, s.amount FROM transaction_splits s
          JOIN transactions t ON t.id = s.transaction_id
          JOIN accounts a ON a.id = t.account_id
         WHERE t.deleted_at IS NULL${spend}${seen.sql}
      )
-     SELECT substr(date,1,10) AS date, COALESCE(SUM(-amount),0) AS value
+     SELECT substr(date,1,10) AS date, account_id, COALESCE(SUM(-amount),0) AS value
        FROM lines WHERE amount < 0 AND date >= ? AND date <= ?
-      GROUP BY substr(date,1,10) ORDER BY date`,
+      GROUP BY substr(date,1,10), account_id ORDER BY date`,
     ...seen.params, ...seen.params, from, to,
-  ).map((r) => ({ date: r.date as IsoDate, value: r.value as Paise }));
+  );
+  const byDay = new Map<string, number>();
+  for (const r of rows) {
+    const value = convert ? convert(r.value, r.account_id) : r.value;
+    if (value === null) continue;
+    byDay.set(r.date, (byDay.get(r.date) ?? 0) + value);
+  }
+  // Map order is insertion order, and the rows came in date order.
+  return [...byDay].map(([date, value]) => ({ date: date as IsoDate, value: value as Paise }));
 }
 
 export function categoryTrend(
@@ -1040,8 +1208,29 @@ export function capitalGainsByYear(db: DB, viewerMemberId?: string | null): Gain
 }
 
 /** F10.5 · Every report exports to CSV. */
-export function rowsToCsv(rows: QueryRow[]): string {
+export function rowsToCsv(rows: QueryRow[], opts: { base?: string } = {}): string {
   const headers = ["date", "account", "payee", "category", "memo", "amount", "owner", "cleared", "raw_narration"];
+  /*
+   * REPORTS-4 · Once a row is in another currency, `amount` is every row in
+   * the base currency (so the column still adds up), `currency` names it, and
+   * `own_amount` / `own_currency` carry the row's own figure. A row with no
+   * stored rate has an empty `amount` rather than a figure counted at 1.
+   */
+  if (rows.some((r) => r.own)) {
+    const base = opts.base ?? "INR";
+    return [
+      [...headers, "currency", "own_amount", "own_currency"].join(","),
+      ...rows.map((r) =>
+        [
+          r.date, r.account, r.payee, r.category, r.memo,
+          r.noRate ? null : r.amount / 10 ** exponentOf(base), r.owner, r.cleared, r.raw_narration,
+          base,
+          r.own ? r.own.amount / 10 ** exponentOf(r.own.currency) : r.amount / 10 ** exponentOf(base),
+          r.own ? r.own.currency : base,
+        ].map(csvCell).join(","),
+      ),
+    ].join("\n");
+  }
   return [
     headers.join(","),
     ...rows.map((r) =>
