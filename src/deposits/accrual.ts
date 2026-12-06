@@ -142,6 +142,17 @@ export function roundPaise(value: Exact): Paise {
   return (value < 0 ? -Math.round(-value) : Math.round(value)) as Paise;
 }
 
+/**
+ * EPF-ROUND (06-12-2026) · Nearest rupee, fifty paise or more counted as the
+ * next rupee: how the Employees' Provident Funds Scheme, 2026, paragraph
+ * 42(1)(a)(iv), rounds the year's total interest credited to an EPF. Interest
+ * still accruing in an unfinished year is not credited and stays to the paisa.
+ */
+export function roundRupee(value: Exact): Paise {
+  const r = value < 0 ? -Math.round(-value / 100) : Math.round(value / 100);
+  return (r * 100) as Paise;
+}
+
 /** `date` plus `months` calendar months, landing on the last day of a shorter month. */
 export function addMonthsToDate(date: IsoDate, months: number): IsoDate {
   const target = addMonths(monthOf(date), months);
@@ -214,6 +225,7 @@ export function instalmentDates(terms: DepositTerms, end: IsoDate): IsoDate[] {
  */
 function providentFund(
   terms: DepositTerms, end: IsoDate, contributions: Contribution[], cutoff: number, table: RateTable,
+  credit: (interest: Exact) => Paise = roundPaise,
 ): Paise {
   const rateOf = monthlyRate(terms, table);
   // The balance brought forward goes first and the sort is stable, so on the
@@ -253,7 +265,7 @@ function providentFund(
     accrued += (Math.max(0, lowest) * rateOf(month)) / 12;
 
     if (month.endsWith("-03")) {
-      balance += roundPaise(accrued);
+      balance += credit(accrued);
       accrued = 0;
     }
   }
@@ -311,7 +323,7 @@ export function depositValueOn(
     case "ppf":
       return providentFund(terms, end, counted, 5, table);
     case "epf":
-      return providentFund(terms, end, counted, 0, table);
+      return providentFund(terms, end, counted, 0, table, roundRupee);
     case "rd": {
       const each = terms.instalment ?? 0;
       let total: Exact = 0;

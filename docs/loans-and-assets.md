@@ -1027,7 +1027,10 @@ an FD or RD ignores its register.
 **Rounding.** Growth is carried as fractional paise and rounded once, to the
 nearest paisa with a half going away from zero. A PPF or EPF's interest is
 rounded when it is credited each 31 March and earns as part of the balance from
-then. ₹1,00,000 at 7% compounded quarterly for a year is 1,00,000 × 1.0175⁴ =
+then. An EPF's year of interest is credited to the nearest rupee, fifty paise
+or more counting as the next rupee, as the Employees' Provident Funds Scheme,
+2026 (paragraph 42) does: ₹1,000 at 8.25% earns ₹82.50 and is credited ₹83.
+Interest still accruing in an unfinished year is shown to the paisa. ₹1,00,000 at 7% compounded quarterly for a year is 1,00,000 × 1.0175⁴ =
 ₹1,07,185.90; ₹5,000 a month for a year at 7% quarterly matures at ₹62,315.00;
 ₹1,50,000 in a PPF on 1 April at 7.1% is ₹1,60,650 on 31 March.
 
