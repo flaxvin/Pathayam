@@ -25,6 +25,10 @@ export type HttpsFrontend = {
   /** Resolves once the HTTPS server is listening (after the first certificate). */
   listening: Promise<number>;
   close(): Promise<void>;
+  /** OPS-4 · Drop connections with no request under way (a keep-alive left open after its answer). */
+  closeIdleConnections(): void;
+  /** OPS-4 · Drop every connection, busy or not: a stop that has waited long enough. */
+  closeAllConnections(): void;
 };
 
 export function createHttpsFrontend(opts: {
@@ -64,6 +68,12 @@ export function createHttpsFrontend(opts: {
         server.close(() => done());
         server.closeIdleConnections();
       });
+    },
+    closeIdleConnections() {
+      server?.closeIdleConnections();
+    },
+    closeAllConnections() {
+      server?.closeAllConnections();
     },
   };
 }

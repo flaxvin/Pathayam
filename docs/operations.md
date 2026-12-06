@@ -163,6 +163,12 @@ fly secrets list -a <app>        # check: SECRETS_KEY is listed
 
 Fly ends HTTPS at its edge, so `TLS_ACME_DOMAIN` stays unset there. The forwarding address's mail receiver is the exception: it gets its own certificate ([forwarding.md](forwarding.md#tls-for-the-receiver)).
 
+Set `kill_timeout = '15s'` at the top of each app's `fly.toml`, as the demo's
+has. Fly kills a machine five seconds after asking it to stop unless told
+otherwise, and the app allows requests under way eight seconds to finish
+before it closes the database ([Updating](#updating)). Check:
+`fly config show -a <app>` lists `kill_timeout`.
+
 Setting a secret restarts the app's machines once. To take it back,
 `fly secrets unset SECRETS_KEY -a <app>`; stored Google secrets and sealed
 refresh tokens then cannot be opened, so members re-enter their keys and
@@ -523,6 +529,16 @@ git pull
 docker compose build pathayam
 docker compose up -d pathayam
 ```
+
+Stopping is bounded. On `SIGTERM` or `SIGINT` (what `docker compose up -d`,
+`docker stop` and Fly send) the app takes no new connections and lets requests
+under way finish. After eight seconds it closes any connection still open, for
+example an upload from a phone that lost its signal, then closes the database
+and exits. A second signal exits at once. The platform has to wait longer than
+those eight seconds before it kills the process: `compose.yaml` sets
+`stop_grace_period: 15s` (Docker's default of ten would also do), and
+`fly.toml` sets `kill_timeout = '15s'` because Fly's default is five. With
+`docker run`, the default ten seconds is enough.
 
 Migrations run at startup, in order, inside transactions, each applied once.
 There is no manual migration step. The app **refuses to start** against a
