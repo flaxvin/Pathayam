@@ -535,14 +535,41 @@ export function aiTransactions(
     accountIds: args.account_id ? [args.account_id] : undefined,
     categoryIds: args.category_id ? [args.category_id] : undefined,
     text: args.text?.trim() || undefined,
-    minAmount: args.min_amount !== undefined ? paiseFrom(args.min_amount, "min_amount") : undefined,
-    maxAmount: args.max_amount !== undefined ? paiseFrom(args.max_amount, "max_amount") : undefined,
     includeTransfers: Boolean(args.include_transfers),
     viewerMemberId,
     limit: Number.MAX_SAFE_INTEGER,
   });
+  const ledgers = new Map<string, string>();
+  const ledgerFor = (accountId: string): string => {
+    let code = ledgers.get(accountId);
+    if (code === undefined) {
+      const a = queryAll<{ kind: string; budget_id: string | null; currency: string }>(
+        db, `SELECT kind, budget_id, currency FROM accounts WHERE id = ?`, accountId)[0];
+      code = a ? ledgerOfAccount(db, a) : CURRENCY;
+      ledgers.set(accountId, code);
+    }
+    return code;
+  };
+  /*
+   * CUR-8 · min_amount and max_amount are compared with each line in the
+   * currency the line is answered in: its budget's. They were turned into
+   * paise for every row, so in a budget kept in yen "at least 1000" looked
+   * for ¥1,00,000 and up, and in dinars for a tenth of what was asked.
+   */
+  if (args.min_amount !== undefined) paiseFrom(args.min_amount, "min_amount");
+  if (args.max_amount !== undefined) paiseFrom(args.max_amount, "max_amount");
+  const bound = (value: number | undefined, accountId: string): number | undefined =>
+    value === undefined ? undefined : Math.round(value * 10 ** exponentOf(ledgerFor(accountId)));
+  const sized = args.min_amount === undefined && args.max_amount === undefined
+    ? lines
+    : lines.filter((l) => {
+        const size = Math.abs(l.amount);
+        const min = bound(args.min_amount, l.accountId);
+        const max = bound(args.max_amount, l.accountId);
+        return (min === undefined || size >= min) && (max === undefined || size <= max);
+      });
   const payee = args.payee?.trim().toLowerCase();
-  const matching = payee ? lines.filter((l) => (l.payee ?? "").toLowerCase().includes(payee)) : lines;
+  const matching = payee ? sized.filter((l) => (l.payee ?? "").toLowerCase().includes(payee)) : sized;
 
   // Lines to transactions, keeping the query's order (newest first).
   const grouped = new Map<string, QueryRow[]>();
@@ -567,18 +594,6 @@ export function aiTransactions(
   const foreign = new Map(
     ids.length === 0 ? [] : foreignRows(db, ids).map((r) => [r.id, r]),
   );
-  const ledgers = new Map<string, string>();
-  const ledgerFor = (accountId: string): string => {
-    let code = ledgers.get(accountId);
-    if (code === undefined) {
-      const a = queryAll<{ kind: string; budget_id: string | null; currency: string }>(
-        db, `SELECT kind, budget_id, currency FROM accounts WHERE id = ?`, accountId)[0];
-      code = a ? ledgerOfAccount(db, a) : CURRENCY;
-      ledgers.set(accountId, code);
-    }
-    return code;
-  };
-
   const sum = (rows: QueryRow[]) => rows.reduce((s, r) => s + r.amount, 0);
   return {
     currency: CURRENCY,
