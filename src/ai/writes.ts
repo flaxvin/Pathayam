@@ -161,6 +161,19 @@ function amountArg(value: unknown, what: string, code: string = "INR"): Paise {
   return minor as Paise;
 }
 
+/**
+ * AI-2 (td 06-12b) · One transaction or transfer above ₹100 crore is the slip
+ * the page takes it for (UI-11, transactionAmountField in app.ts): a model
+ * that passed paise for rupees, or a figure from another row, recorded
+ * ₹20,000 crore of income into Ready to Assign in one call.
+ */
+const TRANSACTION_AMOUNT_MAX = 100_00_00_000 * 100;
+function refuseAbsurd(amount: Paise, code: string): void {
+  if (code === "INR" && amount > TRANSACTION_AMOUNT_MAX) {
+    throw new Refusal("That is more than ₹100 crore, which no one transaction here is. Check the amount; it is in rupees, not paise.");
+  }
+}
+
 /** The currency a transaction's amount is typed in: its account's own. */
 function typedCurrencyOf(db: DB, t: Transaction): string {
   return currencyOf(getAccount(db, t.account_id)?.currency);
@@ -382,6 +395,7 @@ function planFor(db: DB, memberId: string, tool: SuggestedTool, args: Record<str
       // In the account's own currency, as the Add form takes it.
       const code = currencyOf(account.currency);
       const magnitude = amountArg(args.amount, "amount", code);
+      refuseAbsurd(magnitude, code);
       const direction = args.direction === "in" ? "in" : "out";
       const signed = (direction === "in" ? magnitude : -magnitude) as Paise;
       const date = dateArg(args.date);
@@ -440,6 +454,7 @@ function planFor(db: DB, memberId: string, tool: SuggestedTool, args: Record<str
         );
       }
       const amount = amountArg(args.amount, "amount", code);
+      refuseAbsurd(amount, code);
       const date = dateArg(args.date);
       const memo = textArg(args.memo);
       return {

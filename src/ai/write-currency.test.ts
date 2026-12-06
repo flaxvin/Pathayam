@@ -124,4 +124,20 @@ describe("AI-1 · change tools read an amount in its own currency", () => {
     aiSuggestedWrite(w.ctx, "transfer", { from_account_id: w.jpy.id, to_account_id: w.wallet.id, amount: 100, why: "asked" });
     assert.equal(newest(w.db, w.wallet.id).amount, 100);
   });
+
+  test("AI-2 · more than ₹100 crore in one transaction or transfer is refused, as the page refuses it", () => {
+    const w = household();
+    const second = createAccount(w.db, ravi, { name: "Fictional second bank", kind: "budget", subtype: "savings", openingDate: "2026-11-01", openingBalance: 0 });
+    const before = queryOne<{ n: number }>(w.db, `SELECT COUNT(*) AS n FROM transactions`)!.n;
+    assert.throws(() => aiSuggestedWrite(w.ctx, "add_transaction", {
+      account_id: w.inr.id, amount: 2e11, direction: "in", why: "asked",
+    }), /₹100 crore/);
+    assert.throws(() => aiSuggestedWrite(w.ctx, "transfer", {
+      from_account_id: w.inr.id, to_account_id: second.id, amount: 1_000_000_000.01, why: "asked",
+    }), /₹100 crore/);
+    assert.equal(queryOne<{ n: number }>(w.db, `SELECT COUNT(*) AS n FROM transactions`)!.n, before);
+    // Exactly ₹100 crore is still taken.
+    aiSuggestedWrite(w.ctx, "add_transaction", { account_id: w.inr.id, amount: 1_000_000_000, direction: "in", why: "asked" });
+    assert.equal(newest(w.db, w.inr.id).amount, 1_000_000_000_00);
+  });
 });
