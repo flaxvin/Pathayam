@@ -5,7 +5,9 @@
 
 import type { DB } from "../db/db.ts";
 import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
-import { appendEvent, registerUndoHandler, type Actor } from "../core/events.ts";
+import {
+  appendEvent, registerUndoHandler, undoEvent, getEvent, type Actor, type LoggedEvent,
+} from "../core/events.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { nowIST, todayIST, monthOf, addMonths, formatMonth, formatDate, type MonthKey, type IsoDate } from "../core/dates.ts";
 import { ENGINE_WINDOW_MONTHS } from "../engine/types.ts";
@@ -1257,9 +1259,41 @@ function refuseGoneEnvelope(db: DB, categoryId: string): void {
   }
 }
 
-registerUndoHandler("assignment", (db, event) => {
+/*
+ * UI-1 · A move is logged twice, once against each envelope, and Activity
+ * offered Undo on both. The source's entry ("Moved ₹2,000 out to Fun") was
+ * undone as a plain assignment: the source got its ₹2,000 back, the
+ * destination kept it, and Ready to Assign went ₹2,000 below zero under "Set
+ * the assignment back". It now reverses the move it belongs to, both sides,
+ * and says so once that move is already reversed.
+ */
+function moveOfMoveOut(db: DB, event: LoggedEvent): LoggedEvent | null {
+  const [, sourceId] = (event.entityId ?? "").split(":");
+  // moveMoney appends the two in one unit of work, the move first.
+  const row = queryOne<{ id: string }>(
+    db, `SELECT id FROM events WHERE seq = ? AND entity = 'assignment' AND action = 'move'`,
+    event.seq - 1,
+  );
+  const move = row ? getEvent(db, row.id) : null;
+  const named = (move?.after as { fromCategoryId?: string } | undefined)?.fromCategoryId;
+  return move && (named === undefined || named === sourceId) ? move : null;
+}
+
+const MOVE_ALREADY_REVERSED = "That move has already been reversed.";
+
+registerUndoHandler("assignment", (db, event, actor) => {
   const [month, categoryId] = (event.entityId ?? "").split(":") as [MonthKey, string];
   refuseGoneEnvelope(db, categoryId);
+
+  if (event.action === "move-out") {
+    const move = moveOfMoveOut(db, event);
+    if (move) {
+      if (move.undoneByEventId) throw new Refusal(MOVE_ALREADY_REVERSED);
+      const whole = undoEvent(db, move.id, actor, { force: true });
+      if (!whole.ok) throw new Refusal(whole.reason ?? "That move cannot be reversed.");
+      return whole.undoEvent?.summary ?? "Reversed the move";
+    }
+  }
 
   if (event.action === "move") {
     const before = event.before as { from: Paise; to: Paise; fromCategoryId?: string };
@@ -1301,6 +1335,10 @@ registerUndoHandler("assignment", (db, event) => {
   const before = (event.before as { amount: Paise } | undefined)?.amount ?? 0;
   writeAssignment(db, month, categoryId, before);
   return `Set the assignment back to ${formatPaise(before)}`;
+}, undefined, (db, event) => {
+  // Activity offers no Undo on the half of a move whose move is already back.
+  if (event.action !== "move-out") return null;
+  return moveOfMoveOut(db, event)?.undoneByEventId ? MOVE_ALREADY_REVERSED : null;
 });
 
 registerUndoHandler("held", (db, event) => {
