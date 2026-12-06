@@ -167,3 +167,27 @@ test("a dismissed imported row comes back to Review when the dismissal is undone
   assert.equal(listStaged(db).length, 1);
   db.close();
 });
+
+test("td 06-12 · two lines of one statement cannot both be merged into the one alert", () => {
+  const { db, account, food } = setup();
+  // One alert reached the ledger; the statement has two real ₹450 orders.
+  const alertId = fileAlert(db, account, food, "2026-08-03", rupees(-450), "SWIGGY");
+  importCsv(db, account, [
+    "Date,Narration,Amount",
+    "03-08-2026,UPI-SWIGGY LIMITED-swiggy@icici-412345678901,-450.00",
+    "04-08-2026,UPI-SWIGGY LIMITED-swiggy@icici-412345678902,-450.00",
+  ].join("\n"));
+  const rows = listStaged(db).filter((r) => r.raw_narration?.startsWith("UPI-SWIGGY"));
+  assert.equal(rows.length, 2);
+  assert.ok(rows.every((r) => r.duplicate_of_id === alertId), "both lines are offered against the one alert");
+
+  mergeStaged(db, actor, rows[0]!.id);
+  // Merging the second would leave one ₹450 in the ledger for two on the statement.
+  assert.throws(() => mergeStaged(db, actor, rows[1]!.id), /same file|already merged/i);
+  assert.equal(queryOne<{ s: string }>(db, `SELECT status AS s FROM staged_transactions WHERE id = ?`, rows[1]!.id)!.s, "pending");
+  // Approved instead, it is the second ₹450.
+  approveStaged(db, actor, rows[1]!.id, { categoryId: food });
+  assert.equal(queryOne<{ n: number }>(db,
+    `SELECT COUNT(*) AS n FROM transactions WHERE account_id = ? AND amount = ? AND deleted_at IS NULL`,
+    account, rupees(-450))!.n, 2);
+});

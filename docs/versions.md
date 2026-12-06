@@ -1,14 +1,44 @@
 # Versions
 
-Every merge to `main` is a release, numbered under [Semantic Versioning](https://semver.org/):
+Pathayam has two long-lived branches:
 
-- **Patch** for fixes, docs, the website and demo settings.
+- **`dev`** is where pull requests merge. Nothing deploys from it.
+- **`main`** is production. A push to it deploys the demo (`fly.yml`) and the website (`pages.yml`). It moves only by merging `dev` into it (a release), or by an urgent fix.
+
+A release to `main` gets a new version only if it changes **the app itself**: the code under `src/` (tests and test data aside), `assets/`, the `Dockerfile`, `compose.yaml`, `.env.example`, `tsconfig.json`, and the dependencies in `package.json` and `package-lock.json`. A release that only changes the docs, the README, the website, workflows, tooling or tests ships without a new version. Versions follow [Semantic Versioning](https://semver.org/), counted from the app changes since the last version:
+
+- **Patch** for fixes.
 - **Minor** for backward-compatible features, settings or behaviour.
 - **Major** for a change that breaks the HTTP API ([API.md](API.md)), the configuration ([operations.md](operations.md)) or the database migrations. Refusing a request that used to be accepted counts as breaking.
 
-Each version has a [release](https://github.com/flaxvin/Pathayam/releases) tagged at its merge commit, and its own section in [CHANGELOG.md](../CHANGELOG.md). Versions 1.0.1 to 2.9.2 were numbered on 05-12-2026, after their merges, so those builds still report 1.0.0 from `/healthz`. 2.9.3 is the first build to report its own version.
+Each version has a [release](https://github.com/flaxvin/Pathayam/releases) tagged at its merge commit, and its own section in [CHANGELOG.md](../CHANGELOG.md). Versions 1.0.1 to 2.9.2 were numbered on 05-12-2026, after their merges, so those builds still report 1.0.0 from `/healthz`. 2.9.3 is the first build to report its own version. Up to 2.9.3 every merge to `main` had a version, docs-only merges included.
 
-When you merge, add a row at the bottom of this table with the new version. `src/version.test.ts` checks that the last row, `package.json`, `src/version.ts`, the README banner and the newest CHANGELOG heading all name the same version.
+## A pull request into dev
+
+1. Branch from `dev` and open the pull request against `dev`.
+2. Leave the version alone.
+3. If it changes the app, add a line under **Unreleased** at the top of [CHANGELOG.md](../CHANGELOG.md), in the style of the sections below it. Docs, README, website, workflow, tooling and test changes need no line.
+
+The **PR checks** workflow runs the tests and `tools/release-check.mjs`, which refuses a version change and an app change without a changelog line.
+
+## A release: dev into main
+
+Both branches are protected: every change, a release included, lands through a pull request.
+
+1. Open a pull request from `dev` to `main`. The **PR checks** workflow lists the app files it changes.
+2. If it lists none, merge it as it is: the version stays.
+3. If it lists any, make a `release-X.Y.Z` branch from `dev` with one commit, and open the release pull request from that branch into `main` instead:
+   - picks the new version from the **Unreleased** lines (patch, minor or major, as above);
+   - sets it in `package.json`, `package-lock.json` (both root entries), `src/version.ts` and the README banner;
+   - moves the **Unreleased** lines into a new `## X.Y.Z · DD-MM-YYYY` section just below the heading, which stays, empty;
+   - adds a row for it at the bottom of the table below.
+4. Merge with a merge commit, not a squash, so `dev` and `main` keep one history.
+5. Fill the row's merge commit and date on `dev` with the next change, and create the release `vX.Y.Z` at the merge commit with the version's CHANGELOG section as its notes.
+6. Bring `dev` level with `main` with a pull request from `main` into `dev`, merged with a merge commit. Its release check flags the version change; that is expected for this pull request only.
+
+An urgent fix can go straight to `main` by the same steps 3 to 6, with its own pull request instead of `dev`.
+
+`src/version.test.ts` checks that the last row of the table, `package.json`, `src/version.ts`, the README banner and the newest CHANGELOG version section all name the same version, and that **Unreleased** is on top. `tools/release-check.mjs` checks that a release with app changes raises the version and empties **Unreleased**, and that one without keeps the version.
 
 | Version | Bump | Pull request | Merge commit | Merged (IST) | What |
 |---|---|---|---|---|---|
@@ -48,4 +78,5 @@ When you merge, add a row at the bottom of this table with the new version. `src
 | 2.9.0 | minor | [#46](https://github.com/flaxvin/Pathayam/pull/46) | [`065ce20`](https://github.com/flaxvin/Pathayam/commit/065ce20) | 05-12-2026 | View-only members can erase their own data; in-app privacy page covers the December data |
 | 2.9.1 | patch | [#47](https://github.com/flaxvin/Pathayam/pull/47) | [`1f1e06d`](https://github.com/flaxvin/Pathayam/commit/1f1e06d) | 05-12-2026 | Site and docs brought up to date after #46; WAKE_URLS setup documented |
 | 2.9.2 | patch | [#48](https://github.com/flaxvin/Pathayam/pull/48) | [`f25017e`](https://github.com/flaxvin/Pathayam/commit/f25017e) | 05-12-2026 | ISS-01..11: loan rate preview no longer records the change, plus Gmail, token, env fixes |
-| 2.9.3 | patch | [#49](https://github.com/flaxvin/Pathayam/pull/49) | | | Version 2.9.3: a semver version for every merge since 1.0.0 |
+| 2.9.3 | patch | [#49](https://github.com/flaxvin/Pathayam/pull/49) | [`82b2628`](https://github.com/flaxvin/Pathayam/commit/82b2628) | 05-12-2026 | Version 2.9.3: a semver version for every merge since 1.0.0 |
+| 2.10.0 | minor | [#51](https://github.com/flaxvin/Pathayam/pull/51), [#52](https://github.com/flaxvin/Pathayam/pull/52) | — | 06-12-2026 | Settings shows the version; 8 fixes from the 06-12 top-down pass |

@@ -795,6 +795,7 @@ export function scheduleFaYearFor(fy: number): number {
 export interface FaValue {
   inr: Paise | null;
   date: IsoDate;
+  /** In the currency's own minor units (cents, fils, yen), as an account's balance is kept. */
   native: number | null;
   rateNote: string;
 }
@@ -959,9 +960,12 @@ function faHolding(
     const p = priceOn(d);
     if (units <= 0) return { inr: 0, date: d, native: 0, rateNote: "" };
     if (!p) return { inr: null, date: d, native: null, rateNote: "no price on or before this date" };
-    const native = valueOf(units, p.price);
+    // valueOf gives hundredths of the currency's unit, whatever its minor unit.
+    const hundredths = valueOf(units, p.price);
+    const exponent = isCurrency(h.currency) ? exponentOf(h.currency) : 2;
+    const native = Math.round(hundredths * 10 ** (exponent - 2));
     const r = rupeeRate(db, h.currency, d);
-    return { inr: r ? Math.round(native * r.rate) : null, date: d, native, rateNote: rateNoteFor(r, h.currency, missing) };
+    return { inr: r ? Math.round(hundredths * r.rate) : null, date: d, native, rateNote: rateNoteFor(r, h.currency, missing) };
   };
 
   const candidates = new Set<IsoDate>([from, to]);

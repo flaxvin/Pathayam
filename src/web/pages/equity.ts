@@ -7,6 +7,7 @@ import { html, raw, when, type SafeHtml } from "../../http/html.ts";
 import { formatPaise, type Paise } from "../../core/money.ts";
 import { formatDate, type IsoDate } from "../../core/dates.ts";
 import { formatPrice } from "../../portfolio/holdings.ts";
+import { formatForeign, isCurrency } from "../../core/currency.ts";
 import {
   GRANT_KINDS, GRANT_KIND_LABELS, unitsText, describeRate,
   type GrantView, type VestPreview, type ScheduleFa, type FaValue,
@@ -414,7 +415,7 @@ export function renderForeignDividend(p: {
 function faCell(v: FaValue, currency: string): SafeHtml {
   if (v.inr === null) return html`<td class="amount"><span class="faint">missing</span><div class="faint">${v.rateNote}</div></td>`;
   return html`<td class="amount">${formatPaise(v.inr)}
-    ${v.native ? html`<div class="faint">${currency} ${(v.native / 100).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} on ${formatDate(v.date)}</div>` : html``}
+    ${v.native ? html`<div class="faint">${currency} ${isCurrency(currency) ? formatForeign(v.native, currency, { symbol: false, alwaysDecimals: true }) : (v.native / 100).toFixed(2)} on ${formatDate(v.date)}</div>` : html``}
     ${v.rateNote ? html`<div class="faint">${v.rateNote}</div>` : html``}</td>`;
 }
 
