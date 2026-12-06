@@ -179,7 +179,10 @@ test("td 06-12 · two lines of one statement cannot both be merged into the one 
   ].join("\n"));
   const rows = listStaged(db).filter((r) => r.raw_narration?.startsWith("UPI-SWIGGY"));
   assert.equal(rows.length, 2);
-  assert.ok(rows.every((r) => r.duplicate_of_id === alertId), "both lines are offered against the one alert");
+  // The import offers the alert to one line only now; the guard stays as the
+  // safety net for a row that points at it all the same.
+  execute(db, `UPDATE staged_transactions SET duplicate_of_id = ?, duplicate_tier = 'probable' WHERE id IN (?, ?)`,
+    alertId, rows[0]!.id, rows[1]!.id);
 
   mergeStaged(db, actor, rows[0]!.id);
   // Merging the second would leave one ₹450 in the ledger for two on the statement.
@@ -190,4 +193,36 @@ test("td 06-12 · two lines of one statement cannot both be merged into the one 
   assert.equal(queryOne<{ n: number }>(db,
     `SELECT COUNT(*) AS n FROM transactions WHERE account_id = ? AND amount = ? AND deleted_at IS NULL`,
     account, rupees(-450))!.n, 2);
+});
+
+test("td 06-12 · an alert matched by an earlier line of the file is not offered again", () => {
+  const { db, account, food } = setup();
+  // Two alerts in the ledger, two ₹450 lines on the statement a day apart.
+  const first = fileAlert(db, account, food, "2026-08-03", rupees(-450), "SWIGGY");
+  const second = fileAlert(db, account, food, "2026-08-04", rupees(-450), "Swiggy Instamart");
+  importCsv(db, account, [
+    "Date,Narration,Amount",
+    "03-08-2026,UPI-SWIGGY LIMITED-swiggy@icici-412345678901,-450.00",
+    "04-08-2026,UPI-SWIGGY LIMITED-swiggy@icici-412345678902,-450.00",
+  ].join("\n"));
+  const rows = listStaged(db).filter((r) => r.raw_narration?.startsWith("UPI-SWIGGY"))
+    .sort((a, b) => a.date.localeCompare(b.date));
+  assert.equal(rows.length, 2);
+  const offered = rows.map((r) => r.duplicate_of_id);
+  assert.notEqual(offered[0], offered[1], "each line is offered its own alert");
+  assert.deepEqual(new Set(offered), new Set([first, second]));
+});
+
+test("td 06-12 · with one alert, only the first line of the file is offered it", () => {
+  const { db, account, food } = setup();
+  const alertId = fileAlert(db, account, food, "2026-08-03", rupees(-450), "SWIGGY");
+  importCsv(db, account, [
+    "Date,Narration,Amount",
+    "03-08-2026,UPI-SWIGGY LIMITED-swiggy@icici-412345678901,-450.00",
+    "04-08-2026,UPI-SWIGGY LIMITED-swiggy@icici-412345678902,-450.00",
+  ].join("\n"));
+  const rows = listStaged(db).filter((r) => r.raw_narration?.startsWith("UPI-SWIGGY"));
+  assert.equal(rows.length, 2);
+  assert.equal(rows.filter((r) => r.duplicate_of_id === alertId).length, 1, "the alert is offered once");
+  assert.equal(rows.filter((r) => r.duplicate_of_id === null).length, 1, "the other line stands as new");
 });
