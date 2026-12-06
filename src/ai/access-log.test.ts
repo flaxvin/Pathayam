@@ -65,4 +65,14 @@ describe("AI-4 · the AI access log", () => {
     assert.equal(listAiAccess(db, "m-ravi")[0]!.token_name, "Claude");
     db.close();
   });
+
+  test("AI-3 (td 06-12b) · arguments nested too deep to print are still a line in the log, not a fault", () => {
+    const { db, ravi } = setup();
+    // As a client can send them: JSON.parse reads this, JSON.stringify cannot write it back.
+    const deep = JSON.parse('{"a":'.repeat(20_000) + "1" + "}".repeat(20_000)) as Record<string, unknown>;
+    recordAiAccess(db, { tokenId: ravi.id, tokenName: ravi.name, memberId: "m-ravi", tool: "overview", args: deep, ok: false, bytes: 0 });
+    const [row] = listAiAccess(db, "m-ravi");
+    assert.equal(row!.tool, "overview");
+    assert.match(row!.arguments, /too deeply nested/);
+  });
 });

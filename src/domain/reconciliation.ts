@@ -94,6 +94,12 @@ export interface ReconciliationPreview {
   /** F9.2: the uncleared items that could account for the difference. */
   uncleared: {
     id: string; date: IsoDate; amount: Paise; payee: string | null; memo: string | null;
+    /**
+     * td 06-12 (UI-6) · The account on the other side when this is one leg of
+     * a transfer; null otherwise, or when the other leg is gone. Whether the
+     * reader may be told its name is for the caller, who knows the reader.
+     */
+    transfer: { accountId: string; accountName: string; accountKind: string } | null;
   }[];
 }
 
@@ -136,14 +142,23 @@ export function previewReconciliation(
     balances: bankBalance === clearedBalance,
     uncleared: queryAll<{
       id: string; date: string; amount: number; payee: string | null; memo: string | null;
+      other_id: string | null; other_name: string | null; other_kind: string | null;
     }>(
       db,
-      `SELECT t.id, t.date, COALESCE(t.native_amount, t.amount) AS amount, p.name AS payee, t.memo
+      `SELECT t.id, t.date, COALESCE(t.native_amount, t.amount) AS amount, p.name AS payee, t.memo,
+              oa.id AS other_id, COALESCE(NULLIF(oa.nickname, ''), oa.name) AS other_name, oa.kind AS other_kind
          FROM transactions t LEFT JOIN payees p ON p.id = t.payee_id
+         LEFT JOIN transactions o ON o.transfer_pair_id = t.transfer_pair_id AND o.id <> t.id AND o.deleted_at IS NULL
+         LEFT JOIN accounts oa ON oa.id = o.account_id
         WHERE t.account_id = ? AND t.deleted_at IS NULL AND t.cleared = 0 AND t.date <= ?
         ORDER BY t.date DESC`,
       accountId, asOf,
-    ),
+    ).map(({ other_id, other_name, other_kind, ...t }) => ({
+      ...t,
+      transfer: other_id && other_name && other_kind
+        ? { accountId: other_id, accountName: other_name, accountKind: other_kind }
+        : null,
+    })),
   };
 }
 

@@ -767,7 +767,6 @@ export function tokenRequest(
         revokeForReuse(db, grant, "its authorization code");
         return new OAuthError("invalid_grant", "That code was already used.");
       }
-      execute(db, `UPDATE oauth_codes SET used_at = ? WHERE code_hash = ?`, at(now), row.code_hash);
       if (row.expires_at <= at(now)) return new OAuthError("invalid_grant", "That code has expired.");
       if (one("redirect_uri") !== row.redirect_uri) {
         return new OAuthError("invalid_grant", "redirect_uri does not match the one the code was issued to.");
@@ -776,6 +775,14 @@ export function tokenRequest(
       if (!verifier || !pkceMatches(verifier, row.code_challenge)) {
         return new OAuthError("invalid_grant", "The PKCE code_verifier does not match.");
       }
+      /*
+       * OPS-7 · Used only now, once the caller has shown the verifier. Marked
+       * before these checks, anyone who had seen the code and nothing else
+       * could spend it with a wrong verifier: the app that asked for it was
+       * then told "already used", and that second use ended the connection.
+       * A code is still good for one exchange, the one that proves it.
+       */
+      execute(db, `UPDATE oauth_codes SET used_at = ? WHERE code_hash = ?`, at(now), row.code_hash);
       if (grant.revoked_at || !memberStillIn(db, grant.member_id)) {
         return new OAuthError("invalid_grant", "That connection has been revoked.");
       }

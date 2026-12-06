@@ -10,7 +10,7 @@
 
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { openDatabase, ensureHousehold, execute, queryAll } from "../db/db.ts";
+import { openDatabase, ensureHousehold, execute, queryAll, queryOne } from "../db/db.ts";
 import { nowIST } from "../core/dates.ts";
 import { rupees } from "../core/money.ts";
 import { Refusal } from "../core/refusal.ts";
@@ -122,5 +122,26 @@ describe("WEALTH-5 · a split changes only the lots bought before its date", () 
     const holdingId = listHoldings(db, demat)[0]!.id;
     assert.throws(() => recordSplit(db, actor, { holdingId, date: "2025-01-01", ratio: 2 }), Refusal);
     db.close();
+  });
+});
+
+describe("WEALTH-5 (06-12-2026) · the split's price adjustment rounds", () => {
+  test("a price divided by the ratio is rounded to the nearest micro-rupee, not cut down", () => {
+    const { db, inst } = setup();
+    const demat = createAssetAccount(db, actor, { name: "Demat", subtype: "investment" }).id;
+    recordPurchase(db, actor, {
+      accountId: demat, instrumentId: inst, tradeDate: "2025-06-01", price: price(1000), units: units(9),
+    });
+    // 100.000001 / 3 = 33.3333337, which is 33.333334 to the micro-rupee (cut down, 33.333333);
+    // 0.000001 / 3 is under a micro-rupee, which was stored as a price of nil.
+    recordPrice(db, { instrumentId: inst, price: 100_000_001, asOf: "2025-08-01", source: "t" });
+    recordPrice(db, { instrumentId: inst, price: 5, asOf: "2025-08-02", source: "t" });
+    recordPrice(db, { instrumentId: inst, price: 1, asOf: "2025-08-03", source: "t" });
+    recordSplit(db, actor, { holdingId: listHoldings(db, demat)[0]!.id, date: "2025-09-01", ratio: 3 });
+    const at = (asOf: string) =>
+      queryOne<{ price: number }>(db, `SELECT price FROM prices WHERE instrument_id = ? AND as_of = ?`, inst, asOf)!.price;
+    assert.equal(at("2025-08-01"), 33_333_334);
+    assert.equal(at("2025-08-02"), 2, "5 / 3 = 1.67 rounds to 2");
+    assert.equal(at("2025-08-03"), 1, "never nil");
   });
 });

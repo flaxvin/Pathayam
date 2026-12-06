@@ -17,8 +17,9 @@
  *   - Resident: in India 182 days or more in the year [2025: 6(2)(a); 1961: 6(1)(a)],
  *     or 60 days or more in the year and 365 or more in the four years before
  *     [2025: 6(2)(b); 1961: 6(1)(c)].
- *   - The 60-day test does not apply to a citizen who leaves India for a job
- *     abroad or as crew of an Indian ship [2025: 6(3); 1961: Expl. 1(a)], nor to
+ *   - The 60-day test does not apply, in the tax year they leave, to a citizen
+ *     who leaves India for a job abroad or as crew of an Indian ship [2025:
+ *     6(3), "leaves India in any tax year"; 1961: Expl. 1(a)], nor to
  *     a citizen or person of Indian origin living abroad who comes on a visit
  *     [2025: 6(4); 1961: Expl. 1(b)]. For the visitor whose total income other
  *     than from foreign sources is over ₹15 lakh, it applies with 120 days in
@@ -71,8 +72,13 @@ export interface ResidencyProfile {
   citizenOrPio: boolean;
   /** A citizen of India (the job-abroad rule 6(3), and deemed residence 6(7)). */
   citizen: boolean;
-  /** Left India for a job abroad, or as crew of an Indian ship. */
+  /** Left India for a job abroad, or as crew of an Indian ship (and works abroad since). */
   employmentAbroad: boolean;
+  /**
+   * TD6-P5b · The tax year they left (its first calendar year): the only year
+   * 6(3) lifts the 60-day test. Null or absent: not given, so no year has it.
+   */
+  leftForJobFy?: number | null;
   /** Lives abroad and comes to India on visits. */
   visiting: boolean;
   /** Total income other than from foreign sources is over ₹15 lakh. */
@@ -93,7 +99,7 @@ export interface Stay {
 }
 
 export const DEFAULT_PROFILE: ResidencyProfile = {
-  citizenOrPio: true, citizen: true, employmentAbroad: false, visiting: false,
+  citizenOrPio: true, citizen: true, employmentAbroad: false, leftForJobFy: null, visiting: false,
   incomeOver15l: false, taxedElsewhere: true, femaOutsideIndia: false, beforeLog: "india",
 };
 
@@ -183,11 +189,25 @@ function basicResidence(
     return { resident: true, deemed: false, by120: false, reasons };
   }
   reasons.push(`${days} days in India: under 182 (${c.days182}).`);
-  const jobAbroad = p.employmentAbroad && p.citizen;
-  const visitor = p.visiting && p.citizenOrPio;
+  /*
+   * TD6-P5b · 6(3) is for the citizen who "leaves India in any tax year" for a
+   * job abroad: that year only. In a later year somebody working abroad who
+   * comes to India comes on a visit, so 6(4) and 6(5) apply (120 days with
+   * Indian income over ₹15 lakh). Before the year of leaving they lived here,
+   * and the job abroad changes nothing.
+   */
+  const leftFy = p.leftForJobFy ?? null;
+  const jobAbroad = p.employmentAbroad && p.citizen && leftFy === fy;
+  const workingAbroad = p.employmentAbroad && (leftFy === null || fy > leftFy);
+  const visitor = (p.visiting || workingAbroad) && p.citizenOrPio;
+  if (p.employmentAbroad && p.citizen && leftFy === null) {
+    reasons.push(
+      `You left India for a job abroad, but not in which tax year: the 60-day test is lifted only in that year (${c.jobAbroad}), so no year has it until you give it below.`,
+    );
+  }
   let threshold: number | null = 60;
   if (jobAbroad) {
-    reasons.push(`The 60-day test does not apply to a citizen who left India for a job abroad (${c.jobAbroad}).`);
+    reasons.push(`The 60-day test does not apply in the year a citizen leaves India for a job abroad (${c.jobAbroad}).`);
     threshold = null;
   } else if (visitor && p.incomeOver15l) {
     reasons.push(
@@ -195,7 +215,7 @@ function basicResidence(
     );
     threshold = 120;
   } else if (visitor) {
-    reasons.push(`The 60-day test does not apply to a citizen or person of Indian origin visiting India (${c.visitor}).`);
+    reasons.push(`The 60-day test does not apply to a citizen or person of Indian origin living abroad who comes on a visit (${c.visitor}).`);
     threshold = null;
   }
   if (threshold !== null) {
@@ -289,6 +309,7 @@ export function residenceByYear(
 interface ProfileRow {
   citizen_or_pio: number; citizen: number; employment_abroad: number; visiting: number;
   income_over_15l: number; taxed_elsewhere: number; fema_outside_india: number; before_log: string;
+  left_for_job_fy: number | null;
 }
 
 export function getResidencyProfile(db: DB, memberId: string): ResidencyProfile | null {
@@ -296,7 +317,8 @@ export function getResidencyProfile(db: DB, memberId: string): ResidencyProfile 
   if (!r) return null;
   return {
     citizenOrPio: r.citizen_or_pio === 1, citizen: r.citizen === 1,
-    employmentAbroad: r.employment_abroad === 1, visiting: r.visiting === 1,
+    employmentAbroad: r.employment_abroad === 1,
+    leftForJobFy: r.employment_abroad === 1 ? r.left_for_job_fy ?? null : null, visiting: r.visiting === 1,
     incomeOver15l: r.income_over_15l === 1, taxedElsewhere: r.taxed_elsewhere === 1,
     femaOutsideIndia: r.fema_outside_india === 1,
     beforeLog: r.before_log === "abroad" ? "abroad" : "india",
@@ -308,16 +330,18 @@ export function saveResidencyProfile(db: DB, memberId: string, p: ResidencyProfi
   execute(
     db,
     `INSERT INTO member_residency
-       (member_id, citizen_or_pio, citizen, employment_abroad, visiting, income_over_15l,
+       (member_id, citizen_or_pio, citizen, employment_abroad, left_for_job_fy, visiting, income_over_15l,
         taxed_elsewhere, fema_outside_india, before_log, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?)
      ON CONFLICT(member_id) DO UPDATE SET
        citizen_or_pio = excluded.citizen_or_pio, citizen = excluded.citizen,
-       employment_abroad = excluded.employment_abroad, visiting = excluded.visiting,
+       employment_abroad = excluded.employment_abroad, left_for_job_fy = excluded.left_for_job_fy,
+       visiting = excluded.visiting,
        income_over_15l = excluded.income_over_15l, taxed_elsewhere = excluded.taxed_elsewhere,
        fema_outside_india = excluded.fema_outside_india, before_log = excluded.before_log,
        updated_at = excluded.updated_at`,
-    memberId, b(p.citizen || p.citizenOrPio), b(p.citizen), b(p.employmentAbroad), b(p.visiting),
+    memberId, b(p.citizen || p.citizenOrPio), b(p.citizen), b(p.employmentAbroad),
+    p.employmentAbroad ? p.leftForJobFy ?? null : null, b(p.visiting),
     b(p.incomeOver15l), b(p.taxedElsewhere), b(p.femaOutsideIndia), p.beforeLog, nowIST(),
   );
 }

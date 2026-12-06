@@ -34,7 +34,7 @@ import { formatPaise, type Paise } from "../core/money.ts";
 import { buildBudgetView } from "../web/viewmodel.ts";
 import { householdBudgetId } from "./budgets.ts";
 import { buildHouseholdView } from "./household-view.ts";
-import { queryTransactions, spendingAndIncome } from "./reports.ts";
+import { queryTransactions, hiddenSourceRows, spendingAndIncome } from "./reports.ts";
 import { UndoRefused } from "./transactions.ts";
 import { snapshotNetWorth, netWorthChange, type NetWorthChange } from "./networth.ts";
 
@@ -139,7 +139,14 @@ export function monthCloseView(
    * her paying for household groceries from her own account is the household's
    * spending too.
    */
-  const rows = queryTransactions(db, { from, to, budgetId: budget, viewerMemberId });
+  const seen = queryTransactions(db, { from, to, budgetId: budget, viewerMemberId });
+  /*
+   * REPORTS-1 · With what another member paid from a private account into one
+   * of this budget's envelopes, as one unnamed total per envelope (UI-12).
+   * Without it the close a member read differed from the one on record, and
+   * from their own Overview: "Went out ₹3,000" where both said ₹3,700.
+   */
+  const rows = [...seen, ...hiddenSourceRows(db, { from, to, budgetId: budget, viewerMemberId })];
 
   /*
    * ENG-22/23, REV-21, ENGINE-3 · Came in and spent on the basis Reports and
@@ -172,7 +179,8 @@ export function monthCloseView(
       .sort((a, b) => b.amount - a.amount)
       .slice(0, 5)
       .map((c) => ({ name: c.name, amount: c.amount as Paise })),
-    transactionCount: rows.filter((r) => !r.isTransfer).length,
+    // A hidden source's total is not a transaction the reader can see.
+    transactionCount: seen.filter((r) => !r.isTransfer).length,
     savingsRate: income > 0 ? (income - spending) / income : null,
     paidFromOutside: Math.max(0, spending - ownSpending) as Paise,
   };

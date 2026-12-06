@@ -24,7 +24,7 @@ import { createGroup, createCategory, setAssigned } from "./budget.ts";
 import { createLoan } from "./loans.ts";
 import {
   createAssetAccount, findOrCreateInstrument, recordPurchase, recordSale,
-  recordDividend, recordSplit, recordMerger, recordPrice, recordFxRate, recordValuation,
+  recordDividend, recordSplit, recordMerger, holdingOf, recordPrice, recordFxRate, recordValuation,
   latestValuation, latestPrice, fxRate, viewHolding, listHoldings, lotsFor,
 } from "./assets.ts";
 import { netWorthStatement, snapshotNetWorth, netWorthChange } from "./networth.ts";
@@ -564,6 +564,78 @@ describe("R28 · corporate actions through the database", () => {
       0,
       "nothing was realised",
     );
+    db.close();
+  });
+
+  test("FLOW-3 · kept under its own name, a merger restates the prices per new unit, so the worth is unchanged", () => {
+    const { db, demat, fund } = setup();
+    recordPurchase(db, actor, {
+      accountId: demat.id, instrumentId: fund.id, tradeDate: "2026-01-01", price: price(100), units: units(1000),
+    });
+    // The Add-a-holding form stores the price paid as the day's price.
+    recordPrice(db, { instrumentId: fund.id, price: price(100), asOf: "2026-01-01", source: "purchase" });
+    const holding = listHoldings(db, demat.id)[0]!;
+    // One new unit for every two held: 500 units, still ₹1,00,000 at ₹200.
+    recordMerger(db, actor, { holdingId: holding.id, date: "2026-08-01", ratio: 0.5 });
+    const after = viewHolding(db, holding.id, "2026-08-26")!;
+    assert.equal(after.units, units(500));
+    assert.equal(after.marketValue, rupees(1_00_000), "not ₹50,000 at the old unit's price");
+    assert.equal(after.unrealisedGain, 0);
+    db.close();
+  });
+
+  test("FLOW-3 · with the same instrument held elsewhere and not merged, its prices are left alone", () => {
+    const { db, demat, fund } = setup();
+    const other = createAssetAccount(db, actor, { name: "Second folio", subtype: "investment" });
+    for (const accountId of [demat.id, other.id]) {
+      recordPurchase(db, actor, {
+        accountId, instrumentId: fund.id, tradeDate: "2026-01-01", price: price(100), units: units(10),
+      });
+    }
+    recordPrice(db, { instrumentId: fund.id, price: price(100), asOf: "2026-01-01", source: "purchase" });
+    const holding = listHoldings(db, demat.id)[0]!;
+    recordMerger(db, actor, { holdingId: holding.id, date: "2026-08-01", ratio: 0.5 });
+    const untouched = viewHolding(db, listHoldings(db, other.id)[0]!.id, "2026-08-26")!;
+    assert.equal(untouched.marketValue, rupees(1_000));
+    db.close();
+  });
+
+  test("WEALTH-7 (06-12-2026) · a lot bought after the merger date is not reissued", () => {
+    const { db, demat, fund } = setup();
+    recordPurchase(db, actor, {
+      accountId: demat.id, instrumentId: fund.id, tradeDate: "2026-01-05", price: price(80), units: units(100),
+    });
+    recordPurchase(db, actor, {
+      accountId: demat.id, instrumentId: fund.id, tradeDate: "2026-08-01", price: price(90), units: units(10),
+    });
+    // Bought after the merger, in the merged scheme's units at its price.
+    recordPurchase(db, actor, {
+      accountId: demat.id, instrumentId: fund.id, tradeDate: "2026-09-10", price: price(45), units: units(5),
+    });
+    const holding = listHoldings(db, demat.id)[0]!;
+
+    recordMerger(db, actor, { holdingId: holding.id, date: "2026-08-01", ratio: 2 });
+
+    const lots = holdingOf(db, holding.id).lots.map((l) => [l.tradeDate, l.units, l.price]);
+    assert.deepEqual(lots, [
+      ["2026-01-05", units(200), price(40)],
+      ["2026-08-01", units(20), price(45)],
+      ["2026-09-10", units(5), price(45)],
+    ]);
+    db.close();
+  });
+
+  test("WEALTH-7 (06-12-2026) · a merger dated before anything was bought is refused as a wrong date", () => {
+    const { db, demat, fund } = setup();
+    recordPurchase(db, actor, {
+      accountId: demat.id, instrumentId: fund.id, tradeDate: "2026-01-05", price: price(80), units: units(100),
+    });
+    const holding = listHoldings(db, demat.id)[0]!;
+    assert.throws(
+      () => recordMerger(db, actor, { holdingId: holding.id, date: "2025-12-31", ratio: 2 }),
+      /Nothing in this holding was bought on or before 31-12-2025/,
+    );
+    assert.equal(holdingOf(db, holding.id).lots[0]!.units, units(100));
     db.close();
   });
 

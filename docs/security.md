@@ -45,6 +45,10 @@ a password, described under [Passwords](#passwords).
   to its left are written by the client and would let it choose a fresh
   address per attempt. This assumes exactly one trusted hop (Fly's proxy, or
   one tunnel); with two, every request would appear to come from the first.
+  With nothing in front, as when the app serves its own HTTPS
+  (`TLS_ACME_DOMAIN`), every entry is the caller's, so the app refuses to
+  start with `TRUST_PROXY` on as well and reads the address from the
+  connection.
 
 **Sessions.** 32 random bytes, base64url. Stored as a SHA-256 hash; the
 plaintext exists only in the cookie. Cookie flags: `HttpOnly`, `SameSite=Lax`,
@@ -82,7 +86,10 @@ one-hour lifetime, so nothing about tokens needed a second set of rules. The new
   the answer there; no other page's policy changes.
 - *Codes* are SHA-256-hashed, ten minutes, single use, bound to the client,
   the redirect URI and a PKCE `S256` challenge (compared in constant time). A
-  code used twice revokes what its first use issued.
+  code is spent by the exchange that proves the redirect URI and the PKCE
+  verifier; an attempt that fails either leaves it for the app it was issued
+  to, so somebody who saw only the code cannot use it up. A code used twice
+  revokes what its first use issued.
 - *Refresh tokens* are hashed, rotate on every use and last 90 days. An old one
   presented again revokes the whole connection, on the assumption that either
   holder may be the thief. Removing a member, or revoking the connection or its
@@ -338,6 +345,13 @@ successful sign-in.
   entered, not the credentials they held: they set a new password, and the
   person re-adding them is told so. Otherwise re-adding somebody silently
   reopened a password known to whoever learned it while they were away.
+- Removing a member, or making one view only, also deletes their Gmail
+  connection (the refresh token for their mailbox) and their own Google client
+  secret, so neither stays in the database or in later backups of it. The
+  grant is revoked at Google best-effort: one request with a five-second
+  limit, never awaited by the removal, and a failure is logged with the member
+  id and the reason, never the token. Backups taken before the removal still
+  hold the sealed token, as they hold everything else of that date.
   Removal also deletes any password link made for them and not yet used.
 
 ### Password links

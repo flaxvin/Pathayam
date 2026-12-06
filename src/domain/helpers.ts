@@ -29,7 +29,8 @@ import type { DB } from "../db/db.ts";
 import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
 import { appendEvent, registerUndoHandler, type Actor } from "../core/events.ts";
 import {
-  nowIST, todayIST, isIsoDate, monthOf, addMonths, daysInMonth, formatDate, type IsoDate,
+  nowIST, todayIST, isIsoDate, monthOf, addMonths, daysInMonth, formatDate, daysBetween,
+  type IsoDate, type MonthKey,
 } from "../core/dates.ts";
 import { formatPaise, type Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
@@ -274,22 +275,61 @@ export function helperEntries(db: DB, helperId: string): HelperEntry[] {
   return queryAll<HelperEntry>(db, `SELECT * FROM helper_entries WHERE helper_id = ? ORDER BY date, created_at`, helperId);
 }
 
-/** The pay days from the start to `asOf` (or the last day), each with the rate in force. */
-export function payDue(helper: Helper, entries: HelperEntry[], asOf: IsoDate): { date: IsoDate; amount: Paise }[] {
+/** One month's pay falling due, or a part month's by the days worked. */
+export interface PayDue {
+  date: IsoDate;
+  amount: Paise;
+  /** ENGINE-P5 · Set for a part month: days worked of the days in its period. */
+  days?: { worked: number; of: number };
+}
+
+/**
+ * The pay days from the start to `asOf` (or the last day), each with the rate
+ * in force. A month's work is paid for at its end, on the pay day.
+ *
+ * ENGINE-P5 (td 06-12) · A part month is paid by the days worked (Febin,
+ * 06-12). Pay was whole months only: a start on the 10th with pay on the 7th
+ * was paid a full month on 7 February, and the days after the last pay day
+ * up to the last day worked were never due at all. Now the first period pays
+ * the days from the start to its pay day, and a period cut short by the last
+ * day falls due on that day for the days from the pay day before it. A
+ * period's length is the days between its two pay days (28 to 31).
+ */
+export function payDue(helper: Helper, entries: HelperEntry[], asOf: IsoDate): PayDue[] {
   const rates = entries.filter((e) => e.kind === "rate").sort((a, b) => (a.date < b.date ? -1 : 1));
-  const until = helper.ended_on && helper.ended_on < asOf ? helper.ended_on : asOf;
-  const out: { date: IsoDate; amount: Paise }[] = [];
-  // The first pay day after the start: a month's work is paid for at its end.
-  let month = monthOf(helper.started_on);
-  for (let guard = 0; guard < 1200; guard++) {
+  const rateBefore = (date: IsoDate) => [...rates].reverse().find((r) => r.date < date);
+  const ended = helper.ended_on !== null && helper.ended_on <= asOf;
+  const until = ended ? helper.ended_on! : asOf;
+  const payDayOf = (month: MonthKey): IsoDate => {
     const y = Number(month.slice(0, 4));
     const m = Number(month.slice(5, 7));
-    const day = Math.min(helper.pay_day, daysInMonth(y, m));
-    const date = `${month}-${String(day).padStart(2, "0")}`;
-    if (date > until) break;
-    if (date > helper.started_on) {
-      const rate = [...rates].reverse().find((r) => r.date < date);
-      if (rate) out.push({ date, amount: rate.amount });
+    return `${month}-${String(Math.min(helper.pay_day, daysInMonth(y, m))).padStart(2, "0")}`;
+  };
+  const share = (amount: number, worked: number, of: number) => Math.round((amount * worked) / of) as Paise;
+  const out: PayDue[] = [];
+  let month = monthOf(helper.started_on);
+  // The pay day on or before the start opens the first period.
+  if (payDayOf(month) > helper.started_on) month = addMonths(month, -1);
+  for (let guard = 0; guard < 1200; guard++) {
+    const opens = payDayOf(month);
+    const date = payDayOf(addMonths(month, 1));
+    const of = daysBetween(opens, date);
+    const from = opens < helper.started_on ? helper.started_on : opens;
+    if (date > until) {
+      // The last day falls inside this period: the days up to it are due on it.
+      const worked = ended ? daysBetween(from, until) : 0;
+      const rate = worked > 0 ? rateBefore(until) : undefined;
+      if (rate) {
+        out.push({ date: until, amount: share(rate.amount, worked, of), days: { worked, of } });
+      }
+      break;
+    }
+    const rate = rateBefore(date);
+    if (rate) {
+      const worked = daysBetween(from, date);
+      out.push(worked < of
+        ? { date, amount: share(rate.amount, worked, of), days: { worked, of } }
+        : { date, amount: rate.amount });
     }
     month = addMonths(month, 1);
   }

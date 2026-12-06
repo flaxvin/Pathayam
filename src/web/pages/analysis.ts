@@ -23,6 +23,39 @@ import {
   heatmapCalendar, treemap, sankeyBudget,
 } from "../charts.ts";
 import type { Insight, InsightKind } from "../../domain/insights.ts";
+import type { ReportCurrencyNote } from "../../domain/report-currency.ts";
+import { formatIn } from "../../core/currency.ts";
+import { formatRate } from "./currency.ts";
+
+/**
+ * REPORTS-4 · What the figures on Query or Reports were converted at: the
+ * currency they are in, each rate with its date, and, for a currency with no
+ * stored rate, that its money is not in the totals (never counted 1:1).
+ */
+function renderCurrencyNote(note: ReportCurrencyNote | undefined, what: string): SafeHtml {
+  if (!note) return html``;
+  const have = note.rates.filter((r) => !r.missing);
+  const missing = note.rates.filter((r) => r.missing);
+  return html`
+    <p class="field-hint rate-notes" data-testid="report-currency-note">
+      ${what} in ${note.base}.
+      ${when(have.length > 0, () => html`
+        Amounts in other currencies are converted at the rate stored on or before
+        ${formatDate(note.asOf)}:
+        ${have.map((r, i) => html`${i > 0 ? "; " : " "}1 ${r.currency} = ${formatRate(r.rate!)} ${note.base}
+          <span class="faint">(${formatDate(r.rateDate!)})</span>${
+          r.stale ? html` <span class="chip chip-warning">stale</span>` : ""}`)}.
+      `)}
+      ${missing.map((r) => html`
+        <span class="chip chip-warning">no rate</span>
+        No ${r.currency} rate is stored, so ${r.rowsLeftOut > 0
+          ? html`${r.rowsLeftOut} ${r.rowsLeftOut === 1 ? "row" : "rows"} in ${r.currency}
+              ${r.rowsLeftOut === 1 ? "is" : "are"} listed in ${r.rowsLeftOut === 1 ? "its" : "their"} own
+              currency and`
+          : html`money in ${r.currency} is`} not in these figures until a rate for it is stored.
+      `)}
+    </p>`;
+}
 
 // ---------------------------------------------------------------------------
 // S7 · Query
@@ -68,6 +101,8 @@ export interface QueryOptions {
    */
   base?: "/query" | "/search";
   csv?: boolean;
+  /** REPORTS-4 · Set when a figure here was converted from another currency. */
+  currencyNote?: ReportCurrencyNote;
 }
 
 export function renderQuery(opts: QueryOptions): SafeHtml {
@@ -125,7 +160,7 @@ export function renderQuery(opts: QueryOptions): SafeHtml {
         <div class="field">
           <label for="group_by">Group by</label>
           <select id="group_by" name="group_by">
-            ${(["category", "payee", "account", "owner", "month"] as GroupBy[]).map(
+            ${(["category", "payee", "account", "owner", "month", "tag"] as GroupBy[]).map(
               (g) => html`
                 <option value="${g}" ${raw(g === opts.groupBy ? "selected" : "")}>
                   ${g === "owner" ? "Who spent it" : g}
@@ -186,7 +221,7 @@ export function renderQuery(opts: QueryOptions): SafeHtml {
       </div>
       <p class="field-hint">
         ${formatDate(opts.period.from)} to ${formatDate(opts.period.to)}
-      </p>
+      </p>${renderCurrencyNote(opts.currencyNote, "Out, In, Net and the groups are")}
       <!--
         B96 · Say so when the table is a page of the answer rather than all of
         it. The figures above and the groups below are over everything that
@@ -247,8 +282,12 @@ export function renderQuery(opts: QueryOptions): SafeHtml {
                         </td>
                         <td class="faint">${r.account}</td>
                         <td class="faint">${r.owner ?? "—"}</td>
-                        <td class="num amount ${r.amount < 0 ? "amount-negative" : "amount-positive"}">
-                          ${formatPaise(r.amount)}
+                        <td class="num amount ${(r.own?.amount ?? r.amount) < 0 ? "amount-negative" : "amount-positive"}">
+                          ${r.own
+                            // REPORTS-4 · The row's own figure, and what the totals count it as.
+                            ? html`${formatIn(r.own.amount, r.own.currency)}<div class="faint">${
+                                r.noRate ? "no rate, not in the totals" : formatPaise(r.amount)}</div>`
+                            : formatPaise(r.amount)}
                         </td>
                       </tr>
                     `,
@@ -325,12 +364,21 @@ function insightMark(kind: InsightKind): string {
   return kind === "up" ? "▲" : kind === "down" ? "▼" : kind === "new" ? "＋" : "·";
 }
 
+/** A period inside a sentence: "this month", "last 12 months", but "FY 2025-26". */
+function periodPhrase(period: Period): string {
+  return /^FY /.test(period.label) ? period.label : period.label.toLowerCase();
+}
+
 export function renderReports(opts: {
   /** PLAN-1 · Whether the tax estimate exists to be pointed at. Omitted is yes. */
   tax?: boolean;
   insights: Insight[];
   trend: TrendPoint[];
   categorySpend: { label: string; value: Paise }[];
+  /** REPORTS-3 · Money out filed to no envelope, the one slice Out does not count. */
+  uncategorised?: Paise;
+  /** REPORTS-4 · Set when a figure here was converted from another currency. */
+  currencyNote?: ReportCurrencyNote;
   categoryTrends: { name: string; spent: number[] }[];
   tagSpend: { tag: string; spent: Paise; budget: Paise | null }[];
   spendingCalendar: { date: IsoDate; value: Paise }[];
@@ -351,6 +399,9 @@ export function renderReports(opts: {
   const catSlices = opts.categorySpend.slice(0, TOP).map((c) => ({ label: c.label, value: c.value }));
   const tail = opts.categorySpend.slice(TOP).reduce((s, c) => s + c.value, 0);
   if (tail > 0) catSlices.push({ label: `Other (${opts.categorySpend.length - TOP})`, value: tail as Paise });
+
+  // REPORTS-3 · What the envelopes in the chart come to: Out, for the period.
+  const envelopeTotal = opts.categorySpend.reduce((s, c) => s + c.value, 0) as Paise;
 
   return html`
     <h1>Reports</h1>
@@ -413,7 +464,7 @@ export function renderReports(opts: {
         spending, and units bought through the portfolio are saving, not
         spending. In is money that arrived in your budget accounts for no
         envelope; a refund, a loan paid in and a sale's proceeds are left out.
-      </p>
+      </p>${renderCurrencyNote(opts.currencyNote, "Income, spending, the charts by category and tag, the calendar and the money-flow below are")}
       ${opts.trend.length === 0
         ? html`<p class="faint">Not enough history yet.</p>`
         : html`
@@ -476,14 +527,25 @@ export function renderReports(opts: {
           `}
     </section>
 
-    ${when(catSlices.length > 0, () => html`
+    ${when(catSlices.length > 0 || (opts.uncategorised ?? 0) > 0, () => html`
       <section class="card">
         <h2>Spending by category</h2>
-        <p class="faint" style="margin-top:-.25rem">Over ${opts.period.label.toLowerCase()}.</p>
-        ${donutChart({
+        <p class="faint" style="margin-top:-.25rem" data-testid="category-spend-basis">
+          Over ${periodPhrase(opts.period)}. Each envelope is counted as Out is above, so
+          a refund is taken off and units bought through the portfolio are not
+          here, and the chart adds up to ${formatPaise(envelopeTotal)}, the Out for the period.
+        </p>
+        ${when(catSlices.length > 0, () => donutChart({
           title: "Spending by category over the period",
           slices: catSlices,
-        })}
+        }))}
+        ${when((opts.uncategorised ?? 0) > 0, () => html`
+          <p class="faint" data-testid="category-spend-unfiled">
+            Not in the chart: ${formatPaise(opts.uncategorised!)} left your accounts filed to no
+            envelope, so Out leaves it out too. <a href="/review">File it in Review</a>
+            and it joins its envelope here.
+          </p>
+        `)}
       </section>
     `)}
 
@@ -491,7 +553,7 @@ export function renderReports(opts: {
       <section class="card">
         <h2>Spending map</h2>
         <p class="faint" style="margin-top:-.25rem">
-          Every category sized by what it took, ${opts.period.label.toLowerCase()}.
+          Every category sized by what it took, ${periodPhrase(opts.period)}.
         </p>
         ${treemap({
           title: "Spending by category as a treemap",
@@ -504,7 +566,7 @@ export function renderReports(opts: {
       <section class="card">
         <h2>By tag</h2>
         <p class="faint" style="margin-top:-.25rem">
-          Tags work as ad-hoc budgets — here's what each took, ${opts.period.label.toLowerCase()}.
+          Tags work as ad-hoc budgets — here's what each took, ${periodPhrase(opts.period)}.
         </p>
         ${horizontalBars({
           title: "Spending by tag",
@@ -546,6 +608,7 @@ export function renderReports(opts: {
         <h2>Where your money went</h2>
         <p class="faint" style="margin-top:-.25rem">
           ${formatMonth(opts.sankey.month)}: income in, and where it flowed by group and category.
+          Spending is counted as Out is above; what was invested or not spent is in "Kept".
         </p>
         ${sankeyBudget({
           title: "Income to spending flow for the month",

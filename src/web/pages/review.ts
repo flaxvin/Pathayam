@@ -884,6 +884,12 @@ export function renderImport(opts: {
   pdf?: { accountId: string; askDigits: 4 | 6; error: string } | null;
   /** IMPORT-2 · The most rows one file may bring in, said before it is chosen. */
   rowLimit?: number;
+  /**
+   * td 06-12 · The CSV form as it was sent, when it comes back with a refusal:
+   * the account stays chosen and the pasted text and file name stay typed. A
+   * browser will not put a chosen file back, so that is chosen again.
+   */
+  csv?: { accountId: string; text: string; fileName: string } | null;
   preview?: {
     accountId: string;
     fileName: string;
@@ -895,6 +901,8 @@ export function renderImport(opts: {
   const ways = opts.ways ?? { csv: true, pdf: true, budgetApp: true };
   return html`
     <h1>Import a statement</h1>
+    <!-- td 06-12 · Under the heading: below the PDF card it was off the first screen of a phone. -->
+    ${when(opts.error, () => html`<p class="notice notice-error" role="alert" id="import-error">${opts.error}</p>`)}
     ${when(ways.pdf, () => html`
     <section class="card">
       <h2>A statement PDF</h2>
@@ -956,7 +964,6 @@ export function renderImport(opts: {
         mutual funds — is a PDF and goes in over there.
       </p>
     `)}
-    ${when(opts.error, () => html`<p class="notice notice-error">${opts.error}</p>`)}
 
     ${when(ways.csv || ways.budgetApp, () => html`
     <form method="post" action="/import" class="card" enctype="multipart/form-data">
@@ -964,14 +971,14 @@ export function renderImport(opts: {
       <div class="field">
         <label for="account_id">Which account is this statement for?</label>
         <select id="account_id" name="account_id" required>
-          ${opts.accounts.map((a) => html`<option value="${a.id}">${a.nickname || a.name}</option>`)}
+          ${opts.accounts.map((a) => html`<option value="${a.id}" ${raw(a.id === opts.csv?.accountId ? "selected" : "")}>${a.nickname || a.name}</option>`)}
         </select>
       </div>
 
       <div class="field">
         <label for="csv">${ways.csv ? "Paste the CSV" : "Paste the YNAB or Actual Budget export"}</label>
         <textarea id="csv" name="csv" rows="8"
-                  placeholder="Date,Narration,Withdrawal Amt.,Deposit Amt.&#10;01-08-2026,SALARY,,145000.00"></textarea>
+                  placeholder="Date,Narration,Withdrawal Amt.,Deposit Amt.&#10;01-08-2026,SALARY,,145000.00">${opts.csv?.text ?? ""}</textarea>
         ${when(ways.csv, () => html`
         <p class="field-hint">
           The columns are worked out from the header row, wherever it happens to be.
@@ -998,7 +1005,7 @@ export function renderImport(opts: {
 
       <div class="field">
         <label for="file_name">File name <span class="faint">(optional)</span></label>
-        <input id="file_name" name="file_name" placeholder="hdfc-august.csv">
+        <input id="file_name" name="file_name" placeholder="hdfc-august.csv" value="${opts.csv?.fileName ?? ""}">
       </div>
 
       <button class="button-primary" type="submit">Read it</button>

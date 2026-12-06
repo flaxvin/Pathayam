@@ -52,7 +52,18 @@ export function recordAiAccess(
     wrote?: boolean;
   },
 ): void {
-  let args = JSON.stringify(entry.args);
+  /*
+   * AI-3 (td 06-12b) · Arguments nested a few thousand deep parse but do not
+   * print (JSON.stringify runs out of stack), and the log line took the whole
+   * call down with it: a 500 and an HTML error page to an MCP client, where
+   * the tool's own answer ("Unknown argument") was ready to send.
+   */
+  let args: string;
+  try {
+    args = JSON.stringify(entry.args);
+  } catch {
+    args = "(arguments too deeply nested to record)";
+  }
   if (args.length > MAX_ARGS_CHARS) args = args.slice(0, MAX_ARGS_CHARS) + "…";
   execute(
     db,

@@ -1705,6 +1705,33 @@ export function recordSplit(
           `and it was applied to every holding of it then.`,
       );
     }
+
+    /*
+     * WEALTH-3 (06-12-2026) · A split or bonus has to be recorded before the sales that
+     * follow it. A sale already recorded took its units from the lots as they
+     * stood then; a split dated on or before it would multiply only what the
+     * sale left, and a dated value would read the sold units as if they were
+     * already in the new count (19 bought, 17.887 sold, then a 5-for-1 split
+     * dated on the last sale's day: an earlier day was valued at under half
+     * its worth). A bonus would be sized from the units left, not the units
+     * held on its record date. Re-scaling the sale instead would be a guess at
+     * which units it was typed in, so it is refused, naming the sale.
+     */
+    const laterSale = queryOne<{ date: string; units: number | null }>(
+      db,
+      `SELECT e.date, e.units FROM holding_events e JOIN holdings h ON h.id = e.holding_id
+        WHERE h.instrument_id = ? AND e.kind = 'sale' AND e.date >= ?
+        ORDER BY e.date, e.created_at LIMIT 1`,
+      holdingRow.instrument_id, input.date,
+    );
+    if (laterSale) {
+      const sold = laterSale.units ? `A sale of ${formatUnits(laterSale.units)} units` : "A sale";
+      throw new Refusal(
+        `${sold} on ${formatDate(laterSale.date)} is already recorded for this instrument. ` +
+          `A ${kind} dated ${formatDate(input.date)} would change only the units left after that sale, ` +
+          `not the ones it sold, so it cannot be recorded behind it. Record a ${kind} before the sales that follow it.`,
+      );
+    }
     const holdingIds = queryAll<{ id: string }>(
       db, `SELECT id FROM holdings WHERE instrument_id = ? AND closed_at IS NULL`,
       holdingRow.instrument_id,
@@ -1758,8 +1785,11 @@ export function recordSplit(
 
     // R28.2: the price history is adjusted too, so a chart does not show a
     // false crash on the split date — once, for the instrument.
+    // WEALTH-5 (06-12-2026) · Rounded to the nearest micro-rupee, as a lot's
+    // price is, not cut down; and never to nil, which would read as a price
+    // of nothing rather than as no price.
     execute(
-      db, `UPDATE prices SET price = CAST(price / ? AS INTEGER)
+      db, `UPDATE prices SET price = MAX(1, CAST(ROUND(price / ?) AS INTEGER))
             WHERE instrument_id = ? AND as_of < ?`,
       input.ratio, holdingRow.instrument_id, input.date,
     );
@@ -1803,7 +1833,24 @@ export function recordMerger(
   assertCorporateRatio(input.ratio, "merger");
 
   transact(db, () => {
-    const before = holdingOf(db, input.holdingId);
+    /*
+     * WEALTH-7 (06-12-2026) · Only what was held on the merger date is
+     * reissued. A lot bought after it was bought in the merged scheme's units
+     * at its price; scaling it too made 5 units bought after a 2-for-1 merger
+     * into 10 at half the price. A lot bought on the day itself was still in
+     * the old scheme, so it is reissued (a split's own day is the other way
+     * round, because its date is the ex-date).
+     */
+    const open = holdingOf(db, input.holdingId).lots;
+    const before = { lots: open.filter((l) => l.tradeDate <= input.date) };
+    // A holding with no units left is still pointed at the scheme it merged
+    // into, as before; the date is refused only when every lot is after it.
+    if (open.length > 0 && before.lots.length === 0) {
+      throw new Refusal(
+        `Nothing in this holding was bought on or before ${formatDate(input.date)}, so a merger ` +
+          `on that date has nothing to change. Check the date.`,
+      );
+    }
     const after = applyMerger(before, input.ratio);
     assertLotUnits(after.lots, "merger");
     for (const lot of after.lots) {
@@ -1836,6 +1883,29 @@ export function recordMerger(
         );
       }
       execute(db, `UPDATE holdings SET instrument_id = ? WHERE id = ?`, into, input.holdingId);
+    } else {
+      /*
+       * FLOW-3 · Kept under its own name, the instrument now stands for the
+       * merged units, but its prices were still per old unit: 1,000 units at
+       * ₹100 merged 1-for-2 became 500 units valued at the old ₹100, and the
+       * holding and net worth showed half its worth as a loss. As a split does
+       * (R28.2), the prices up to the merger are restated per new unit — the
+       * day itself included, because a lot bought that day was still in the
+       * old scheme. Only when nothing else holds the instrument: another
+       * holding of it was not reissued and still reads the old prices.
+       */
+      const others = queryOne<{ n: number }>(
+        db,
+        `SELECT COUNT(*) AS n FROM holdings WHERE instrument_id = ? AND closed_at IS NULL AND id <> ?`,
+        holding.instrument_id, input.holdingId,
+      )!.n;
+      if (others === 0) {
+        execute(
+          db, `UPDATE prices SET price = MAX(1, CAST(ROUND(price / ?) AS INTEGER))
+                WHERE instrument_id = ? AND as_of <= ?`,
+          input.ratio, holding.instrument_id, input.date,
+        );
+      }
     }
 
     execute(

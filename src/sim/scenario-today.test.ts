@@ -19,6 +19,7 @@ import { simulateHousehold } from "./scenario.ts";
 import { cardFunding, computeBudget } from "../engine/engine.ts";
 import { creditOutstanding, loadEngineInput } from "../engine/repository.ts";
 import { householdBudgetId } from "../domain/budgets.ts";
+import { netWorthStatement } from "../domain/networth.ts";
 
 describe("WEBUX-4 · a demo seeded early in the month", () => {
   test("files nothing on a day that has not happened yet", () => {
@@ -47,6 +48,17 @@ describe("WEBUX-4 · a demo seeded early in the month", () => {
         const later = queryAll<{ d: string }>(db, `SELECT ${column} AS d FROM ${table} WHERE ${column} > ?`, today);
         assert.deepEqual(later, [], `${table} has rows dated after the day the demo was seeded`);
       }
+      // REPORTS-2 · The newest snapshot is taken after everything is seeded,
+      // so "Over time" ends on the figure the headline shows for that date.
+      const last = queryAll<{ as_of: string; net_worth: number }>(
+        db, `SELECT as_of, net_worth FROM net_worth_snapshots ORDER BY as_of DESC LIMIT 1`,
+      )[0]!;
+      assert.equal(last.as_of, today);
+      assert.equal(
+        last.net_worth,
+        netWorthStatement(db, last.as_of, "INR", { viewerMemberId: null }).netWorth,
+        "the newest net-worth snapshot was written before the rest of the demo's data",
+      );
       // td 03-12 UI-11 · Seeded on the 4th, the month is already funded and
       // its rates are this week's, not "Not funded" everywhere and every
       // currency stale from the 7th of last month.

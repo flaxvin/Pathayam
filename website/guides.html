@@ -688,7 +688,7 @@ the currency controls simply appear beside it.</p>
 <h4>Three rules hold it together</h4>
 <ol class="steps">
   <li><div><strong>A budget has one currency.</strong> Rupees, unless you pick
-    another when you open it. Its envelopes, Ready to Assign, targets and reports
+    another when you open it. Its envelopes, Ready to Assign and targets
     are all in that currency, and an envelope cannot hold another. You can change
     it in Settings under <strong>Currencies</strong> until the first transaction,
     opening balance or assignment goes in; after that it stays.</div></li>
@@ -791,6 +791,12 @@ what left and what arrived. The rate those two imply is shown with it, so the
 bank’s spread is plain to see. $1,000 out and ₹88,150 in is ₹88.15 to the dollar,
 on a day the reference rate was ₹88.40. A card payment from an account in
 another currency works the same way.</p>
+<p>Moving money between two accounts that are both in another currency than your
+budget, say dinars to yen in a rupee budget, needs one more figure: what the
+transfer came to in the budget’s currency. Pathayam works it out from the day’s
+stored rate. If there is no rate for that date, or you know the one your bank
+used, open <em>Neither account in the budget’s currency</em> on the transfer form
+and type the rate, or the budget’s figure itself.</p>
 <p>A transfer between currencies is not edited afterwards. If one figure is
 wrong, delete it and record it again, so both sides always agree. A statement only
 ever carries one of the two figures, so when an import brings in one side of
@@ -809,9 +815,13 @@ in both currencies; if the bank balance is nil but the budget’s figure is not,
 revalue first and the two meet.</p>
 <h4>Totals across budgets</h4>
 <p>Each budget’s own screens stay in its currency. Anything that adds budgets
-together (net worth, the net-worth figure on the Overview, Allocation, and an
-AI’s spending and cashflow totals) is in rupees at today’s rate, and names the
-rate and its date. A rate more than five days old is marked stale. Net worth
+together (net worth, the net-worth figure on the Overview, Allocation, Reports,
+Query and its CSV, and an AI’s spending and cashflow totals) is in rupees at
+today’s rate, and names the rate and its date. A rate more than five days old is
+marked stale. On Query, a row from another currency shows its own amount with
+the rupee figure under it, and the CSV carries both. If no rate is stored for a
+currency yet, Reports and Query leave that money out of their totals and say
+so, so nothing is ever counted one for one. Net worth
 also shows the gap between what foreign balances were booked at and what they
 are worth today, on a line of its own, marked not yet realised.</p>
 <p>A few things work only between budgets in the same currency: a commitment
@@ -862,6 +872,11 @@ with separate Dr / Cr markers, or one that marks only its credits, is signed fro
 them. Dates are read day first unless the file proves month first; when every day in
 it is 12 or under and it cannot, the mapping screen asks <em>How are the dates
 written?</em></p>
+<p>You can choose the file instead of pasting it. If the file turns out to be empty,
+or is a picture, a PDF or an Excel workbook rather than a CSV, we tell you on the
+same form what it is and what to choose instead, and nothing you had filled in is
+lost. An older file that is not saved as UTF-8 still imports; a note tells you a few
+characters may look wrong, before you import and after.</p>
 <h4>Coming from YNAB or Actual Budget</h4>
 <p>Paste the transaction export from either app on the same CSV screen and it is
 recognised from its header row. One file covers every account you had there, so the
@@ -2800,6 +2815,9 @@ replaced, and reads the restored copy back before claiming success.</p>
 <ul>
   <li><strong>Members</strong>: the allow-list. Invite by email address; they sign in
     with that address, through Google, your OpenID Connect provider or a password.
+    You can give their name when you invite them. If you leave it out, they are called
+    by the front of their address until they first sign in: we take the name Google or
+    your provider gives, or they type it on the page where they set their password.
     Choose whether they may change things or only view net worth, investments and the
     family handbook (see <a href="#view-only">Add a parent or grown child, view
     only</a>). Removing someone keeps their historical attributions and stops their

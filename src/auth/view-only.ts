@@ -24,6 +24,9 @@ const READS: RegExp[] = [
   /^\/settings\/password$/,
   /^\/settings\/privacy$/,
   /^\/privacy\/notice$/,
+  // td 06-12 · Public to anybody, signed in or not; listed so the links on
+  // her Settings' About card are not cut to plain words by forViewOnly.
+  /^\/(terms|privacy)$/,
 ];
 
 /**

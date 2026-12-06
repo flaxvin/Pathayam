@@ -27,6 +27,8 @@ export function renderImportPreview(opts: {
   accountName: string;
   fileName: string | null;
   summary: PreviewSummary;
+  /** td 06-12 · Some of the file was not UTF-8: said before importing, not only after. */
+  encodingNote?: string | null;
 }): SafeHtml {
   const s = opts.summary;
   const n = (v: number) => v.toLocaleString("en-IN");
@@ -43,6 +45,7 @@ export function renderImportPreview(opts: {
       ${opts.fileName ?? "This file"} for <strong>${opts.accountName}</strong>: ${n(s.rowsRead)}
       ${s.rowsRead === 1 ? "row" : "rows"} read. Nothing from it is in Review or your ledger yet.
     </p>
+    ${when(opts.encodingNote, () => html`<p class="notice notice-warning" data-encoding-note>${opts.encodingNote}</p>`)}
 
     <section class="card" aria-labelledby="preview-counts">
       <h2 id="preview-counts">What importing will do</h2>

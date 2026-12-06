@@ -68,10 +68,10 @@ to an envelope, still counts as spending.
 **The NPS pension is not counted.** The share of an NPS that must buy an
 annuity is left out of the corpus, and the pension it pays is not added as
 income either. The exit rule is judged on Tier I projected to the unlock age
-at the assumed real return (today's balance when no age is given), not on the
-balance actually reached at exit, and the projection does not assume continued
-contributions. The ₹8 lakh and ₹12 lakh lines are in rupees of the day the rules
-were set, while the projection is in today's rupees.
+at the assumed real return and inflation (today's balance when no age is
+given), not on the balance actually reached at exit, and the projection does
+not assume continued contributions. The ₹8 lakh and ₹12 lakh lines are taken
+as fixed for good; if PFRDA raises them, the rule picked here is too strict.
 
 **Loans against NPS are not modelled.** PFRDA's December 2025 rules let a
 regulated lender take a lien of up to 25% of the subscriber's own
@@ -156,7 +156,13 @@ not a substitute for an accountant.
 **Residence is an estimate from the days entered (NRI-2).** The Act does not
 say how a day is counted; both the day of arrival and of departure count here.
 The answers about citizenship, a job abroad, visiting, Indian income over ₹15
-lakh and tax elsewhere are one set per member, applied to every year. Days on a
+lakh and tax elsewhere are one set per member, applied to every year. The one
+exception is the tax year the member left India for a job abroad, asked
+separately: only that year has the 60-day test lifted (s6(3), "leaves India in
+any tax year"; 1961 Act, Explanation 1(a)). In later years a member working
+abroad is taken as coming on a visit (s6(4), and 120 days under s6(5) with
+Indian income over ₹15 lakh); before it, as living in India. Answers saved
+before this have no year, and no year has the exception until one is given. Days on a
 foreign-bound ship, treaty tie-breakers and anything a non-resident is taxed
 on beyond the estimate's own changes are not modelled. For a non-resident the
 estimate drops the 87A rebate and its marginal relief, the old regime's senior
@@ -249,7 +255,14 @@ interest and likely TDS to its holder. Limits: savings-bank interest and other
 payers (companies, post-office schemes other than a recorded deposit) are not
 counted; 20% without a PAN is not modelled; interest already credited earlier
 in the year is not read, the year is taken whole; an unknown age uses the
-₹50,000 line.
+₹50,000 line. An NRO deposit is projected at 30%, plus surcharge (10% over
+₹50 lakh of that bank's NRO interest, 15% over ₹1 crore, 25% over ₹2 crore,
+37% over ₹5 crore) and 4% cess, from the first rupee (s393(2), Table S. No.
+17; the surcharge and cess as in the Finance Bill 2026, s3(7) and s3(16)),
+listed apart from the same bank's other deposits and with no Form 121, which is
+a resident's (s393(6)). A treaty rate is not modelled, and the same rate is
+used for years before 2026-27. When the year's residence is non-resident, no
+Form 121 is offered or hinted at.
 
 **Tax year 2026-27 is labelled as the Income-tax Act, 2025 names it
 (TAXYEAR-1).** From the year that began on 01-04-2026 the page, the AI tool and
@@ -574,9 +587,10 @@ liability and the cost a year are the most they can be. Any charges the
 company makes beyond the commission are not modelled, except through the prize
 that reached you.
 
-**Domestic help pay is a monthly salary.** Pay falls due in full on each pay
-day after the start; a part month at the start or end is not pro-rated, and
-leave is recorded as a deduction rather than worked out from days.
+**Domestic help pay is a monthly salary.** Pay falls due on each pay day after
+the start. A part month at the start or end is paid by calendar days, the days
+worked out of the days between its two pay days, not by working days; leave is
+recorded as a deduction rather than worked out from days.
 
 **The AI tools do not read chits, domestic help or gifts.** Net worth, which
 counts chits, and the portfolio, which holds jewellery, do.
@@ -591,7 +605,10 @@ files and AI answers are exactly as they were before the module existed.
 when it is opened (rupees unless you choose otherwise). Every envelope, Ready to
 Assign, target and report in that budget is in it. An envelope cannot hold a
 different currency from its budget. The currency can be changed in Settings only
-while the budget has no transactions, opening balances or assignments.
+while the budget has no transactions, opening balances or assignments. Figures
+already typed in it (targets, goals, schedules, held money, a card's limit) keep
+the number as typed and are not converted; a figure the new currency cannot
+write, such as ₹10.50 in yen, has to be rounded first.
 
 **An account may differ from its budget.** A dollar account can fund a rupee
 budget. Each transaction keeps the bank's figure, the rate on its date and the
@@ -604,7 +621,9 @@ in against what they are worth now) stays out of the budget until you choose
 
 **Moving money between currencies.** A transfer or card payment between two
 currencies takes both amounts, what left and what arrived, and shows the rate
-they imply. Approving one line of such a transfer from an imported statement is
+they imply. Between two accounts that are both in another currency than the
+budget, the budget's own figure needs a rate for the date: the stored one, or
+one typed on the transfer form. Approving one line of such a transfer from an imported statement is
 refused, because the statement has only one of the two figures.
 
 **Across budgets.** A commitment envelope, filing a purchase into another
@@ -619,8 +638,24 @@ budget up in the base currency at today's rate. Each names the rates it used
 with their dates; a rate older than five days is marked stale, and a missing
 one is counted at 1 and marked too, as net worth does. One budget's own figures
 (its Ready to Assign, its spending, its cashflow) stay in that budget's
-currency. The household and reports screens are one budget each and are not
-converted.
+currency. The household screen is one budget and is not converted.
+
+**Reports and Query across currencies.** Both default to "Everything", so they
+add budgets together, and Query lists tracking accounts, whose rows are in the
+account's own currency. With the module on, every total, group and chart on
+Reports and Query, and the `amount` column of `/query.csv`, is in the base
+currency at the rate stored on or before today, also when one budget is picked.
+The page names each rate and its date. A row from another currency shows its
+own amount with the converted figure under it, and the CSV gains `currency`,
+`own_amount` and `own_currency` columns once any row is foreign. Unlike net
+worth, a currency with no stored rate is not counted at 1 here: its rows stay
+listed in their own currency, are left out of the totals (an empty `amount` in
+the CSV), and the note says how many. The conversion is at today's rate for
+every row, not the rate on the row's date, so a past month's total moves a
+little with the rate. The category sparklines keep each envelope's own
+currency (they show shape, not figures), "Worth noticing" counts a missing rate
+at 1 as the AI spending tool does, and loan interest and realised gains by year
+are not converted.
 
 **Changing an account's currency.** It can change while the account is empty:
 no opening balance and nothing recorded in it (transactions, deleted ones
@@ -632,8 +667,12 @@ in a foreign account post at the rate on the day they post.
 have none, the Gulf dinars three. A conversion rounds half to even, once, when
 the amount is entered.
 
-**Missing rate.** Where no rate exists for a pair, a valuation is carried at 1
-and marked stale rather than dropped. Entering a foreign transaction with no
+**Missing rate.** Where no rate exists for a pair, a foreign balance, valuation
+or holding is counted one for one (1 USD as ₹1) and marked stale rather than
+dropped, so the figure is wrong by the rate until one is stored. Net worth, the
+allocation view and the financial-independence page each say so in words,
+naming the currency; on the FIRE page the affected lines carry a "counted 1:1"
+mark. Entering a foreign transaction with no
 rate stored on or before its date is refused until you type one. A purchase or sale of a
 foreign instrument is refused the same way.
 
