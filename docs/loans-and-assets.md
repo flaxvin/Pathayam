@@ -528,7 +528,7 @@ treats it, by the sale date.
 | dividend | Records income. |
 | split | Adjusts the units of every lot bought before its date by ratio, preserving each lot's cost and date. Lots bought after it are already at the new price and are left alone. |
 | bonus | Adds one new lot at nil cost, dated on the allotment (section 55(2)(aa)), sized from the lots bought before the record date; those lots keep their cost and date. A 1:1 bonus is ratio 2. |
-| merger | Replaces holdings in one instrument with another at a ratio. |
+| merger | Replaces holdings in one instrument with another at a ratio. Lots bought on or before its date are reissued, keeping their cost and date; a lot bought after it is already in the merged scheme's units and is left alone. A merger dated before every lot in the holding is refused as a likely wrong date. |
 | return of capital | Reduces cost basis. |
 
 A split or bonus dated before anything in the holding was bought is refused as a
