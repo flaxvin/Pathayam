@@ -21,6 +21,7 @@ import {
   heldMoreThanMonths, lastDayOfMonth, type IsoDate, type MonthKey,
 } from "../core/dates.ts";
 import { csvCell } from "../core/csv.ts";
+import { exponentOf } from "../core/currency.ts";
 import {
   SPENT_AMOUNT_SQL, PORTFOLIO_PURCHASE_IDS_SQL, convertedPrincipalByTransaction,
 } from "../engine/repository.ts";
@@ -120,6 +121,14 @@ export interface QueryRow {
    * links nowhere.
    */
   hiddenSource?: string;
+  /**
+   * REPORTS-4 · Set by ReportCurrency on a row whose account keeps another
+   * currency than the household's base: the row's own figure. `amount` is
+   * then the base-currency figure the totals add up.
+   */
+  own?: { amount: number; currency: string };
+  /** REPORTS-4 · No rate is stored for `own.currency`: listed, not totalled. */
+  noRate?: boolean;
 }
 
 /**
@@ -812,11 +821,13 @@ export function spendingAndIncome(
  */
 export function spendByTag(
   db: DB, from: IsoDate, to: IsoDate, viewerMemberId?: string | null,
+  /** REPORTS-4 · A row's amount in the currency the chart is in; null leaves it out. */
+  convert?: AccountAmount,
 ): { tag: string; spent: Paise; budget: Paise | null }[] {
   const seen = hiddenClause(viewerMemberId);
-  return queryAll<{ tag: string; spent: number; budget: number | null }>(
+  const rows = queryAll<{ id: string; tag: string; account_id: string; spent: number; budget: number | null }>(
     db,
-    `SELECT g.name AS tag,
+    `SELECT g.id AS id, g.name AS tag, t.account_id AS account_id,
             COALESCE(SUM(CASE WHEN t.amount < 0 THEN -t.amount ELSE 0 END),0) AS spent,
             g.budget_amount AS budget
        FROM tags g
@@ -824,15 +835,33 @@ export function spendByTag(
        JOIN transactions t ON t.id = tt.transaction_id
        JOIN accounts a ON a.id = t.account_id
       WHERE t.deleted_at IS NULL AND t.date >= ? AND t.date <= ?${seen.sql}
-      GROUP BY g.id HAVING spent > 0
-      ORDER BY spent DESC`,
+      GROUP BY g.id, t.account_id
+      ORDER BY g.id, t.account_id`,
     from, to, ...seen.params,
-  ).map((r) => ({ tag: r.tag, spent: r.spent as Paise, budget: r.budget as Paise | null }));
+  );
+  const byTag = new Map<string, { tag: string; spent: number; budget: number | null }>();
+  for (const r of rows) {
+    const spent = convert ? convert(r.spent, r.account_id) : r.spent;
+    if (spent === null) continue;
+    const e = byTag.get(r.id) ?? { tag: r.tag, spent: 0, budget: r.budget };
+    e.spent += spent;
+    byTag.set(r.id, e);
+  }
+  // A stable sort over tags in id order: the order SQLite gave equal totals.
+  return [...byTag.values()]
+    .filter((e) => e.spent > 0)
+    .sort((x, y) => y.spent - x.spent)
+    .map((e) => ({ tag: e.tag, spent: e.spent as Paise, budget: e.budget as Paise | null }));
 }
+
+/** REPORTS-4 · An amount on an account, in the currency a report is drawn in. */
+export type AccountAmount = (amount: number, accountId: string) => number | null;
 
 /** S15 · Total spend per day over a window, for the heatmap calendar. */
 export function spendingCalendar(
   db: DB, from: IsoDate, to: IsoDate, viewerMemberId?: string | null,
+  /** REPORTS-4 · As for `spendByTag`. */
+  convert?: AccountAmount,
 ): { date: IsoDate; value: Paise }[] {
   const seen = hiddenClause(viewerMemberId);
   /*
@@ -843,23 +872,31 @@ export function spendingCalendar(
    * spends nothing of it.
    */
   const spend = ` AND t.transfer_pair_id IS NULL AND a.kind <> 'tracking'`;
-  return queryAll<{ date: string; value: number }>(
+  const rows = queryAll<{ date: string; account_id: string; value: number }>(
     db,
     `WITH lines AS (
-       SELECT t.date AS date, t.amount AS amount
+       SELECT t.date AS date, t.account_id AS account_id, t.amount AS amount
          FROM transactions t JOIN accounts a ON a.id = t.account_id
         WHERE t.is_split = 0 AND t.deleted_at IS NULL${spend}${seen.sql}
        UNION ALL
-       SELECT t.date, s.amount FROM transaction_splits s
+       SELECT t.date, t.account_id, s.amount FROM transaction_splits s
          JOIN transactions t ON t.id = s.transaction_id
          JOIN accounts a ON a.id = t.account_id
         WHERE t.deleted_at IS NULL${spend}${seen.sql}
      )
-     SELECT substr(date,1,10) AS date, COALESCE(SUM(-amount),0) AS value
+     SELECT substr(date,1,10) AS date, account_id, COALESCE(SUM(-amount),0) AS value
        FROM lines WHERE amount < 0 AND date >= ? AND date <= ?
-      GROUP BY substr(date,1,10) ORDER BY date`,
+      GROUP BY substr(date,1,10), account_id ORDER BY date`,
     ...seen.params, ...seen.params, from, to,
-  ).map((r) => ({ date: r.date as IsoDate, value: r.value as Paise }));
+  );
+  const byDay = new Map<string, number>();
+  for (const r of rows) {
+    const value = convert ? convert(r.value, r.account_id) : r.value;
+    if (value === null) continue;
+    byDay.set(r.date, (byDay.get(r.date) ?? 0) + value);
+  }
+  // Map order is insertion order, and the rows came in date order.
+  return [...byDay].map(([date, value]) => ({ date: date as IsoDate, value: value as Paise }));
 }
 
 export function categoryTrend(
@@ -1123,8 +1160,29 @@ export function capitalGainsByYear(db: DB, viewerMemberId?: string | null): Gain
 }
 
 /** F10.5 · Every report exports to CSV. */
-export function rowsToCsv(rows: QueryRow[]): string {
+export function rowsToCsv(rows: QueryRow[], opts: { base?: string } = {}): string {
   const headers = ["date", "account", "payee", "category", "memo", "amount", "owner", "cleared", "raw_narration"];
+  /*
+   * REPORTS-4 · Once a row is in another currency, `amount` is every row in
+   * the base currency (so the column still adds up), `currency` names it, and
+   * `own_amount` / `own_currency` carry the row's own figure. A row with no
+   * stored rate has an empty `amount` rather than a figure counted at 1.
+   */
+  if (rows.some((r) => r.own)) {
+    const base = opts.base ?? "INR";
+    return [
+      [...headers, "currency", "own_amount", "own_currency"].join(","),
+      ...rows.map((r) =>
+        [
+          r.date, r.account, r.payee, r.category, r.memo,
+          r.noRate ? null : r.amount / 10 ** exponentOf(base), r.owner, r.cleared, r.raw_narration,
+          base,
+          r.own ? r.own.amount / 10 ** exponentOf(r.own.currency) : r.amount / 10 ** exponentOf(base),
+          r.own ? r.own.currency : base,
+        ].map(csvCell).join(","),
+      ),
+    ].join("\n");
+  }
   return [
     headers.join(","),
     ...rows.map((r) =>
