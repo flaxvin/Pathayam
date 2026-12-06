@@ -129,7 +129,7 @@ import { parseBudgetApp, BUDGET_APP_NAMES, type BudgetAppParse } from "./import/
 import { importBudgetApp } from "./import/budget-app-import.ts";
 import {
   ingest, listStaged, approveStaged, approveStagedAsTransfer, rejectStaged, mergeStaged, undoBatch, listBatches, batchUndoDates,
-  countStaged, importRowLimit, checkImportSize, REVIEW_PAGE_SIZE, type StagedFilter, type StagedRow,
+  countStaged, importRowLimit, checkImportSize, ImportTooLarge, REVIEW_PAGE_SIZE, type StagedFilter, type StagedRow,
 } from "./import/pipeline.ts";
 import {
   dryRunIngest, summarise, savePreview, getPreview, listPreviews, deletePreview, confirmPreview, type PreviewExtras,
@@ -7342,12 +7342,41 @@ export function buildApp(deps: AppDeps): {
     }));
   }
 
+  /*
+   * td 06-12 (UI-9) · A file over the row limit is refused on the Import form.
+   * The sentence was right but stood on the "Something went wrong" page, whose
+   * only way out is "Back to the budget". Still a 422, and a caller that asked
+   * for JSON still gets the sentence as `error`.
+   */
+  function tooLargeOnForm(ctx: RequestContext, err: unknown): Response {
+    if (!(err instanceof ImportTooLarge) || wantsJson(ctx)) throw err;
+    const accountId = field(ctx.body, "account_id") ?? "";
+    const csv = ctx.url.pathname === "/import"
+      ? { accountId, fileName: field(ctx.body, "file_name") ?? "", text: "" }
+      : null;
+    return { ...importPage(ctx, err.message, null, csv), status: 422 };
+  }
+  function onImportForm(handler: (ctx: RequestContext) => Response): (ctx: RequestContext) => Response;
+  function onImportForm(handler: (ctx: RequestContext) => Promise<Response>): (ctx: RequestContext) => Promise<Response>;
+  function onImportForm(
+    handler: (ctx: RequestContext) => Response | Promise<Response>,
+  ): (ctx: RequestContext) => Response | Promise<Response> {
+    return (ctx) => {
+      try {
+        const answer = handler(ctx);
+        return answer instanceof Promise ? answer.catch((err) => tooLargeOnForm(ctx, err)) : answer;
+      } catch (err) {
+        return tooLargeOnForm(ctx, err);
+      }
+    };
+  }
+
   const NOT_UTF8_NOTE =
     "Some of the file was not UTF-8, so a few characters show as \uFFFD. Saving it from Excel as \u201cCSV UTF-8\u201d avoids that.";
 
   router.get("/import", (ctx) => importPage(ctx));
 
-  router.post("/import", (ctx) => {
+  router.post("/import", onImportForm((ctx) => {
     const accountId = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id;
     /*
      * IMP-6 · A chosen file wins over the textarea. Its bytes are decoded
@@ -7477,7 +7506,7 @@ export function buildApp(deps: AppDeps): {
           (encodingNote ? ` ${encodingNote}` : ""),
       };
     });
-  });
+  }));
 
   /**
    * `04` §3.3 · A statement PDF.
@@ -7486,7 +7515,7 @@ export function buildApp(deps: AppDeps): {
    * review queue and the auto-approve gate are shared rather than reimplemented
    * — `04` §1's whole point.
    */
-  router.post("/import/pdf", async (ctx) => {
+  router.post("/import/pdf", onImportForm(async (ctx) => {
     const a = auth(ctx);
     const accountId = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id;
     const upload = fileField(ctx.req, "statement");
@@ -7732,13 +7761,13 @@ export function buildApp(deps: AppDeps): {
           `${parts.join(", ")}.${opened}${savedDigits}${reconciled}`,
       ),
     };
-  });
+  }));
 
   /**
    * `04` §3.2 · The mapping UI. Reached when a file matches nothing known —
    * a mapping task, not an error, so nothing here reports a failure.
    */
-  router.post("/import/map", (ctx) =>
+  router.post("/import/map", onImportForm((ctx) =>
     mutate(ctx, (a) => {
       const text = requiredField(ctx.body, "csv");
       const accountId = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id;
@@ -7829,7 +7858,7 @@ export function buildApp(deps: AppDeps): {
             `so these columns were not remembered. The import history shows why each row was skipped.`,
       };
     }),
-  );
+  ));
 
   /** IMPORT-1 · The account step for a budgeting app's export. */
   function budgetAppPrompt(
@@ -7863,7 +7892,7 @@ export function buildApp(deps: AppDeps): {
    * accounts goes to. Every chosen account's rows go through `ingest()` as a
    * batch of their own, so each can be undone from the import log.
    */
-  router.post("/import/budget-app", (ctx) => {
+  router.post("/import/budget-app", onImportForm((ctx) => {
     const text = requiredField(ctx.body, "csv");
     const fileName = field(ctx.body, "file_name") || "budget-export.csv";
     const order = field(ctx.body, "date_order");
@@ -7921,7 +7950,7 @@ export function buildApp(deps: AppDeps): {
           "Budget assignments were not imported.",
       };
     });
-  });
+  }));
 
   // -------------------------------------------------------------------------
   // REVIEW-3 · Check before importing. The import forms send preview=1: the
