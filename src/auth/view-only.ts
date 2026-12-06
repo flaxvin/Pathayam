@@ -77,3 +77,43 @@ export const VIEW_ONLY_REFUSAL =
 export const VIEW_ONLY_HOUSEHOLD_ERASURE =
   "With view-only access you can erase your own data, here under Your privacy. Whether the whole " +
   "household is erased, or an erasure of it is cancelled, is for its full members.";
+
+/**
+ * TD6-UI · What a viewer's screen offers, cut to what she may reach.
+ *
+ * The wealth screens are shared with full members and are rendered for one:
+ * an account's name links to its page, a holding offers "Buy more" and "Sell
+ * units", net worth offers "Snapshot today". Every one of those answered a
+ * viewer with VIEW_ONLY_REFUSAL. Rather than teach each screen about the role
+ * (and have the next screen forget), the finished page is passed through the
+ * same allow-list that guards the routes: a link she may not open keeps its
+ * words and loses the link (a button-styled one, which is an action and not a
+ * name, goes altogether), and a form she may not send is left out. This only
+ * changes what is shown; the refusal before every handler stays the guard.
+ *
+ * Links and forms do not nest in HTML, so the shortest match to the closing
+ * tag is the element.
+ */
+function sitePath(url: string): string | null {
+  const u = url.replace(/&amp;/g, "&");
+  if (!u.startsWith("/") || u.startsWith("//")) return null;
+  return u.split(/[?#]/)[0]!;
+}
+
+export function forViewOnly(markup: string, mayWrite: (path: string) => boolean = viewOnlyMayWrite): string {
+  return markup
+    .replace(/<form\b([^>]*)>[\s\S]*?<\/form>/gi, (whole, attrs: string) => {
+      const method = /\bmethod="([^"]*)"/i.exec(attrs)?.[1]?.toLowerCase() ?? "get";
+      const action = sitePath(/\baction="([^"]*)"/i.exec(attrs)?.[1] ?? "/");
+      if (action === null) return whole;
+      const ok = method === "post" ? mayWrite(action) : viewOnlyMayRead(action);
+      return ok ? whole : "";
+    })
+    .replace(/<a\b([^>]*)>([\s\S]*?)<\/a>/gi, (whole, attrs: string, inner: string) => {
+      const href = /\bhref="([^"]*)"/i.exec(attrs)?.[1];
+      const path = href === undefined ? null : sitePath(href);
+      if (path === null || path.startsWith("/assets/") || viewOnlyMayRead(path)) return whole;
+      if (/\bclass="[^"]*\bbutton\b/i.test(attrs)) return "";
+      return `<span>${inner}</span>`;
+    });
+}
