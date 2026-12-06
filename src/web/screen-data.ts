@@ -740,7 +740,10 @@ export function taxPageModel(
         advance: payments.filter((x) => x.kind === "advance"),
         selfAssessment: payments.filter((x) => x.kind === "self-assessment"),
         threshold: advanceRules.threshold, instalments: advanceRules.instalments,
-        advanceExempt: ageBand === "senior" || ageBand === "very-senior",
+        // TD6-ENGINE-1 · Only a resident senior is spared advance tax (s207;
+        // s403), as the instalments above already say: a non-resident of 60
+        // or over owes it, and 234B/234C with it.
+        advanceExempt: (ageBand === "senior" || ageBand === "very-senior") && residence?.status !== "non-resident",
         filingDate: stored.filingDate ?? null,
       })
     : null;
