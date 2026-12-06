@@ -163,10 +163,17 @@ function main() {
   }
   // Three dots: what the pull request adds since it left the target branch.
   const files = git("diff", "--name-only", `${base}...${head}`).split("\n").filter(Boolean);
+  /*
+   * Into dev, "before" is where the branch left dev, as for the file list
+   * above, not dev's tip. Against the tip, a branch that added no line under
+   * "## Unreleased" passed whenever another pull request had added one since:
+   * the two texts differed, which was read as this branch's entry.
+   */
+  const before = target === "dev" ? git("merge-base", base, head).trim() : base;
   const read = {
-    base: (p) => showJson(base, p),
+    base: (p) => showJson(before, p),
     head: (p) => showJson(head, p),
-    baseText: (p) => showText(base, p),
+    baseText: (p) => showText(before, p),
     headText: (p) => showText(head, p),
   };
   const { problems, app, baseVersion, headVersion } = check({ target, files, read });
