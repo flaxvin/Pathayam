@@ -460,8 +460,9 @@ that cost.
   24-carat gold), and the page says which. Only a SafeGold holding the whole
   household can see is used. A piece is worth its net weight times the rate
   times its karat over 24. Each piece's price is written for the rate's date
-  when a rate is saved, when a piece is added and each night. A rate over a
-  week old is marked.
+  when a rate is saved, when a piece is added and each night. A rate typed for
+  an earlier date than the newest one prices that date too, so net worth as of
+  that day reads it. A rate over a week old is marked.
 - **Selling.** The sale form records the date, what it fetched (or the credit
   given in an exchange) and, optionally, the account the money went to. It is
   the portfolio's sale of the whole holding, so the gain is realised and the
