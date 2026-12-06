@@ -1098,6 +1098,25 @@ export function mergeStaged(db: DB, actor: Actor, stagedId: string): void {
     if (!target) {
       throw new Refusal("The transaction this row matched has since been deleted, so there is nothing to merge into.");
     }
+    /*
+     * td 06-12 · Two lines of one file are two real transactions (D2). Both
+     * were offered against the same alert or entry (the fuzzy tiers take the
+     * first that fits), and merging the second folded it into the first:
+     * one ₹450 in the ledger for two on the statement, and no row left in
+     * Review to say so.
+     */
+    const sibling = queryOne<{ id: string }>(
+      db,
+      `SELECT id FROM staged_transactions
+        WHERE batch_id = ? AND id <> ? AND status = 'merged' AND transaction_id = ?`,
+      row.batch_id, stagedId, row.duplicate_of_id,
+    );
+    if (sibling) {
+      throw new Refusal(
+        "Another line of the same file was already merged into that transaction, and two lines of one " +
+        "statement are two payments. Approve this one as its own transaction instead.",
+      );
+    }
 
     const before = queryOne<Record<string, unknown>>(
       db, `SELECT * FROM transactions WHERE id = ?`, row.duplicate_of_id,

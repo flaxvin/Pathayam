@@ -11,6 +11,8 @@ import { Missing, Refusal } from "../core/refusal.ts";
 import { freshHousehold, RAVI, PRIYA } from "../engine/identity.test-data.ts";
 import { createAccount } from "./accounts.ts";
 import { setDepositTerms } from "./deposits.ts";
+import { setResidenceTag } from "./nri-accounts.ts";
+import { saveResidencyProfile } from "./residency.ts";
 import {
   depositInterestInYear, form121Hint, projectedDepositTds, setForm121, setForm121ForPayer,
 } from "./deposit-tds.ts";
@@ -106,5 +108,29 @@ describe("the hint", () => {
     assert.equal(form121Hint(2025, 0 as Paise, p), null);
     setForm121(db, RAVI, id, 2026);
     assert.equal(form121Hint(2026, 0 as Paise, projectedDepositTds(db, RAVI, 2026, false)), null);
+  });
+});
+
+describe("TD6-ENGINE-2 · interest the Act exempts draws no projected TDS", () => {
+  const abroad = {
+    citizenOrPio: true, citizen: true, employmentAbroad: true, visiting: false,
+    incomeOver15l: false, taxedElsewhere: true, femaOutsideIndia: true, beforeLog: "abroad" as const,
+  };
+  test("an NRE deposit of a person resident outside India: no TDS, and no Form 121 hint", () => {
+    const db = freshHousehold();
+    const id = fd(db, "NRE FD", 12_00_000, { institution: "Fictional Bank" });
+    setResidenceTag(db, ravi, id, "nre");
+    saveResidencyProfile(db, RAVI, abroad);
+    const p = projectedDepositTds(db, RAVI, 2026, false);
+    assert.equal(p.tds, 0);
+    assert.equal(form121Hint(2026, 0 as Paise, p), null);
+  });
+  test("the same deposit once back in India (FEMA resident): taxable, so TDS is still projected", () => {
+    const db = freshHousehold();
+    const id = fd(db, "NRE FD", 12_00_000, { institution: "Fictional Bank" });
+    setResidenceTag(db, ravi, id, "nre");
+    saveResidencyProfile(db, RAVI, { ...abroad, femaOutsideIndia: false, beforeLog: "india" });
+    const p = projectedDepositTds(db, RAVI, 2026, false);
+    assert.ok(p.tds > 0);
   });
 });

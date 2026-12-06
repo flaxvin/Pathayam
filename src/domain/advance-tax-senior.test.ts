@@ -14,6 +14,7 @@ import { freshDb, seedMember } from "../web/harness.test-data.ts";
 import { taxPageModel } from "../web/screen-data.ts";
 import { renderTax } from "../web/pages/tax.ts";
 import { aiTaxEstimate } from "../ai/analysis.ts";
+import { saveResidencyProfile } from "./residency.ts";
 
 function member(fy: number, dob: string | null) {
   const db = freshDb();
@@ -54,5 +55,24 @@ describe("ENGINE-P3 · advance tax for a senior citizen", () => {
     const { model } = member(2026, null);
     assert.equal(model.advance.length, 4);
     assert.equal(model.advanceSeniorExempt, null);
+  });
+
+  test("TD6-ENGINE-1 · a non-resident aged 60 or over owes advance tax, and interest on it", () => {
+    const db = freshDb();
+    seedMember(db, "m", "Ravi");
+    setIdentity(db, { memberId: "m", source: "ui" }, { name: "Ravi", dob: "10061962" });
+    // Lived abroad throughout: no days in India, so non-resident for the year.
+    saveResidencyProfile(db, "m", {
+      citizenOrPio: true, citizen: true, employmentAbroad: true, visiting: false,
+      incomeOver15l: false, taxedElsewhere: true, femaOutsideIndia: true, beforeLog: "abroad",
+    });
+    saveDeclaration(db, "m", 2025, { ...getDeclaration(db, "m", 2025), gross: rupees(20_00_000) });
+    const model = taxPageModel(db, "m", 2025, false);
+    assert.equal(model.advance.length, 4);
+    assert.equal(model.advanceSeniorExempt, null);
+    // Nothing paid in advance: 234C on every instalment and 234B from April.
+    assert.ok(model.interest, "interest is worked out");
+    assert.ok(model.interest!.s234c > 0, "234C is charged to a non-resident senior");
+    assert.ok(model.interest!.s234b !== null, "234B is charged to a non-resident senior");
   });
 });
