@@ -478,7 +478,7 @@ function planFor(db: DB, memberId: string, tool: SuggestedTool, args: Record<str
       return {
         summary: twoAmounts
           ? `Move ${formatIn(fromAmount, fromCode)} from ${accountName(from)} to ${accountName(to)}, where ` +
-            `${formatIn(amount, code)} arrived (${rateInWords(fromAmount, fromCode, amount, code)}), on ${formatDate(date)}`
+            `${formatIn(amount, code)} arrived (${rateInWords(fromAmount, fromCode, amount, code, ledgerCurrency(db, to))}), on ${formatDate(date)}`
           : `Move ${formatIn(amount, code)} from ${accountName(from)} to ${accountName(to)} on ${formatDate(date)}`,
         apply: (actor) => {
           createTransfer(db, actor, {

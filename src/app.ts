@@ -140,7 +140,7 @@ import {
   householdBudgetId, budgetsFor, lastBudget, rememberBudget, ensurePersonalBudget, listBudgets, getBudget,
   personalBudgetFor, budgetCurrencyLock, setBudgetCurrency,
 } from "./domain/budgets.ts";
-import { isCurrency, parseRate, parseMajor, exponentOf, formatIn, impliedRate, convertMinor } from "./core/currency.ts";
+import { isCurrency, parseRate, parseMajor, exponentOf, formatIn, rateInWords, convertMinor } from "./core/currency.ts";
 import { baseCurrency, budgetCurrency, nativeBalances, isForeignAccount, ledgerCurrency, rateOn } from "./domain/fx.ts";
 import { ReportCurrency } from "./domain/report-currency.ts";
 import { withDisplayCurrency, displayCurrency } from "./core/money.ts";
@@ -4584,8 +4584,9 @@ export function buildApp(deps: AppDeps): {
       return {
         redirect: "/accounts",
         message: fromAmount !== undefined
-          ? `Transfer recorded: ${formatIn(fromAmount, fromAccount.currency)} for ${formatIn(toAmount, toAccount.currency)}, ` +
-            `${impliedRate(fromAmount, fromAccount.currency, toAmount, toAccount.currency)} ${toAccount.currency} to the ${fromAccount.currency}.`
+          // CUR-7 · "0.01183431953 USD to the INR" said the rate upside down, to eleven places.
+          ? `Transfer recorded: ${formatIn(fromAmount, fromAccount.currency)} for ${formatIn(toAmount, toAccount.currency)} ` +
+            `(${rateInWords(fromAmount, fromAccount.currency, toAmount, toAccount.currency, ledgerCurrency(db, toAccount))}).`
           : "Transfer recorded.",
       };
     }),
