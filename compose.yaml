@@ -20,6 +20,10 @@ services:
       target: runtime
     image: pathayam:latest
     restart: unless-stopped
+    # OPS-4 · A stop lets requests under way finish, closes what is left after
+    # eight seconds, then closes the database. Docker's own ten seconds would
+    # do; fifteen leaves room on a slow disk. Keep it above eight.
+    stop_grace_period: 15s
     # Bound to loopback: the tunnel reaches it, the LAN does not.
     ports:
       - "127.0.0.1:${PORT:-8080}:8080"
