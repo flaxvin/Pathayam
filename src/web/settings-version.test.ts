@@ -25,7 +25,7 @@ for (const role of ["member", "viewer"] as const) {
     const app = await startTestApp(db, { memberId: "m-vani" });
     try {
       const body = await (await app.get("/settings")).text();
-      assert.match(body, new RegExp(`Pathayam ${VERSION.replace(/\./g, "\\.")} ·`));
+      assert.ok(body.includes(`Pathayam ${VERSION} ·`), "names this version");
       assert.ok(body.includes(`href="${RELEASE_URL}"`), "links to this version's release notes");
       assert.deepEqual(app.failures, []);
     } finally {

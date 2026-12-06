@@ -23,16 +23,18 @@ The **PR checks** workflow runs the tests and `tools/release-check.mjs`, which r
 
 ## A release: dev into main
 
+Both branches are protected: every change, a release included, lands through a pull request.
+
 1. Open a pull request from `dev` to `main`. The **PR checks** workflow lists the app files it changes.
 2. If it lists none, merge it as it is: the version stays.
-3. If it lists any, push one commit to `dev` before merging that:
+3. If it lists any, make a `release-X.Y.Z` branch from `dev` with one commit, and open the release pull request from that branch into `main` instead:
    - picks the new version from the **Unreleased** lines (patch, minor or major, as above);
    - sets it in `package.json`, `package-lock.json` (both root entries), `src/version.ts` and the README banner;
    - moves the **Unreleased** lines into a new `## X.Y.Z · DD-MM-YYYY` section just below the heading, which stays, empty;
    - adds a row for it at the bottom of the table below.
 4. Merge with a merge commit, not a squash, so `dev` and `main` keep one history.
 5. Fill the row's merge commit and date on `dev` with the next change, and create the release `vX.Y.Z` at the merge commit with the version's CHANGELOG section as its notes.
-6. Bring `dev` level with `main`: `git push origin origin/main:dev` fast-forwards it when nothing landed on `dev` meanwhile; otherwise merge `main` into `dev`.
+6. Bring `dev` level with `main` with a pull request from `main` into `dev`, merged with a merge commit. Its release check flags the version change; that is expected for this pull request only.
 
 An urgent fix can go straight to `main` by the same steps 3 to 6, with its own pull request instead of `dev`.
 
@@ -77,3 +79,4 @@ An urgent fix can go straight to `main` by the same steps 3 to 6, with its own p
 | 2.9.1 | patch | [#47](https://github.com/flaxvin/Pathayam/pull/47) | [`1f1e06d`](https://github.com/flaxvin/Pathayam/commit/1f1e06d) | 05-12-2026 | Site and docs brought up to date after #46; WAKE_URLS setup documented |
 | 2.9.2 | patch | [#48](https://github.com/flaxvin/Pathayam/pull/48) | [`f25017e`](https://github.com/flaxvin/Pathayam/commit/f25017e) | 05-12-2026 | ISS-01..11: loan rate preview no longer records the change, plus Gmail, token, env fixes |
 | 2.9.3 | patch | [#49](https://github.com/flaxvin/Pathayam/pull/49) | [`82b2628`](https://github.com/flaxvin/Pathayam/commit/82b2628) | 05-12-2026 | Version 2.9.3: a semver version for every merge since 1.0.0 |
+| 2.10.0 | minor | [#51](https://github.com/flaxvin/Pathayam/pull/51), [#52](https://github.com/flaxvin/Pathayam/pull/52) | — | 06-12-2026 | Settings shows the version; 8 fixes from the 06-12 top-down pass |

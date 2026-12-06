@@ -56,7 +56,13 @@ export function unreleased(changelog) {
   const m = /^## Unreleased[^\n]*\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(changelog ?? "");
   if (!m) return null;
   // HTML comments are guidance for whoever edits the file, not entries.
-  return m[1].replace(/<!--[\s\S]*?-->/g, "").trim();
+  let text = m[1];
+  // Repeat until nothing changes, so a comment rebuilt by the removal is removed too.
+  for (let prev = ""; prev !== text; ) {
+    prev = text;
+    text = text.replace(/<!--[\s\S]*?-->/g, "");
+  }
+  return text.trim();
 }
 
 /** -1, 0 or 1 as semver a is below, equal to or above b (plain x.y.z only). */
