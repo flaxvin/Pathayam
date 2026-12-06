@@ -191,6 +191,24 @@ export function impliedRate(
   return Number((toMajor / fromMajor).toPrecision(10));
 }
 
+/**
+ * The rate two typed amounts imply, said the way round a person says it: one
+ * unit of the dearer currency in the other, "1 USD = 84.5 INR", whichever way
+ * the money went. Two decimals from a hundred up, four below. For a sentence;
+ * nothing is computed from it.
+ */
+export function rateInWords(
+  fromMinor: number, from: CurrencyCode, toMinor: number, to: CurrencyCode,
+): string {
+  const fromMajor = Math.abs(fromMinor) / 10 ** exponentOf(from);
+  const toMajor = Math.abs(toMinor) / 10 ** exponentOf(to);
+  if (fromMajor === 0 || toMajor === 0) throw new RangeError("Cannot imply a rate from nothing");
+  const [unit, other, rate] = toMajor >= fromMajor
+    ? [from, to, toMajor / fromMajor] : [to, from, fromMajor / toMajor];
+  const figure = rate >= 100 ? rate.toFixed(2) : String(Number(rate.toFixed(4)));
+  return `1 ${unit} = ${figure} ${other}`;
+}
+
 // ---------------------------------------------------------------------------
 // Text in, text out
 // ---------------------------------------------------------------------------

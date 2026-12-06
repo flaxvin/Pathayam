@@ -17,7 +17,7 @@ import { ensurePersonalBudget, HOUSEHOLD_BUDGET_ID } from "../domain/budgets.ts"
 import { PLAN_PRESETS } from "../features.ts";
 import { monthOf, todayIST } from "../core/dates.ts";
 import { Refusal } from "../core/refusal.ts";
-import { aiSuggestedWrite, aiSplitTransaction, aiSetMemo, type AiWriteContext } from "./writes.ts";
+import { aiSuggestedWrite, aiSplitTransaction, aiSetMemo, approveSuggestion, type AiWriteContext } from "./writes.ts";
 
 const ravi = { memberId: RAVI, source: "ui" as const };
 
@@ -113,7 +113,7 @@ describe("AI-1 · change tools read an amount in its own currency", () => {
     assert.match((aiSetMemo(w.ctx, { transaction_id: t.id, memo: "lunch" }) as { changed: string }).changed, /\$12\.34/);
   });
 
-  test("a transfer between two currencies is refused, not written as one figure on both sides", () => {
+  test("a transfer between two currencies with one amount is refused, not written as one figure on both sides", () => {
     const w = household();
     const before = queryOne<{ n: number }>(w.db, `SELECT COUNT(*) AS n FROM transactions`)!.n;
     assert.throws(() => aiSuggestedWrite(w.ctx, "transfer", {
@@ -123,6 +123,61 @@ describe("AI-1 · change tools read an amount in its own currency", () => {
     // Two accounts in one currency still move, in that currency.
     aiSuggestedWrite(w.ctx, "transfer", { from_account_id: w.jpy.id, to_account_id: w.wallet.id, amount: 100, why: "asked" });
     assert.equal(newest(w.db, w.wallet.id).amount, 100);
+  });
+
+  test("CUR-3 · a transfer between two currencies is recorded with both amounts, as the page takes them", () => {
+    const w = household();
+    const said = aiSuggestedWrite(w.ctx, "transfer", {
+      from_account_id: w.inr.id, to_account_id: w.usd.id, from_amount: 8450, amount: 100, date: "2026-11-20", why: "asked",
+    }) as { changed: string };
+    assert.match(said.changed, /₹8,450 from Fictional bank to Fictional US checking, where \$100 arrived \(1 USD = 84\.5 INR\)/);
+    assert.equal(newest(w.db, w.inr.id).amount, -8_450_00);
+    const arrived = newest(w.db, w.usd.id);
+    assert.equal(arrived.native_amount, 100_00);
+    assert.equal(arrived.amount, 8_450_00, "the budget's figure is what left the rupee account");
+
+    // Each figure is read in its own account's currency: fils out, whole yen in.
+    aiSuggestedWrite(w.ctx, "transfer", {
+      from_account_id: w.kwd.id, to_account_id: w.jpy.id, from_amount: 10.125, amount: 5000, date: "2026-11-20", why: "asked",
+    });
+    assert.equal(newest(w.db, w.kwd.id).native_amount, -10_125);
+    assert.equal(newest(w.db, w.jpy.id).native_amount, 5_000);
+    assert.equal(newest(w.db, w.kwd.id).amount, -newest(w.db, w.jpy.id).amount);
+
+    const before = queryOne<{ n: number }>(w.db, `SELECT COUNT(*) AS n FROM transactions`)!.n;
+    // Yen has no decimals, the dinar has three, and each is refused in its own words.
+    assert.throws(() => aiSuggestedWrite(w.ctx, "transfer", {
+      from_account_id: w.jpy.id, to_account_id: w.inr.id, from_amount: 100.5, amount: 55, why: "asked",
+    }), /"from_amount" has more decimal places than JPY has/);
+    assert.throws(() => aiSuggestedWrite(w.ctx, "transfer", {
+      from_account_id: w.inr.id, to_account_id: w.usd.id, from_amount: 0, amount: 100, why: "asked",
+    }), /"from_amount" must be a number of rupees above zero/);
+    // The ceiling is on each figure, as on a transfer in one currency.
+    assert.throws(() => aiSuggestedWrite(w.ctx, "transfer", {
+      from_account_id: w.inr.id, to_account_id: w.usd.id, from_amount: 2e11, amount: 100, why: "asked",
+    }), /₹100 crore/);
+    // In one currency a second figure that differs is named, never dropped; the same figure is fine.
+    assert.throws(() => aiSuggestedWrite(w.ctx, "transfer", {
+      from_account_id: w.jpy.id, to_account_id: w.wallet.id, from_amount: 120, amount: 100, why: "asked",
+    }), /Leave "from_amount" out/);
+    assert.equal(queryOne<{ n: number }>(w.db, `SELECT COUNT(*) AS n FROM transactions`)!.n, before);
+    aiSuggestedWrite(w.ctx, "transfer", { from_account_id: w.jpy.id, to_account_id: w.wallet.id, from_amount: 100, amount: 100, why: "asked" });
+    assert.equal(newest(w.db, w.wallet.id).amount, 100);
+  });
+
+  test("CUR-3 · in standard mode the suggestion keeps both amounts, and approving it records them", () => {
+    const w = household();
+    const ctx = { ...w.ctx, mode: "standard" as const };
+    const before = queryOne<{ n: number }>(w.db, `SELECT COUNT(*) AS n FROM transactions`)!.n;
+    aiSuggestedWrite(ctx, "transfer", {
+      from_account_id: w.usd.id, to_account_id: w.inr.id, from_amount: 100, amount: 8400, date: "2026-11-20", why: "asked",
+    });
+    assert.equal(queryOne<{ n: number }>(w.db, `SELECT COUNT(*) AS n FROM transactions`)!.n, before, "nothing written yet");
+    const row = queryOne<{ id: string; summary: string }>(w.db, `SELECT id, summary FROM ai_suggestions ORDER BY rowid DESC LIMIT 1`)!;
+    assert.match(row.summary, /\$100 from Fictional US checking to Fictional bank, where ₹8,400 arrived \(1 USD = 84 INR\)/);
+    approveSuggestion(w.db, RAVI, row.id);
+    assert.equal(newest(w.db, w.usd.id).native_amount, -100_00);
+    assert.equal(newest(w.db, w.inr.id).amount, 8_400_00);
   });
 
   test("AI-2 · more than ₹100 crore in one transaction or transfer is refused, as the page refuses it", () => {
