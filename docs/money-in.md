@@ -72,6 +72,25 @@ step before it imports. Those are staged straight away as before. A `POST
 
 `POST /import` with a pasted or uploaded delimited file.
 
+A chosen file (`csv_file`) is used instead of anything pasted. It is read as
+UTF-8, or as UTF-16 by its byte-order mark (or, without one, by its zero
+bytes). Bytes that are not UTF-8, as in an old Windows-1252 export, are
+replaced with `�` and the file still imports; a note says so on the mapping
+screen, on the check page and after importing.
+
+A chosen file that cannot be a CSV is refused on the Import form, before the
+mapping screen, with the account, the pasted text and the file name left as
+they were (`whyNotCsv` in `src/import/csv.ts`):
+
+- an empty file (0 bytes), or one with nothing but spaces in it;
+- a PDF, which belongs under "A statement PDF" on the same page;
+- a spreadsheet workbook (`.xlsx`, `.xls`, `.ods`), which needs saving as CSV;
+- a zip file or a picture;
+- any other file that is not text, told by its control characters.
+
+An empty file is refused even when text was also pasted, because the file is
+what the form says it will use.
+
 1. The delimiter is detected.
 2. `guessMapping` proposes which column is date, narration, debit, credit,
    balance and reference, and which row is the header. Where a file has both a
