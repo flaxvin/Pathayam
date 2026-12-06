@@ -1156,7 +1156,7 @@
                 <tr><td><code>account</code></td><td class="m">string</td><td><span class="opt">optional</span></td><td>Restrict to one account, by id.</td></tr>
                 <tr><td><code>q</code></td><td class="m">string</td><td><span class="opt">optional</span></td><td>Substring match on payee, memo, envelope, tags and the raw imported text.</td></tr>
                 <tr><td><code>scope</code></td><td class="m">string</td><td><span class="opt">optional</span></td><td>A budget id, or <code>all</code> (the default).</td></tr>
-                <tr><td><code>group_by</code></td><td class="m">string</td><td><span class="opt">optional</span></td><td><code>category</code> (the default), <code>payee</code>, <code>account</code>, <code>owner</code>, <code>month</code> or <code>tag</code>.</td></tr>
+                <tr><td><code>group_by</code></td><td class="m">string</td><td><span class="opt">optional</span></td><td><code>category</code> (the default), <code>payee</code>, <code>account</code>, <code>owner</code>, <code>month</code> or <code>tag</code>. By tag, a row counts under each of its tags and under “No tag” when it has none. Any other value groups by category.</td></tr>
                 </tbody>
               </table>
             </div>
@@ -1494,7 +1494,7 @@
               <tr><td><code>accounts</code></td><td><code>include_closed</code></td><td>Every visible account, with its balance, cleared and uncleared amounts, institution and holder.</td></tr>
               <tr><td><code>transactions</code></td><td><code>from</code>, <code>to</code>, <code>account_id</code>, <code>category_id</code>, <code>payee</code>, <code>text</code>, <code>min_amount</code>, <code>max_amount</code>, <code>include_transfers</code>, <code>limit</code> (1 to 500), <code>cursor</code></td><td>Newest first, splits as lines, transfers left out unless asked for. 100 a page by default; pass <code>next_cursor</code> back as <code>cursor</code>.</td></tr>
               <tr><td><code>budget_month</code></td><td><code>month</code></td><td>Every envelope for a month: assigned, activity, available and target, the household and personal budgets labelled apart.</td></tr>
-              <tr><td><code>spending</code></td><td><code>from</code>, <code>to</code> (both required); <code>group_by</code> (<code>category</code>, <code>payee</code>, <code>month</code> or <code>account</code>)</td><td>Spending totals between two dates. Transfers are excluded, as on Reports.</td></tr>
+              <tr><td><code>spending</code></td><td><code>from</code>, <code>to</code> (both required); <code>group_by</code> (<code>category</code>, <code>payee</code>, <code>month</code> or <code>account</code>)</td><td>Spending totals between two dates. Transfers are excluded, as on Reports. <code>total_spent</code> is money out as it left; <code>net_spent</code> is the Out that Reports shows, with refunds taken off and investments left out.</td></tr>
               <tr><td><code>loans</code></td><td class="none">None</td><td>Outstanding principal, rate, EMI, remaining tenure and interest paid so far.</td></tr>
               <tr><td><code>loan_schedule</code></td><td><code>loan_id</code> (required); <code>limit</code> (1 to 600)</td><td>One loan&rsquo;s instalments: date, principal, interest and the balance after.</td></tr>
               <tr><td><code>portfolio</code></td><td class="none">None</td><td>Holdings with value, cost, gain and XIRR, and the allocation.</td></tr>
