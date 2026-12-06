@@ -44,7 +44,9 @@ function lineTable(lines: CorpusLine[], withReason = false): SafeHtml {
         <tbody>
           ${lines.map((l) => html`
             <tr>
-              <td><a href="/accounts/${l.accountId}">${l.label}</a></td>
+              <td><a href="/accounts/${l.accountId}">${l.label}</a>${l.countedAtOne
+                ? html` <span class="chip chip-warning">no ${l.countedAtOne} rate stored · counted 1:1</span>`
+                : ""}</td>
               ${when(withReason, () => html`
                 <td class="faint">${EXCLUDED_REASON[l.subtype] ?? l.subtype}</td>
               `)}
@@ -55,6 +57,11 @@ function lineTable(lines: CorpusLine[], withReason = false): SafeHtml {
       </table>
     </div>
   `;
+}
+
+/** "USD", "AED or USD", "AED, GBP or USD". */
+function orList(items: string[]): string {
+  return items.length <= 1 ? (items[0] ?? "") : `${items.slice(0, -1).join(", ")} or ${items[items.length - 1]}`;
 }
 
 /** Basis points as the form shows a percentage: 350 is "3.5", 600 is "6". */
@@ -207,6 +214,14 @@ export function renderFire(opts: { projection: FireProjection }): SafeHtml {
 
       <section class="card">
         <h2>What is counted</h2>
+        ${when(p.countedAtOne.length > 0, () => html`
+          <!-- ENGINE-P3 (td 06-12) · Kept at 1:1 by decision, and said so. -->
+          <p class="notice notice-warning" data-testid="fire-counted-at-one">
+            No rate is stored for ${orList(p.countedAtOne)}, so those balances are
+            counted one for one: 1 ${p.countedAtOne[0]} as ₹1. The marked lines, and
+            the progress and date above, are off by that rate until one is stored.
+          </p>
+        `)}
         ${p.drawableLines.length > 0
           ? lineTable(p.drawableLines)
           : html`<p class="faint">Nothing drawable is tracked yet.</p>`}

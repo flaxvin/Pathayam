@@ -93,6 +93,12 @@ export interface CorpusLine {
   accountId: string;
   value: Paise;
   subtype: string;
+  /**
+   * ENGINE-P3 (td 06-12) · The currency of a figure in this line that had no
+   * stored rate and was counted one for one in the base currency. Absent when
+   * every figure had a rate.
+   */
+  countedAtOne?: string;
 }
 
 /**
@@ -214,6 +220,12 @@ export interface FireProjection {
   excludedLines: CorpusLine[];
   /** CAS-NPS · Each NPS account, split by tier and by what can come out as a lump sum. */
   nps: NpsTreatment[];
+  /**
+   * ENGINE-P3 (td 06-12) · Currencies with no stored rate whose figures were
+   * counted one for one, sorted. Febin's decision: keep counting them, and say
+   * so wherever it happens.
+   */
+  countedAtOne: string[];
 
   /** Expenses ÷ withdrawal rate. */
   fireNumber: Paise;
@@ -391,6 +403,7 @@ export function fireProjection(
   const lockedLines: CorpusLine[] = [];
   const excludedLines: CorpusLine[] = [];
   const nps: NpsTreatment[] = [];
+  const atOneCurrencies = new Set<string>();
 
   // Cash in the budget accounts is drawable by definition — it is already being
   // drawn from. Credit balances are not netted off here: the card is settled
@@ -414,11 +427,17 @@ export function fireProjection(
     // Valued the same way the net worth page values it, so the two pages can
     // never disagree about what a holding is worth.
     let value = 0;
+    // ENGINE-P3 (td 06-12) · Set when a figure here had no rate and went in at 1.
+    let atOne: string | undefined;
     const holdings = listHoldings(db, account.id);
     if (holdings.length > 0) {
       for (const holding of holdings) {
         const view = viewHolding(db, holding.id, asOf, baseCurrency);
-        if (view) value += view.marketValue;
+        if (!view) continue;
+        value += view.marketValue;
+        if (view.quote && view.fx === null && view.instrument.currency !== baseCurrency) {
+          atOne = view.instrument.currency;
+        }
       }
     } else {
       /*
@@ -430,20 +449,29 @@ export function fireProjection(
        * number was measured against a corpus missing most of the money.
        */
       const valuation = valuationInBase(db, account, asOf, baseCurrency);
-      if (valuation) value = valuation.value;
-      else if (!DERIVED_VALUE_SUBTYPES.has(account.subtype)) {
+      if (valuation) {
+        value = valuation.value;
+        if (valuation.fx === null && account.currency !== baseCurrency && value !== 0) {
+          atOne = account.currency;
+        }
+      } else if (!DERIVED_VALUE_SUBTYPES.has(account.subtype)) {
         value = balances.get(account.id)?.working ?? 0;
         // DEMO-2 · A tracking account's balance is in its own currency.
         if (value !== 0 && account.currency && account.currency !== baseCurrency && isCurrency(account.currency)) {
-          value = convertMinor(value, account.currency, baseCurrency, rateOn(db, account.currency, baseCurrency, asOf)?.rate ?? 1);
+          const rate = rateOn(db, account.currency, baseCurrency, asOf);
+          // ENGINE-P3 · Still counted at 1 with no rate, as net worth does, but named.
+          if (!rate) atOne = account.currency;
+          value = convertMinor(value, account.currency, baseCurrency, rate?.rate ?? 1);
         }
       } else continue;
     }
     // A liability ("other liability") is not a corpus, and not a negative one.
     if (value <= 0) continue;
+    if (atOne) atOneCurrencies.add(atOne);
 
     const line: CorpusLine = {
       label: account.nickname || account.name, accountId: account.id, value, subtype: account.subtype,
+      ...(atOne ? { countedAtOne: atOne } : {}),
     };
 
     /*
@@ -573,6 +601,7 @@ export function fireProjection(
     annualExpenses, annualIncome, annualSavings, savingsRatePct,
     drawableNow, lockedUntilRetirement, corpus, excluded,
     drawableLines, lockedLines, excludedLines, nps,
+    countedAtOne: [...atOneCurrencies].sort(),
     fireNumber, fireNumberAtFourPercent, progressPct, shortfall,
     yearsToFire, fireMonth, bridgeYears, bridgeCovered,
     assumptions,

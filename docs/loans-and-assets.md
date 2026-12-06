@@ -645,7 +645,7 @@ for the base currency as of the date being asked about.
 Hand-valued accounts (gold, retirement balances, property) carry dated entries in
 `asset_valuations` rather than a mutable number. A non-base-currency account's
 valuation is converted the same way a holding is; where no rate exists the value
-is carried at 1 and marked stale.
+is carried at 1, marked stale, and the page names the currency as counted at 1.
 
 A **trade** in a non-base instrument is different: the purchase cost and the
 sale proceeds are what left and reached the bank, so they are converted at the
@@ -1210,7 +1210,9 @@ whole NPS was counted at sixty.
 
 A savings or current account you only watch counts as available now, and one
 in another currency (a Singapore savings account, say) is carried at the rate
-for the day, on this screen and on the net-worth statement.
+for the day, on this screen and on the net-worth statement. With no rate stored
+for its currency it is counted one for one, and the screen says so: the line is
+marked "counted 1:1" and a note above the list names the currency.
 
 A home is on the net-worth statement and not here, because you cannot sell a
 tenth of it each year. Everything excluded is listed on the screen with its reason, so
