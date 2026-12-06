@@ -1122,6 +1122,19 @@ export function createTransfer(db: DB, actor: Actor, input: TransferInput): [Tra
      */
     const fromAmount = input.fromAmount ?? input.amount;
     if (fromAmount <= 0) throw new Refusal("Enter what left the first account, above zero.");
+    /*
+     * CUR-6 · In one currency what leaves is what arrives. A second figure
+     * was accepted here whatever the currencies: ₹1,228 left one rupee
+     * account, ₹1,436 arrived in the other, and the budget was out by the
+     * difference from then on. The transfer form never sends it; this stops
+     * any other caller (a script, an AI tool). A bank charge is `fee`.
+     */
+    if (from.currency === to.currency && fromAmount !== input.amount) {
+      throw new Refusal(
+        `${from.nickname || from.name} and ${to.nickname || to.name} are both in ${from.currency}, so what leaves one is ` +
+        "what arrives in the other. Give one amount; a bank charge on the transfer is recorded as a charge.",
+      );
+    }
     const typedFx = input.fx && (input.fx.rate != null || input.fx.ledgerAmount != null) ? input.fx : null;
     if (typedFx?.ledgerAmount != null && typedFx.ledgerAmount <= 0) {
       throw new Refusal("Enter the budget's figure for the transfer, above zero.");
