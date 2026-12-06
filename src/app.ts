@@ -4786,7 +4786,6 @@ export function buildApp(deps: AppDeps): {
   });
 
   function renderViewOnlySettings(ctx: RequestContext, a: AuthContext) {
-    const sessions = listSessions(db, a.member.id).filter((s) => !config.demoMode || s.id === a.session.id);
     return html`
       <h1>Settings</h1>
       <section class="card">
@@ -4823,12 +4822,32 @@ export function buildApp(deps: AppDeps): {
           <h2>Password</h2>
           <p><a href="/settings/password">Set or change your password</a></p>
         </section>`)}
+      ${renderDevicesCard(a)}
+      ${renderAboutCard({ gmail: false })}
+      <section class="card">
+        <form method="post" action="/signout">
+          <button class="button-danger" type="submit">Sign out of this device</button>
+        </form>
+      </section>
+    `;
+  }
+
+  /*
+   * td 06-12 · One "Your devices" card and one "About" card for the member's
+   * Settings and the viewer's. The viewer's had its own copies, which printed
+   * the raw user-agent after members got describeDevice, and lost the Terms
+   * and Privacy links.
+   */
+  function renderDevicesCard(a: AuthContext) {
+    // A demo visitor shares one member with every other visitor: only their own sign-in is theirs.
+    const sessions = listSessions(db, a.member.id).filter((s) => !config.demoMode || s.id === a.session.id);
+    return html`
       <section class="card">
         <h2>Your devices</h2>
         ${sessions.map((s) => html`
           <div class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border)">
             <div>
-              <div>${s.user_agent ?? "Unknown device"}</div>
+              <div>${describeDevice(s.user_agent)}</div>
               <div class="faint">Last seen ${formatDate(s.last_seen_at.slice(0, 10))}</div>
             </div>
             ${s.id === a.session.id
@@ -4839,17 +4858,25 @@ export function buildApp(deps: AppDeps): {
                     <button class="button-small" type="submit">Sign out</button>
                   </form>`}
           </div>`)}
-      </section>
+      </section>`;
+  }
+
+  /** The version line and the Terms and Privacy links; the Gmail note where Gmail can be connected. */
+  function renderAboutCard(opts: { gmail: boolean }) {
+    return html`
       <section class="card">
         <h2>About</h2>
         ${renderVersionLine()}
-      </section>
-      <section class="card">
-        <form method="post" action="/signout">
-          <button class="button-danger" type="submit">Sign out of this device</button>
-        </form>
-      </section>
-    `;
+        <p class="faint">
+          <a href="/terms">Terms of service</a> ·
+          <a href="/privacy">Privacy policy</a>
+        </p>
+        ${when(opts.gmail, () => html`
+          <p class="faint">
+            The privacy policy is what Google's consent screen points at, and it
+            describes exactly what the Gmail connection reads and keeps.
+          </p>`)}
+      </section>`;
   }
 
   /** SET-VER · Which release this instance runs, linked to its release notes. */
@@ -4870,9 +4897,6 @@ export function buildApp(deps: AppDeps): {
       .filter((m) => m.removed_at !== null);
     // PLAN-1 · At MAX_MEMBERS, a form to add one more would only be refused.
     const canAddMember = config.limits.maxMembers === null || members.length < config.limits.maxMembers;
-    // SEC-1 · On the demo the member is shared by every visitor: this device only.
-    const sessions = listSessions(db, a.member.id)
-      .filter((s) => !config.demoMode || s.id === a.session.id);
     const overspendModel = householdSettings(db)?.overspend_model ?? "reduce-rta";
     const learning = learningEnabled(db);
 
@@ -5157,40 +5181,9 @@ export function buildApp(deps: AppDeps): {
           )}
         </section>
 
-        <section class="card">
-          <h2>Your devices</h2>
-          ${sessions.map(
-            (s) => html`
-              <div class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border)">
-                <div>
-                  <div>${describeDevice(s.user_agent)}</div>
-                  <div class="faint">Last seen ${formatDate(s.last_seen_at.slice(0, 10))}</div>
-                </div>
-                ${s.id === a.session.id
-                  ? html`<span class="chip chip-positive">This device</span>`
-                  : html`
-                      <form method="post" action="/sessions/revoke">
-                        <input type="hidden" name="session_id" value="${s.id}">
-                        <button class="button-small" type="submit">Sign out</button>
-                      </form>
-                    `}
-              </div>
-            `,
-          )}
-        </section>
+        ${renderDevicesCard(a)}
 
-        <section class="card">
-          <h2>About</h2>
-          ${renderVersionLine()}
-          <p class="faint">
-            <a href="/terms">Terms of service</a> ·
-            <a href="/privacy">Privacy policy</a>
-          </p>
-          <p class="faint">
-            The privacy policy is what Google's consent screen points at, and it
-            describes exactly what the Gmail connection reads and keeps.
-          </p>
-        </section>
+        ${renderAboutCard({ gmail: true })}
 
         <section class="card">
           <form method="post" action="/signout">
