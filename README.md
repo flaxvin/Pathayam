@@ -21,6 +21,13 @@ v3.0.0 · 0 runtime dependencies · 94 migrations · 341 routes
 the [releases](https://github.com/flaxvin/Pathayam/releases) and
 [docs/versions.md](docs/versions.md).
 
+**Upgrading to 3.0.0.** Some input that gave wrong figures is now refused, and
+a self-hosted server with `TLS_ACME_DOMAIN` and `TRUST_PROXY` both set no
+longer starts until `.env` has `TRUST_PROXY=false`. Scripts that read
+`/query.csv` or post pasted text to Import may need a change. The list, with
+what to do for each:
+[Upgrading to 3.0.0](docs/operations.md#upgrading-to-300).
+
 ![The budget screen: the month grid, Ready to Assign, credit-card payment envelopes, and the in-app digest](docs/screenshots/budget.png)
 
 ## What it does
@@ -135,7 +142,7 @@ the [releases](https://github.com/flaxvin/Pathayam/releases) and
   the net worth statement, not here). It assumes no further earnings, and
   reports the years a locked provident fund leaves uncovered. NPS follows
   PFRDA's exit rules: Tier II counts now, and of Tier I only the share that can
-  come out as a lump sum.
+  come out as a lump sum, judged in the rupees of the exit year.
 - **Insurance and paper.** A policy register with premiums due, renewals and
   the 80C / 80D they suggest for the tax estimate. A family handbook lists
   every account, investment and policy with its nominee and where its papers
@@ -334,7 +341,7 @@ function and asserts (1) and (2) after each month. Details:
 | **Hold** | `/hold` | Keep part of this month’s Ready to Assign for next month. This is how you move to spending last month’s income. |
 | **Review** | `/review` | Everything awaiting a decision: imports, suspected duplicates, uncategorised (filed inline), overspent, unfunded cards, proposed rules, and money you're owed. |
 | **Import** | `/import` | CSV paste / statement-PDF upload with password hints; saved mappings; YNAB and Actual Budget exports. |
-| **Reports** | `/reports` | Income vs. spend (card purchases counted on the day), category trends, loan interest by FY, realised gains by FY split by holding period. |
+| **Reports** | `/reports` | Income vs. spend (card purchases counted on the day), spending by category adding up to Out (money filed to no envelope named under the chart, with a link to Review), category trends, tag spend, loan interest by FY, realised gains by FY split by holding period. |
 | **Overview** | `/overview` | Runway, due-soon bills, the month at a glance. |
 | **Query** | `/query` | The filterable, groupable table; CSV export. Totals are summed over every matching row, not the page you can see. |
 | **Search** | `/search` | Everything, from one box, reachable with `/` from any screen. |
@@ -344,7 +351,7 @@ function and asserts (1) and (2) after each month. Details:
 | **Family lending** | `/family` | Lent / borrowed, derived balances, write-off. |
 | **Tax** | `/tax` | Both regimes side by side, capital gains at their own rates, 24(b) from the loan ledger, tax paid netted, and the advance-tax instalment check. |
 | **Financial independence** | `/fire` | A target from what the household spent, against the assets that could fund it, and the years a locked provident fund leaves uncovered. |
-| **Insurance** | Policies, premiums and renewals due, 80C / 80D from your policies. |
+| **Insurance** | `/insurance` | Policies, premiums and renewals due, 80C / 80D from your policies. |
 | **Portfolio** | `/portfolio` | Holdings as units, XIRR, allocation, CAS import, CSV export. |
 | **Valuations** | `/portfolio/valuations` | Every hand-valued pot (gold, retirement, anything outside CAS), updated in one sitting, each showing what it was last worth and when. |
 | **Net worth** | `/net-worth` | Statement groups, what changed since the last snapshot (in seven parts that add up to the total), and dated history. |
@@ -354,7 +361,7 @@ function and asserts (1) and (2) after each month. Details:
 | **Categories** | `/categories` | Rename, set targets, reorder with ↑/↓, hide, delete. Payment and goal envelopes are marked *managed by the app*. |
 | **Activity** | `/activity` | Every change ever made, and the undo for it. Where later edits touched the same record, the undo shows what it would discard first. |
 | **Connect an AI** | `/tokens/ai` | Connect Claude, ChatGPT or Gemini: the MCP address, a token with copy-paste commands, masking per connection, every question each app asked, and disconnect. |
-| **Settings** | `/settings` | Household, theme, devices, Gmail connection, statement identity, notification prefs, API tokens. |
+| **Settings** | `/settings` | Household, theme, devices, Gmail connection, statement identity, notification prefs, API tokens, and the version this instance runs with a link to its release notes. |
 | **Health** | `/health` | Backup status, restore verification, price feeds, feature flags, error counts. |
 | **Terms / Privacy** | `/terms`, `/privacy` | Public and signed out. Google's consent screen requires both before it grants `gmail.readonly`. |
 
