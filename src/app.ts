@@ -13007,7 +13007,18 @@ export function buildApp(deps: AppDeps): {
     if (unitsRaw && priceRaw) {
       const quantity = toUnits(Number(unitsRaw));
       const unitPrice = toUnitPrice(parseUnitPrice(priceRaw) ?? NaN);
-      if (quantity > 0 && unitPrice > 0 && quantity <= view.units) {
+      /*
+       * FLOW-2 · A preview that could not be worked out said nothing at all:
+       * selling more units than are held, or typing a price or a unit count
+       * that does not read, showed the bare form again with no reason.
+       */
+      if (!(quantity > 0)) {
+        error = `"${unitsRaw}" isn't a number of units I can read. Enter how many to sell, above zero.`;
+      } else if (!(unitPrice > 0)) {
+        error = `"${priceRaw}" isn't a price I can read.`;
+      } else if (quantity > view.units) {
+        error = `You hold ${formatUnits(view.units)} units, so ${formatUnits(quantity)} cannot be sold.`;
+      } else {
         try {
           preview = previewHoldingSale(db, view.holding.id, quantity, unitPrice, {
             saleDate: todayIST(),
