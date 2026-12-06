@@ -116,8 +116,14 @@ Three locks, all of which must be open:
 | `set_payee_default` | direct | direct | Proposes a payee's usual envelope as a rule waiting in Review → Proposed rules. It files nothing until the member confirms it (a payee has no stored default since B82; the rule is it). Needs `FEATURE_RULES`. |
 | `add_transaction` | suggestion | direct | Records money in or out of one account, uncleared. Money out needs an envelope. |
 | `assign_to_envelope` | suggestion | direct | Sets what one envelope has assigned for a month. |
-| `transfer` | suggestion | direct | Records money moved between two of the member's accounts. |
+| `transfer` | suggestion | direct | Records money moved between two of the member's accounts in one currency. Between two currencies it is refused: that needs both amounts, which the Transfer page takes. |
 | Anything else | never | never | No deletes of anything, and nothing on loans, investments or assets, month closes, settings, members, tokens, imports, rules or schedules. The instructions given to the model say so. |
+
+An amount is read in its own currency, with that currency's decimals: rupees
+to two places, and with `FEATURE_MULTI_CURRENCY` on, whole yen or three places
+of a dinar in an account or budget kept in those. Split lines are in the
+account's own currency and add up to the bank's figure (`in_own_currency`).
+One transaction or transfer above ₹100 crore is refused, as on the page.
 
 Every tool calls the domain function its page calls, after the same checks the
 route makes, so every refusal a person would meet the model meets too, worded
