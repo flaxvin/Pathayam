@@ -688,7 +688,7 @@ the currency controls simply appear beside it.</p>
 <h4>Three rules hold it together</h4>
 <ol class="steps">
   <li><div><strong>A budget has one currency.</strong> Rupees, unless you pick
-    another when you open it. Its envelopes, Ready to Assign, targets and reports
+    another when you open it. Its envelopes, Ready to Assign and targets
     are all in that currency, and an envelope cannot hold another. You can change
     it in Settings under <strong>Currencies</strong> until the first transaction,
     opening balance or assignment goes in; after that it stays.</div></li>
@@ -809,9 +809,13 @@ in both currencies; if the bank balance is nil but the budget’s figure is not,
 revalue first and the two meet.</p>
 <h4>Totals across budgets</h4>
 <p>Each budget’s own screens stay in its currency. Anything that adds budgets
-together (net worth, the net-worth figure on the Overview, Allocation, and an
-AI’s spending and cashflow totals) is in rupees at today’s rate, and names the
-rate and its date. A rate more than five days old is marked stale. Net worth
+together (net worth, the net-worth figure on the Overview, Allocation, Reports,
+Query and its CSV, and an AI’s spending and cashflow totals) is in rupees at
+today’s rate, and names the rate and its date. A rate more than five days old is
+marked stale. On Query, a row from another currency shows its own amount with
+the rupee figure under it, and the CSV carries both. If no rate is stored for a
+currency yet, Reports and Query leave that money out of their totals and say
+so, so nothing is ever counted one for one. Net worth
 also shows the gap between what foreign balances were booked at and what they
 are worth today, on a line of its own, marked not yet realised.</p>
 <p>A few things work only between budgets in the same currency: a commitment

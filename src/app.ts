@@ -142,6 +142,7 @@ import {
 } from "./domain/budgets.ts";
 import { isCurrency, parseRate, parseMajor, exponentOf, formatIn, impliedRate, convertMinor } from "./core/currency.ts";
 import { baseCurrency, budgetCurrency, nativeBalances, isForeignAccount, ledgerCurrency, rateOn } from "./domain/fx.ts";
+import { ReportCurrency } from "./domain/report-currency.ts";
 import { withDisplayCurrency, displayCurrency } from "./core/money.ts";
 import { fxPosition, revalueAccount } from "./domain/revalue.ts";
 import { renderBudgetCurrencies, currencyField } from "./web/pages/currency.ts";
@@ -8778,11 +8779,19 @@ export function buildApp(deps: AppDeps): {
      * to produce; it had quietly become the basis of the totals as well.
      */
     // UI-12 · With a total per hidden source, so the figures match the budget's.
-    const all = withHiddenSources(
+    const matched = withHiddenSources(
       queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER }), filter,
     );
+    /*
+     * REPORTS-4 · With other currencies in use, every figure is in the base
+     * currency: a row keeps its own amount for the list, and a row with no
+     * stored rate is listed and left out of the totals rather than counted 1:1.
+     */
+    const money = config.features.multiCurrency ? new ReportCurrency(db) : null;
+    const all = money ? money.rows(matched) : matched;
+    const counted = ReportCurrency.counted(all);
 
-    return render(
+    return withDisplayCurrency(money?.base ?? "INR", () => render(
       ctx,
       title ?? "Query",
       renderQuery({
@@ -8790,11 +8799,12 @@ export function buildApp(deps: AppDeps): {
         matched: all.length,
         csvQuery: ctx.url.search,
         totals: {
-          net: all.reduce((sum, r) => sum + r.amount, 0) as Paise,
-          outflow: all.filter((r) => r.amount < 0).reduce((sum, r) => sum + r.amount, 0) as Paise,
-          inflow: all.filter((r) => r.amount > 0).reduce((sum, r) => sum + r.amount, 0) as Paise,
+          net: counted.reduce((sum, r) => sum + r.amount, 0) as Paise,
+          outflow: counted.filter((r) => r.amount < 0).reduce((sum, r) => sum + r.amount, 0) as Paise,
+          inflow: counted.filter((r) => r.amount > 0).reduce((sum, r) => sum + r.amount, 0) as Paise,
         },
-        groups: groupTotals(all, groupBy),
+        groups: groupTotals(counted, groupBy),
+        currencyNote: money?.note() ?? undefined,
         groupBy,
         period,
         periods: periodPresets(),
@@ -8810,7 +8820,7 @@ export function buildApp(deps: AppDeps): {
         base: config.features.reports ? "/query" : "/search",
         csv: config.features.reports,
       }),
-    );
+    ));
   }
 
   // S16 · Overview — the read-only home that gathers the five most-checked
@@ -8848,10 +8858,14 @@ export function buildApp(deps: AppDeps): {
     const a = auth(ctx);
     const { filter } = filterFromQuery(ctx);
     logExport(ctx, a.member.id);
+    const matched = withHiddenSources(queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER }), filter);
+    // REPORTS-4 · The same base-currency figures as the screen, with each
+    // foreign row's own amount beside it.
+    const money = config.features.multiCurrency ? new ReportCurrency(db) : null;
     return {
       // B96 · No cap here. A CSV is carried off and totalled elsewhere, so a
       // silently partial one is worse than a slow one.
-      body: rowsToCsv(withHiddenSources(queryTransactions(db, { ...filter, limit: Number.MAX_SAFE_INTEGER }), filter)),
+      body: rowsToCsv(money ? money.rows(matched) : matched, { base: money?.base }),
       headers: {
         "Content-Type": "text/csv; charset=utf-8",
         "Content-Disposition": `attachment; filename="query-${todayIST()}.csv"`,
@@ -8878,11 +8892,25 @@ export function buildApp(deps: AppDeps): {
      * portfolio left out, hidden sources counted in their envelope (UI-12).
      * Money out filed to no envelope is its own slice, which Out leaves out.
      */
-    const spendCells = envelopeSpendCells(db, period.from, period.to, scope, viewer(ctx));
+    /*
+     * REPORTS-4 · With other currencies in use, the page is in the base
+     * currency: each envelope's spending is converted from its budget's
+     * currency and each row from its account's, at today's stored rate. A
+     * currency with no rate is left out and named in the note.
+     */
+    const money = config.features.multiCurrency ? new ReportCurrency(db) : null;
+    const onAccount = money
+      ? (amount: number, accountId: string) => money.toBase(amount, money.accountCurrency(accountId))
+      : undefined;
+    const spendCells = money
+      ? money.spendCells(period.from, period.to, scope, viewer(ctx))
+      : envelopeSpendCells(db, period.from, period.to, scope, viewer(ctx));
     const envelopeSpend = envelopeSpendByCategory(spendCells);
-    const uncategorised = unfiledSpendRows(db, {
+    const unfiled = unfiledSpendRows(db, {
       from: period.from, to: period.to, budgetId: scope, viewerMemberId: viewer(ctx),
-    }).reduce((sum, r) => sum - r.amount, 0);
+    });
+    const uncategorised = ReportCurrency.counted(money ? money.rows(unfiled) : unfiled)
+      .reduce((sum, r) => sum - r.amount, 0);
     const categorySpend = [
       ...envelopeSpend.map((e) => ({ key: e.categoryId, label: e.category, value: e.spent as number })),
       ...(uncategorised > 0 ? [{ key: "none", label: "Uncategorised", value: uncategorised }] : []),
@@ -8898,13 +8926,16 @@ export function buildApp(deps: AppDeps): {
     // S15 · The money-flow Sankey uses this month: income in, and where it went
     // by group → category. Built from the budget view's own group structure.
     const bview = buildBudgetView(db, undefined, scope, viewer(ctx));
-    const monthIncome =
-      (incomeVsExpense(db, `${bview.month}-01`, todayIST(), scope, viewer(ctx)).at(-1)?.income ?? 0) as Paise;
+    const monthIncome = (money
+      ? money.incomeAndSpending(`${bview.month}-01`, todayIST(), scope, viewer(ctx)).at(-1)?.income ?? 0
+      : incomeVsExpense(db, `${bview.month}-01`, todayIST(), scope, viewer(ctx)).at(-1)?.income ?? 0) as Paise;
     // REPORTS-3 · Each envelope's spending as Out counts it for the month: a
     // SIP bought through the portfolio is saving and stays in "Kept", and a
     // refund takes back its own envelope's spending.
     const sankeySpent = new Map(
-      envelopeSpendCells(db, `${bview.month}-01`, lastDayOfMonth(bview.month), scope, viewer(ctx))
+      (money
+        ? money.spendCells(`${bview.month}-01`, lastDayOfMonth(bview.month), scope, viewer(ctx))
+        : envelopeSpendCells(db, `${bview.month}-01`, lastDayOfMonth(bview.month), scope, viewer(ctx)))
         .map((c) => [c.categoryId, c.spent]),
     );
     const sankeyGroups = bview.groups
@@ -8925,19 +8956,27 @@ export function buildApp(deps: AppDeps): {
       }))
       .filter((g) => g.categories.length > 0);
 
-    return render(
+    // Built before the page reads the note, so every rate used is in it.
+    const trend = money
+      ? money.incomeAndSpending(period.from, period.to, scope, viewer(ctx))
+      // DECA-2 · Out is envelope spending, as on the Overview (B78): card swipes count.
+      : incomeAndSpending(db, period.from, period.to, scope, viewer(ctx));
+    const tagSpend = spendByTag(db, period.from, period.to, viewer(ctx), onAccount);
+    const calendar = spendingCalendar(db, addDays(todayIST(), -119), todayIST(), viewer(ctx), onAccount);
+
+    return withDisplayCurrency(money?.base ?? "INR", () => render(
       ctx, "Reports",
       renderReports({
         tax: config.features.tax,
         insights: spendingInsights(db, todayIST(), 6, viewer(ctx)),
         gains: config.features.assets ? capitalGainsByYear(db, viewer(ctx)) : [],
-        // DECA-2 · Out is envelope spending, as on the Overview (B78): card swipes count.
-        trend: incomeAndSpending(db, period.from, period.to, scope, viewer(ctx)),
+        trend,
+        currencyNote: money?.note() ?? undefined,
         categorySpend: categorySpend.map((g) => ({ label: g.label, value: g.value })),
         uncategorised: uncategorised as Paise,
         categoryTrends,
-        tagSpend: spendByTag(db, period.from, period.to, viewer(ctx)),
-        spendingCalendar: spendingCalendar(db, addDays(todayIST(), -119), todayIST(), viewer(ctx)),
+        tagSpend,
+        spendingCalendar: calendar,
         sankey: { income: monthIncome, month: bview.month, groups: sankeyGroups },
         period,
         periods: periodPresets(),
@@ -8947,7 +8986,7 @@ export function buildApp(deps: AppDeps): {
       }),
       // PRINT-1 · Interest and realised gains by year go to whoever files.
       { print: {} },
-    );
+    ));
   });
 
   // -------------------------------------------------------------------------
