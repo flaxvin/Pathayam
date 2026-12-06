@@ -11779,6 +11779,14 @@ export function buildApp(deps: AppDeps): {
       if (!Number.isFinite(value) || value <= 0 || value > 100) return fallback;
       return Math.round(value * 100);
     };
+    // ENGINE-P1 (td 06-12) · Zero is a fair answer here (it restores the old
+    // reading of the NPS exit rule), so it is not refused like a zero rate.
+    const inflation = (): number => {
+      const raw = ctx.query.get("infl")?.trim();
+      const value = raw ? Number(raw) : NaN;
+      return Number.isFinite(value) && value >= 0 && value <= 50
+        ? Math.round(value * 100) : DEFAULT_ASSUMPTIONS.inflationBp;
+    };
     const ageRaw = ctx.query.get("age")?.trim();
     const age = ageRaw ? Number(ageRaw) : NaN;
 
@@ -11788,6 +11796,7 @@ export function buildApp(deps: AppDeps): {
       assumptions: {
         withdrawalRateBp: percent("swr", DEFAULT_ASSUMPTIONS.withdrawalRateBp),
         realReturnBp: percent("ret", DEFAULT_ASSUMPTIONS.realReturnBp),
+        inflationBp: inflation(),
         includeLocked: (ctx.query.get("locked") ?? "1") !== "0",
         currentAge: Number.isFinite(age) && age > 0 && age < 120 ? age : null,
       },

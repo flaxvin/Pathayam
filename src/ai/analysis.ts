@@ -1563,6 +1563,7 @@ export function aiFire(db: DB, viewerMemberId: string, _args: Record<string, nev
     assumptions: {
       withdrawal_rate_pct: f.assumptions.withdrawalRateBp / 100,
       real_return_pct: f.assumptions.realReturnBp / 100,
+      inflation_pct_for_nps_exit_rule: f.assumptions.inflationBp / 100,
       include_locked: f.assumptions.includeLocked,
     },
     drawable_lines: lines(f.drawableLines),
