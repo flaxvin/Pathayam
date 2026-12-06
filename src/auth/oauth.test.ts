@@ -207,6 +207,62 @@ describe("OAUTH · codes and tokens", () => {
     assert.throws(() => execute(db, `UPDATE oauth_grants SET scope = 'read-write'`));
   });
 
+  test("OPS-7 · a code offered without its verifier is refused and not spent; the right exchange still works once", () => {
+    const db = setup();
+    const { client_id } = registerClient(db, { client_name: "Claude", redirect_uris: [CALLBACK] }) as { client_id: string };
+    const verifier = "v".repeat(43);
+    const params: Record<string, string> = {
+      client_id, redirect_uri: CALLBACK, response_type: "code",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"),
+      code_challenge_method: "S256", resource: mcpResource(BASE),
+    };
+    const parsed = parseAuthorizeRequest(db, BASE, (n) => params[n]);
+    assert.ok("ok" in parsed);
+    const code = approveAuthorization(db, { memberId: "m-ravi", source: "ui" }, parsed.ok, { redact: false });
+    const exchange = (over: Record<string, string>) => tokenRequest(db, BASE, {
+      grant_type: "authorization_code", code, redirect_uri: CALLBACK, code_verifier: verifier, ...over,
+    }, client_id);
+    const usedAt = () => queryOne<{ used_at: string | null }>(db, `SELECT used_at FROM oauth_codes`)!.used_at;
+
+    // Somebody who saw the code in a redirect, and has nothing else.
+    expectOAuthError(() => exchange({ code_verifier: "w".repeat(43) }), "invalid_grant");
+    expectOAuthError(() => tokenRequest(db, BASE, { grant_type: "authorization_code", code, redirect_uri: CALLBACK }, client_id), "invalid_grant");
+    expectOAuthError(() => exchange({ redirect_uri: "https://claude.ai/elsewhere" }), "invalid_grant");
+    assert.equal(usedAt(), null, "a failed proof does not spend the code");
+    assert.equal(queryOne<{ revoked_at: string | null }>(db, `SELECT revoked_at FROM oauth_grants`)!.revoked_at, null);
+
+    // The app that asked for it then redeems it, as if nothing had happened.
+    const tokens = exchange({});
+    assert.ok(authenticateToken(db, `Bearer ${tokens.access_token}`));
+    assert.ok(usedAt());
+
+    // Single use is unchanged: a second exchange, right verifier or wrong,
+    // is a replay, and ends what the first one issued (RFC 6749 §4.1.2).
+    assert.throws(() => exchange({}), (e: unknown) => e instanceof OAuthError && /already used/.test(e.message));
+    assert.equal(authenticateToken(db, `Bearer ${tokens.access_token}`), null);
+    assert.ok(queryOne<{ revoked_at: string | null }>(db, `SELECT revoked_at FROM oauth_grants`)!.revoked_at);
+  });
+
+  test("OPS-7 · an expired code is refused without being spent, and stays refused", () => {
+    const db = setup();
+    const { client_id } = registerClient(db, { redirect_uris: [CALLBACK] }) as { client_id: string };
+    const verifier = "x".repeat(43);
+    const params: Record<string, string> = {
+      client_id, redirect_uri: CALLBACK, response_type: "code",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+    };
+    const parsed = parseAuthorizeRequest(db, BASE, (n) => params[n]);
+    assert.ok("ok" in parsed);
+    const issued = new Date();
+    const code = approveAuthorization(db, { memberId: "m-ravi", source: "ui" }, parsed.ok, { redact: false }, issued);
+    const late = new Date(issued.getTime() + 11 * 60_000);
+    for (let i = 0; i < 2; i++) {
+      assert.throws(() => tokenRequest(db, BASE, {
+        grant_type: "authorization_code", code, redirect_uri: CALLBACK, code_verifier: verifier,
+      }, client_id, late), (e: unknown) => e instanceof OAuthError && e.code === "invalid_grant");
+    }
+  });
+
   test("an unknown grant type, client or resource is refused in OAuth's words", () => {
     const db = setup();
     const { client_id } = registerClient(db, { redirect_uris: [CALLBACK] }) as { client_id: string };

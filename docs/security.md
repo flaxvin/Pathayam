@@ -86,7 +86,10 @@ one-hour lifetime, so nothing about tokens needed a second set of rules. The new
   the answer there; no other page's policy changes.
 - *Codes* are SHA-256-hashed, ten minutes, single use, bound to the client,
   the redirect URI and a PKCE `S256` challenge (compared in constant time). A
-  code used twice revokes what its first use issued.
+  code is spent by the exchange that proves the redirect URI and the PKCE
+  verifier; an attempt that fails either leaves it for the app it was issued
+  to, so somebody who saw only the code cannot use it up. A code used twice
+  revokes what its first use issued.
 - *Refresh tokens* are hashed, rotate on every use and last 90 days. An old one
   presented again revokes the whole connection, on the assumption that either
   holder may be the thief. Removing a member, or revoking the connection or its
