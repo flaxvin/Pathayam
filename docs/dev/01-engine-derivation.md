@@ -403,8 +403,11 @@ budget's envelope and a payment of another budget's card all create a claim
 counted on both sides as `due from other budgets`. Between budgets in two
 currencies that claim has no single figure, so these are refused
 (`refuseCrossCurrencyClaim`). A budget's currency changes only while it has no
-transactions, opening balances or assignments, so no figure is ever
-reinterpreted. An account moves only between budgets in the same currency, for
+transactions, opening balances or assignments, so no figure of money is ever
+reinterpreted. What was typed before any money (targets, goals, schedules, held
+money, a card's limit) is rescaled between the two currencies' minor units, so
+the typed figure stays the same, and the budget's empty accounts follow it
+(`setBudgetCurrency`). An account moves only between budgets in the same currency, for
 the same reason.
 
 `domain/foreign-account.test.ts` asserts §1 with foreign accounts in the
