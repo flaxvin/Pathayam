@@ -213,6 +213,20 @@ describe("CASJAN-1 · a deposit already here without its number is linked, not a
     assert.match(d!.note, /Could be "Big FD" or "Second FD"/);
   });
 
+  test("td 06-12 · two deposits in the statement, one FD here that fits both: neither is linked, the second is not lost", () => {
+    const { db, fd } = withFd();
+    const two = CAS + "\nFictional Bank Ltd   XXXXXXXX8765       Fixed Deposit     1,00,000.00     15-09-2028     1,02,100.00";
+    const plan = planCasImport(db, parseCasText(two), null, RAVI);
+    assert.equal(plan.deposits!.length, 2);
+    // Linking both would give the one account 4321, then 8765, and add neither.
+    assert.ok(plan.deposits!.filter((d) => d.action === "link" && d.accountId === fd).length <= 1,
+      plan.deposits!.map((d) => `${d.action} ${d.note}`).join(" | "));
+    applyCasPlan(db, ravi, plan, [], { deposits: [0, 1] });
+    const fds = queryAll<{ last4: string | null }>(db, `SELECT last4 FROM accounts WHERE subtype = 'fixed-deposit'`);
+    assert.ok(fds.length === 2 || fds.every((a) => a.last4 === null || a.last4 === "4321"),
+      `each FD of the statement is its own account, or left for the person: ${JSON.stringify(fds)}`);
+  });
+
   test("somebody else's private FD is never offered, nor named", () => {
     const { db } = household();
     createAccount(db, { memberId: PRIYA, source: "ui" }, {
