@@ -40,7 +40,8 @@ export function renderBudgetCurrencies(rows: BudgetCurrencyRow[], base: string):
       <h2>Currencies</h2>
       <p class="faint" style="margin-top:-.25rem">
         Every figure in a budget is in its currency: envelopes, Ready to Assign
-        and targets. It can be changed while the budget is empty.
+        and targets. It can be changed while the budget is empty; targets,
+        goals and schedules already typed keep their figures.
         An account can be in another currency than its budget; its transactions
         then keep both figures, at the rate on their date. Net worth, Reports
         and Query are in ${base}.

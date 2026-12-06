@@ -605,7 +605,10 @@ files and AI answers are exactly as they were before the module existed.
 when it is opened (rupees unless you choose otherwise). Every envelope, Ready to
 Assign, target and report in that budget is in it. An envelope cannot hold a
 different currency from its budget. The currency can be changed in Settings only
-while the budget has no transactions, opening balances or assignments.
+while the budget has no transactions, opening balances or assignments. Figures
+already typed in it (targets, goals, schedules, held money, a card's limit) keep
+the number as typed and are not converted; a figure the new currency cannot
+write, such as ₹10.50 in yen, has to be rounded first.
 
 **An account may differ from its budget.** A dollar account can fund a rupee
 budget. Each transaction keeps the bank's figure, the rate on its date and the
