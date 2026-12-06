@@ -1012,7 +1012,7 @@ screen all read that figure. The arithmetic is pure, in
 | `fd` | the principal, compounded from the start date | quarterly |
 | `rd` | one instalment a month from the start date, each compounded from its own date; none on or after maturity | quarterly |
 | `ppf` | the principal, then the register; interest monthly on the lowest balance between the close of the 5th and the month's end, credited on 31 March | yearly (the only choice) |
-| `epf` | the principal, then the register; interest monthly on the balance the month opened with, credited on 31 March. A balance brought forward dated the 1st is the balance that month opened with and earns that month; dated any later day it earns from the next month, as a contribution does | yearly (the only choice) |
+| `epf` | the principal, then the register; interest monthly on the balance the month opened with, credited on 31 March. A balance brought forward dated the 1st is the balance that month opened with and earns that month; dated any later day it earns from the next month, as a contribution does (Employees' Provident Funds Scheme, 2026, paragraph 42) | yearly (the only choice) |
 | `other` | the principal, then each register entry compounded from its own date | quarterly |
 
 A compounding period is counted in calendar months from the day the money went
@@ -1054,7 +1054,7 @@ are not seen.
 **EPF withdrawal rules: not yet in force.** EPFO's board approved on
 19-11-2026 a smaller balance kept back after a partial withdrawal (10% in place
 of 25%), a 2-month wait for final settlement in place of 12, and a systematic
-withdrawal plan for retiring members. They need the amended scheme to be
+withdrawal plan for retiring members. They need an amendment to the Employees' Provident Funds Scheme, 2026 (which replaced the 1952 Scheme on 29-06-2026) to be
 notified, and as of 04-12-2026 it had not been. The figures are held in
 `src/domain/epf.ts` (`EPF_WITHDRAWAL_PROPOSAL`) with no notification date, and
 nothing shows a "withdrawable now" figure until the notification is read and

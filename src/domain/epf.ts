@@ -40,7 +40,8 @@
  * EPFO's Central Board of Trustees approved, on 19-11-2026, a smaller balance
  * kept back after a partial withdrawal (10% in place of 25%), a 2-month wait
  * for final settlement in place of 12, and a systematic withdrawal plan for
- * retiring members. These need the amended EPF Scheme to be notified. As of
+ * retiring members. These need an amendment to the Employees' Provident Funds Scheme, 2026
+ * (G.S.R. 525(E), 29-06-2026, which replaced the 1952 Scheme) to be notified. As of
  * 04-12-2026 it had not been: EPFO's circulars page lists nothing after
  * January 2026, and coverage dated 24-11-2026 says "none of the changes is in
  * force yet". `EPF_WITHDRAWAL_PROPOSAL` holds the reported figures with
