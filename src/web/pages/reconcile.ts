@@ -105,12 +105,40 @@ export function renderReconcileStart(opts: {
   `;
 }
 
+/**
+ * td 06-12 (UI-6) · What an uncleared row is called. A transfer has no payee,
+ * and was listed as "Unknown payee" beside a memo saying where it went. It is
+ * named as transfers are elsewhere, by the account on the other side: by name
+ * when the reader can see that account, "a private account" when not.
+ */
+export function unclearedTitle(
+  t: ReconciliationPreview["uncleared"][number],
+  account: Pick<Account, "kind">,
+  canSee: (accountId: string) => boolean,
+): { title: string; memo: string | null } {
+  if (t.payee) return { title: t.payee, memo: t.memo };
+  if (!t.transfer) return { title: "Unknown payee", memo: t.memo };
+  const other = canSee(t.transfer.accountId) ? t.transfer.accountName : "a private account";
+  const out = t.amount < 0;
+  // UI-10 · Money going into a card, seen from either side, is a card payment.
+  const cardPayment = out ? t.transfer.accountKind === "credit" : account.kind === "credit";
+  const title = `${cardPayment ? "Card payment" : "Transfer"} ${out ? "to" : "from"} ${other}`;
+  // The memo a transfer is given when none is typed says the same thing.
+  const said = t.memo !== null &&
+    /^(?:Transfer (?:to|from)|Card payment (?:\u2014|from)) /.test(t.memo) &&
+    [t.transfer.accountName, "a private account"].some((name) => t.memo!.endsWith(` ${name}`));
+  return { title, memo: said ? null : t.memo };
+}
+
 /** The mismatch step: F9.2's three options, stated plainly. */
 export function renderReconcileDifference(opts: {
   account: Account;
   preview: ReconciliationPreview;
+  /** UI-6 · Whether the reader can see an account, to name a transfer's other side. */
+  canSee?: (accountId: string) => boolean;
 }): SafeHtml {
   const { account, preview } = opts;
+  const canSee = opts.canSee ?? (() => false);
   const shortBy = preview.difference;
   const owed = isOwedAccount(account);
   const shown = (balance: number) => owed ? owedWords(balance) : formatPaise(balance);
@@ -155,14 +183,14 @@ export function renderReconcileDifference(opts: {
       ${when(preview.uncleared.length > 0, () => html`
         <fieldset>
           <legend>Which of these have actually cleared?</legend>
-          ${preview.uncleared.map(
-            (t) => html`
+          ${preview.uncleared.map((t) => ({ t, named: unclearedTitle(t, account, canSee) })).map(
+            ({ t, named }) => html`
               <label style="display:flex;gap:.6rem;align-items:center;min-height:44px;font-weight:400">
                 <input type="checkbox" name="clear" value="${t.id}">
                 <span style="flex:1">
-                  ${t.payee ?? "Unknown payee"}
+                  ${named.title}
                   <span class="faint">· ${formatDate(t.date)}</span>
-                  ${when(t.memo, () => html`<span class="faint"> · ${t.memo}</span>`)}
+                  ${when(named.memo, () => html`<span class="faint"> · ${named.memo}</span>`)}
                 </span>
                 <span class="amount ${t.amount < 0 ? "amount-negative" : ""}">
                   ${formatPaise(t.amount)}

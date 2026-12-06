@@ -6547,6 +6547,9 @@ export function buildApp(deps: AppDeps): {
         `Reconcile ${account.name}`,
         renderReconcileDifference({
           account, preview: previewReconciliation(db, account.id, bankBalance, asOf),
+          canSee: ((seen) => (id: string) => seen.has(id))(
+            new Set(listAccounts(db, { viewerMemberId: viewer(ctx), includeClosed: true }).map((x) => x.id)),
+          ),
         }),
       );
     }
