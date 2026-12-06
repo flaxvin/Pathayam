@@ -15,6 +15,7 @@ import { createGroup, createCategory } from "../domain/budget.ts";
 import { HOUSEHOLD_BUDGET_ID } from "../domain/budgets.ts";
 import { identityProblems } from "../engine/identity.test-data.ts";
 import { queryAll, type DB } from "../db/db.ts";
+import { rateInWords } from "../core/currency.ts";
 
 const actor = { memberId: "m-ravi", source: "ui" as const };
 
@@ -104,6 +105,17 @@ describe("CUR-2 · a transfer between two foreign-currency accounts with no stor
     assert.deepEqual(identityProblems(db, "2026-12"), []);
   });
 
+  test("CUR-7 · the notice states the rate the way round a person says it", async () => {
+    const res = await app.post("/transfer", {
+      from_account_id: inr, to_account_id: jpy, from_amount: "550", amount: "1,000", date: "2026-12-06",
+    });
+    assert.equal(res.status, 303, await res.text());
+    const notice = decodeURIComponent(res.headers.get("location") ?? "");
+    const page = notice + (await (await app.get(res.headers.get("location")!)).text());
+    assert.match(page, /Transfer recorded: ₹550 for ¥1,000 \(1 JPY = 0\.55 INR\)/);
+    assert.doesNotMatch(page, /to the INR|to the JPY/);
+  });
+
   test("a rate typed on a transfer that needs none is refused, not dropped", async () => {
     const res = await app.post("/transfer", {
       from_account_id: inr, to_account_id: jpy, from_amount: "550", amount: "1,000", date: "2026-12-06", fx_rate: "0.60",
@@ -134,4 +146,15 @@ test("CUR-2 · with the module off the form has no rate field and a posted one i
   } finally {
     await app.close();
   }
+});
+
+test("CUR-7 · rateInWords: one unit of the foreign currency in the budget's, at a readable precision", () => {
+  // The case from the walkthrough: ₹8,450 for $100 read "0.01183431953 USD to the INR".
+  assert.equal(rateInWords(8_450_00, "INR", 100_00, "USD", "INR"), "1 USD = 84.5 INR");
+  assert.equal(rateInWords(100_00, "USD", 8_450_00, "INR", "INR"), "1 USD = 84.5 INR");
+  assert.equal(rateInWords(10_000, "KWD", 2_750_25, "INR", "INR"), "1 KWD = 275.02 INR");
+  assert.equal(rateInWords(1_000, "JPY", 550_00, "INR", "INR"), "1 JPY = 0.55 INR");
+  // Neither is the budget's: one unit of the dearer.
+  assert.equal(rateInWords(10_000, "KWD", 5_000, "JPY", "INR"), "1 KWD = 500.00 JPY");
+  assert.equal(rateInWords(1_000_00, "USD", 921_37, "EUR"), "1 EUR = 1.0853 USD");
 });
