@@ -64,3 +64,60 @@ test("ISS-06 · every variable compose.yaml takes from .env is in .env.example",
   assert.deepEqual([...interpolated].filter((v) => !listed.has(v)).sort(), []);
   assert.doesNotMatch(compose, /\$\{GOOGLE_CLIENT_(ID|SECRET)\}/, "unset Google keys should default to empty");
 });
+
+/*
+ * OPS-5 · The app refuses to start with TLS_ACME_DOMAIN and TRUST_PROXY both
+ * on, and compose.yaml used to set TRUST_PROXY to "true" in the file. So the
+ * documented built-in-HTTPS steps are followed here as an operator would: the
+ * .env lines from docs/operations.md, through compose.yaml's own defaults,
+ * into loadConfig. They must start; and the refusal must be what somebody who
+ * skips the TRUST_PROXY line meets, not a silent trust of caller-typed headers.
+ */
+function composeEnvironment(dotenv: Record<string, string>): Record<string, string> {
+  const text = readFileSync(join(root, "compose.yaml"), "utf8");
+  const start = text.indexOf("\n  pathayam:\n");
+  const block = text.slice(start, text.indexOf("\n  mx:\n", start));
+  const out: Record<string, string> = {};
+  for (const m of block.matchAll(/^\s{6}([A-Z][A-Z0-9_]+):[ \t]*(.*)$/gm)) {
+    const raw = m[2]!.replace(/^"(.*)"$/, "$1");
+    out[m[1]!] = raw.replace(/\$\{([A-Z][A-Z0-9_]+)(?::[-?]([^}]*))?\}/g, (_all, name: string, fallback?: string) =>
+      dotenv[name] ? dotenv[name]! : (fallback ?? ""));
+  }
+  return out;
+}
+
+function documentedHttpsEnv(): Record<string, string> {
+  const doc = readFileSync(join(root, "docs/operations.md"), "utf8");
+  const section = doc.slice(doc.indexOf("### HTTPS without a proxy"));
+  const block = /```bash\n([\s\S]*?)```/.exec(section)![1]!;
+  const out: Record<string, string> = {};
+  for (const m of block.matchAll(/^([A-Z][A-Z0-9_]+)=(\S*)/gm)) out[m[1]!] = m[2]!;
+  return out;
+}
+
+test("OPS-5 · the documented built-in HTTPS steps start under compose.yaml", async () => {
+  const { loadConfig, InvalidConfiguration } = await import("../config.ts");
+  const dotenv = documentedHttpsEnv();
+  assert.equal(dotenv.TLS_ACME_DOMAIN, "budget.example.com");
+  assert.equal(dotenv.TRUST_PROXY, "false", "the documented .env turns proxy trust off");
+
+  const config = loadConfig(composeEnvironment(dotenv));
+  assert.equal(config.trustProxy, false);
+  assert.deepEqual(config.tls?.domains, ["budget.example.com"]);
+
+  // Behind a tunnel, with nothing about TLS or TRUST_PROXY in .env: on, as before.
+  const tunnelled = loadConfig(composeEnvironment({ BASE_URL: "https://budget.example.com" }));
+  assert.equal(tunnelled.trustProxy, true);
+  assert.equal(tunnelled.tls, null);
+  // .env.example copied as it is (every line present and empty) is the same.
+  assert.equal(loadConfig(composeEnvironment({ BASE_URL: "https://budget.example.com", TRUST_PROXY: "", TLS_ACME_DOMAIN: "" })).trustProxy, true);
+
+  // The TRUST_PROXY line skipped: refused with the sentence, not started.
+  const { TRUST_PROXY: _skipped, ...forgot } = dotenv;
+  assert.throws(() => loadConfig(composeEnvironment(forgot)),
+    (e: unknown) => e instanceof InvalidConfiguration && /set TRUST_PROXY=false/.test(e.message));
+
+  const example = readFileSync(join(root, ".env.example"), "utf8");
+  assert.match(example, /^TRUST_PROXY=$/m);
+  assert.doesNotMatch(readFileSync(join(root, "compose.yaml"), "utf8"), /TRUST_PROXY: "true"/);
+});
