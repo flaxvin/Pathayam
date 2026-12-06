@@ -40,6 +40,8 @@ import { addDays, fiscalYearRange } from "../core/dates.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { depositValueOn, grow, instalmentDates, type DepositTerms } from "../deposits/accrual.ts";
 import { getDepositTerms } from "./deposits.ts";
+import { residenceTagOf, treatmentOf } from "./nri-accounts.ts";
+import { getResidencyProfile, residenceFor } from "./residency.ts";
 
 /** s393(1) Table S. No. 5(ii): per bank, per year. */
 export const DEPOSIT_TDS_THRESHOLD = (50_000 * 100) as Paise;
@@ -111,8 +113,24 @@ export function projectedDepositTds(db: DB, memberId: string, fy: number, senior
     memberId, soleMember ? 1 : 0,
   );
   const threshold = senior === true ? DEPOSIT_TDS_THRESHOLD_SENIOR : DEPOSIT_TDS_THRESHOLD;
+  /*
+   * TD6-ENGINE-2 · An NRE or FCNR deposit whose interest the Act exempts for
+   * this member and year (nri-accounts.ts, the same reading the estimate
+   * uses) has nothing for a bank to deduct from, and no Form 121 to give:
+   * it was projected at 10% and drove the Form 121 hint for a member living
+   * abroad.
+   */
+  const profile = getResidencyProfile(db, memberId);
+  let status: ReturnType<typeof residenceFor> | undefined;
+  const exempt = (accountId: string): boolean => {
+    const tag = residenceTagOf(db, accountId);
+    if (!tag) return false;
+    if (status === undefined) status = residenceFor(db, memberId, fy);
+    return treatmentOf(tag, status?.status ?? null, profile, fy).treatment === "exempt";
+  };
   const byPayer = new Map<string, PayerTds>();
   for (const r of rows) {
+    if (exempt(r.id)) continue;
     const terms = getDepositTerms(db, r.id)!;
     const interest = depositInterestInYear(terms, fy);
     if (interest <= 0) continue;
