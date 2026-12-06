@@ -412,7 +412,7 @@ import {
 } from "./import/cas-plan.ts";
 import {
   createAssetAccount, listAssetAccounts, listValuableAccounts, findOrCreateInstrument,
-  setInstrumentListed, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, recordSplit, recordMerger,
+  setInstrumentListed, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, latestPrice, recordSplit, recordMerger,
   recordValuation, latestValuation, listHoldings, viewHolding, priceHistory, previewHoldingSale,
   getInstrument, findManualInstrument, listInstruments, classifyInstrument, ASSET_CLASSES,
   ASSET_CLASS_LABELS, exportHoldingsCsv, exportLotsCsv, exportPriceHistoryCsv, exportNetWorthCsv,
@@ -12253,10 +12253,19 @@ export function buildApp(deps: AppDeps): {
 
       // R26.7: the purchase price seeds the history, so a holding is never
       // valueless just because no refresh has run yet.
-      recordPrice(db, {
-        instrumentId: instrument.id, price: lot.price,
-        asOf: lot.tradeDate, source: "purchase",
-      });
+      /*
+       * WEALTH-1 (td 06-12b) · Only for a date with no price yet. It was
+       * written over whatever was stored for the trade date, so five shares
+       * bought at ₹2,400 on a day whose close of ₹2,450 was already here
+       * revalued the whole holding at ₹2,400 until the next refresh, and left
+       * that date's history at the price paid. A published price stands.
+       */
+      if (latestPrice(db, instrument.id, lot.tradeDate)?.asOf !== lot.tradeDate) {
+        recordPrice(db, {
+          instrumentId: instrument.id, price: lot.price,
+          asOf: lot.tradeDate, source: "purchase",
+        });
+      }
 
       return {
         redirect: "/portfolio",
