@@ -115,15 +115,16 @@ describe("DEPOSITS · PPF and EPF", () => {
     assert.equal(by6th, 1_59_76_250);
   });
 
-  test("an EPF contribution earns from the month after; ₹10,000 a month at 8.25% is ₹1,24,537.50 at the year's end", () => {
+  test("an EPF contribution earns from the month after; ₹10,000 a month at 8.25% is ₹1,24,538 at the year's end", () => {
     const epf: DepositTerms = { ...ppf, kind: "epf", principal: 0, rateBp: 825 };
     const months = ["04", "05", "06", "07", "08", "09", "10", "11", "12", "01", "02", "03"];
     const contributions = months.map((m, i) => ({
       date: `${i < 9 ? 2025 : 2026}-${m}-15`, amount: rupees(10_000),
     }));
     // 10,000 × 8.25%/12 = 68.75 a month per contribution, earned for 11, 10,
-    // … 1 months: 68.75 × 66 = 4,537.50.
-    assert.equal(depositValueOn(epf, "2026-03-31", contributions), 1_24_53_750);
+    // … 1 months: 68.75 × 66 = 4,537.50, credited as 4,538 (EPF-ROUND: the
+    // year's interest is rounded to the rupee, fifty paise counting up).
+    assert.equal(depositValueOn(epf, "2026-03-31", contributions), 1_24_53_800);
   });
 
   test("a withdrawal lowers the balance that month earns on", () => {
@@ -146,8 +147,9 @@ describe("WEALTH-2 · an EPF balance brought forward on the 1st earns that month
 
   test("a contribution on the 1st still earns from the next month", () => {
     const paidIn = [{ date: "2025-04-01", amount: rupees(12_000) }];
-    // 12,000 × 8.25% × 11/12 = 907.50 on top of the opening balance's 82,500.
-    assert.equal(depositValueOn(epf, "2026-03-31", paidIn), rupees(10_82_500 + 12_000 + 907.5));
+    // 12,000 × 8.25% × 11/12 = 907.50 on top of the opening balance's 82,500:
+    // 83,407.50 credited as 83,408 (EPF-ROUND).
+    assert.equal(depositValueOn(epf, "2026-03-31", paidIn), rupees(10_82_500 + 12_000 + 908));
   });
 
   test("a balance brought forward on any later day earns from the next month, as before", () => {
@@ -209,5 +211,35 @@ describe("DEPOSITS · rounding and checks", () => {
   test("the kind's own compounding is the default", () => {
     assert.equal(checkTerms({ kind: "fd", principal: 100, rateBp: 700, startDate: "2025-01-01" }).compounding, "quarterly");
     assert.equal(checkTerms({ kind: "ppf", rateBp: 710, startDate: "2025-04-01" }).compounding, "yearly");
+  });
+});
+
+describe("EPF-ROUND · an EPF's year of interest is credited to the nearest rupee (EPF Scheme, 2026, para 42(1)(a)(iv))", () => {
+  const epf: DepositTerms = {
+    kind: "epf", principal: rupees(1_000), rateBp: 825, startDate: "2025-04-01",
+    compounding: "yearly", rateSource: "own",
+  };
+
+  test("₹1,000 at 8.25% for twelve months earns ₹82.50, credited as ₹83", () => {
+    assert.equal(depositValueOn(epf, "2026-03-31"), rupees(1_083));
+  });
+
+  test("under fifty paise is dropped: ₹1,000 at 8.24% earns ₹82.40, credited as ₹82", () => {
+    assert.equal(depositValueOn({ ...epf, rateBp: 824 }, "2026-03-31"), rupees(1_082));
+  });
+
+  test("interest still accruing in an unfinished year stays to the paisa", () => {
+    // April only: 1,000 × 8.25% / 12 = 6.875, shown as 6.88 until 31 March.
+    assert.equal(depositValueOn(epf, "2025-04-30"), 1_00_688);
+  });
+
+  test("the rounded credit earns the next year: ₹1,083 at 8.25% earns ₹89.35, credited as ₹89", () => {
+    assert.equal(depositValueOn(epf, "2027-03-31"), rupees(1_083 + 89));
+  });
+
+  test("a PPF is not rounded to the rupee", () => {
+    const ppf: DepositTerms = { ...epf, kind: "ppf", rateBp: 710 };
+    // 1,000 × 7.1% = 71.00 exactly; at 7.15%, 71.50 stays 71.50.
+    assert.equal(depositValueOn({ ...ppf, rateBp: 715 }, "2026-03-31"), 1_07_150);
   });
 });
