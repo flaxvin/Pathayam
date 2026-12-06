@@ -103,6 +103,28 @@ describe("NRI-1/2 · tags, the residence screen and the tax page", () => {
     }
   });
 
+  test("TD6-P5b · the tax year of leaving for a job is asked, saved and shown; a year to come is not taken", async () => {
+    const { db } = household();
+    const fy = fiscalYearOf(todayIST());
+    const app = await startTestApp(db, { memberId: RAVI });
+    try {
+      assert.match(await (await app.get("/tax/residence")).text(), /name="left_for_job_fy"/);
+      await app.post("/tax/residence", {
+        before_log: "india", citizen: "1", citizen_or_pio: "1", employment_abroad: "1", taxed_elsewhere: "1",
+        left_for_job_fy: String(fy - 1),
+      });
+      assert.equal(getResidencyProfile(db, RAVI)!.leftForJobFy, fy - 1);
+      assert.match(await (await app.get("/tax/residence")).text(), new RegExp(`value="${fy - 1}" selected`));
+      await app.post("/tax/residence", {
+        before_log: "india", citizen: "1", citizen_or_pio: "1", employment_abroad: "1", taxed_elsewhere: "1",
+        left_for_job_fy: String(fy + 1),
+      });
+      assert.equal(getResidencyProfile(db, RAVI)!.leftForJobFy, null);
+    } finally {
+      await app.close();
+    }
+  });
+
   test("another member sees none of Ravi's stays", async () => {
     const { db } = household();
     const app = await startTestApp(db, { memberId: RAVI });
