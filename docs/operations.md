@@ -191,9 +191,16 @@ restore verification, price and exchange-rate refreshes, and on a hosted
 instance the hourly privacy run that carries out due erasures. A machine Fly
 has stopped for being idle (`auto_stop_machines`) runs none of them. So
 [`.github/workflows/wake.yml`](../.github/workflows/wake.yml) asks each
-on-demand instance for `/healthz` once an hour. Fly's proxy starts the machine
-for the request; housekeeping runs a minute after start and the privacy run
-ninety seconds after, before Fly stops it again.
+on-demand instance for `/healthz` once an hour, and a second time about 100
+seconds later. Fly's proxy starts the machine for the first request;
+housekeeping (the backup and its restore check) runs a minute after start and
+the privacy run ninety seconds after. The second request keeps the machine
+from being counted idle before those have run. Fly stops it again some
+minutes after the last request.
+
+To confirm it on an instance, open its Health page a few minutes after a run:
+the last restore verification should be no more than about seven hours old
+(one is due every six, and a wake comes every hour).
 
 **Set it up once, and again whenever an on-demand instance is added or
 removed.** The workflow wakes nothing until `WAKE_URLS` is set: each hourly run
@@ -218,9 +225,11 @@ then ends with the warning "WAKE_URLS is empty, so no instance was woken."
 It must be a **secret, never a repository variable**: an address can name a
 household, and a variable is readable by everyone with access to the
 repository. For the same reason the run log names each instance only by its
-place in the list. Check: the run shows "instance N answered" for every entry.
-An instance that does not answer within a minute (one retry) is reported as an
-error naming its entry number, and the others are still woken. GitHub can
+place in the list. Check: the run shows "instance N answered" and, about 100
+seconds later, "instance N answered again" for every entry. An instance that
+does not answer within a minute (one retry) is reported as an error naming its
+entry number, and the others are still woken. A run takes a little over 100
+seconds however many instances are listed. GitHub can
 start a scheduled run some minutes late, and turns schedules off in a
 repository with no activity for 60 days; turn it back on from the Actions tab
 if that happens.

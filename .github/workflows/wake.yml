@@ -4,12 +4,15 @@ name: Wake on-demand instances
 # Every scheduled job in the app is a timer inside that process (backup and
 # restore verification, price refresh, exchange rates, the DPDP erasure and
 # security-log run), so a stopped machine runs none of them. This asks each
-# on-demand instance for /healthz once an hour. The request goes through Fly's
-# proxy, which starts a stopped machine; the app then runs its leading
-# housekeeping tick a minute after start and its privacy tick ninety seconds
-# after, before Fly stops it again for being idle. A due erasure therefore runs
-# within about an hour of falling due on every plan, as the pricing page and
-# the privacy policy say.
+# on-demand instance for /healthz once an hour, and again about 100 seconds
+# later. The first request goes through Fly's proxy, which starts a stopped
+# machine; the app then runs its leading housekeeping tick (the backup and its
+# restore verification) a minute after start and its privacy tick ninety
+# seconds after. The second request is there so the machine is not counted
+# idle before those two have run and the backup has finished: Fly stops a
+# machine with no traffic, and how soon is Fly's to decide. A due erasure
+# therefore runs within about an hour of falling due on every plan, as the
+# pricing page and the privacy policy say.
 #
 # Which instances: the repository secret WAKE_URLS (Settings → Secrets and
 # variables → Actions → Secrets), one base address per line or separated by
@@ -41,33 +44,55 @@ concurrency:
 jobs:
   wake:
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
-      - name: Ask each on-demand instance for /healthz
+      - name: Ask each on-demand instance for /healthz, twice
         env:
           WAKE_URLS: ${{ secrets.WAKE_URLS }}
+        shell: bash
         run: |
           urls=$(printf '%s\n' "$WAKE_URLS" | tr ' \t,' '\n\n\n' | sed '/^$/d')
           if [ -z "$urls" ]; then
             echo "::warning::WAKE_URLS is empty, so no instance was woken."
             exit 0
           fi
+          # Seconds between an instance's first request and its second: past
+          # the app's 60 s housekeeping tick and its 90 s privacy tick.
+          gap="${WAKE_SECOND_AFTER:-100}"
           # Instances are named by position, not address: a run log is readable
           # by anyone who can read the repository, and an address can name a
           # household.
-          failed=0
-          n=0
-          for base in $urls; do
-            n=$((n + 1))
-            url="${base%/}/healthz"
+          ask() {
             # A cold start takes a few seconds; allow a minute, and retry
             # once in case the first request arrived mid-start.
             # curl's own messages can quote the host, so only its exit code
             # is reported.
-            if curl -fs --max-time 60 --retry 1 --retry-delay 10 -o /dev/null "$url" 2>/dev/null; then
+            curl -fs --max-time 60 --retry 1 --retry-delay 10 -o /dev/null "${1%/}/healthz" 2>/dev/null
+          }
+          failed=0
+          n=0
+          asked=()
+          for base in $urls; do
+            n=$((n + 1))
+            asked[n]=$(date +%s)
+            if ask "$base"; then
               echo "instance $n answered"
             else
               echo "::error::instance $n (entry $n of WAKE_URLS) did not answer (curl exit $?)"
+              failed=1
+            fi
+          done
+          # The second request, each one $gap seconds after that instance's
+          # first, so a machine just started stays up while its leading jobs run.
+          n=0
+          for base in $urls; do
+            n=$((n + 1))
+            wait_for=$((asked[n] + gap - $(date +%s)))
+            if [ "$wait_for" -gt 0 ]; then sleep "$wait_for"; fi
+            if ask "$base"; then
+              echo "instance $n answered again"
+            else
+              echo "::error::instance $n (entry $n of WAKE_URLS) did not answer the second request (curl exit $?)"
               failed=1
             fi
           done
