@@ -1480,7 +1480,9 @@ export function aiInsurance(db: DB, viewerMemberId: string, _args: Record<string
     start_date: p.start_date,
     end_date: p.end_date,
     covered: p.covered,
-    nominee: p.nominee,
+    // Initials only, as in the family handbook (maskPersonName): the AI needs
+    // to know a nominee is recorded, not who it is.
+    nominee: maskPersonName(p.nominee),
     tax_group: p.tax_group,
     tax_group_label: TAX_GROUP_LABELS[p.tax_group] ?? p.tax_group,
     status: p.status,
