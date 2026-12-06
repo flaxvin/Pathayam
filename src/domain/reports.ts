@@ -403,22 +403,63 @@ export function hiddenSourceRows(db: DB, filter: TransactionFilter): QueryRow[] 
   });
 }
 
-/** F10.3 · Group the same query by any dimension. */
-export function groupTotals(rows: QueryRow[], by: GroupBy): GroupedTotal[] {
+/** The dimensions a query can be grouped by, for reading one from a URL. */
+export const GROUP_BYS: readonly GroupBy[] = ["category", "payee", "account", "owner", "month", "tag"];
+
+/**
+ * REPORTS-5 · Each transaction's tag names, for grouping rows by tag. Asked
+ * only about rows a query already returned, so it shows nothing new.
+ */
+export function tagsByTransaction(db: DB, rows: readonly QueryRow[]): Map<string, string[]> {
+  const wanted = new Set(rows.map((r) => r.id).filter((id) => id !== ""));
+  const out = new Map<string, string[]>();
+  if (wanted.size === 0) return out;
+  for (const r of queryAll<{ id: string; tag: string }>(
+    db,
+    `SELECT tt.transaction_id AS id, g.name AS tag
+       FROM transaction_tags tt JOIN tags g ON g.id = tt.tag_id
+      ORDER BY g.name`,
+  )) {
+    if (!wanted.has(r.id)) continue;
+    const list = out.get(r.id);
+    if (list) list.push(r.tag); else out.set(r.id, [r.tag]);
+  }
+  return out;
+}
+
+/**
+ * F10.3 · Group the same query by any dimension.
+ *
+ * REPORTS-5 · `tag` had no branch and fell through to month, so
+ * /query?group_by=tag listed months under the heading "By tag". A row counts
+ * under each of its transaction's tags (so the groups can add up to more than
+ * the total when a transaction has two), and under "No tag" when it has none.
+ */
+export function groupTotals(
+  rows: QueryRow[], by: GroupBy, tags?: ReadonlyMap<string, readonly string[]>,
+): GroupedTotal[] {
   const groups = new Map<string, GroupedTotal>();
+  const add = (key: string, label: string, row: QueryRow) => {
+    const existing = groups.get(key) ?? { key, label, total: 0, count: 0 };
+    existing.total += row.amount;
+    existing.count++;
+    groups.set(key, existing);
+  };
 
   for (const row of rows) {
+    if (by === "tag") {
+      const names = tags?.get(row.id) ?? [];
+      if (names.length === 0) add("none", "No tag", row);
+      for (const name of names) add(`tag:${name}`, name, row);
+      continue;
+    }
     const [key, label] =
       by === "category" ? [row.categoryId ?? "none", row.category ?? "Uncategorised"]
       : by === "payee" ? [row.payee ?? "none", row.payee ?? "No payee"]
       : by === "account" ? [row.accountId, row.account]
       : by === "owner" ? [row.owner ?? "none", row.owner ?? "Unattributed"]
       : [monthOf(row.date), monthOf(row.date)];
-
-    const existing = groups.get(key) ?? { key, label, total: 0, count: 0 };
-    existing.total += row.amount;
-    existing.count++;
-    groups.set(key, existing);
+    add(key, label, row);
   }
 
   // Largest spend first — what a household actually wants to see.

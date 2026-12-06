@@ -219,7 +219,7 @@ import {
 import {
   queryTransactions, hiddenSourceRows, hiddenSourceSpending, hiddenSourceSentence, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
   outstandingReimbursements, capitalGainsByYear, loanInterestByFinancialYear, categoryTrend,
-  spendingCalendar, spendByTag, rowsToCsv, envelopeSpendCells, envelopeSpendByCategory, unfiledSpendRows, type GroupBy, type TransactionFilter, type QueryRow,
+  spendingCalendar, spendByTag, rowsToCsv, envelopeSpendCells, envelopeSpendByCategory, unfiledSpendRows, GROUP_BYS, tagsByTransaction, type GroupBy, type TransactionFilter, type QueryRow,
 } from "./domain/reports.ts";
 import { spendingInsights } from "./domain/insights.ts";
 import {
@@ -8772,7 +8772,10 @@ export function buildApp(deps: AppDeps): {
 
   function queryPage(ctx: RequestContext, title?: string) {
     const { filter, period } = filterFromQuery(ctx);
-    const groupBy = (ctx.query.get("group_by") ?? "category") as GroupBy;
+    // REPORTS-5 · A group_by this screen does not know is the default, not
+    // months under a heading that repeats whatever was typed.
+    const askedGroup = ctx.query.get("group_by") ?? "category";
+    const groupBy = (GROUP_BYS as readonly string[]).includes(askedGroup) ? askedGroup as GroupBy : "category";
     /*
      * B96 · Load everything the filter matches, render a page of it, and do all
      * the arithmetic over the whole set. The cap was always about how much HTML
@@ -8803,7 +8806,7 @@ export function buildApp(deps: AppDeps): {
           outflow: counted.filter((r) => r.amount < 0).reduce((sum, r) => sum + r.amount, 0) as Paise,
           inflow: counted.filter((r) => r.amount > 0).reduce((sum, r) => sum + r.amount, 0) as Paise,
         },
-        groups: groupTotals(counted, groupBy),
+        groups: groupTotals(counted, groupBy, groupBy === "tag" ? tagsByTransaction(db, counted) : undefined),
         currencyNote: money?.note() ?? undefined,
         groupBy,
         period,
