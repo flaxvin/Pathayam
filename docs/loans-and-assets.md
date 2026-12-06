@@ -632,6 +632,10 @@ AMFI fallback is skipped when there is no time left for it, and instruments not
 reached in time keep their cached prices; the notice says how many were
 refreshed, how many failed and how many it ran out of time for.
 
+A fund NAV from MFAPI or AMFI is kept only when its date is a real calendar day
+and not after today, the same check an exchange rate's date gets. A NAV dated
+ahead is counted as a failed fetch and the holding keeps the price it had.
+
 The button fetches at most once every five minutes per household
 (`MANUAL_REFRESH_GAP_MS`): a press sooner than that fetches nothing and says
 when prices were last refreshed and when it can be used again. The last press

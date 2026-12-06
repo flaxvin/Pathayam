@@ -152,6 +152,12 @@ export const mfapi: Provider = {
     if (!asOf || !Number.isFinite(nav) || nav <= 0) {
       return fail("mfapi", "unparseable", `Could not read "${latest.nav}" as a NAV.`);
     }
+    // WEALTH-4 (06-12-2026) · The NAV's date is checked as a rate's is: a real
+    // day, not after today. A row dated ahead would be stored and then win as
+    // the latest price over every true NAV until its date came round.
+    if (!isPublishedDate(asOf)) {
+      return fail("mfapi", "unparseable", `MFAPI dated that NAV ${latest.date}, which is not a day it could have been published.`);
+    }
 
     return {
       ok: true,
@@ -563,6 +569,11 @@ export const amfi: Provider = {
     const entry = amfiCache.byIsin.get(key);
     if (!entry) {
       return fail("amfi", "not-found", "No scheme in AMFI's file carries that ISIN.");
+    }
+    // WEALTH-4 (06-12-2026) · Checked here and not while parsing, because the
+    // file is cached and "not after today" is asked on the day of the lookup.
+    if (!isPublishedDate(entry.asOf)) {
+      return fail("amfi", "unparseable", "AMFI's file dates that scheme's NAV on a day it could not have been published.");
     }
 
     return {
