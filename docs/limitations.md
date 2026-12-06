@@ -605,7 +605,10 @@ files and AI answers are exactly as they were before the module existed.
 when it is opened (rupees unless you choose otherwise). Every envelope, Ready to
 Assign, target and report in that budget is in it. An envelope cannot hold a
 different currency from its budget. The currency can be changed in Settings only
-while the budget has no transactions, opening balances or assignments.
+while the budget has no transactions, opening balances or assignments. Figures
+already typed in it (targets, goals, schedules, held money, a card's limit) keep
+the number as typed and are not converted; a figure the new currency cannot
+write, such as ₹10.50 in yen, has to be rounded first.
 
 **An account may differ from its budget.** A dollar account can fund a rupee
 budget. Each transaction keeps the bank's figure, the rate on its date and the
@@ -618,7 +621,9 @@ in against what they are worth now) stays out of the budget until you choose
 
 **Moving money between currencies.** A transfer or card payment between two
 currencies takes both amounts, what left and what arrived, and shows the rate
-they imply. Approving one line of such a transfer from an imported statement is
+they imply. Between two accounts that are both in another currency than the
+budget, the budget's own figure needs a rate for the date: the stored one, or
+one typed on the transfer form. Approving one line of such a transfer from an imported statement is
 refused, because the statement has only one of the two figures.
 
 **Across budgets.** A commitment envelope, filing a purchase into another
@@ -633,8 +638,24 @@ budget up in the base currency at today's rate. Each names the rates it used
 with their dates; a rate older than five days is marked stale, and a missing
 one is counted at 1 and marked too, as net worth does. One budget's own figures
 (its Ready to Assign, its spending, its cashflow) stay in that budget's
-currency. The household and reports screens are one budget each and are not
-converted.
+currency. The household screen is one budget and is not converted.
+
+**Reports and Query across currencies.** Both default to "Everything", so they
+add budgets together, and Query lists tracking accounts, whose rows are in the
+account's own currency. With the module on, every total, group and chart on
+Reports and Query, and the `amount` column of `/query.csv`, is in the base
+currency at the rate stored on or before today, also when one budget is picked.
+The page names each rate and its date. A row from another currency shows its
+own amount with the converted figure under it, and the CSV gains `currency`,
+`own_amount` and `own_currency` columns once any row is foreign. Unlike net
+worth, a currency with no stored rate is not counted at 1 here: its rows stay
+listed in their own currency, are left out of the totals (an empty `amount` in
+the CSV), and the note says how many. The conversion is at today's rate for
+every row, not the rate on the row's date, so a past month's total moves a
+little with the rate. The category sparklines keep each envelope's own
+currency (they show shape, not figures), "Worth noticing" counts a missing rate
+at 1 as the AI spending tool does, and loan interest and realised gains by year
+are not converted.
 
 **Changing an account's currency.** It can change while the account is empty:
 no opening balance and nothing recorded in it (transactions, deleted ones

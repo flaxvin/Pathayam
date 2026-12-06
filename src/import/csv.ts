@@ -21,7 +21,8 @@ export type CsvEncoding = "UTF-8" | "UTF-16LE" | "UTF-16BE";
  *
  * Decoded by its byte-order mark: Excel's "Unicode text" export is UTF-16
  * little-endian with a mark, its "CSV UTF-8" has a UTF-8 one. A file with no
- * mark is read as UTF-8. Bytes that are not UTF-8 (an old Windows-1252
+ * mark is read as UTF-8, unless its zero bytes show it is UTF-16 saved without
+ * one. Bytes that are not UTF-8 (an old Windows-1252
  * export) become U+FFFD rather than refusing the file, and `fellBack` says
  * so, so the import can tell the person why a name may look wrong.
  */
@@ -38,6 +39,11 @@ export function decodeCsvBytes(
     body = bytes.subarray(2);
   } else if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) {
     body = bytes.subarray(3);
+  } else {
+    // td 06-12 · UTF-16 saved without its mark: every other byte of an
+    // ASCII statement is zero. Read as UTF-8 it was a NUL between every two
+    // letters, which no column could be found in.
+    encoding = unmarkedUtf16(bytes) ?? "UTF-8";
   }
   const label = encoding.toLowerCase();
   try {
@@ -45,6 +51,83 @@ export function decodeCsvBytes(
   } catch {
     return { text: new TextDecoder(label, { ignoreBOM: true }).decode(body), encoding, fellBack: true };
   }
+}
+
+/** UTF-16 with no byte-order mark, told by where its zero bytes fall. */
+function unmarkedUtf16(bytes: Uint8Array): CsvEncoding | null {
+  const length = Math.min(bytes.length, 4096) & ~1;
+  if (length < 8) return null;
+  let even = 0;
+  let odd = 0;
+  for (let i = 0; i < length; i += 2) {
+    if (bytes[i] === 0) even++;
+    if (bytes[i + 1] === 0) odd++;
+  }
+  const pairs = length / 2;
+  if (odd > pairs * 0.6 && even < pairs * 0.05) return "UTF-16LE";
+  if (even > pairs * 0.6 && odd < pairs * 0.05) return "UTF-16BE";
+  return null;
+}
+
+/**
+ * td 06-12 (decision 12) · Why a file chosen on the CSV form is not a CSV, as
+ * a sentence for the person who chose it, or null when it is text.
+ *
+ * A PNG, a workbook or a PDF chosen there went to "Which column is which?"
+ * as a table of replacement characters. The kinds people really choose by
+ * mistake are named by their first bytes, with what to do about each; anything
+ * else is judged by its control characters, which text does not have and
+ * every binary format does. Bytes that are merely not UTF-8 (a Windows-1252
+ * or other 8-bit export) are not held against a file: that still imports,
+ * with the note about replaced characters.
+ */
+export function whyNotCsv(
+  file: { filename: string; bytes: Uint8Array },
+  text: string,
+  opts: { pdfForm?: boolean } = {},
+): string | null {
+  const name = file.filename.slice(0, 120) || "That file";
+  const b = file.bytes;
+  const starts = (...sig: number[]) => sig.every((v, i) => b[i] === v);
+  const csvInstead = "Download the statement from your bank as CSV and choose that file";
+  const pdfAbove = opts.pdfForm === false ? "" : ", or use \u201cA statement PDF\u201d on this page if you have it as a PDF";
+
+  if (starts(0x25, 0x50, 0x44, 0x46)) {
+    return opts.pdfForm === false
+      ? `${name} is a PDF, and this form reads CSV text. ${csvInstead}.`
+      : `${name} is a PDF, and this form reads CSV text. Choose it under \u201cA statement PDF\u201d on this page instead.`;
+  }
+  const workbook = /\.(xlsx|xlsm|xlsb|xls|ods)$/i.test(file.filename);
+  if (starts(0xd0, 0xcf, 0x11, 0xe0) || (starts(0x50, 0x4b) && workbook)) {
+    return `${name} is a spreadsheet workbook, and this form reads CSV text. Open it and save it as CSV ` +
+      `(in Excel: Save As, then \u201cCSV UTF-8\u201d), then choose the file it saves.`;
+  }
+  if (starts(0x50, 0x4b, 0x03, 0x04)) {
+    return `${name} is a zip file, and this form reads CSV text. Unzip it and choose the CSV inside.`;
+  }
+  const picture =
+    starts(0x89, 0x50, 0x4e, 0x47) || starts(0xff, 0xd8, 0xff) || starts(0x47, 0x49, 0x46, 0x38) ||
+    (starts(0x52, 0x49, 0x46, 0x46) && b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50);
+  if (picture) {
+    return `${name} is a picture, and a picture of a statement cannot be read. ${csvInstead}${pdfAbove}.`;
+  }
+
+  if (text.trim() === "") {
+    return `${name} has no text in it, so there is nothing to read. Download the statement again, then choose it.`;
+  }
+  // Control characters other than tab, line breaks, form feed and the Ctrl-Z
+  // some DOS exports end with. Counted over the start of the file: enough to
+  // tell, and a 12 MB file is not walked twice.
+  const sample = text.length > 65_536 ? text.slice(0, 65_536) : text;
+  let controls = 0;
+  for (let i = 0; i < sample.length; i++) {
+    const c = sample.charCodeAt(i);
+    if (c < 0x20 && c !== 0x09 && c !== 0x0a && c !== 0x0d && c !== 0x0c && c !== 0x1a) controls++;
+  }
+  if (controls > 0 && controls * 200 > sample.length) {
+    return `${name} is not a text file, so it cannot be read as a CSV. ${csvInstead}${pdfAbove}.`;
+  }
+  return null;
 }
 
 /**

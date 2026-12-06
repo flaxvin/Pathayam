@@ -73,7 +73,7 @@ describe("FX-4 · a foreign account", () => {
     assert.equal(t.fx_rate_source, "manual");
     assert.throws(
       () => createTransaction(db, actor, { accountId: usd.id, amount: -10_00, date: "2026-10-01", categoryId: food.id }),
-      /no USD to INR rate stored for 2026-10-01/,
+      /no USD to INR rate stored for 01-10-2026/,
     );
   });
 

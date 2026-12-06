@@ -70,8 +70,8 @@ to the server (F30.4). Copy it straight away. If you lose it, revoke it and mint
 a new one.
 
 A view-only member cannot mint a token or connect an AI app. Making a member
-view only revokes the tokens and AI connections they had, and a token found in
-a viewer's name is refused.
+view only revokes the tokens and AI connections they had and disconnects their
+Gmail, and a token found in a viewer's name is refused.
 
 A token looks like:
 
@@ -298,14 +298,17 @@ curl -sS .../add -X POST \
   -H "Authorization: Bearer bgt_…" \
   -H "Accept: application/json" \
   -H "Idempotency-Key: 6f1c2e9a-2b7d-4c11-9f3e-8a5b1d0c7e42" \
-  --data 'account_id=…&amount=-45000&payee=Chai&category_id=…'
+  --data 'account_id=…&amount=450&direction=out&payee=Chai&category_id=…'
 ```
 
 - **Same key, same payload** → the stored result is replayed; nothing new
   happens.
-- **Same key, *different* payload** → the request is rejected as a conflict with
-  the status code recorded for the original (an `IdempotencyConflict` surfaces
-  as an HTTP error). Use a fresh key for a genuinely new action.
+- **Same key, *different* payload** → refused with `422`
+  `{ "error": "This idempotency key was already used for a different request." }`
+  and nothing is written. Use a fresh key for a genuinely new action.
+- **Same key while the first attempt is still running** → `409`
+  `{ "error": "That request is still being processed." }`. Retry with the same
+  key a moment later.
 
 Generate a UUID per logical action. Reusing a key across unrelated writes will
 mask the second one.
@@ -323,8 +326,11 @@ repeated reconcile shows the same checkpoint again rather than recording another
 *would* have followed, and a message:
 
 ```json
-{ "redirect": "/accounts/9f2…", "message": "Saved." }
+{ "redirect": "/", "message": "Saved ₹450.", "location": "/?notice=Saved%20%E2%82%B9450.&ns=…" }
 ```
+
+`location` is `redirect` with the message signed into its query, which is what
+the app's own pages navigate to; a script can ignore it.
 
 **Redirect (JSON mode):** the same, for plain redirects:
 
@@ -344,7 +350,7 @@ an HTML page):
 | Origin | Status |
 |---|---|
 | The auth / token layer | `401`, `403`, `429` |
-| A handler's answer | `400` malformed input · `404` an id, in the URL or a form field, that does not exist or is not yours · `409` idempotency conflict · `422` the app refuses what was asked, and says why |
+| A handler's answer | `400` malformed input · `404` an id, in the URL or a form field, that does not exist or is not yours · `409` the first attempt with this idempotency key is still running · `422` the app refuses what was asked, and says why (an idempotency key reused for a different request included) |
 | An unexpected server fault | `500`, `Something went wrong on the server. Nothing you typed has been lost.` (details go to the structured log, never the response) |
 
 So a script should branch on the **status code** and show `.error` to a
@@ -353,7 +359,7 @@ person. A financial value is never placed in a log line or an error body (S7).
 Common statuses: `200` OK · `204` No Content · `303` See Other (HTML redirect) ·
 `400` bad input · `401` not authenticated · `403` forbidden / read-only / out of
 a token's reach · `404` not found · `405` method not allowed · `409`
-idempotency conflict · `422` refused, with the reason · `429` rate-limited · `500` server fault · `503` health
+the same idempotency key is still being processed · `422` refused, with the reason · `429` rate-limited · `500` server fault · `503` health
 check failing (from `/healthz`).
 
 ---
@@ -361,7 +367,8 @@ check failing (from `/healthz`).
 ## Machine-readable endpoints
 
 These are the routes built to be scripted. All are `GET`, all are reachable by a
-`read` token, and all require authentication.
+`read` token, and all but the signed-out answer of `/healthz` require
+authentication.
 
 ### `GET /healthz`
 
@@ -546,14 +553,20 @@ curl -fsS "$BASE/add" -X POST \
   -H "Accept: application/json" \
   -H "Idempotency-Key: $KEY" \
   --data-urlencode "account_id=$ACCOUNT" \
-  --data-urlencode "amount=-45000" \
+  --data-urlencode "amount=450" \
+  --data-urlencode "direction=out" \
   --data-urlencode "payee=Chai" \
   --data-urlencode "category_id=$CATEGORY"
-# → { "redirect": "/accounts/…", "message": "Saved." }
+# → { "redirect": "/", "message": "Saved ₹450.", "location": "/?notice=…" }
 # Retrying with the same $KEY is a no-op.
 ```
 
-Amounts are **integer paise** (`-45000` = −₹450.00). See
+An amount posted to a route is **rupees, as a person types them on the form**
+(`450`, `1,250.50`), never paise: `amount=45000` records ₹45,000. Its sign is
+ignored; `direction` (`out`, the default, or `in`) says which way the money
+went. In an account kept in another currency it is an amount of that currency.
+The files the app writes are the other way round: `/export.json` and
+`/export.csv` give **integer paise** (`-45000` = −₹450.00). See
 [`docs/02-*`](README.md) for the money model.
 
 ---
@@ -580,7 +593,7 @@ only (out of a token's reach).
 | GET/POST | `/auto-assign` | R/W | Fund-to-target, with preview, for one budget (`?budget=`, else the last one viewed), from that budget's Ready to Assign. |
 | GET | `/overview` | R | Runway, due-soon bills, the month at a glance. |
 | POST | `/budgets/personal` | W | Create your own personal budget, if you do not have one (`15` §2). |
-| POST | `/budgets/:id/currency` | W | Set a budget's currency (`currency`, an ISO code) while it has no transactions, opening balances or assignments. Only with `FEATURE_MULTI_CURRENCY` on; 404 otherwise. With the module on, `/budgets/personal` also takes `currency`. |
+| POST | `/budgets/:id/currency` | W | Set a budget's currency (`currency`, an ISO code) while it has no transactions, opening balances or assignments. Targets, goals, schedules, held money and card limits already typed keep the same figure in the new currency (no conversion), and the budget's accounts with nothing recorded move to it; refused with a sentence naming the figure when one has more decimal places than the new currency keeps. Only with `FEATURE_MULTI_CURRENCY` on; 404 otherwise. With the module on, `/budgets/personal` also takes `currency`. |
 | GET | `/more` | R | The hub of everything not in the primary nav. |
 | POST | `/copy-last-month` | W | Copy last month's assignments into this one. |
 | GET | `/explain/ready-to-assign` | R | Why RTA is what it is. |
@@ -611,7 +624,7 @@ only (out of a token's reach).
 | POST | `/accounts/:id/currency` | W | Change an account's currency (`currency`, an ISO code) while it has no opening balance and nothing recorded in it (transactions, deleted ones included, schedules, statements, reconciliations, valuations, imported rows). 422 otherwise. Only with `FEATURE_MULTI_CURRENCY` on; 404 otherwise. |
 | GET/POST | `/add` | R/W | Create a transaction, with its envelope lines (`split_category_N` / `split_amount_N`; the first carries no amount and takes the remainder). In an account in another currency than its budget's, the amounts are in the account's currency, and `fx_rate` or `budget_amount` may be given (else the stored rate for the date). Either field is a 400 with `FEATURE_MULTI_CURRENCY` off. |
 | GET | `/transfer` | R | The transfer form. Accounts whose value is derived (loans, family loans) are not offered. |
-| POST | `/transfer` | W | Transfer between accounts. `amount` is what arrived, in the destination's currency; between accounts in two currencies `from_amount` (what left, in the source's) is required and the rate is implied. `from_amount` is a 400 with `FEATURE_MULTI_CURRENCY` off. |
+| POST | `/transfer` | W | Transfer between accounts. `amount` is what arrived, in the destination's currency; between accounts in two currencies `from_amount` (what left, in the source's) is required and the rate is implied. Optional `fx_rate` (the budget's currency for one unit of the destination account's) or `budget_amount` (what the transfer came to in the budget's currency) apply only when neither account is in the budget's currency, where the budget's figure otherwise comes from the stored rate for the date and the transfer is a 422 if there is none; sent on any other transfer they are a 422. `from_amount`, `fx_rate` and `budget_amount` are a 400 with `FEATURE_MULTI_CURRENCY` off. |
 | GET | `/transaction/:id` | R | Transaction detail, splits, history. |
 | POST | `/transaction/:id` | W | Edit a transaction, including its envelope lines (same fields as `/add`). A legacy `category_id` is still read when no lines are sent; an *empty* one on an already-split transaction means "not mentioned", not "file it nowhere". **Partial edits:** a field you do not send keeps its stored value (`amount`, `direction`, `date`, `payee`, `memo`, `tags`, `owner_member_id`, the envelope lines, `cleared` and `reimbursable`), so `date=07-09-2026` alone moves only the date. A field you *do* send is applied: an empty `memo` clears it, an empty `payee` removes it, an empty `tags` removes them all, an empty `owner_member_id` makes it the household's; a blank `amount` is refused and a blank `date` keeps the old one. For the two flags, `cleared=1` / `reimbursable=1` sets and any other value (e.g. `0`) unsets. The web form also sends `cleared_present=1` and `reimbursable_present=1`, because an unticked checkbox sends nothing: a marker with no flag means "unticked", no marker and no flag means "not mentioned". |
 | POST | `/transaction/:id/delete` | W | Delete (undoable). |
@@ -646,8 +659,8 @@ only (out of a token's reach).
 | POST | `/payees/merge` | W | Merge two payees. |
 | GET | `/household` | R | What each member has committed to the shared budget this month. |
 | GET | `/members/:id/remove` | — | What removing a member does, and how the balance between you can end. Session only. |
-| POST | `/members/:id/remove` | — | Remove a member, settling what is outstanding first (`15` §6A). Session only. |
-| POST | `/members/:id/role` | — | `role=viewer` makes another member view only (net worth, investments and the family handbook; every change refused); `role=member` gives them full access again. Not for yourself, and refused when it would leave nobody with full access. Making somebody a viewer revokes their API tokens, AI connections and forwarding address. Session only. |
+| POST | `/members/:id/remove` | — | Remove a member, settling what is outstanding first (`15` §6A). Their sessions, tokens, AI connections, password and forwarding address end, and their Gmail connection and their own Google keys are deleted. Session only. |
+| POST | `/members/:id/role` | — | `role=viewer` makes another member view only (net worth, investments and the family handbook; every change refused); `role=member` gives them full access again. Not for yourself, and refused when it would leave nobody with full access. Making somebody a viewer revokes their API tokens, AI connections and forwarding address, and deletes their Gmail connection and their own Google keys. Session only. |
 | POST | `/members/:id/password-link` | — | A one-time link that sets another member's first password, shown once on the page it returns. Refused (422) for yourself, a member with a password, one who has signed in before, or one holding records you cannot see. For those, run `npm run password-link` on the server. Session only. |
 | POST | `/household/pick-up` | W | Commit more, taking on what the household is behind by. |
 | POST | `/household/call-it-even` | W | Close part of a balance by agreement; it becomes spending on the giving side. |
@@ -821,7 +834,7 @@ These return `403` to any token. Use a browser session instead.
 | GET | `/auth/google` · `/auth/google/callback` · `/auth/oidc` · `/auth/oidc/callback` · `/gmail/connect` · `/gmail/callback` | OAuth and OIDC flows (interactive). |
 | POST | `/auth/dev` · `/signout` | Sign-in / sign-out. |
 | GET/POST | `/auth/first-run` | The first password on a household with no members. 404 unless `LOCAL_LOGIN` is set, and 404 once any member exists. |
-| GET/POST | `/auth/setup/:token` | A one-time password link, opened signed out: set a first password and be signed in. Works once, for 72 hours; every unusable link answers the same 410. Rate limited. |
+| GET/POST | `/auth/setup/:token` | A one-time password link, opened signed out: set a first password (and, optionally, the member's `name`) and be signed in. Works once, for 72 hours; every unusable link answers the same 410. Rate limited. |
 | POST | `/auth/password` | Password sign-in (F1.6). 404 unless `LOCAL_LOGIN` is set or a password already exists. |
 | GET/POST | `/settings/password` | Set or change your own password. Changing one requires the current password. |
 | GET | `/privacy/notice` · POST `/privacy/notice/accept` | Hosted only (404 otherwise): the privacy notice, and accepting it. Every page sends a member here until they have accepted the current version. |

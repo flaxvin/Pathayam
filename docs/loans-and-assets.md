@@ -460,8 +460,9 @@ that cost.
   24-carat gold), and the page says which. Only a SafeGold holding the whole
   household can see is used. A piece is worth its net weight times the rate
   times its karat over 24. Each piece's price is written for the rate's date
-  when a rate is saved, when a piece is added and each night. A rate over a
-  week old is marked.
+  when a rate is saved, when a piece is added and each night. A rate typed for
+  an earlier date than the newest one prices that date too, so net worth as of
+  that day reads it. A rate over a week old is marked.
 - **Selling.** The sale form records the date, what it fetched (or the credit
   given in an exchange) and, optionally, the account the money went to. It is
   the portfolio's sale of the whole holding, so the gain is realised and the
@@ -527,11 +528,21 @@ treats it, by the sale date.
 | dividend | Records income. |
 | split | Adjusts the units of every lot bought before its date by ratio, preserving each lot's cost and date. Lots bought after it are already at the new price and are left alone. |
 | bonus | Adds one new lot at nil cost, dated on the allotment (section 55(2)(aa)), sized from the lots bought before the record date; those lots keep their cost and date. A 1:1 bonus is ratio 2. |
-| merger | Replaces holdings in one instrument with another at a ratio. |
+| merger | Replaces holdings in one instrument with another at a ratio. Lots bought on or before its date are reissued, keeping their cost and date; a lot bought after it is already in the merged scheme's units and is left alone. A merger dated before every lot in the holding is refused as a likely wrong date. |
 | return of capital | Reduces cost basis. |
 
 A split or bonus dated before anything in the holding was bought is refused as a
 likely wrong date.
+
+A split or bonus dated on or before a sale already recorded for the instrument
+(in any account) is refused with a sentence naming that sale and its date. The
+sale took its units from the lots as they stood when it was recorded, so a
+split behind it would rescale only what the sale left, and a bonus would be
+sized from the units left rather than the units held on its record date.
+Record a split or bonus before the sales that follow it. A sale typed by hand
+cannot be undone, so where one is already in the way, date the split the day
+after the last sale if those sales were entered in the old unit count;
+otherwise the holding's lots have to be entered again.
 
 **Bonus issues recorded before migration 0044** were stored as splits: every
 lot's units multiplied and price divided, keeping the original date and cost.
@@ -621,6 +632,10 @@ the jitter at most a quarter of a second, and the whole run 12 seconds. The
 AMFI fallback is skipped when there is no time left for it, and instruments not
 reached in time keep their cached prices; the notice says how many were
 refreshed, how many failed and how many it ran out of time for.
+
+A fund NAV from MFAPI or AMFI is kept only when its date is a real calendar day
+and not after today, the same check an exchange rate's date gets. A NAV dated
+ahead is counted as a failed fetch and the holding keeps the price it had.
 
 The button fetches at most once every five minutes per household
 (`MANUAL_REFRESH_GAP_MS`): a press sooner than that fetches nothing and says
@@ -997,7 +1012,7 @@ screen all read that figure. The arithmetic is pure, in
 | `fd` | the principal, compounded from the start date | quarterly |
 | `rd` | one instalment a month from the start date, each compounded from its own date; none on or after maturity | quarterly |
 | `ppf` | the principal, then the register; interest monthly on the lowest balance between the close of the 5th and the month's end, credited on 31 March | yearly (the only choice) |
-| `epf` | the principal, then the register; interest monthly on the balance the month opened with, credited on 31 March | yearly (the only choice) |
+| `epf` | the principal, then the register; interest monthly on the balance the month opened with, credited on 31 March. A balance brought forward dated the 1st is the balance that month opened with and earns that month; dated any later day it earns from the next month, as a contribution does (Employees' Provident Funds Scheme, 2026, paragraph 42) | yearly (the only choice) |
 | `other` | the principal, then each register entry compounded from its own date | quarterly |
 
 A compounding period is counted in calendar months from the day the money went
@@ -1012,7 +1027,10 @@ an FD or RD ignores its register.
 **Rounding.** Growth is carried as fractional paise and rounded once, to the
 nearest paisa with a half going away from zero. A PPF or EPF's interest is
 rounded when it is credited each 31 March and earns as part of the balance from
-then. ₹1,00,000 at 7% compounded quarterly for a year is 1,00,000 × 1.0175⁴ =
+then. An EPF's year of interest is credited to the nearest rupee, fifty paise
+or more counting as the next rupee, as the Employees' Provident Funds Scheme,
+2026 (paragraph 42) does: ₹1,000 at 8.25% earns ₹82.50 and is credited ₹83.
+Interest still accruing in an unfinished year is shown to the paisa. ₹1,00,000 at 7% compounded quarterly for a year is 1,00,000 × 1.0175⁴ =
 ₹1,07,185.90; ₹5,000 a month for a year at 7% quarterly matures at ₹62,315.00;
 ₹1,50,000 in a PPF on 1 April at 7.1% is ₹1,60,650 on 31 March.
 
@@ -1039,7 +1057,7 @@ are not seen.
 **EPF withdrawal rules: not yet in force.** EPFO's board approved on
 19-11-2026 a smaller balance kept back after a partial withdrawal (10% in place
 of 25%), a 2-month wait for final settlement in place of 12, and a systematic
-withdrawal plan for retiring members. They need the amended scheme to be
+withdrawal plan for retiring members. They need an amendment to the Employees' Provident Funds Scheme, 2026 (which replaced the 1952 Scheme on 29-06-2026) to be
 notified, and as of 04-12-2026 it had not been. The figures are held in
 `src/domain/epf.ts` (`EPF_WITHDRAWAL_PROPOSAL`) with no notification date, and
 nothing shows a "withdrawable now" figure until the notification is read and

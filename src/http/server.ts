@@ -112,7 +112,26 @@ export function createRequestListener(options: ServerOptions): (req: IncomingMes
 
   async function handle(req: IncomingMessage, res: ServerResponse): Promise<void> {
     const started = Date.now();
-    const url = new URL(req.url ?? "/", baseUrl);
+    /*
+     * OPS-8 · The request target is a path on this server, whatever it looks
+     * like. `new URL` reads a target that starts with two slashes (or a slash
+     * and a backslash) as a host: "//name/path" became the path "/path" on a
+     * host called "name", so "//evil.example/signin" served /signin and
+     * "//tokens" served the home page; and a target of slashes alone ("//")
+     * has no host to read, so it threw here, outside the try below, and the
+     * caller got a bare 500. A leading run is one slash, as every later run
+     * already is, and a target that still cannot be read is a 400 through
+     * the usual error page.
+     */
+    const target = (req.url ?? "/").replace(/^[/\\]{2,}/, "/");
+    let url: URL;
+    let unreadable = false;
+    try {
+      url = new URL(target, baseUrl);
+    } catch {
+      url = new URL("/", baseUrl);
+      unreadable = true;
+    }
     /*
      * One spelling of every path, decided here, before anything reads it.
      *
@@ -149,6 +168,7 @@ export function createRequestListener(options: ServerOptions): (req: IncomingMes
     }
 
     try {
+      if (unreadable) throw new HttpError(400, "That address cannot be read.");
       let response: Response | void = undefined;
 
       for (const fn of middleware) {

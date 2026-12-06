@@ -291,4 +291,32 @@ describe("parseAmount — refuses malformed figures instead of reading around th
     assert.equal(parseAmount("-₹450"), rupees(-450));
     assert.equal(parseAmount("₹-450"), rupees(-450));
   });
+
+  // td 06-12 (UI-5) · "500/-" is how a rupee amount is written by hand; every
+  // amount field refused it as "isn't an amount I can read".
+  test("a typed amount may end with the handwritten rupees-only mark", () => {
+    assert.equal(parseAmount("500/-"), rupees(500));
+    assert.equal(parseAmount("Rs. 500/-"), rupees(500));
+    assert.equal(parseAmount("₹1,000.00/-"), rupees(1000));
+    assert.equal(parseAmount("500 /-"), rupees(500));
+    assert.equal(parseAmount("-500/-"), rupees(-500));
+    assert.equal(parseAmount("12,500.50/-"), 12_500_50);
+    // The same text through the door every form uses.
+    assert.equal(evaluateAmountExpression("500/-"), rupees(500));
+    assert.equal(evaluateAmountExpression("Rs. 500/-"), rupees(500));
+    assert.equal(evaluateAmountExpression("₹1,000.00/-"), rupees(1000));
+  });
+
+  test("the rupees-only mark is not read where it would be a guess", () => {
+    assert.equal(parseAmount("/-"), null);
+    assert.equal(parseAmount("Rs. /-"), null);
+    assert.equal(parseAmount("500/"), null);
+    assert.equal(parseAmount("500/-/-"), null);
+    // A bank never prints it: a statement cell keeps its strict reading.
+    assert.equal(parseAmount("500/-", "statement"), null);
+    // A sum cut short stays a sum cut short, and a real division still works.
+    assert.equal(evaluateAmountExpression("450+120/-"), null);
+    assert.equal(evaluateAmountExpression("1000/-4"), null);
+    assert.equal(evaluateAmountExpression("1000/4"), rupees(250));
+  });
 });

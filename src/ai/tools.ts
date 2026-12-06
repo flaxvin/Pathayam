@@ -121,8 +121,8 @@ export function buildTools(
           category_id: { type: "string", maxLength: 64, description: "an envelope id from budget_month" },
           payee: { type: "string", maxLength: 120, description: "part of a payee's name, any case" },
           text: { type: "string", maxLength: 200, description: "searches payees, memos, envelopes, tags and the bank's narration" },
-          min_amount: { type: "number", minimum: 0, description: "rupees; compared with the size of each line whatever its sign" },
-          max_amount: { type: "number", minimum: 0, description: "rupees" },
+          min_amount: { type: "number", minimum: 0, description: "rupees, or the currency of the row's budget where that is not the rupee (the currency its amount is answered in); compared with the size of each line whatever its sign" },
+          max_amount: { type: "number", minimum: 0, description: "as min_amount" },
           include_transfers: { type: "boolean" },
           limit: { type: "integer", minimum: 1, maximum: 500 },
           cursor: { type: "string", maxLength: 200 },
@@ -236,7 +236,14 @@ const WHY: JsonSchema = {
   type: "string", maxLength: 500,
   description: "one sentence for the member, saying why: shown beside Approve and Reject in Review",
 };
-const RUPEES: JsonSchema = { type: "number", minimum: 0.01, description: "rupees, up to two decimal places" };
+/**
+ * AI-1 (td 06-12b) · In the account's or budget's own currency: no minimum of
+ * a paisa, which refused KWD 0.005; writes.ts checks the decimals per currency.
+ */
+const RUPEES: JsonSchema = {
+  type: "number", minimum: 0,
+  description: "rupees, up to two decimal places; for an account or budget kept in another currency, an amount of that currency with its own decimals (whole yen, three places of a dinar)",
+};
 
 /**
  * AIW · The change tools. Listed after the reads so the read list a client
@@ -270,7 +277,7 @@ function writeTools(ctx: AiWriteContext): McpTool[] {
       (a) => aiSetEnvelope(ctx, a), true),
 
     write("split_transaction", "Split a transaction",
-      "Split one transaction between envelopes. Each line is an envelope and an amount in rupees, unsigned; the lines must add up to the transaction's amount exactly. Returns what changed and the event id.",
+      "Split one transaction between envelopes. Each line is an envelope and an amount in rupees, unsigned; the lines must add up to the transaction's amount exactly (for a transaction with in_own_currency, to that amount, in that currency). Returns what changed and the event id.",
       {
         type: "object", additionalProperties: false, required: ["transaction_id", "lines"],
         properties: {
@@ -338,20 +345,21 @@ function writeTools(ctx: AiWriteContext): McpTool[] {
         properties: {
           category_id: { ...ID, description: "an envelope id from budget_month" },
           month: MONTH,
-          amount: { type: "number", minimum: 0, description: "rupees, up to two decimal places" },
+          amount: { type: "number", minimum: 0, description: "rupees, up to two decimal places; in the envelope's budget's own currency if that is not the rupee" },
           why: WHY,
         },
       },
       (a) => aiSuggestedWrite(ctx, "assign_to_envelope", a), true),
 
     write("transfer", suggests ? "Suggest a transfer" : "Record a transfer",
-      "Record money moved between two of the member's accounts, such as paying a credit card from a bank account. Not spending, so no envelope." + suggestNote,
+      "Record money moved between two of the member's accounts, such as paying a credit card from a bank account. Not spending, so no envelope. Between accounts in two currencies give both figures as the banks show them: amount is what arrived, from_amount what left. Never work one out from a rate; ask the member." + suggestNote,
       {
         type: "object", additionalProperties: false, required: ["from_account_id", "to_account_id", "amount", "why"],
         properties: {
           from_account_id: { ...ID, description: "an id from accounts" },
           to_account_id: { ...ID, description: "an id from accounts" },
-          amount: RUPEES,
+          amount: { ...RUPEES, description: "what arrived in the destination account, in that account's own currency: rupees to two decimal places, whole yen, three places of a dinar" },
+          from_amount: { type: "number", minimum: 0, description: "what left the source account, in that account's own currency. Required when the two accounts are in different currencies; leave out otherwise" },
           date: { ...DATE, description: "a date, YYYY-MM-DD; defaults to today" },
           memo: { type: "string", maxLength: 200 },
           why: WHY,
