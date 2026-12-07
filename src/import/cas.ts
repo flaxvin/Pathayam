@@ -151,7 +151,7 @@ function toMicroRupees(value: number): number {
  * keeps the old one reproducible, so the plan can recognise a row recorded
  * under it.
  *
- *   0 · before CAS-1 (3712655) and CAS-2 (50f6a70)
+ *   0 · before CAS-1 (8fe6dbc) and CAS-2 (551dfb1)
  *   1 · CAS-1: a description's trailing bare number stays in the description;
  *       CAS-2: "Switch-In" / "Switch-Out" with a hyphen
  *   2 · IMP-14: systematic withdrawals and transfers (SWP, STP Out / In)

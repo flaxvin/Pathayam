@@ -287,7 +287,7 @@ export interface PayDue {
  * The pay days from the start to `asOf` (or the last day), each with the rate
  * in force. A month's work is paid for at its end, on the pay day.
  *
- * ENGINE-P5 (td 06-12) · A part month is paid by the days worked (Febin,
+ * ENGINE-P5 (td 06-12) · A part month is paid by the days worked (the owner,
  * 06-12). Pay was whole months only: a start on the 10th with pay on the 7th
  * was paid a full month on 7 February, and the days after the last pay day
  * up to the last day worked were never due at all. Now the first period pays

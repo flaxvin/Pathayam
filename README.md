@@ -475,7 +475,7 @@ time and you would like to put something back:
 <img src="docs/img/upi-qr.png" alt="UPI QR code for febinnizar-1@okaxis" width="180" height="180">
 
 **UPI:** `febinnizar-1@okaxis` — or
-[tap to pay](upi://pay?pa=febinnizar-1@okaxis&pn=Febin%20Nizar&cu=INR) on a
+[tap to pay](upi://pay?pa=febinnizar-1@okaxis&pn=Flaxvin%20Technologies&cu=INR) on a
 phone with a UPI app installed.
 
 Entirely optional. Nothing in the software is gated behind it, no feature

@@ -9093,7 +9093,7 @@ export function buildApp(deps: AppDeps): {
     });
     const uncategorised = ReportCurrency.counted(money ? money.rows(unfiled) : unfiled)
       .reduce((sum, r) => sum - r.amount, 0);
-    // Febin 06-12-2026 · The chart and the map are the envelopes alone, so
+    // The owner 06-12-2026 · The chart and the map are the envelopes alone, so
     // they add up to Out; money out filed to no envelope is named apart.
     const categorySpend = envelopeSpend
       .map((e) => ({ key: e.categoryId, label: e.category, value: e.spent as number }))
