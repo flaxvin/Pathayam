@@ -15,6 +15,8 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Code comments refer to "the owner" rather than a person by name, and old commit references point at the current history. Nothing changes in how the app works.
+
 ## 3.0.0 · 07-12-2026
 
 [#55](https://github.com/flaxvin/Pathayam/pull/55), [#56](https://github.com/flaxvin/Pathayam/pull/56), [#57](https://github.com/flaxvin/Pathayam/pull/57)
