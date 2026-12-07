@@ -6,7 +6,7 @@
  *
  * Pull requests merge into `dev`; `dev` merges into `main` as a release. Only a
  * change to the app itself is a new version: docs, the README, the website,
- * workflows, tooling and tests never are (Febin, 05-12-2026). So:
+ * workflows, tooling and tests never are (the owner, 05-12-2026). So:
  *
  *   into dev:  the version must not change. A change to the app adds a line
  *              under "## Unreleased" in CHANGELOG.md, so the release has it.

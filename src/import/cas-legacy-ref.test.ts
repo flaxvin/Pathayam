@@ -8,7 +8,7 @@
  * rows again as new on re-import — a second lot on top of the first.
  *
  * The references below are rebuilt here by hand from the parser as it stood
- * before 3712655 (CAS-1) and 50f6a70 (CAS-2), not from the code under test.
+ * before 8fe6dbc (CAS-1) and 551dfb1 (CAS-2), not from the code under test.
  */
 
 import { test, describe } from "node:test";

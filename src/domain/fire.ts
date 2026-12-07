@@ -222,7 +222,7 @@ export interface FireProjection {
   nps: NpsTreatment[];
   /**
    * ENGINE-P3 (td 06-12) · Currencies with no stored rate whose figures were
-   * counted one for one, sorted. Febin's decision: keep counting them, and say
+   * counted one for one, sorted. The owner's decision: keep counting them, and say
    * so wherever it happens.
    */
   countedAtOne: string[];
@@ -365,7 +365,7 @@ export function fireProjection(
     : windowDays;
 
   /*
-   * UI-12 · Febin's decision 8. A household two days old was told it needed
+   * UI-12 · the owner's decision 8. A household two days old was told it needed
    * ₹46 crore. Nothing is shown before FIRE_MIN_HISTORY_DAYS of history, and
    * until five years the estimate says what it rests on. The window itself is
    * unchanged (FIRE-1): at most `windowDays`, annualised over the days seen.

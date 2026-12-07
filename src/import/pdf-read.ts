@@ -87,7 +87,7 @@ export interface PdfReadOptions {
   decimals?: number;
 }
 
-/** Febin's rule for the public demo: five uploads at once per address. */
+/** The owner's rule for the public demo: five uploads at once per address. */
 export const DEMO_PDF_UPLOADS_PER_IP = 5;
 
 /** Refused because this address already has its uploads in the queue. */

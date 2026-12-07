@@ -604,7 +604,7 @@ export function taxPageModel(
     .map((acc) => acc.id);
   const ledgerIncome = incomeInFinancialYear(db, fy, visible);
   // E5 · Which of those accounts the figure came from, so a joint account's
-  // salary counted here is visible (Febin's decision 4: list, do not rescope).
+  // salary counted here is visible (the owner's decision 4: list, do not rescope).
   const ledgerIncomeAccounts = incomeByAccountInFinancialYear(db, fy, visible)
     .map(({ name, amount }) => ({ name, amount }));
   // WEALTH-6 · A saved declaration is used as saved, ₹0 included; the
