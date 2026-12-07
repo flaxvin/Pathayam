@@ -1,6 +1,6 @@
 /**
  * ENGINE-P3 (td 06-12) · A foreign account with no stored rate is counted one
- * for one (Febin, 06-12: keep counting it, but say so wherever it happens).
+ * for one (the owner, 06-12: keep counting it, but say so wherever it happens).
  * FIRE converted a watched USD account at 1 without a word: $2,000 read as
  * ₹2,000. Net worth already said so for a balance; a hand valuation in another
  * currency with no rate was counted at 1 with only a "stale" mark.

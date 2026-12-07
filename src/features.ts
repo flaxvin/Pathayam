@@ -85,10 +85,10 @@ const EVERYTHING: Features = {
  * mailbox, and is off on every hosted tier: the hosted service never asks
  * Google for mailbox access under its own name. `gmailByo` is a member or the
  * household bringing their own Google Cloud OAuth client, and is on in every
- * preset (Febin, 08-11-2026): the consent is then to the household's own
+ * preset (the owner, 08-11-2026): the consent is then to the household's own
  * application, and the hosted service only runs it. Solo is the budgeting engine for one person:
  * no loans (family lending included), no investments or net worth (FIRE is
- * built on net worth), no API tokens, and no AI connections (Febin, 07-11-2026).
+ * built on net worth), no API tokens, and no AI connections (the owner, 07-11-2026).
  *
  * The forwarding address is a paid add-on on every hosted tier
  * (website/pricing.html), so each preset leaves it off and the operator turns
@@ -115,7 +115,7 @@ export const PLAN_PRESETS: Record<Plan, PlanPreset> = {
   },
   power: {
     features: { ...EVERYTHING, gmail: false, forwarding: false },
-    // Febin, 07-11-2026: Power has no member limit.
+    // The owner, 07-11-2026: Power has no member limit.
     limits: { maxMembers: null, backupRetentionDays: 365 },
   },
 };
