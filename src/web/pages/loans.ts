@@ -419,11 +419,15 @@ export function renderLoanDetail(opts: {
    * that day, and what is repaid is what was sanctioned less what is owed.
    */
   const addedOn = loan.created_at.slice(0, 10) as IsoDate;
-  const partway = !loan.history_from && (
-    (p.beforeAdded !== null && !p.beforeAdded.assumed) ||
-    (p.beforeAdded === null && startedBeforeAdded(loan))
-  );
-  const repaidSinceSanction = partway && loan.sanctioned > 0 && p.outstanding <= loan.sanctioned
+  const owedWhenAdded = (p.beforeAdded !== null && !p.beforeAdded.assumed) ||
+    (p.beforeAdded === null && startedBeforeAdded(loan));
+  const partway = !loan.history_from && owedWhenAdded;
+  /*
+   * UI-31 · With "history known from" also given, the lifetime figures start
+   * at that date, but what is repaid is still sanctioned less owed: a ₹50 lakh
+   * loan added owing ₹44.5 lakh read "0.0% of the principal is repaid".
+   */
+  const repaidSinceSanction = owedWhenAdded && loan.sanctioned > 0 && p.outstanding <= loan.sanctioned
     ? loan.sanctioned - p.outstanding
     : null;
 

@@ -166,6 +166,17 @@ describe("UI-9 · a loan added part-way says where its lifetime figures start", 
     assert.doesNotMatch(page, /0\.0% of the principal is repaid/);
   });
 
+  test("UI-31 · given what is owed and a 'history known from' date: repaid is still sanctioned less owed", () => {
+    const { db, loan } = carLoan({
+      currentOutstanding: rupees(6_30_000), historyFrom: shiftMonths(today, -3), disbursementDestination: undefined,
+    });
+    const page = flat(renderLoanDetail({
+      projection: projectLoan(db, loan.id)!, payments: [], disbursements: [], rates: [], budgetAccounts: [],
+    }));
+    assert.match(page, /About 21% of the principal is repaid \(₹1,70,000 of ₹8,00,000\)/);
+    assert.doesNotMatch(page, /0\.0% of the principal is repaid/);
+  });
+
   test("run on schedule from the first instalment: no 'since', the schedule's progress", () => {
     const { db, loan } = carLoan();
     const page = flat(renderLoanDetail({
