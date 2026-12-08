@@ -41,7 +41,15 @@ type Row = Record<string, unknown>;
  */
 const REDACT: Record<string, string[]> = {
   payees: ["default_account_id"],
-  loans: ["repayment_account_id"],
+  /*
+   * WEB-30 · An account a member shares with the household while it sits in
+   * their own budget: everyone sees it and its transactions on screen, but its
+   * row named that hidden budget and was dropped, so the file held the
+   * transactions of an account it did not hold. Likewise a household loan paid
+   * from somebody's private envelope.
+   */
+  accounts: ["budget_id"],
+  loans: ["repayment_account_id", "payment_category_id"],
   loan_disbursements: ["destination_account_id", "transaction_id"],
   even_calls: ["giving_category_id", "giving_budget_id"],
   categories: ["commits_to_budget_id"],
