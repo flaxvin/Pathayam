@@ -414,7 +414,7 @@ import {
 import {
   createAssetAccount, listAssetAccounts, listValuableAccounts, findOrCreateInstrument,
   setInstrumentListed, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, latestPrice, recordSplit, recordMerger,
-  recordValuation, latestValuation, listHoldings, viewHolding, priceHistory, previewHoldingSale,
+  recordValuation, latestValuation, fxRate, listHoldings, viewHolding, priceHistory, previewHoldingSale,
   getInstrument, findManualInstrument, listInstruments, classifyInstrument, ASSET_CLASSES,
   ASSET_CLASS_LABELS, exportHoldingsCsv, exportLotsCsv, exportPriceHistoryCsv, exportNetWorthCsv,
   type InstrumentKind, signedValuation, assetHistory, standingValuation,
@@ -13428,9 +13428,29 @@ export function buildApp(deps: AppDeps): {
       }
 
       const raw = field(ctx.body, "new_value");
+      /*
+       * ENGINE-2 (weekly 09-12-2026) · What was paid is in the screen's
+       * currency; the asset's valuation is in its own. ₹10,00,000 spent on a
+       * flat valued at $2,00,000 made it $12,00,000, and net worth rose by
+       * ₹8.4 crore. Converted at the day's rate; with no rate, the new value
+       * has to be typed.
+       */
+      const paidIn = displayCurrency();
+      let spentInAsset = spent;
+      if (!raw?.trim() && account.currency !== paidIn && isCurrency(account.currency) && isCurrency(paidIn)) {
+        const rate = fxRate(db, account.currency, paidIn, on);
+        if (!rate) {
+          throw new Refusal(
+            `There is no ${account.currency} to ${paidIn} rate for ${formatDate(on)}, so what you paid cannot be added ` +
+            `to ${account.name}'s value. Type what it is worth now instead.`,
+          );
+        }
+        // A hand valuation is kept in hundredths of the asset's currency.
+        spentInAsset = Math.round((spent / 10 ** exponentOf(paidIn)) * 100 / rate.rate);
+      }
       const stated = raw?.trim()
         ? amountField(raw, "What it is worth")
-        : ((latestValuation(db, account.id)?.value ?? 0) + spent);
+        : ((latestValuation(db, account.id)?.value ?? 0) + spentInAsset);
       recordValuation(db, actor, {
         accountId: account.id,
         value: signedValuation(account.subtype, stated as Paise),

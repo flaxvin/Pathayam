@@ -16,6 +16,7 @@ or tests are not listed here and never change the version. See
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
 - Deposits: a deposit in Kuwaiti, Bahraini or Omani dinars, or in yen, valued from its terms is counted at the right rupee figure in net worth, FIRE and the allocation (a KWD 1,000 FD at 275 counted as ₹27,50,000), and its principal is typed in its own currency.
+- Portfolio: "Add to" on a hand-valued asset kept in another currency converts what you paid at the day's rate before adding it to the value. ₹10,00,000 spent on a flat valued at $2,00,000 made it $12,00,000. With no rate stored, type the new value.
 - Code comments refer to "the owner" rather than a person by name, and old commit references point at the current history. Nothing changes in how the app works.
 
 ## 3.0.0 · 07-12-2026
