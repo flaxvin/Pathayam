@@ -159,3 +159,39 @@ describe("WEALTH-21 · undoing a loan's changes", () => {
     assert.equal(listRatePeriods(db, loan.id).length, 2);
   });
 });
+
+/*
+ * WEALTH-31 (09-12-2026) · A disbursement undone after the loan was settled
+ * and closed took the money out of the bank while the loan, closed, stays out
+ * of net worth: drawn ₹2,00,000, settled ₹2,00,000, then the draw undone, and
+ * net worth fell by ₹2,00,000 (the overpaid settlement credit is on no line).
+ * An instalment is refused the same way already.
+ */
+describe("WEALTH-31 (09-12-2026) · undoing a draw on a closed loan", () => {
+  test("is refused, and the bank and net worth stay as they were", async () => {
+    const { netWorthStatement } = await import("./networth.ts");
+    const { db, bank } = setup();
+    const loan = createLoan(db, actor, {
+      lender: "Fictional Builder Finance", loanType: "home-under-construction", sanctioned: rupees(10_00_000),
+      sanctionDate: "2025-01-01", interestModel: "reducing", annualRatePct: 9, tenureMonths: 240,
+    });
+    recordDisbursement(db, actor, { loanId: loan.id, date: "2025-02-01", amount: rupees(2_00_000) as Paise,
+      destination: "budget-account", destinationAccountId: bank });
+    closeLoan(db, actor, { loanId: loan.id, date: "2025-03-01", settlement: rupees(2_00_000) as Paise, settlementAccountId: bank });
+    const worth = netWorthStatement(db).netWorth;
+    const inBank = balance(db, bank);
+
+    assert.throws(() => undoEvent(db, lastEvent(db, "disburse"), actor, { force: true }), /closed/);
+    assert.equal(balance(db, bank), inBank);
+    assert.equal(netWorthStatement(db).netWorth, worth);
+    assert.equal(listDisbursements(db, loan.id).length, 1);
+  });
+
+  test("a re-anchor on a loan closed since is refused too", () => {
+    const { db, bank, loan } = setup();
+    reanchorToLenderBalance(db, actor, { loanId: loan.id, lenderOutstanding: rupees(99_000) as Paise, asOf: "2025-02-01" });
+    closeLoan(db, actor, { loanId: loan.id, date: "2025-03-01", settlement: rupees(99_000) as Paise, settlementAccountId: bank });
+    assert.throws(() => undoEvent(db, lastEvent(db, "reanchor"), actor, { force: true }), /closed/);
+    assert.equal(outstandingPrincipal(db, loan.id), 0);
+  });
+});
