@@ -22,6 +22,7 @@ or tests are not listed here and never change the version. See
 - Code comments refer to "the owner" rather than a person by name, and old commit references point at the current history. Nothing changes in how the app works.
 - Undoing a statement import that had been merged into a bank alert puts the alert back on its own date and card; it stayed on the statement's date, in the next month's envelope when the two fell either side of a month end.
 - A rule the app suggests from how a payee was filed no longer counts spending on somebody's private account: its name and reason quoted that payee and how often it was paid, to every member who could see the envelope.
+- A card statement row that names a card's last four digits goes on that card of the account being imported, even when a card on another account ends in the same four; it went on no card, so an add-on's spending counted as the primary holder's.
 
 ## 3.0.0 · 07-12-2026
 

@@ -20,7 +20,6 @@ import { nowIST, addDays, type IsoDate } from "../core/dates.ts";
 import type { Paise } from "../core/money.ts";
 import { epfAccountFor, isEpfoCredit } from "./epfo.ts";
 import { createTransaction, createTransfer, resolvePayee, livePayeeId, type TransactionSource } from "../domain/transactions.ts";
-import { findCardByLast4 } from "../domain/accounts.ts";
 import { breakCheckpoints, checkpointsAffectedBy } from "../domain/reconciliation.ts";
 import { hiddenAccountSql } from "../domain/member-scope.ts";
 import {
@@ -516,8 +515,15 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
 function resolveCard(db: DB, accountId: string, narration: string): string | null {
   const match = /\b(?:xx|XX|\*+|ending\s+)(\d{4})\b/.exec(narration) ?? /\b(\d{4})\b/.exec(narration);
   if (!match) return null;
-  const card = findCardByLast4(db, match[1]!);
-  return card && card.account_id === accountId ? card.id : null;
+  // Weekly 09-12 · Among this account's cards. The household's first card
+  // with these digits was looked up and then compared with the account, so
+  // a card on another account sharing them left the row on no card at all,
+  // and an add-on's spending posted as the primary holder's.
+  return queryOne<{ id: string }>(
+    db,
+    `SELECT id FROM cards WHERE account_id = ? AND last4 = ? AND closed_at IS NULL ORDER BY created_at LIMIT 1`,
+    accountId, match[1]!,
+  )?.id ?? null;
 }
 
 function cardLast4Of(db: DB, cardId: string): string | null {
