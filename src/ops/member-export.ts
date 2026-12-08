@@ -57,6 +57,9 @@ const REDACT: Record<string, string[]> = {
    */
   transactions: ["transfer_pair_id"],
   loan_disbursements: ["destination_account_id", "transaction_id"],
+  // WEB-32 · A household loan's instalments, listed on its page to everyone,
+  // were dropped when paid from somebody's private account.
+  loan_payments: ["transaction_id"],
   even_calls: ["giving_category_id", "giving_budget_id"],
   categories: ["commits_to_budget_id"],
   reconciliations: ["adjustment_transaction_id"],

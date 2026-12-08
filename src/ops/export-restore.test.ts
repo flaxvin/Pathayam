@@ -109,6 +109,11 @@ describe("export -> restore, end to end", () => {
           .filter((r) => !hidden.has(r.id) && !held.has(r.id)).length;
         assert.equal(missing, 0, `${member.name} sees ${missing} ${table} on screen that are not in the export`);
       }
+      // A loan's page lists every payment against it (listPayments).
+      const payments = new Set(exported.data.loan_payments!.map((r) => String(r.id)));
+      const unpaid = queryAll<{ id: string; loan_id: string }>(db, `SELECT id, loan_id FROM loan_payments`)
+        .filter((p) => !scope.loans.has(p.loan_id) && !payments.has(p.id)).length;
+      assert.equal(unpaid, 0, `${member.name} sees ${unpaid} loan payments on a loan's page that are not in the export`);
       restored.close();
     }
   });
