@@ -1376,6 +1376,25 @@ export function undoBatch(db: DB, actor: Actor, batchId: string): UndoBatchResul
         (before.raw_narration as string | null) ?? null, (before.raw_amount as string | null) ?? null,
         (before.raw_date as string | null) ?? null, row.transaction_id,
       );
+      /*
+       * Weekly 09-12 · A statement line merged into its alert (REVIEW-2) also
+       * re-dated it, set its card and replaced its payee text. Undoing the
+       * merge from Activity put those back; undoing the whole import did not,
+       * so the alert stayed on the statement's date, in another month's
+       * envelope when the two straddled a month end.
+       */
+      if ((last.after as { alert_statement?: boolean }).alert_statement) {
+        execute(
+          db,
+          `UPDATE transactions SET date = ?, card_id = ?, raw_payee = ? WHERE id = ?`,
+          before.date as string, (before.card_id as string | null) ?? null,
+          (before.raw_payee as string | null) ?? null, row.transaction_id,
+        );
+        if (before.date !== (last.after as { date?: string }).date) {
+          breakCheckpointsBehind(db, actor, before.account_id as string, (last.after as { date: IsoDate }).date,
+            "a transaction was moved back to its own date by undoing the statement merged into it");
+        }
+      }
       if (before.cleared !== 1) {
         breakCheckpointsBehind(db, actor, before.account_id as string, before.date as IsoDate,
           "a transaction dated on or before it was un-cleared by undoing the import merged into it");
