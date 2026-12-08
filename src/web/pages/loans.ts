@@ -427,8 +427,16 @@ export function renderLoanDetail(opts: {
    * at that date, but what is repaid is still sanctioned less owed: a ₹50 lakh
    * loan added owing ₹44.5 lakh read "0.0% of the principal is repaid".
    */
-  const repaidSinceSanction = owedWhenAdded && loan.sanctioned > 0 && p.outstanding <= loan.sanctioned
-    ? loan.sanctioned - p.outstanding
+  /*
+   * UI-32 · Only what was drawn can be repaid. A home loan under construction,
+   * ₹45 lakh sanctioned and ₹9 lakh drawn, owing ₹7.95 lakh, read "About 82%
+   * of the principal is repaid (₹37,04,787.88 of ₹45,00,000)": the undrawn
+   * ₹36 lakh counted as paid back.
+   */
+  const partDrawn = p.disbursed > 0 && p.disbursed < loan.sanctioned;
+  const repaidBase = partDrawn ? p.disbursed : loan.sanctioned;
+  const repaidSinceSanction = owedWhenAdded && repaidBase > 0 && p.outstanding <= repaidBase
+    ? repaidBase - p.outstanding
     : null;
 
   return html`
@@ -690,9 +698,9 @@ export function renderLoanDetail(opts: {
       `)}
       <p class="field-hint">
         ${repaidSinceSanction !== null
-          ? html`About ${(repaidSinceSanction * 100 / loan.sanctioned).toFixed(0)}% of the principal is
-              repaid (${formatPaise(repaidSinceSanction as Paise)} of ${formatPaise(loan.sanctioned)}), from
-              what was sanctioned less what you owe now.`
+          ? html`About ${(repaidSinceSanction * 100 / repaidBase).toFixed(0)}% of the principal is
+              repaid (${formatPaise(repaidSinceSanction as Paise)} of ${formatPaise(repaidBase as Paise)}), from
+              what was ${partDrawn ? "drawn" : "sanctioned"} less what you owe now.`
           : html`${p.metrics.progressPercent.toFixed(1)}% of the principal is repaid.`}
         ${when(p.metrics.emisSaved > 0 && p.outstanding > 0, () => html`
           You are ${p.metrics.emisSaved} instalments ahead of the original schedule.
