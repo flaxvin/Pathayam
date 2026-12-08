@@ -406,6 +406,50 @@ const hdfcCard: AlertProfile = {
 };
 
 /**
+ * IMPORT-SND-13 · HDFC savings-account UPI debit, from the same
+ * alerts@hdfcbank.bank.in as the card alerts, under the subject "You have done
+ * a UPI txn. Check details!". One sentence, the date day-first with a
+ * two-digit year:
+ *
+ *   "Rs.1200.00 is debited from your account ending 0000 towards VPA
+ *    zzspa@idfcbank (ZZ SPA) on 09-06-26. UPI transaction reference no.:
+ *    400111222555."
+ *
+ * The card profile above never matched it ("your account ending", not
+ * "Credit Card ending"), so every one was counted as unread. HDFC stops SMS
+ * for UPI of Rs 500 or less from 1 January 2027 and keeps the email, which
+ * makes this the only same-day alert for a small UPI spend.
+ */
+const hdfcAccount: AlertProfile = {
+  bank: "hdfc",
+  senders: [/^alerts@hdfcbank\.(bank\.in|net)$/i],
+  query: ["alerts@hdfcbank.bank.in", "alerts@hdfcbank.net"],
+  parse(_subject, body) {
+    const flat = body.replace(/\s+/g, " ");
+    const m = /(Rs\.?\s*[\d,]+(?:\.\d{1,2})?)\s+(?:is|has been)\s+debited\s+from\s+your\s+(?:HDFC Bank\s+)?(?:a\/c|account)\s+ending\s+[\dxX*]*?(\d{4})\s+towards\s+(.+?)\s+on\s+(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})/i
+      .exec(flat);
+    if (!m) return null;
+    const amount = parseAlertAmount(m[1]!);
+    const date = parseAlertDate(m[4]!);
+    if (amount === null || !date) return null;
+    // "VPA zzspa@idfcbank (ZZ SPA)": the handle and the payee's name in
+    // brackets stay together as the narration, as the other banks keep it.
+    const narration = m[3]!.replace(/^VPA\s+/i, "").trim();
+    const ref = /UPI transaction reference no\.?:?\s*(\d{9,20})/i.exec(flat);
+    return {
+      amount: (-amount) as Paise,
+      date, when: m[4]!, rawAmount: m[1]!,
+      accountLast4: m[2]!,
+      cardLast4: null,
+      narration,
+      reference: ref ? ref[1]! : extractReference(narration),
+      cardholderName: null,
+      balance: null,
+    };
+  },
+};
+
+/**
  * IMPORT-SND-5 · ICICI credit card, from credit_cards@icicibank.com and then
  * cards@icici.bank.in. A spend names the date month-first:
  *
@@ -682,7 +726,7 @@ const canaraCard: AlertProfile = {
 
 export const ALERT_PROFILES: AlertProfile[] = [
   axisCard, axisAccount, axisSentence, axisCardSentence, yesCard, sbiCard, indusind, indusindCard,
-  hdfcCard, iciciCard, scCard, rblCard, hsbcCard, canaraCard,
+  hdfcCard, hdfcAccount, iciciCard, scCard, rblCard, hsbcCard, canaraCard,
 ];
 
 /**

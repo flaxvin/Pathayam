@@ -15,6 +15,7 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- **Import: HDFC account UPI alerts are read.** The email HDFC sends for a UPI payment from a savings account ("Rs. … is debited from your account ending … towards VPA …") is now imported as a transaction instead of being reported as an alert that could not be read. From 1 January 2027 HDFC sends no SMS for UPI payments of ₹500 or less, so this email is the only same-day record of them.
 - Code comments refer to "the owner" rather than a person by name, and old commit references point at the current history. Nothing changes in how the app works.
 
 ## 3.0.0 · 07-12-2026
