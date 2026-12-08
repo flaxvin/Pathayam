@@ -21,7 +21,8 @@ import type { Paise } from "../core/money.ts";
 import { epfAccountFor, isEpfoCredit } from "./epfo.ts";
 import { createTransaction, createTransfer, resolvePayee, livePayeeId, type TransactionSource } from "../domain/transactions.ts";
 import { breakCheckpoints, checkpointsAffectedBy } from "../domain/reconciliation.ts";
-import { hiddenAccountSql } from "../domain/member-scope.ts";
+import { hiddenAccountSql, hiddenCategorySql } from "../domain/member-scope.ts";
+import { fileable } from "./learning.ts";
 import {
   findDuplicate, isAlertSource, isStatementSource, STRONG_WINDOW_DAYS, type Candidate, type DuplicateMatch,
 } from "./dedupe.ts";
@@ -281,6 +282,23 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
       ).map((r) => r.source_id),
     );
 
+    /** Weekly 09-12 · Envelopes a rule may file this import's rows to, as they are asked about. */
+    const accountBudget = queryOne<{ budget_id: string | null }>(
+      db, `SELECT budget_id FROM accounts WHERE id = ?`, opts.accountId,
+    )?.budget_id ?? null;
+    const hiddenEnvelope = hiddenCategorySql("c.id", actor.memberId ?? null);
+    const fileableTo = new Map<string, boolean>();
+    const mayFileTo = (categoryId: string): boolean => {
+      let ok = fileableTo.get(categoryId);
+      if (ok === undefined) {
+        ok = !queryOne(db, `SELECT 1 AS x FROM categories c WHERE c.id = ? AND ${hiddenEnvelope.sql}`,
+          categoryId, ...hiddenEnvelope.params)
+          && fileable(db, { accountId: opts.accountId, budgetId: accountBudget }, categoryId);
+        fileableTo.set(categoryId, ok);
+      }
+      return ok;
+    };
+
     /** RATES-4 · Looked up once, the first time a row is from EPFO. */
     let epfAccount: { id: string | null } | undefined;
 
@@ -332,6 +350,20 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
       };
 
       const outcome = applyRules(subject, rules, patternBudget);
+      /*
+       * Weekly 09-12 · Rules are the household's, and one names an envelope
+       * of whoever wrote it. Applied to another member's import it filed (or,
+       * auto-approved, posted) their spending into an envelope of a personal
+       * budget they cannot see, with nothing linking the two budgets: Ravi's
+       * Swiggy in Priya's "Surprise gift". As "Apply to existing" already
+       * does (MONEY-CORE-10 / 27), such an envelope is not used, and the row
+       * waits in Review for an envelope of the importer's own choosing.
+       */
+      const ruleCategory = outcome.subject.categoryId;
+      if (ruleCategory && ruleCategory !== (proposed?.categoryId ?? null)
+        && !mayFileTo(ruleCategory)) {
+        outcome.subject.categoryId = null;
+      }
       if (outcome.ignored) {
         skipped++;
         outcomes.push("ignored");

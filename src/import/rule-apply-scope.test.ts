@@ -21,6 +21,7 @@ import { createTransaction } from "../domain/transactions.ts";
 import { ensurePersonalBudget } from "../domain/budgets.ts";
 import { startPersonalBudget, createGroup, createCategory } from "../domain/budget.ts";
 import { previewRetroactive, applyRetroactive } from "./learning.ts";
+import { ingest } from "./pipeline.ts";
 import type { Rule } from "./rules.ts";
 import { freshHousehold, identityProblems, RAVI, PRIYA } from "../engine/identity.test-data.ts";
 import { startTestApp } from "../web/harness.test-data.ts";
@@ -215,5 +216,38 @@ describe("MONEY-CORE-12 · applying a rule to history undoes in one action", () 
     } finally { await app.close(); }
     const created = queryOne<{ id: string }>(w.db, `SELECT id FROM events WHERE entity = 'rule' AND action = 'create'`)!.id;
     assert.equal(checkUndo(w.db, created).ok, false);
+  });
+});
+
+describe("weekly 09-12 · a rule at import files only to an envelope the importer may use", () => {
+  const priyasRule = (db: ReturnType<typeof household>["db"], categoryId: string) => execute(db,
+    `INSERT INTO rules (id,name,stage,conditions_json,actions_json,enabled,proposed,created_at,created_by)
+     VALUES ('r2','ZZ Swiggy gift','default',?,?,1,0,?,?)`,
+    JSON.stringify([{ field: "narration", op: "contains", value: "SWIGGY" }]),
+    JSON.stringify([{ type: "setPayee", payee: "ZZ Swiggy Ltd" }, { type: "setCategory", categoryId },
+      { type: "markAutoApprovable" }]),
+    nowIST(), PRIYA);
+  const swiggyLine = [{
+    rowNumber: 1, date: "2026-09-04" as const, amount: -45_000, narration: "UPI-SWIGGY-ZZ", reference: null,
+    raw: { date: "04-09-2026", amount: "-450.00", narration: "UPI-SWIGGY-ZZ" },
+  }];
+
+  test("Ravi's statement is not filed into Priya's personal envelope by her rule", () => {
+    const w = household();
+    priyasRule(w.db, w.pGift);
+    const out = ingest(w.db, ravi, { accountId: w.hBank, source: "csv", adapter: "csv", records: swiggyLine });
+    assert.equal(out.autoApproved, 0, "nothing posted to an envelope Ravi cannot see");
+    assert.equal(queryAll(w.db, `SELECT 1 FROM transactions WHERE category_id = ?`, w.pGift).length, 0);
+    const row = queryOne<{ category_id: string | null; status: string }>(w.db,
+      `SELECT category_id, status FROM staged_transactions WHERE raw_narration = 'UPI-SWIGGY-ZZ'`)!;
+    assert.deepEqual({ ...row }, { category_id: null, status: "pending" }, "left in Review for Ravi to file");
+  });
+
+  test("Priya's own statement still is", () => {
+    const w = household();
+    priyasRule(w.db, w.pGift);
+    const out = ingest(w.db, priya, { accountId: w.pBank, source: "csv", adapter: "csv", records: swiggyLine });
+    assert.equal(out.autoApproved, 1);
+    assert.equal(queryAll(w.db, `SELECT 1 FROM transactions WHERE category_id = ?`, w.pGift).length, 1);
   });
 });

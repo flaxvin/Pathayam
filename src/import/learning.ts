@@ -441,7 +441,7 @@ function refuseRuleFiling(
   }
 }
 
-function fileable(db: DB, subject: { accountId: string; budgetId: string | null }, categoryId: string): boolean {
+export function fileable(db: DB, subject: { accountId: string; budgetId: string | null }, categoryId: string): boolean {
   try {
     refuseRuleFiling(db, subject, categoryId);
     return true;

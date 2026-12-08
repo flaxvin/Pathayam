@@ -23,6 +23,7 @@ or tests are not listed here and never change the version. See
 - Undoing a statement import that had been merged into a bank alert puts the alert back on its own date and card; it stayed on the statement's date, in the next month's envelope when the two fell either side of a month end.
 - A rule the app suggests from how a payee was filed no longer counts spending on somebody's private account: its name and reason quoted that payee and how often it was paid, to every member who could see the envelope.
 - A card statement row that names a card's last four digits goes on that card of the account being imported, even when a card on another account ends in the same four; it went on no card, so an add-on's spending counted as the primary holder's.
+- A rule that files to an envelope of a member's own budget no longer files another member's imported rows there (and, set to approve automatically, straight into that budget). The row now waits in Review for the person importing to choose an envelope.
 
 ## 3.0.0 · 07-12-2026
 
