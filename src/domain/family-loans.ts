@@ -536,6 +536,17 @@ registerUndoHandler("family-loan", (db, event) => {
         "Undo the write-off first.",
       );
     }
+    /*
+     * WEALTH-30 (09-12-2026) · A closed arrangement is out of net worth, so
+     * taking money back through it reached no line: lent, repaid, closed, then
+     * the advance undone, and net worth rose by the ₹50,000 now owed to the
+     * cousin. Same rule as recording money on it (DEBUG-LOANS-4).
+     */
+    if (loan?.closed_at) {
+      throw new UndoRefused(
+        `The arrangement with ${loan.counterparty} has been closed since. Reopen it first, then undo this.`,
+      );
+    }
     for (const id of ids as string[]) eraseTransaction(db, id);
     return event.action === "advance"
       ? "Took back the money paid, from both accounts"

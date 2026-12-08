@@ -454,3 +454,35 @@ describe("DEBUG-LOANS-4 · a closed arrangement takes no more money", () => {
     db.close();
   });
 });
+
+/*
+ * WEALTH-30 (09-12-2026) · Undoing an advance or a repayment on a closed
+ * arrangement put the money back in the bank but left the arrangement closed
+ * with a balance, and a closed arrangement is out of net worth: lend ₹50,000,
+ * get it back, close, then undo the advance, and net worth rose by ₹50,000
+ * (the bank is up, the ₹50,000 now owed to the cousin is on no line).
+ */
+describe("WEALTH-30 (09-12-2026) · undoing money on a closed arrangement is refused", () => {
+  const eventFor = (db: ReturnType<typeof setup>["db"], loanId: string, action: string) =>
+    historyFor(db, "family-loan", loanId).find((e) => e.action === action)!;
+
+  for (const action of ["advance", "repayment"] as const) {
+    test(`undoing the ${action} after closing leaves net worth and the bank as they were`, () => {
+      const { db, bank } = setup();
+      const loan = createFamilyLoan(db, actor, { counterparty: "Cousin Fictional", startedAt: "2026-08-01" });
+      recordAdvance(db, actor, { loanId: loan.id, amount: rupees(50_000), date: "2026-08-05", fromAccountId: bank.id });
+      recordRepayment(db, actor, { loanId: loan.id, amount: rupees(50_000), date: "2026-08-20", accountId: bank.id });
+      closeFamilyLoan(db, actor, loan.id);
+      const worth = netWorthStatement(db).netWorth;
+
+      assert.throws(
+        () => undoEvent(db, eventFor(db, loan.id, action).id, actor, { force: true }),
+        /closed/,
+      );
+      assert.equal(netWorthStatement(db).netWorth, worth, "net worth moved by money owed on no line");
+      assert.equal(accountBalances(db).get(bank.id)?.working, rupees(200_000));
+      assert.equal(eventFor(db, loan.id, action).undoneByEventId ?? null, null);
+      db.close();
+    });
+  }
+});
