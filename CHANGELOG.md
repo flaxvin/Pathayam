@@ -15,6 +15,7 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Deposits: a deposit in Kuwaiti, Bahraini or Omani dinars, or in yen, valued from its terms is counted at the right rupee figure in net worth, FIRE and the allocation (a KWD 1,000 FD at 275 counted as ₹27,50,000), and its principal is typed in its own currency.
 - Code comments refer to "the owner" rather than a person by name, and old commit references point at the current history. Nothing changes in how the app works.
 
 ## 3.0.0 · 07-12-2026

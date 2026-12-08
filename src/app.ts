@@ -1976,7 +1976,14 @@ export function buildApp(deps: AppDeps): {
    * is a percentage to two places — "7.1" is 710 basis points — and anything
    * else is a sentence, not a guess. The domain checks the rest.
    */
-  function depositTermsField(body: Record<string, string | string[]>): DepositTermsInput | null {
+  /**
+   * ENGINE-1 (weekly 09-12-2026) · `code` is the deposit account's currency.
+   * Its terms are in its own minor units, as its opening balance is: a
+   * principal of KWD 1,000.000 is 10,00,000 fils, ¥10,00,000 is 10,00,000 yen.
+   * Read with two decimals, KWD 1,000.000 was stored as 1,00,000 fils and the
+   * yen figure as 10,00,00,000 yen.
+   */
+  function depositTermsField(body: Record<string, string | string[]>, code?: string): DepositTermsInput | null {
     // PLAN-1 · Without the module, terms sent anyway are not taken.
     if (!config.features.deposits) return null;
     const kind = field(body, "deposit_kind")?.trim();
@@ -1993,7 +2000,9 @@ export function buildApp(deps: AppDeps): {
     }
     const optionalAmount = (name: string, label: string) => {
       const raw = field(body, name);
-      return raw?.trim() ? amountField(raw, label) : null;
+      return raw?.trim()
+        ? code && isCurrency(code) ? amountIn(raw, code, label) : amountField(raw, label)
+        : null;
     };
     const maturityRaw = field(body, "deposit_maturity_date");
     return {
@@ -3877,7 +3886,7 @@ export function buildApp(deps: AppDeps): {
           "For a PPF or EPF choose Other asset (under tracking), or leave the terms empty.",
         );
       }
-      const terms = takesTerms ? depositTermsField(ctx.body) : null;
+      const terms = takesTerms ? depositTermsField(ctx.body, currency) : null;
       const openingDate = dateField(openingDateRaw, "Opening date");
       /*
        * UI-6 · A PPF, EPF or other deposit already running is usually entered
@@ -3949,7 +3958,7 @@ export function buildApp(deps: AppDeps): {
   router.post("/accounts/:id/deposit", (ctx) =>
     mutate(ctx, (a) => {
       const account = requireVisibleAccount(ctx, ctx.params.id!);
-      const terms = depositTermsField(ctx.body);
+      const terms = depositTermsField(ctx.body, account.currency);
       if (!terms) throw new Refusal("Pick what kind of deposit this is.");
       const saved = setDepositTerms(
         db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, terms,
