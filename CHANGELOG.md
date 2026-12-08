@@ -22,6 +22,7 @@ or tests are not listed here and never change the version. See
 - Your export (JSON) now holds every payment on a household loan, as its page lists them. Before, instalments paid from someone's private account were left out.
 - Your export (JSON) now holds the household side of a transfer to or from someone's private account, as your register and CSV export already did. Before, it was left out and the shared account's figures in the file did not add up.
 - Your export (JSON) now holds an account someone shares with the household from their own budget, and a household loan paid from someone's private envelope. Before, it held that account's transactions without the account, and left the loan out.
+- A loan's Rate change page no longer shows one extra instalment ("61, +1") for keeping the instalment when the rate has not changed.
 - Code comments refer to "the owner" rather than a person by name, and old commit references point at the current history. Nothing changes in how the app works.
 - Undoing a statement import that had been merged into a bank alert puts the alert back on its own date and card; it stayed on the statement's date, in the next month's envelope when the two fell either side of a month end.
 - A rule the app suggests from how a payee was filed no longer counts spending on somebody's private account: its name and reason quoted that payee and how often it was paid, to every member who could see the envelope.
