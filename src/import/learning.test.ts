@@ -16,6 +16,9 @@ import {
   columnChoices, candidateHeaderRows, parseWith, looksMappable,
 } from "./profiles.ts";
 import type { Rule } from "./rules.ts";
+import { ensurePersonalBudget } from "../domain/budgets.ts";
+import { startPersonalBudget } from "../domain/budget.ts";
+import { freshHousehold, RAVI as HH_RAVI, PRIYA } from "../engine/identity.test-data.ts";
 
 const RAVI = "m-ravi";
 const actor: Actor = { memberId: RAVI, source: "ui" };
@@ -518,5 +521,36 @@ describe("B64 · a scanned statement is not a mapping task", () => {
       ]),
       true,
     );
+  });
+});
+
+describe("weekly 09-12 · a learned envelope rule never quotes a private account", () => {
+  test("two filings on a private account propose nothing; the same on a shared one does", () => {
+    const db = freshHousehold();
+    const priya: Actor = { memberId: PRIYA, source: "ui" };
+    const ravi: Actor = { memberId: HH_RAVI, source: "ui" };
+    const pb = ensurePersonalBudget(db, PRIYA, "Priya").id;
+    startPersonalBudget(db, priya, pb);
+    const secret = createAccount(db, priya, {
+      name: "ZZ Own", kind: "budget", subtype: "savings", openingDate: "2026-01-01", openingBalance: 500_000,
+      budgetId: pb, holderMemberId: PRIYA, visibility: "private",
+    }).id;
+    const shared = createAccount(db, ravi, {
+      name: "ZZ Joint", kind: "budget", subtype: "savings", openingDate: "2026-01-01", openingBalance: 500_000,
+    }).id;
+    // The household's envelope, which everybody sees. The payee and how often
+    // it was paid are only on Priya's private account.
+    const health = createCategory(db, ravi, { groupId: createGroup(db, ravi, "ZZ").id, name: "ZZ Health" }).id;
+    for (const date of ["2026-08-01", "2026-08-08"]) {
+      createTransaction(db, priya, { accountId: secret, amount: rupees(-450), date, payeeName: "ZZ Clinic", categoryId: health });
+    }
+    assert.deepEqual(proposeCategoryRules(db, priya), [], "a rule is household-wide and its reason names the payee");
+    assert.equal(queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM rules WHERE name LIKE 'ZZ Clinic%'`)!.n, 0);
+
+    for (const date of ["2026-08-01", "2026-08-08"]) {
+      createTransaction(db, ravi, { accountId: shared, amount: rupees(-450), date, payeeName: "ZZ Market", categoryId: health });
+    }
+    assert.deepEqual(proposeCategoryRules(db, ravi).map((p) => p.name), ["ZZ Market → ZZ Health"]);
+    db.close();
   });
 });
