@@ -50,6 +50,12 @@ const REDACT: Record<string, string[]> = {
    */
   accounts: ["budget_id"],
   loans: ["repayment_account_id", "payment_category_id"],
+  /*
+   * WEB-31 · The household leg of a transfer with somebody's private account
+   * is on every member's register and in their CSV; its pair id is hidden, and
+   * the leg was left out of their JSON, so the shared account did not balance.
+   */
+  transactions: ["transfer_pair_id"],
   loan_disbursements: ["destination_account_id", "transaction_id"],
   even_calls: ["giving_category_id", "giving_budget_id"],
   categories: ["commits_to_budget_id"],

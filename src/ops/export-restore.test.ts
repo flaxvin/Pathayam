@@ -5,7 +5,7 @@
  * is a complete record too: every row of every household table, loaded into an
  * empty database of the same schema, comes back identical. And a member's own
  * download (/export.json) loads without a row naming something the file does
- * not hold, while keeping every account and loan that member sees on screen.
+ * not hold, while keeping every record that member sees on screen.
  */
 
 import { test, describe, before } from "node:test";
@@ -96,13 +96,18 @@ describe("export -> restore, end to end", () => {
       assert.deepEqual(danglingReferences(restored), [], `${member.name}'s export`);
 
       const scope = memberScope(db, member.id);
-      const inFile = (table: string) => new Set(exported.data[table]!.map((r) => String(r.id)));
-      for (const [table, hidden] of [["accounts", scope.accounts], ["loans", scope.loans]] as const) {
-        const held = inFile(table);
-        const missing = queryAll<{ id: string; name: string }>(db,
-          `SELECT id, ${table === "accounts" ? "name" : "nickname"} AS name FROM ${table}`)
-          .filter((r) => !hidden.has(r.id) && !held.has(r.id)).map((r) => r.name);
-        assert.deepEqual(missing, [], `${member.name} sees these ${table} on screen but not in the export`);
+      const sets: [keyof typeof scope, string][] = [
+        ["budgets", "budgets"], ["accounts", "accounts"], ["groups", "category_groups"],
+        ["categories", "categories"], ["transactions", "transactions"], ["cards", "cards"],
+        ["schedules", "schedules"], ["goals", "goals"], ["holdings", "holdings"], ["lots", "lots"],
+        ["loans", "loans"], ["familyLoans", "family_loans"], ["policies", "insurance_policies"],
+      ];
+      for (const [set, table] of sets) {
+        const hidden = scope[set] as Set<string>;
+        const held = new Set(exported.data[table]!.map((r) => String(r.id)));
+        const missing = queryAll<{ id: string }>(db, `SELECT id FROM ${table}`)
+          .filter((r) => !hidden.has(r.id) && !held.has(r.id)).length;
+        assert.equal(missing, 0, `${member.name} sees ${missing} ${table} on screen that are not in the export`);
       }
       restored.close();
     }
