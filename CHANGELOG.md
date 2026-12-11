@@ -15,6 +15,12 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+## 5.0.0 · 11-12-2026
+
+[#69](https://github.com/flaxvin/Pathayam/pull/69)
+
+**Breaking.** Some requests accepted before are now refused: a loan prepayment from Ready to Assign that holds less than the amount; any undo that would move money on an account closed since; s112A grandfathering of a share from a stored 31-01-2018 price alone (enter the day's high on the holding page). On the demo (`DEMO_MODE`), writes past `DEMO_DB_MAX_MB` (default 200 MB) are refused. Migrations 0095 and 0096 are added.
+
 - Undo: any undo that would move money on an account closed since is now refused, with a message to reopen it or undo the close first, whatever is being undone. Undoing a card EMI conversion after the card was closed used to go through and leave the closed card owing the whole purchase, out of net worth.
 - FIRE: a loan prepayment is left out of the spending the target is built on and shown as a one-off line instead. A ₹1,00,000 prepayment two months into the history was annualised with everything else and the target read ₹2.47 crore.
 - Cards: converting a purchase made after the last statement to EMI no longer counts as paying that statement. ₹12,000 due with ₹5,000 paid read "Paid" once a ₹60,000 purchase from after the statement was converted, and the warning about the unpaid ₹7,000 went away. Payments and refunds still count, and so does converting a purchase that was on the statement.
