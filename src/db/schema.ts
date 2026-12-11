@@ -4097,5 +4097,24 @@ ALTER TABLE member_residency ADD COLUMN left_for_job_fy INTEGER
   CHECK (left_for_job_fy IS NULL OR left_for_job_fy BETWEEN 1900 AND 2999);
 `,
   },
+  {
+    name: "0095-the-highest-price-on-31-january-2018",
+    sql: `
+--------------------------------------------------------------------------------
+-- WEALTH-40 · s112A grandfathering (s55(2)(ac), inserted by the Finance Act
+-- 2018) takes the fair market value of a listed share on 31-01-2018 as "the
+-- highest price of the capital asset quoted on such exchange on the said
+-- date"; when it was not traded that day, the highest price on the trading
+-- day before; for a unit not listed, its NAV on that date. The price history
+-- holds one price a day, usually the close, so a close stood in for the high.
+-- gf_price is that highest price (or NAV) in millionths of the instrument's
+-- currency per unit, as quoted that day, before any later split or bonus;
+-- gf_price_date is the day it was quoted (31-01-2018, or the trading day
+-- before when there was no trade). Null until somebody enters it.
+--------------------------------------------------------------------------------
+ALTER TABLE instruments ADD COLUMN gf_price INTEGER CHECK (gf_price IS NULL OR gf_price > 0);
+ALTER TABLE instruments ADD COLUMN gf_price_date TEXT
+  CHECK (gf_price_date IS NULL OR gf_price_date <= '2018-01-31');
+`,
+  },
 ];
-

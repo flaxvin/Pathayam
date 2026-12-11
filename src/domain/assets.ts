@@ -101,6 +101,15 @@ export interface Instrument {
    * has said. Only a bond's is read: its tax turns on it, under s112 or s50AA.
    */
   listed: number | null;
+  /**
+   * WEALTH-40 · The highest price quoted on the exchange on 31-01-2018 (the
+   * NAV that day for a fund unit), in millionths per unit as quoted then,
+   * before any later split or bonus; null until entered. See
+   * `setGrandfatheredPrice`.
+   */
+  gf_price: number | null;
+  /** WEALTH-40 · The day `gf_price` was quoted: 31-01-2018, or the trading day before. */
+  gf_price_date: IsoDate | null;
 }
 
 export interface HoldingRecord {
@@ -668,6 +677,75 @@ export function setInstrumentListed(
         : value === 0
           ? `Recorded ${before.name} as not listed`
           : `Cleared whether ${before.name} is listed`,
+    });
+  });
+}
+
+/**
+ * WEALTH-40 · The fair market value on 31-01-2018 that s112A grandfathering
+ * uses, kept apart from the price history.
+ *
+ * Section 55(2)(ac) of the Income-tax Act, 1961, inserted by the Finance Act
+ * 2018 (incometaxindia.gov.in/Acts/Finance Acts/2018/102120000000071888.htm,
+ * read 08-12-2026 and again 11-12-2026), Explanation (a): for a listed asset
+ * "the highest price of the capital asset quoted on such exchange on the said
+ * date"; proviso: where there was no trading that day, "the highest price of
+ * such asset on such exchange on a date immediately preceding" it on which it
+ * was traded; (b) for a unit not listed, "the net asset value of such unit as
+ * on the said date".
+ *
+ * The price history keeps one price a day, which for a share is the exchange's
+ * close (or what somebody typed), so a close could stand in for the high and
+ * the gain came out too large. This field holds only the figure the law names,
+ * as quoted that day; `date` is 31-01-2018, or for a listed asset the earlier
+ * trading day when there was no trade on the 31st. A fund's NAV is the NAV on
+ * 31-01-2018 itself. Null `price` clears it.
+ */
+export function setGrandfatheredPrice(
+  db: DB, actor: Actor, instrumentId: string, input: { price: number; date: IsoDate } | null,
+): void {
+  transact(db, () => {
+    const before = getInstrument(db, instrumentId);
+    if (!before) throw new Missing("That instrument does not exist.");
+    if (before.kind === "bond" || before.kind === "commodity") {
+      throw new Refusal(
+        "Only a share, an equity fund's units or a business trust's units are grandfathered under s112A.",
+      );
+    }
+    let price: number | null = null;
+    let date: IsoDate | null = null;
+    if (input) {
+      if (!Number.isSafeInteger(input.price) || input.price <= 0
+        || input.price > MAX_UNIT_PRICE_RUPEES * 1_000_000) {
+        throw new Refusal(
+          `A price has to be above zero and no more than ₹${MAX_UNIT_PRICE_RUPEES.toLocaleString("en-IN")} a unit.`,
+        );
+      }
+      if (input.date > "2018-01-31") {
+        throw new Refusal(
+          "The price has to be from 31-01-2018, or from the trading day before it when there was no trade that day.",
+        );
+      }
+      if (before.kind === "mutual-fund" && input.date !== "2018-01-31") {
+        throw new Refusal("A fund unit's value is its NAV on 31-01-2018 itself.");
+      }
+      if (input.date < "2017-01-01") {
+        throw new Refusal(
+          `${formatDate(input.date)} is too far back to be the trading day before 31-01-2018.`,
+        );
+      }
+      price = input.price;
+      date = input.date;
+    }
+    if (before.gf_price === price && before.gf_price_date === date) return;
+    execute(db, `UPDATE instruments SET gf_price = ?, gf_price_date = ? WHERE id = ?`, price, date, instrumentId);
+    appendEvent(db, actor, {
+      entity: "instrument", entityId: instrumentId, action: "grandfathered-price",
+      before: { gf_price: before.gf_price, gf_price_date: before.gf_price_date },
+      after: { gf_price: price, gf_price_date: date },
+      summary: date
+        ? `Recorded ${before.name}'s ${before.kind === "mutual-fund" ? "NAV" : "highest price"} on ${formatDate(date)} for s112A`
+        : `Cleared ${before.name}'s 31-01-2018 price for s112A`,
     });
   });
 }
@@ -2123,6 +2201,14 @@ registerUndoHandler("instrument", (db, event) => {
     const before = (event.before ?? {}) as { listed?: number | null };
     execute(db, `UPDATE instruments SET listed = ? WHERE id = ?`, before.listed ?? null, id);
     return `Put back whether the instrument is listed`;
+  }
+  if (event.action === "grandfathered-price") {
+    const before = (event.before ?? {}) as { gf_price?: number | null; gf_price_date?: string | null };
+    execute(
+      db, `UPDATE instruments SET gf_price = ?, gf_price_date = ? WHERE id = ?`,
+      before.gf_price ?? null, before.gf_price_date ?? null, id,
+    );
+    return `Put back the instrument's 31-01-2018 price`;
   }
   if (event.action === "identify") {
     const before = (event.before ?? {}) as { isin?: string | null; symbol?: string | null };

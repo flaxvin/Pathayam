@@ -11,7 +11,7 @@ import type { DB } from "../db/db.ts";
 import { createAccount } from "./accounts.ts";
 import {
   createAssetAccount, findOrCreateInstrument, recordPurchase, recordSale, recordPrice,
-  listHoldings, classifyInstrument,
+  listHoldings, classifyInstrument, setGrandfatheredPrice,
 } from "./assets.ts";
 import { units, price } from "../portfolio/holdings.ts";
 import { ltcgHarvestHint } from "./ltcg-harvest.ts";
@@ -181,9 +181,12 @@ describe("HARVEST-1 · tax-free long-term gains", () => {
     priced(db, s, 300);
     let h = ltcgHarvestHint(db, "m", TODAY);
     assert.equal(h.lines.length, 0);
-    assert.match(h.excluded[0]!.reason, /31 January 2018/);
+    assert.match(h.excluded[0]!.reason, /31-01-2018/);
 
+    // WEALTH-40 · A stored price for that day (usually the close) is not the figure.
     priced(db, s, 250, "2018-01-31");
+    assert.equal(ltcgHarvestHint(db, "m", TODAY).lines.length, 0);
+    setGrandfatheredPrice(db, { memberId: "m", source: "ui" }, s, { price: price(250), date: "2018-01-31" });
     h = ltcgHarvestHint(db, "m", TODAY);
     const line = h.lines[0]!;
     // max(₹100, min(₹250, ₹300)) = ₹250: ₹50 a share, not ₹200.

@@ -770,6 +770,8 @@ export function renderHoldingDetail(opts: {
   bhavcopy?: boolean;
   /** PRICES-3 · The exchanges list its symbol under a new ISIN; its price was not updated. */
   isinChange?: { newIsin: string } | null;
+  /** WEALTH-40 · Some of it was bought before 1 February 2018. Omitted is no. */
+  heldBefore2018?: boolean;
 }): SafeHtml {
   const v = opts.view;
   const exchangePriced = (v.instrument.kind === "equity" || v.instrument.kind === "etf") &&
@@ -891,6 +893,45 @@ export function renderHoldingDetail(opts: {
         </form>
       </section>
     `)}
+
+    ${when((opts.heldBefore2018 === true || v.instrument.gf_price !== null)
+      && v.instrument.kind !== "bond" && v.instrument.kind !== "commodity", () => {
+      const fund = v.instrument.kind === "mutual-fund";
+      const label = fund ? "NAV on 31-01-2018" : "Highest price on 31-01-2018";
+      return html`
+      <!-- WEALTH-40 · s55(2)(ac): the day's highest price, not its close. -->
+      <section class="card" data-testid="grandfathered-price">
+        <h2>Bought before 1 February 2018</h2>
+        <p class="faint">
+          ${fund
+            ? "A long-term gain on units bought before 1 February 2018 is counted from their NAV on 31-01-2018, when that is higher than what was paid (s112A with s55(2)(ac))."
+            : "A long-term gain on shares bought before 1 February 2018 is counted from the highest price quoted on the exchange on 31-01-2018, when that is higher than what was paid (s112A with s55(2)(ac)). The day's high, not its close: the close would overstate the gain."}
+          ${v.instrument.gf_price !== null
+            ? html` Recorded: ${v.instrument.currency === "INR" ? "₹" : ""}${formatPrice(v.instrument.gf_price)}${v.instrument.gf_price_date !== "2018-01-31" ? html`, quoted ${formatDate(v.instrument.gf_price_date!)}` : html``}.`
+            : html` Not entered yet, so a sale of those units is reported as unplaced.`}
+        </p>
+        <form method="post" action="/portfolio/instrument/${v.instrument.id}/grandfathered">
+          <input type="hidden" name="holding_id" value="${v.holding.id}">
+          <div class="grid-2">
+            <div class="field">
+              <label for="gf_price">${label}</label>
+              <input id="gf_price" name="gf_price" class="amount-input" type="text" inputmode="decimal"
+                     autocomplete="off" placeholder="0.00"
+                     value="${v.instrument.gf_price !== null ? String(v.instrument.gf_price / 1_000_000) : ""}">
+              <p class="field-hint">Per unit, as quoted that day, before any later split or bonus. Leave empty to clear it.</p>
+            </div>
+            ${fund ? html`<input type="hidden" name="gf_price_date" value="2018-01-31">` : html`
+            <div class="field">
+              <label for="gf_price_date">Day it was quoted</label>
+              <input id="gf_price_date" name="gf_price_date" type="date" max="2018-01-31"
+                     value="${v.instrument.gf_price_date ?? "2018-01-31"}">
+              <p class="field-hint">31-01-2018; if it did not trade that day, the last day before it when it did.</p>
+            </div>`}
+          </div>
+          <button type="submit" class="button-small">Save</button>
+        </form>
+      </section>`;
+    })}
 
     ${when(exchangePriced, () => html`
       <!-- PRICES-1 · What the exchanges know it by, so its closing price can be fetched. -->

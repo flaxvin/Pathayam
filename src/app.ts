@@ -12,6 +12,7 @@ import { prettyJsonChunks, batched } from "./core/json-stream.ts";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { DB } from "./db/db.ts";
 import { queryAll, queryOne, execute, newId , transact } from "./db/db.ts";
+import { GRANDFATHERED_BEFORE } from "./domain/capital-gains-tax.ts";
 import { VERSION, RELEASE_URL } from "./version.ts";
 import { devLoginModulePresent, type Config } from "./config.ts";
 import { pathAvailable, FEATURE_NAMES, FEATURE_ENV } from "./features.ts";
@@ -413,7 +414,7 @@ import {
 } from "./import/cas-plan.ts";
 import {
   createAssetAccount, listAssetAccounts, listValuableAccounts, findOrCreateInstrument,
-  setInstrumentListed, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, latestPrice, recordSplit, recordMerger,
+  setInstrumentListed, setGrandfatheredPrice, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, latestPrice, recordSplit, recordMerger,
   recordValuation, latestValuation, fxRate, listHoldings, viewHolding, priceHistory, previewHoldingSale,
   getInstrument, findManualInstrument, listInstruments, classifyInstrument, ASSET_CLASSES,
   ASSET_CLASS_LABELS, exportHoldingsCsv, exportLotsCsv, exportPriceHistoryCsv, exportNetWorthCsv,
@@ -12565,6 +12566,27 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  // WEALTH-40 · The highest price on 31-01-2018 (a fund's NAV), for s112A grandfathering.
+  router.post("/portfolio/instrument/:id/grandfathered", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const id = requireVisibleInstrument(ctx, ctx.params.id!);
+      const rawPrice = field(ctx.body, "gf_price");
+      const input = rawPrice === undefined || rawPrice.trim() === ""
+        ? null
+        : {
+          price: unitPriceField(rawPrice, "Highest price on 31-01-2018"),
+          date: dateField(field(ctx.body, "gf_price_date") || "2018-01-31", "Day it was quoted"),
+        };
+      setGrandfatheredPrice(db, actorFor(a), id, input);
+      const holdingId = field(ctx.body, "holding_id");
+      return {
+        redirect: holdingId ? `/portfolio/${encodeURIComponent(requireVisibleHolding(ctx, holdingId))}` : "/portfolio",
+        message: input ? "Saved." : "Cleared.",
+      };
+    }),
+  );
+
   // BUDGET26-1 · Whether a holding is a Sovereign Gold Bond, and how it was bought.
   router.post("/portfolio/:id/sgb", (ctx) =>
     mutate(ctx, (a) => {
@@ -12880,6 +12902,10 @@ export function buildApp(deps: AppDeps): {
         today: todayIST(),
         bhavcopy: config.bhavcopyPrices,
         isinChange: isinChangeFor(db, view.instrument),
+        heldBefore2018: queryOne<{ n: number }>(
+          db, `SELECT COUNT(*) AS n FROM holding_events WHERE holding_id = ? AND date < ?`,
+          view.holding.id, GRANDFATHERED_BEFORE,
+        )!.n > 0 || view.lots.some((l) => l.tradeDate < GRANDFATHERED_BEFORE),
       }),
     );
   });

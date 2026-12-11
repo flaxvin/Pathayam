@@ -103,7 +103,7 @@ A unique index on `transactions(account_id, source, source_id)` where
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `instruments` | `id`, `name`, `kind`, `symbol`, `isin`, `currency`, `provider`, `manual_only`, `asset_class`, `region`, `listed` | `kind` ∈ `mutual-fund`, `equity`, `etf`, `bond`, `commodity`, `other`. `listed` (0065) is a bond's or share's listing on an exchange: 1, 0, or NULL when unknown, which is taxed as unlisted for a bond and as listed for a share. |
+| `instruments` | `id`, `name`, `kind`, `symbol`, `isin`, `currency`, `provider`, `manual_only`, `asset_class`, `region`, `listed` | `kind` ∈ `mutual-fund`, `equity`, `etf`, `bond`, `commodity`, `other`. `listed` (0065) is a bond's or share's listing on an exchange: 1, 0, or NULL when unknown, which is taxed as unlisted for a bond and as listed for a share. `gf_price` and `gf_price_date` (0095, WEALTH-40) are the highest price quoted on 31-01-2018 (or on the trading day before, when it did not trade that day; a fund unit's NAV that day), in millionths per unit as quoted then, for s112A grandfathering; NULL until entered. |
 | `holdings` | `id`, `account_id`, `instrument_id`, `closed_at` | One instrument in one account. |
 | `lots` | `id`, `holding_id`, `trade_date`, `units`, `price`, `fees`, `cost`, `fx_rate`, `transaction_id`, `closed_at` | FIFO lots. Indexed on `transaction_id` (0078). |
 | `holding_events` | `id`, `holding_id`, `date`, `kind`, `units`, `price`, `amount`, `realised_gain`, `ratio`, `detail_json` | Purchases, sales, dividends, splits, mergers, returns of capital. |
