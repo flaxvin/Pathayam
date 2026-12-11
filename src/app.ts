@@ -81,7 +81,7 @@ import {
   type WeekdayOrdinal, lastDayOfMonth,
   isIsoDate,
 } from "./core/dates.ts";
-import { buildBudgetView, reviewCount } from "./web/viewmodel.ts";
+import { buildBudgetView, isSetupComplete, reviewCount } from "./web/viewmodel.ts";
 import { cardPaymentsSinceOpening } from "./domain/card-shortfall.ts";
 import { renderBudget } from "./web/pages/budget.ts";
 import {
@@ -3111,7 +3111,9 @@ export function buildApp(deps: AppDeps): {
     // 15 · The switcher lives in the sidebar now, on every screen that shows one
     // budget's money. A second copy at the top of this one was the same control
     // twice, and the sidebar's is the one that is always there.
-    return render(ctx, formatMonth(month), renderBudget(view, digest, { reports: config.features.reports }));
+    return render(ctx, formatMonth(month), renderBudget(view, digest, {
+      reports: config.features.reports, setupComplete: isSetupComplete(db),
+    }));
   });
 
   /*
