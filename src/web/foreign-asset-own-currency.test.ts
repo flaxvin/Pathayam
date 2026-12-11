@@ -73,6 +73,9 @@ describe("UI-40 · a dollar asset's value", () => {
       // The notice travels in the redirect's address.
       const location = decodeURIComponent(r.headers.get("location")!.replace(/\+/g, " "));
       assert.match(location, /\$150,000 left/);
+      // UI-46 · it lands on the asset's page, not on an address with no page (404).
+      const landed = await app.get(r.headers.get("location")!);
+      assert.equal(landed.status, 200);
     } finally {
       await app.close();
     }

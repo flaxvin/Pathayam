@@ -13568,7 +13568,7 @@ export function buildApp(deps: AppDeps): {
       if (remaining === 0) closeAccount(db, actor, account.id);
 
       return {
-        redirect: remaining > 0 ? `/portfolio/asset/${account.id}` : "/portfolio",
+        redirect: remaining > 0 ? `/accounts/${account.id}` : "/portfolio",
         message: remaining > 0
           ? `Sold part of ${account.name}; ${account.currency !== displayCurrency() && isCurrency(account.currency)
             // UI-40 · What is left is in the asset's own currency (hundredths of it).
