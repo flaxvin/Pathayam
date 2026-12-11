@@ -2371,6 +2371,18 @@ registerUndoHandler("loan", (db, event, actor) => {
       `from here. Record the correction on the loan instead.`,
     );
 
+  /*
+   * WEALTH-31 (09-12-2026) · A draw or a re-anchor changes what is owed, and a
+   * closed loan is in no total: undoing a ₹2,00,000 draw after the loan was
+   * settled took the money out of the bank and net worth fell by it, the
+   * overpaid settlement on no line. As for an instalment, the close goes first.
+   */
+  if ((event.action === "disburse" || event.action === "reanchor") && loan.closed_at) {
+    throw new UndoRefused(
+      `The loan has been closed since. Undo the close first, then this ${event.action === "disburse" ? "draw" : "re-anchor"}.`,
+    );
+  }
+
   if (event.action === "close") {
     /*
      * Reopen both halves. closeLoan closes the loan *and* its tracking account;

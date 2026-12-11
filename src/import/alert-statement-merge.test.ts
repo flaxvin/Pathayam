@@ -17,7 +17,7 @@ import { rupees, type Paise } from "../core/money.ts";
 import { createAccount } from "../domain/accounts.ts";
 import { createGroup, createCategory } from "../domain/budget.ts";
 import { parseStatement } from "./csv.ts";
-import { approveStaged, ingest, listStaged, mergeStaged, rejectStaged } from "./pipeline.ts";
+import { approveStaged, ingest, listStaged, mergeStaged, rejectStaged, undoBatch } from "./pipeline.ts";
 import { findDuplicate, similarPayee } from "./dedupe.ts";
 
 const actor: Actor = { memberId: "m-ravi", source: "ui" };
@@ -225,4 +225,26 @@ test("td 06-12 · with one alert, only the first line of the file is offered it"
   assert.equal(rows.length, 2);
   assert.equal(rows.filter((r) => r.duplicate_of_id === alertId).length, 1, "the alert is offered once");
   assert.equal(rows.filter((r) => r.duplicate_of_id === null).length, 1, "the other line stands as new");
+});
+
+test("weekly 09-12 · undoing the statement's import puts a merged alert back on its own date", () => {
+  const { db, account, food } = setup();
+  // The alert is July's spending; the statement line is dated 2 August.
+  const alertId = fileAlert(db, account, food, "2026-07-31", rupees(-450), "SWIGGY");
+  const imported = importCsv(db, account,
+    "Date,Narration,Amount\n02-08-2026,UPI-SWIGGY LIMITED-swiggy@icici-412345678901,-450.00");
+  const row = listStaged(db).find((r) => r.duplicate_of_id === alertId)!;
+  const alertPayee = queryOne<{ raw_payee: string | null }>(db, `SELECT raw_payee FROM transactions WHERE id = ?`, alertId)!.raw_payee;
+  mergeStaged(db, actor, row.id);
+  assert.equal(queryOne<{ date: string }>(db, `SELECT date FROM transactions WHERE id = ?`, alertId)!.date, "2026-08-02");
+
+  undoBatch(db, actor, imported.batch.id);
+
+  const tx = queryOne<{ date: string; raw_narration: string; raw_payee: string | null; cleared: number; deleted_at: string | null }>(db,
+    `SELECT * FROM transactions WHERE id = ?`, alertId)!;
+  assert.equal(tx.deleted_at, null, "the alert stays");
+  assert.equal(tx.date, "2026-07-31", "back in July, where its envelope spent it");
+  assert.equal(tx.raw_narration, "Rs 450 spent at SWIGGY");
+  assert.equal(tx.raw_payee, alertPayee, "the alert's own payee text");
+  db.close();
 });

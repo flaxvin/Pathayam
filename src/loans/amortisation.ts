@@ -611,11 +611,19 @@ export function rateResetOptions(input: {
     throw new NegativeAmortisation(currentEmi, toPaise(newMonthlyInterest));
   }
 
+  /*
+   * UI-30 · The instalment arrives as quoted, rounded to the paisa. When it is
+   * this schedule's own instalment, rounding it down left a few paise unpaid
+   * after the last month: ₹8,00,000 at 9% over 60 months read "61, +1" with
+   * the rate unchanged. Keep the exact figure the quote came from.
+   */
+  const scheduleEmi = exactEmi(outstanding, oldRatePct, remainingMonths);
+  const keptPayment = toPaise(scheduleEmi) === currentEmi ? scheduleEmi : currentEmi;
   const keptEmi = buildSchedule({
     principal: outstanding,
     annualRatePct: newRatePct,
     months: remainingMonths,
-    emi: currentEmi,
+    emi: keptPayment,
   });
 
   const keptTenureEmi = emiFor(outstanding, newRatePct, remainingMonths);
