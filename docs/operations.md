@@ -534,6 +534,34 @@ it. Keep the three together.
 > database while they remain produces `database disk image is malformed` on the
 > next query. `restore.ts` moves them aside with the replaced copy, in the correct order.
 
+### Restoring from a JSON export
+
+A household JSON export (`"format": "pathayam-export"`, with no `scope`) can be
+loaded into an **empty** database instead of a SQLite backup:
+
+```bash
+docker compose exec pathayam node dist/restore.js --from-json /data/household-export.json
+```
+
+The rows load under the schema version the file records (`schemaVersion`;
+older files load at this build's) and are then migrated forward, as a backup
+would be. Before anything is kept, the loaded rows are checked against the
+file's own `controlTotals` and for rows that point at records the file does not
+hold; any difference and nothing is written (the work happens in a scratch file
+beside the database). It refuses:
+
+- **a member's own export** (`/export.json`, which carries a `scope`): it leaves
+  out every other member's private accounts and budgets;
+- **a database that already holds a household**: point `DATABASE_PATH` at a new
+  file, or move the old one aside. An empty database the app created on a first
+  start is kept as `<database>.replaced-<timestamp>`;
+- a file from a newer schema than this build, or one whose tables or columns
+  this build does not have.
+
+Passwords, sessions, API tokens, statement identities and Gmail or forwarding
+connections are never in an export, so each member signs in again with a
+[password link](#password-links) or single sign-on.
+
 ## Updating
 
 Take a backup first: **Back up now** on the health page, or let the scheduled

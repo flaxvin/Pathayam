@@ -15,6 +15,7 @@ import { simulateHousehold } from "../sim/scenario.ts";
 import { exportEverything, NEVER_EXPORTED, EPHEMERAL } from "./backup.ts";
 import { exportForMember } from "./member-export.ts";
 import { memberScope } from "../domain/member-scope.ts";
+import { loadExportRows } from "./restore-json.ts";
 
 type Row = Record<string, unknown>;
 
@@ -25,24 +26,14 @@ function tablesOf(db: DB): string[] {
     .map((r) => r.name);
 }
 
-/** Loads an export's rows into a freshly migrated, emptied database. */
+/**
+ * Loads an export's rows into a freshly migrated, emptied database, with the
+ * loader `restore.ts --from-json` uses (OPS-40).
+ */
 function restoreJson(exported: { data: Record<string, Row[]> }): DB {
   const db = openDatabase({ path: ":memory:", verbose: false });
   db.exec("PRAGMA foreign_keys = OFF");
-  for (const table of tablesOf(db)) db.exec(`DELETE FROM "${table}"`);
-  for (const [table, rows] of Object.entries(exported.data)) {
-    for (const row of rows) {
-      const columns = Object.keys(row);
-      const values = columns.map((c) =>
-        table === "attachments" && c === "bytes" && typeof row[c] === "string"
-          ? Buffer.from(row[c] as string, "base64")
-          : row[c]) as (string | number | null | Uint8Array)[];
-      db.prepare(
-        `INSERT INTO "${table}" (${columns.map((c) => `"${c}"`).join(",")})
-         VALUES (${columns.map(() => "?").join(",")})`,
-      ).run(...values);
-    }
-  }
+  loadExportRows(db, exported);
   return db;
 }
 
