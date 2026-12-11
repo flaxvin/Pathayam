@@ -12,7 +12,7 @@ A product of [Flaxvin Technologies](https://flaxvin.tech).
 harvest, then drawn from carefully through the year.
 
 ```
-v4.0.0 · 0 runtime dependencies · 96 migrations · 341 routes
+v5.0.0 · 0 runtime dependencies · 96 migrations · 341 routes
 ```
 
 **Status: production-ready.** Changes collect on the `dev` branch and reach
