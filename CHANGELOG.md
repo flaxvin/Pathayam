@@ -15,6 +15,7 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- FIRE: a loan prepayment is left out of the spending the target is built on and shown as a one-off line instead. A ₹1,00,000 prepayment two months into the history was annualised with everything else and the target read ₹2.47 crore.
 - Cards: converting a purchase made after the last statement to EMI no longer counts as paying that statement. ₹12,000 due with ₹5,000 paid read "Paid" once a ₹60,000 purchase from after the statement was converted, and the warning about the unpaid ₹7,000 went away. Payments and refunds still count, and so does converting a purchase that was on the statement.
 - Loans: prepaying "from Ready to Assign" now assigns the amount (and any charge) to the loan's envelope first, so the envelope no longer shows overspent and Reports and FIRE no longer count it as spending. A prepayment from Ready to Assign that holds less than the amount is refused, naming what it holds.
 - Deposits: a deposit in Kuwaiti, Bahraini or Omani dinars, or in yen, valued from its terms is counted at the right rupee figure in net worth, FIRE and the allocation (a KWD 1,000 FD at 275 counted as ₹27,50,000), and its principal is typed in its own currency.

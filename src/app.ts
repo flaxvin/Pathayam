@@ -12041,7 +12041,7 @@ export function buildApp(deps: AppDeps): {
       },
     });
 
-    return render(ctx, "Financial independence", renderFire({ projection }));
+    return render(ctx, "Financial independence", renderFire({ projection, loansOn: config.features.loans }));
   });
 
   router.get("/portfolio", (ctx) => {
