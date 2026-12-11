@@ -16,6 +16,7 @@ or tests are not listed here and never change the version. See
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
 - **Import: HDFC account UPI alerts are read.** The email HDFC sends for a UPI payment from a savings account ("Rs. … is debited from your account ending … towards VPA …") is now imported as a transaction instead of being reported as an alert that could not be read. From 1 January 2027 HDFC sends no SMS for UPI payments of ₹500 or less, so this email is the only same-day record of them.
+- **Import: more bank alert emails are read from Gmail and forwarding.** UPI money received and NetBanking/IMPS transfers on HDFC accounts, Axis credits, ATM withdrawals and IMPS receipts, ICICI savings-account alerts (masked to three digits, matched to the account that ends in them), and card payments received on ICICI and IndusInd cards. Banks with no reader of their own (SBI, Kotak, IDFC FIRST, Bank of Baroda, PNB, Union, Federal, AU, American Express and others) are read by a careful general reader that takes only an amount that has moved, a masked account or card number, and the date; offers, reminders of payments still to come, declines and OTPs are left alone. As before, every alert lands in Review, and the statement line for the same money is matched to it rather than recorded twice.
 - Code comments refer to "the owner" rather than a person by name, and old commit references point at the current history. Nothing changes in how the app works.
 
 ## 3.0.0 · 07-12-2026
