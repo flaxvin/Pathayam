@@ -131,3 +131,40 @@ describe("IMPORT-SND-17 · an alert and its statement line are one transaction",
     db.close();
   });
 });
+
+describe("IMPORT-SND-18 · a wallet alert finds the wallet by name", () => {
+  test("Amazon Pay balance spend lands on the account named for it", async () => {
+    const db = setup();
+    const wallet = createAccount(db, actor, {
+      name: "ZZ Amazon Pay balance", kind: "budget", subtype: "wallet", openingDate: "2026-08-01",
+    });
+    createAccount(db, actor, { name: "ZZ Savings", kind: "budget", subtype: "savings", openingDate: "2026-08-01", last4: "1234" });
+    const result = await fetchGmail(db, actor, {
+      clientId: "id", clientSecret: "secret",
+      fetchImpl: fakeGoogle({
+        m1: {
+          from: "no-reply@amazonpay.in", subject: "Rs 199.00 was paid on Amazon.in",
+          body: "Hi Ravi,\nThanks for using Amazon Pay Balance. Your payment was successful.",
+        },
+      }),
+    });
+    assert.equal(result.alerts.staged, 1);
+    const staged = queryAll<{ account_id: string; amount: number }>(db, `SELECT account_id, amount FROM staged_transactions`);
+    assert.equal(staged[0]!.account_id, wallet.id);
+    assert.equal(staged[0]!.amount, -rupees(199));
+    db.close();
+  });
+
+  test("with no such account the alert is left alone with a note", async () => {
+    const db = setup();
+    const result = await fetchGmail(db, actor, {
+      clientId: "id", clientSecret: "secret",
+      fetchImpl: fakeGoogle({
+        m1: { from: "no-reply@amazonpay.in", subject: "Your cashback of ₹50.00 is here!", body: "Here's ₹50.00 cashback!" },
+      }),
+    });
+    assert.equal(result.alerts.staged, 0);
+    assert.equal(result.alerts.unmatched, 1);
+    db.close();
+  });
+});

@@ -54,6 +54,12 @@ export interface AlertRecord {
   cardholderName: string | null;
   /** Available balance, when the alert states one (a reconciliation hint). */
   balance: Paise | null;
+  /**
+   * IMPORT-SND-18 · For a wallet that names no digits (Amazon Pay balance):
+   * the words an account's name or institution must contain to be the one
+   * this alert belongs to.
+   */
+  walletHint?: string;
 }
 
 export interface AlertProfile {
@@ -105,7 +111,8 @@ function parseAlertDate(raw: string): IsoDate | null {
 
 /** `INR 1,234.56`, `INR 198`, `Rs. 600.00` → paise. */
 function parseAlertAmount(raw: string): number | null {
-  const m = /(?:INR|Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(raw);
+  // "Rs. INR 26117.00" (Canara's loan alert) names the currency twice.
+  const m = /(?:(?:Rs\.?\s*)?INR|Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(raw);
   if (!m) return null;
   // The same reader CSV uses, so "INR 1,23" is refused here as it is there
   // rather than stripped of its comma and read as ₹123.
@@ -913,9 +920,153 @@ const canaraCard: AlertProfile = {
   },
 };
 
+/**
+ * IMPORT-SND-18 · Payments towards a loan, which the lender reports as a
+ * credit to the loan account (a Tracking account in Pathayam, matched by its
+ * last four like any other):
+ *
+ *   "Payment of INR 7036 has been credited to your Loan account no. XX0000 on
+ *    05-12-2026."                                    (Axis, alerts@axis.bank.in)
+ *   "Your Loan account no. XXX000 has been credited with amount Rs. INR
+ *    26117.00."                       (Canara, canarabank@canarabank.com; no date)
+ *
+ * The savings account's own debit alert records the other leg, and the
+ * import pairs the two as a transfer as it does for statement lines.
+ */
+function parseLoanCredit(_subject: string, body: string): AlertRecord | null {
+    const flat = body.replace(/\s+/g, " ");
+    const axis =
+      /Payment of\s+(INR\s*[\d,]+(?:\.\d{1,2})?)\s+has been credited to your Loan account no\.?\s*[xX*]*\d*?(\d{3,4})\s+on\s+(\d{1,2}-\d{1,2}-\d{2,4})/i
+        .exec(flat);
+    const canara = axis ? null :
+      /Your Loan account no\.?\s*[xX*]*(\d{3,4})\s+has been credited with amount\s+((?:Rs\.?\s*)?(?:INR)?\s*[\d,]+(?:\.\d{1,2})?)/i
+        .exec(flat);
+    if (!axis && !canara) return null;
+    const rawAmount = axis ? axis[1]! : canara![2]!;
+    const amount = parseAlertAmount(rawAmount);
+    if (amount === null) return null;
+    const when = axis ? axis[3]! : "";
+    const date = when ? parseAlertDate(when) : null;
+    return {
+      amount: amount as Paise,
+      date: date ?? ("" as IsoDate), when: date ? when : "", rawAmount,
+      accountLast4: axis ? axis[2]! : canara![1]!, cardLast4: null,
+      narration: "Loan repayment received",
+      reference: null,
+      cardholderName: greetedName(body),
+      balance: null,
+    };
+}
+
+const axisLoanCredit: AlertProfile = {
+  bank: "axis", senders: AXIS_ALERTS, query: AXIS_QUERY, parse: parseLoanCredit,
+};
+const canaraLoanCredit: AlertProfile = {
+  bank: "canara",
+  senders: [/^canarabank@canarabank\.(com|bank\.in)$/i],
+  query: ["canarabank@canarabank.com", "canarabank@canarabank.bank.in"],
+  parse: parseLoanCredit,
+};
+
+/**
+ * IMPORT-SND-18 · Axis's NEFT/RTGS confirmation, from AxisBank.Alerts@axis.bank.in
+ * (earlier axisbankalerts@axisbank.com):
+ *
+ *   "Your NEFT transaction with reference no. AXOMB00000000000 for INR
+ *    30000.00 has been successfully credited to the beneficiary : ZZ NAME,
+ *    A/c no. XX0000 on November 25, 2026 at 07:35:33 IST."
+ *
+ * The paying Axis account's own debit alert already records the money going
+ * out. This is read as the money *arriving* in the beneficiary account: when
+ * that is one of the household's (a transfer to self), it is placed there and
+ * the receiving bank's own credit alert meets it as a duplicate; when it is
+ * someone else's, no account matches and it is left alone with a note.
+ */
+const axisNeftConfirmation: AlertProfile = {
+  bank: "axis",
+  senders: [/^(axisbank\.alerts|axisbankalerts)@axis(\.bank\.in|bank\.com)$/i],
+  query: ["axisbank.alerts@axis.bank.in", "axisbankalerts@axis.bank.in", "axisbankalerts@axisbank.com"],
+  parse(_subject, body) {
+    const flat = body.replace(/\s+/g, " ");
+    const m =
+      /Your (NEFT|RTGS) transaction with reference no\.?\s*(\w+)\s+for\s+(INR\s*[\d,]+(?:\.\d{1,2})?)\s+has been successfully credited to the beneficiary\s*:\s*(.+?),\s*A\/c no\.?\s*[xX*]*\d*?(\d{4})\s+on\s+([A-Za-z]{3,9}\s+\d{1,2},\s*\d{4})(?:\s+at\s+([\d:]+))?/i
+        .exec(flat);
+    if (!m) return null;
+    const amount = parseAlertAmount(m[3]!);
+    const date = readGenericDate(m[6]!);
+    if (amount === null || !date) return null;
+    return {
+      amount: amount as Paise,
+      date, when: m[7] ? `${m[6]} ${m[7]}` : m[6]!, rawAmount: m[3]!,
+      accountLast4: m[5]!, cardLast4: null,
+      narration: `${m[1]!.toUpperCase()} ${m[2]} from Axis Bank`,
+      reference: m[2]!,
+      cardholderName: null, balance: null,
+    };
+  },
+};
+
+/**
+ * IMPORT-SND-18 · Amazon Pay balance, from no-reply@amazonpay.in. Only what
+ * moves the *balance* is read, placed on the account whose name or
+ * institution says "Amazon Pay":
+ *
+ *   subject "Rs 199.00 was paid on Amazon.in", body "Thanks for using Amazon
+ *   Pay Balance."                                         (spent from it)
+ *   "Refund for your Amazon.in Order has been applied to your Amazon Pay
+ *   balance. … ₹967.04"                                    (refund into it)
+ *   subject "Your cashback of ₹100.00 is here!"           (cashback into it)
+ *
+ * A payment that names no funding ("Your payment to ZZ SHOP is Approved") is
+ * left alone: it may have been made by UPI or card, whose bank alert already
+ * records it, and reading it here would count it twice.
+ */
+const amazonPay: AlertProfile = {
+  bank: "amazonpay",
+  senders: [/^no-reply@amazonpay\.in$/i],
+  query: ["no-reply@amazonpay.in"],
+  parse(subject, body) {
+    const flat = body.replace(/\s+/g, " ");
+    const MONEY = String.raw`((?:Rs\.?|INR|₹)\s*[\d,]+(?:\.\d{1,2})?)`;
+    const spent = new RegExp(String.raw`^\s*` + MONEY + String.raw`\s+was paid on\s+(.+?)\s*$`, "i").exec(subject);
+    if (spent && /Amazon Pay Balance/i.test(flat)) {
+      const amount = parseAlertAmount(spent[1]!);
+      if (amount === null) return null;
+      return wallet(-amount, spent[1]!, spent[2]!.trim(), flat);
+    }
+    if (/applied to your Amazon Pay balance|added .*to your Amazon Pay balance/i.test(`${subject} ${flat}`)) {
+      const m = new RegExp(MONEY).exec(flat);
+      const amount = m ? parseAlertAmount(m[1]!) : null;
+      if (amount === null) return null;
+      return wallet(amount, m![1]!, "Refund to Amazon Pay balance", flat);
+    }
+    const cashback = new RegExp(String.raw`Your cashback of\s+` + MONEY + String.raw`\s+is here`, "i").exec(subject);
+    if (cashback) {
+      const amount = parseAlertAmount(cashback[1]!);
+      if (amount === null) return null;
+      return wallet(amount, cashback[1]!, "Cashback to Amazon Pay balance", flat);
+    }
+    return null;
+  },
+};
+
+function wallet(amount: number, rawAmount: string, narration: string, flat: string): AlertRecord {
+  const ref = /(?:Order ID|Reference ID)\s*:?\s*([\w-]{6,})/i.exec(flat);
+  return {
+    amount: amount as Paise,
+    date: "" as IsoDate, when: "", rawAmount,
+    accountLast4: null, cardLast4: null,
+    narration,
+    reference: ref ? ref[1]! : null,
+    cardholderName: null, balance: null,
+    walletHint: "amazon pay",
+  };
+}
+
 export const ALERT_PROFILES: AlertProfile[] = [
   axisCard, axisAccount, axisSentence, axisCardSentence, yesCard, sbiCard, indusind, indusindCard,
   hdfcCard, hdfcAccount, hdfcAccountMore, iciciCard, iciciAccount, scCard, rblCard, hsbcCard, canaraCard,
+  axisLoanCredit, canaraLoanCredit, axisNeftConfirmation, amazonPay,
 ];
 
 /**
@@ -1111,7 +1262,7 @@ export function parseAlert(
   // IMPORT-SND-17 · No profile read it: a bank with none of its own, or a
   // new wording from one that has. The generic reader tries once.
   const bank = known ?? genericBankFor(sender);
-  if (!bank) return null;
+  if (!bank || bank === "amazonpay") return null;
   const record = genericAlert(subject, text);
   if (!record) return null;
   if (!record.date && receivedDate) record.date = receivedDate;
@@ -1130,6 +1281,9 @@ export function looksLikeUnreadAlert(sender: string, body: string): boolean {
     && genericBankFor(sender) === null) return false;
   const flat = normaliseSpaces(body).replace(/\s+/g, " ");
   if (NOT_YET_A_TRANSACTION.test(flat)) return false;
+  // Amazon Pay's receipts for UPI or card payments are left alone on purpose
+  // (see `amazonPay`), so they are not "unread".
+  if (/@amazonpay\.in$/i.test(sender.trim())) return false;
   return /(?:INR|Rs\.?|₹)\s*[\d,]+/i.test(flat)
     && /\b(?:spent|debited|credited|refunded|withdrawn)\b/i.test(flat);
 }

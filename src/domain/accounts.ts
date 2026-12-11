@@ -840,6 +840,23 @@ export function accountsByDigitsFor(db: DB, digits: string, memberId: string): A
   );
 }
 
+/**
+ * IMPORT-SND-18 · Open accounts whose name, nickname or institution contains
+ * these words (a wallet alert names no digits), among what the member may see.
+ */
+export function accountsNamedFor(db: DB, words: string, memberId: string): Account[] {
+  const hidden = hiddenAccountSql("a", memberId);
+  const needle = `%${words.toLowerCase().replace(/[%_]/g, "")}%`;
+  return queryAll<Account>(
+    db,
+    `SELECT a.* FROM accounts a
+      WHERE a.closed_at IS NULL AND NOT ${hidden.sql}
+        AND (lower(a.name) LIKE ? OR lower(coalesce(a.nickname, '')) LIKE ? OR lower(coalesce(a.institution, '')) LIKE ?)
+      ORDER BY a.created_at`,
+    ...hidden.params, needle, needle, needle,
+  );
+}
+
 export function cardsByLast4For(db: DB, last4: string, memberId: string): (Card & { account_holder: string | null })[] {
   const hidden = hiddenAccountSql("a", memberId);
   return queryAll<Card & { account_holder: string | null }>(

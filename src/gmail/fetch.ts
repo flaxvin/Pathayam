@@ -25,7 +25,7 @@ import type { Paise } from "../core/money.ts";
 import { ingest } from "../import/pipeline.ts";
 import { PatternBudget } from "../import/rules.ts";
 import type { RawRecord } from "../import/csv.ts";
-import { accountsByLast4For, cardsByLast4For, accountsByDigitsFor } from "../domain/accounts.ts";
+import { accountsByLast4For, cardsByLast4For, accountsByDigitsFor, accountsNamedFor } from "../domain/accounts.ts";
 import { hiddenAccountSql } from "../domain/member-scope.ts";
 import { ALERT_PROFILES, GENERIC_SENDERS, genericBankFor, parseAlert, looksLikeUnreadAlert } from "../import/email-alerts.ts";
 import {
@@ -381,6 +381,14 @@ function routeAlert(
       (a) => a.holder_member_id === memberId);
     if (account === AMBIGUOUS) return { ambiguous: record.accountLast4 };
     if (account) accountId = account.id;
+  }
+  // IMPORT-SND-18 · A wallet alert names no digits: the one account whose
+  // name or institution names the wallet.
+  if (!accountId && !record.cardLast4 && !record.accountLast4 && record.walletHint) {
+    const wallets = accountsNamedFor(db, record.walletHint, memberId);
+    const wallet = onlyOne(wallets, (a) => a.holder_member_id === memberId);
+    if (wallet === AMBIGUOUS) return { ambiguous: record.walletHint };
+    if (wallet) accountId = wallet.id;
   }
   if (!accountId) return null;
 

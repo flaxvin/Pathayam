@@ -201,3 +201,53 @@ describe("IMPORT-SND-17 · the generic reader for banks without a profile", () =
       "Rs. 450.00 has been debited from your account XX1234 on 04-12-2026.", RECEIVED), null);
   });
 });
+
+describe("IMPORT-SND-18 · loan payments, Axis NEFT confirmations, Amazon Pay balance", () => {
+  test("an Axis loan payment is a credit to the loan account", () => {
+    const r = parseAlert("alerts@axis.bank.in", "Payment credited to your Loan account no. XX0000",
+      "06-12-2026 Dear Ravi Kumar, Thank you for banking with us. Payment of INR 7036 has been credited to your Loan account no. XX0000 on 05-12-2026. For details on payment adjustment, click here.")!;
+    assert.equal(r.bank, "axis");
+    assert.equal(r.record.amount, 703_600);
+    assert.equal(r.record.date, "2026-12-05");
+    assert.equal(r.record.accountLast4, "0000");
+  });
+
+  test("a Canara loan credit names the currency twice and no date", () => {
+    const r = parseAlert("canarabank@canarabank.com", "Loan Account Credit Alert",
+      "Dear Customer, Thanking you for banking with Canara Bank. Your Loan account no. XXX000 has been credited with amount Rs. INR 26117.00. This is an auto generated mail.", RECEIVED)!;
+    assert.equal(r.bank, "canara");
+    assert.equal(r.record.amount, 2_611_700);
+    assert.equal(r.record.date, RECEIVED);
+    assert.equal(r.record.accountLast4, "000");
+  });
+
+  test("an Axis NEFT confirmation is the money arriving in the beneficiary account", () => {
+    const r = parseAlert("AxisBank.Alerts@axis.bank.in", "Your NEFT/RTGS transaction is successful",
+      "25-Nov-2026\n\nDear Customer,\n\nThank you for banking with us.\nYour NEFT transaction with reference no. ZZOMB00000000529 for INR 30000.00 has been successfully credited to the beneficiary : ZZ NAME, A/c no. XX1111 on November 25, 2026 at 07:35:33 IST.\n\nShould you require any more details, please call.")!;
+    assert.equal(r.record.amount, 3_000_000);
+    assert.equal(r.record.date, "2026-11-25");
+    assert.equal(r.record.accountLast4, "1111");
+    assert.equal(r.record.reference, "ZZOMB00000000529");
+  });
+
+  test("Amazon Pay: spent from the balance, refunded and cashback into it", () => {
+    const spent = parseAlert("no-reply@amazonpay.in", "Rs 199.00 was paid on Amazon.in",
+      "Hi Ravi,\nThanks for using Amazon Pay Balance. Your payment was successful.", RECEIVED)!;
+    assert.equal(spent.record.amount, -19_900);
+    assert.equal(spent.record.walletHint, "amazon pay");
+    assert.equal(spent.record.date, RECEIVED);
+
+    const refund = parseAlert("no-reply@amazonpay.in", "Amazon has added a Refund Gift Card to your Amazon Pay balance",
+      "Dear Customer, Refund for your Amazon.in Order has been applied to your Amazon Pay balance. Received Amount Amazon Pay eGift Card ₹967.04 Reference ID 6000000000953837", RECEIVED)!;
+    assert.equal(refund.record.amount, 96_704);
+
+    const cashback = parseAlert("no-reply@amazonpay.in", "Your cashback of ₹100.00 is here!", "Hi Ravi, Here's ₹100.00 cashback!", RECEIVED)!;
+    assert.equal(cashback.record.amount, 10_000);
+  });
+
+  test("an Amazon Pay payment that names no funding is left to the bank's alert, and not called unread", () => {
+    const body = "Hi Ravi,\n\nYour payment to ZZ BURGERS is Approved.\n\nAmount: ₹494.58\nPayment date: Monday, 07 December, 2026";
+    assert.equal(parseAlert("no-reply@amazonpay.in", "Your payment of ₹ 494.58 to ZZ BURGERS was successful", body, RECEIVED), null);
+    assert.equal(looksLikeUnreadAlert("no-reply@amazonpay.in", "₹494.58 has been debited for your payment"), false);
+  });
+});
