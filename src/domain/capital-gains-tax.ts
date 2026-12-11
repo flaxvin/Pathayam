@@ -331,31 +331,74 @@ const GRANDFATHERING_DATE = "2018-01-31";
 
 /**
  * The 31 January 2018 value of `parcelUnits` as they stood when sold, or null
- * when no price is recorded for that day — the app never guesses one.
+ * when the figure the law names is not recorded — the app never guesses one.
  *
- * The price history is divided by every later split or bonus ratio (R28.2), so
- * it is in today's units. A sale's parcel is in the units of its sale date: a
- * split before the sale already multiplied them, one after did not; a bonus
- * never changes the original lot's units at all. So the stored price is
+ * WEALTH-40 · Finance Act 2018, s55(2)(ac) Explanation (a) (source and
+ * wording at `setGrandfatheredPrice`): for a listed share or unit it is the
+ * **highest** price quoted on the exchange on 31-01-2018, or on the trading
+ * day before when it did not trade that day; for a unit not listed, its NAV
+ * that day. The price history keeps one price a day — for a share the close,
+ * which understates the high and overstates the 112A gain — so a share's
+ * value is read only from the instrument's own "highest price on 31-01-2018"
+ * (`gf_price`). A fund's price history is its NAV, which is the figure the law
+ * uses, so a fund with no `gf_price` still reads the NAV stored for that day.
+ *
+ * `gf_price` is as quoted that day. A sale's parcel is in the units of its
+ * sale date: a split after that day and on or before the sale already
+ * multiplied them, so the price is divided by it; a bonus never changes the
+ * original lot's units, so it is not. The price history (fund fallback) is
+ * instead divided by every later split or bonus (R28.2), so that one is
  * multiplied back by each split after the sale and by each bonus since.
  */
 export function grandfatheredValue(db: DB, instrumentId: string, soldOn: IsoDate, parcelUnits: number): Paise | null {
-  const row = queryOne<{ price: number }>(
-    db, `SELECT price FROM prices WHERE instrument_id = ? AND as_of = ?`, instrumentId, GRANDFATHERING_DATE,
+  const inst = queryOne<{ kind: string; gf_price: number | null; gf_price_date: IsoDate | null }>(
+    db, `SELECT kind, gf_price, gf_price_date FROM instruments WHERE id = ?`, instrumentId,
   );
-  if (!row) return null;
+  if (!inst) return null;
   const events = queryAll<{ date: IsoDate; kind: string; ratio: number }>(
     db,
     `SELECT DISTINCT e.date, e.kind, e.ratio
        FROM holding_events e JOIN holdings h ON h.id = e.holding_id
       WHERE h.instrument_id = ? AND e.kind IN ('split','bonus') AND e.date > ?`,
-    instrumentId, GRANDFATHERING_DATE,
+    instrumentId, inst.gf_price_date ?? GRANDFATHERING_DATE,
   );
+  if (inst.gf_price !== null) {
+    let divisor = 1;
+    for (const e of events) {
+      if (e.kind === "split" && e.date <= soldOn) divisor *= e.ratio;
+    }
+    return valueOf(parcelUnits, Math.round(inst.gf_price / divisor)) as Paise;
+  }
+  if (inst.kind !== "mutual-fund") return null;
+  const row = queryOne<{ price: number }>(
+    db, `SELECT price FROM prices WHERE instrument_id = ? AND as_of = ?`, instrumentId, GRANDFATHERING_DATE,
+  );
+  if (!row) return null;
   let factor = 1;
   for (const e of events) {
     if (e.kind === "bonus" || e.date > soldOn) factor *= e.ratio;
   }
   return valueOf(parcelUnits, Math.round(row.price * factor)) as Paise;
+}
+
+/**
+ * WEALTH-40 · Why a pre-2018 parcel of this instrument could not be placed,
+ * naming the field to fill in. A share with a price stored for 31-01-2018 is
+ * told that it was not used: it is most likely the close.
+ */
+export function grandfatheringMissingReason(db: DB, instrumentId: string): string {
+  const inst = queryOne<{ kind: string }>(db, `SELECT kind FROM instruments WHERE id = ?`, instrumentId);
+  if (inst?.kind === "mutual-fund") {
+    return "bought before 1 February 2018, so its cost is the higher of what was paid and its NAV on " +
+      "31-01-2018 — enter that NAV on the holding and it will be placed";
+  }
+  const stored = queryOne<{ n: number }>(
+    db, `SELECT COUNT(*) AS n FROM prices WHERE instrument_id = ? AND as_of = ?`, instrumentId, GRANDFATHERING_DATE,
+  )!.n > 0;
+  return "bought before 1 February 2018, so its cost is the higher of what was paid and the highest price " +
+    "quoted on 31-01-2018 (or on the trading day before, if it did not trade that day) — enter that on the " +
+    "holding as \"Highest price on 31-01-2018\" and it will be placed" +
+    (stored ? ". The price stored for that day is not used: it is usually the close, not the day's high" : "");
 }
 
 /**
@@ -592,8 +635,7 @@ export function gainsBucketsForYear(db: DB, fy: number, memberId: string): Gains
               out.unclassified = (out.unclassified + gain) as Paise;
               out.unclassifiedReasons.push({
                 instrument: sale.instrument, gain,
-                reason: "bought before 1 February 2018, so its cost is the higher of what was paid and the " +
-                  "price on 31 January 2018 — record that price on the holding and it will be placed",
+                reason: grandfatheringMissingReason(db, sale.instrument_id),
               });
               continue;
             }

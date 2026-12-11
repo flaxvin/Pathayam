@@ -58,6 +58,14 @@ export interface Config {
    * run on a public hostname, and its protection is that the data is invented.
    */
   demoMode: boolean;
+  /**
+   * DEMO-40 · The most the demo's database may grow to, in megabytes (PRAGMA
+   * max_page_count); past it a write is refused with "the demo is full". 200
+   * with DEMO_MODE on unless DEMO_DB_MAX_MB says otherwise (0 or "off" for no
+   * cap); always null without DEMO_MODE, where a household's ledger must never
+   * hit a ceiling it did not ask for.
+   */
+  demoDbMaxMb: number | null;
   sessionDays: number;
   /**
    * PLAN-1 · The preset this deployment was configured from. Informational:
@@ -187,6 +195,24 @@ function sessionDays(value: string | undefined): number {
   throw new InvalidConfiguration(
     `SESSION_DAYS is '${value}'; use a whole number of days from 1 to ${MAX_SESSION_DAYS} (ten years).`,
   );
+}
+
+export const DEFAULT_DEMO_DB_MAX_MB = 200;
+
+function demoDbMaxMb(value: string | undefined, demoMode: boolean): number | null {
+  const raw = (value ?? "").trim().toLowerCase();
+  let mb: number | null;
+  if (raw === "") mb = DEFAULT_DEMO_DB_MAX_MB;
+  else if (raw === "0" || raw === "off") mb = null;
+  else {
+    mb = Number(raw);
+    if (!Number.isInteger(mb) || mb < 1) {
+      throw new InvalidConfiguration(
+        `DEMO_DB_MAX_MB is '${value}'; use a whole number of megabytes, or 0 for no cap.`,
+      );
+    }
+  }
+  return demoMode ? mb : null;
 }
 
 function logLevel(value: string | undefined, environment: Config["environment"]): Config["logLevel"] {
@@ -322,6 +348,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     },
     devLogin: bool(env.DEV_LOGIN, false),
     demoMode: bool(env.DEMO_MODE, false),
+    demoDbMaxMb: demoDbMaxMb(env.DEMO_DB_MAX_MB, bool(env.DEMO_MODE, false)),
     adminDebug: bool(env.ADMIN_DEBUG, false),
     sessionDays: sessionDays(env.SESSION_DAYS), // Q22
     alphaVantageKey: env.ALPHA_VANTAGE_KEY || null,

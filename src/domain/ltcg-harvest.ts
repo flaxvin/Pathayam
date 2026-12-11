@@ -289,7 +289,7 @@ export function ltcgHarvestHint(
     }
     const parts = longLots.map((l) => partOf(db, r.instrument_id, l, l.units, quote.price, today));
     if (parts.some((p) => p === null)) {
-      exclude(r, "bought before 1 February 2018 with no price recorded for 31 January 2018, so its cost under s112A is unknown");
+      exclude(r, "bought before 1 February 2018 with no highest price (or NAV, for a fund) entered for 31-01-2018, so its cost under s112A is unknown");
       continue;
     }
     const shortLots = lots.slice(longLots.length);

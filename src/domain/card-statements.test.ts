@@ -9,6 +9,7 @@ import {
   createAccount, recordCardStatement, lastCardStatement, creditedSinceStatement,
 } from "./accounts.ts";
 import { createTransaction } from "./transactions.ts";
+import { convertToEmi } from "./card-emi.ts";
 import type { Paise } from "../core/money.ts";
 
 const RAVI = "m-ravi";
@@ -173,5 +174,54 @@ describe("MONEY-CORE-16 · a statement that cannot be right, and undoing one", (
     const result = undoEvent(db, event.id, actor);
     assert.equal(result.ok, true, result.ok ? "" : result.reason);
     assert.equal(lastCardStatement(db, card)!.amount, rupees(10_000));
+  });
+});
+
+/**
+ * CARDS-40 (11-12-2026) · A card-EMI conversion credit for a purchase made after
+ * the statement does not pay that statement.
+ *
+ * ₹12,000 due, ₹5,000 paid, then a ₹60,000 purchase dated after the statement
+ * converted to EMI: the conversion credit counted as paying the old bill, so the
+ * card read "Paid" and the RBI warning about the unpaid ₹7,000 went away.
+ */
+describe("CARDS-40 · an EMI conversion is not a payment of an earlier statement", () => {
+  function billed(): { db: DB; card: string } {
+    const { db, card } = setup();
+    createTransaction(db, actor, {
+      accountId: card, amount: -rupees(12_000) as Paise, date: "2026-11-20",
+      payeeName: "Grocer", cleared: true,
+    });
+    recordCardStatement(db, actor, {
+      accountId: card, statementDate: "2026-11-25", dueDate: "2026-12-05", amount: rupees(12_000),
+    });
+    createTransaction(db, actor, {
+      accountId: card, amount: rupees(5_000) as Paise, date: "2026-11-30",
+      memo: "Card payment", cleared: true,
+    });
+    return { db, card };
+  }
+
+  test("a purchase dated after the statement, converted, leaves the bill unpaid", () => {
+    const { db, card } = billed();
+    const phone = createTransaction(db, actor, {
+      accountId: card, amount: -rupees(60_000) as Paise, date: "2026-12-07",
+      payeeName: "Phone shop", cleared: true,
+    });
+    convertToEmi(db, actor, { transactionId: phone.id, tenureMonths: 6, annualRatePct: 15 });
+    assert.equal(creditedSinceStatement(db, card, "2026-11-25"), rupees(5_000),
+      "only the ₹5,000 payment counts; ₹7,000 is still owed");
+  });
+
+  test("a purchase that was on the statement, converted, still counts", () => {
+    const { db, card } = billed();
+    const billedPurchase = createTransaction(db, actor, {
+      accountId: card, amount: -rupees(6_000) as Paise, date: "2026-11-22",
+      payeeName: "Appliance shop", cleared: true,
+    });
+    convertToEmi(db, actor, {
+      transactionId: billedPurchase.id, tenureMonths: 6, annualRatePct: 15, date: "2026-11-28",
+    });
+    assert.equal(creditedSinceStatement(db, card, "2026-11-25"), rupees(11_000));
   });
 });

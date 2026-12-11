@@ -9,7 +9,7 @@
 
 import type { DB } from "../db/db.ts";
 import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
-import { appendEvent, registerUndoHandler, type Actor, type LoggedEvent } from "../core/events.ts";
+import { appendEvent, registerUndoHandler, UndoRefused, type Actor, type LoggedEvent } from "../core/events.ts";
 import { nowIST, todayIST, formatDate, addDays, type IsoDate } from "../core/dates.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { formatPaise, allocateByWeight, type Paise } from "../core/money.ts";
@@ -1769,8 +1769,11 @@ function convertedRefusal(plan: string, doing: "deleting" | "removing"): string 
     `and the credit it put on the card, behind. Undo the conversion first, then this.`;
 }
 
-/** Thrown when an undo is refused for a reason the household can act on. */
-export class UndoRefused extends Error {}
+/**
+ * Thrown when an undo is refused for a reason the household can act on. It lives
+ * beside undoEvent now (UNDO-40), which refuses money moves on closed accounts.
+ */
+export { UndoRefused } from "../core/events.ts";
 
 /**
  * Remove a transaction that another record's undo is taking back — a loan

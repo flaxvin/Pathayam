@@ -1109,6 +1109,11 @@ export function accountBalancesThrough(db: DB, asOf: IsoDate): Map<string, Accou
 export const PORTFOLIO_PURCHASE_IDS_SQL =
   `SELECT l.transaction_id FROM lots l WHERE l.transaction_id IS NOT NULL`;
 
+/** FIRE-40 · The paying side of every loan prepayment (loan_payments.kind = 'prepayment'). */
+export const LOAN_PREPAYMENT_IDS_SQL =
+  `SELECT lp.transaction_id FROM loan_payments lp
+    WHERE lp.kind = 'prepayment' AND lp.transaction_id IS NOT NULL`;
+
 export function portfolioPurchaseTransactionIds(db: DB, from: IsoDate, to: IsoDate): Set<string> {
   return new Set(queryAll<{ id: string }>(
     db,
@@ -1249,7 +1254,17 @@ export function convertedPrincipalByTransaction(
 export function envelopeSpendBetween(
   db: DB, from: IsoDate, to: IsoDate, viewerMemberId?: string | null,
   budgetIds?: readonly string[],
+  /**
+   * FIRE-40 · Leave out loan prepayments (recorded through Prepay). FIRE asks
+   * what a year of living costs; a one-off lump sum annualised over the window
+   * is not that, and FIRE lists it on its own line instead.
+   */
+  options: { leaveOutLoanPrepayments?: boolean } = {},
 ): Paise {
+  const prepayments = options.leaveOutLoanPrepayments
+    ? `
+          AND c.transaction_id NOT IN (${LOAN_PREPAYMENT_IDS_SQL})`
+    : "";
   /*
    * memberScope's rule, the account and the envelope. The account half alone
    * counted spending on a household-visible account in Ravi's own budget, filed
@@ -1293,7 +1308,7 @@ export function envelopeSpendBetween(
         WHERE cat.payment_account_id IS NULL
           -- PERF-2 · A list built once, not a lookup per row (lots is indexed on
           -- transaction_id since 0078, but the list is still the faster of the two).
-          AND c.transaction_id NOT IN (${PORTFOLIO_PURCHASE_IDS_SQL})${scoped.sql}
+          AND c.transaction_id NOT IN (${PORTFOLIO_PURCHASE_IDS_SQL})${prepayments}${scoped.sql}
         GROUP BY c.category_id
      ) WHERE net > 0`,
     // Each leg of the union is bounded to the window, so a long history

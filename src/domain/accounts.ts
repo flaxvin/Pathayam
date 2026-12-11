@@ -1251,11 +1251,26 @@ export function lastCardStatement(db: DB, accountId: string): CardStatement | nu
 export function creditedSinceStatement(
   db: DB, accountId: string, statementDate: IsoDate,
 ): Paise {
+  /*
+   * CARDS-40 · Except a card-EMI conversion credit for a purchase made after the
+   * statement. It offsets that purchase, which is on no statement yet, not the
+   * bill: ₹12,000 due, ₹5,000 paid, then a ₹60,000 phone bought after the
+   * statement and converted read as paying the old bill — "Paid", and the RBI
+   * warning about the unpaid ₹7,000 gone, while the bank still wanted it. A
+   * converted purchase that was on the statement still counts: the bank takes
+   * it off what that statement asked for.
+   */
   return (queryOne<{ total: number }>(
     db,
-    `SELECT COALESCE(SUM(amount), 0) AS total FROM transactions
-      WHERE account_id = ? AND deleted_at IS NULL AND amount > 0 AND date >= ?`,
-    accountId, statementDate,
+    `SELECT COALESCE(SUM(t.amount), 0) AS total FROM transactions t
+      WHERE t.account_id = ? AND t.deleted_at IS NULL AND t.amount > 0 AND t.date >= ?
+        AND NOT EXISTS (
+          SELECT 1 FROM loan_disbursements d
+            JOIN loans l ON l.id = d.loan_id
+            JOIN transactions p ON p.id = l.converted_from_transaction_id
+           WHERE d.transaction_id = t.id AND l.loan_type = 'credit-card-emi' AND p.date > ?
+        )`,
+    accountId, statementDate, statementDate,
   )?.total ?? 0) as Paise;
 }
 

@@ -264,6 +264,15 @@ a resident's (s393(6)). A treaty rate is not modelled, and the same rate is
 used for years before 2026-27. When the year's residence is non-resident, no
 Form 121 is offered or hinted at.
 
+**Deposit interest in gross income (TAX-40).** The same projected interest
+is added to gross income as *Deposit interest projected from terms*, income
+from other sources with no standard deduction against it, unless an AIS is
+imported for the year (its interest is used instead). It is the year taken
+whole, like the TDS projection, and does not know whether a payout already
+landed in an account counted in the gross income: enter 0 when it did, or the
+bank's figure to replace it. NRE and FCNR interest exempt for the year is not
+in it.
+
 **Tax year 2026-27 is labelled as the Income-tax Act, 2025 names it
 (TAXYEAR-1).** From the year that began on 01-04-2026 the page, the AI tool and
 the gains report say "Tax year 2026-27"; earlier years keep "FY 2025-26 (AY
@@ -457,9 +466,13 @@ slab rates on other debt (s50AA) and on those held shorter. A share whose instru
 is international (or, with no region set, not in rupees) is never 111A/112A,
 which are for equity listed in India. Listed equity bought before 1 February
 2018 is grandfathered (its cost is the higher of what was paid and the lower
-of its price on 31 January 2018 and the sale proceeds) where a price for that
-day is recorded on the instrument; where none is, the parcel is reported as
-unplaced rather than taxed on its whole gain. "Over 12 (or 24) months" is counted in calendar months, as the Act
+of its fair market value on 31 January 2018 and the sale proceeds) where
+that value is entered on the holding page as "Highest price on 31-01-2018":
+the highest price quoted on the exchange that day, or on the trading day
+before when it did not trade (s55(2)(ac)); for a fund unit, its NAV that day,
+which a stored NAV for 31-01-2018 also supplies. A share's stored price for
+that day is not used, since it is usually the close. Where none is entered,
+the parcel is reported as unplaced rather than taxed on its whole gain. "Over 12 (or 24) months" is counted in calendar months, as the Act
 words it, not days. Bought 2024-02-28 and sold 2025-02-28 is exactly twelve
 months and so short-term, though it is 366 days. The sale preview, the
 gains report and the estimate all use the same test. What the app cannot
