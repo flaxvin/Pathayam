@@ -18,7 +18,7 @@ import { MIGRATIONS } from "../db/schema.ts";
 import { simulateHousehold } from "../sim/scenario.ts";
 import { writeExport, NEVER_EXPORTED, EPHEMERAL, controlTotals } from "./backup.ts";
 import { exportForMember } from "./member-export.ts";
-import { parseHouseholdExport, restoreFromJson, RestoreRefused, type HouseholdExport } from "./restore-json.ts";
+import { exportHouseholdJson, parseHouseholdExport, restoreFromJson, RestoreRefused, type HouseholdExport } from "./restore-json.ts";
 
 type Row = Record<string, unknown>;
 
@@ -123,5 +123,20 @@ describe("restore --from-json", () => {
     assert.throws(() => parseHouseholdExport(`{"format":"something-else"}`), RestoreRefused);
     writeFileSync(join(dir, "junk.json"), "not json");
     assert.throws(() => parseHouseholdExport(readFileSync(join(dir, "junk.json"), "utf8")), RestoreRefused);
+  });
+
+  test("OPS-41 · --to-json writes, from a database file, an export that --from-json takes back", () => {
+    const source = join(dir, "to-json-source.sqlite");
+    const db = openDatabase({ path: source, verbose: false });
+    ensureHousehold(db);
+    db.close();
+    const file = join(dir, "to-json.json");
+    const out = exportHouseholdJson(source, file);
+    assert.ok(out.bytes > 0 && existsSync(file));
+    const target = join(dir, "to-json-restored.sqlite");
+    restoreFromJson(parseHouseholdExport(readFileSync(file, "utf8")), target);
+    assert.ok(existsSync(target));
+    assert.throws(() => exportHouseholdJson(source, file), (e: unknown) =>
+      e instanceof RestoreRefused && /already exists/.test((e as Error).message), "an existing file is never overwritten");
   });
 });

@@ -28,7 +28,7 @@ import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { migrate, openDatabase, queryAll, queryValue, type DB } from "../db/db.ts";
 import { MIGRATIONS } from "../db/schema.ts";
-import { COUNTED_TABLES, CONTROL_SUMS, controlTotals, type ControlTotals } from "./backup.ts";
+import { COUNTED_TABLES, CONTROL_SUMS, controlTotals, writeExport, type ControlTotals } from "./backup.ts";
 
 type Row = Record<string, unknown>;
 type SqlValue = string | number | bigint | null | Uint8Array;
@@ -267,6 +267,23 @@ export function restoreFromJson(exported: HouseholdExport, targetPath: string, n
   const db = openDatabase({ path: targetPath, verbose: false });
   try {
     return { loadedAt, replaced, totals: controlTotals(db) };
+  } finally {
+    db.close();
+  }
+}
+
+/**
+ * OPS-41 · `restore.ts --to-json <file>`: the whole household as a JSON export
+ * that `--from-json` takes back. The member download (/export.json) is one
+ * member's view and is refused by the restore, so this is how an operator
+ * makes the file. It never overwrites an existing file.
+ */
+export function exportHouseholdJson(databasePath: string, file: string): { path: string; bytes: number } {
+  if (existsSync(file)) throw new RestoreRefused(`${file} already exists; choose a new file name.`);
+  if (!existsSync(databasePath)) throw new RestoreRefused(`No database at ${databasePath}.`);
+  const db = openDatabase({ path: databasePath, verbose: false });
+  try {
+    return writeExport(db, file);
   } finally {
     db.close();
   }

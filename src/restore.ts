@@ -19,6 +19,7 @@
  *   node --experimental-strip-types src/restore.ts --list
  *   node --experimental-strip-types src/restore.ts --latest
  *   node --experimental-strip-types src/restore.ts backups/budget-2026-09-11....sqlite
+ *   node --experimental-strip-types src/restore.ts --to-json household-export.json
  *   node --experimental-strip-types src/restore.ts --from-json household-export.json
  *
  * OPS-40 · `--from-json` loads a household JSON export into an empty database
@@ -37,7 +38,7 @@ import { openDatabase } from "./db/db.ts";
 import { listBackups, controlTotals } from "./ops/backup.ts";
 import { reapplyErasures } from "./privacy/erasure.ts";
 import { formatPaise } from "./core/money.ts";
-import { parseHouseholdExport, restoreFromJson, RestoreRefused } from "./ops/restore-json.ts";
+import { exportHouseholdJson, parseHouseholdExport, restoreFromJson, RestoreRefused } from "./ops/restore-json.ts";
 
 const SIDECARS = ["-wal", "-shm"];
 
@@ -62,10 +63,24 @@ function main(): void {
       `  --list            show what is available\n` +
       `  --latest          restore the most recent backup\n` +
       `  <path>            restore a specific file\n` +
+      `  --to-json <file>   write the whole household as a JSON export (the app may run)\n` +
       `  --from-json <file> load a household JSON export into an empty database\n\n` +
       `The live database is kept as <database>.replaced-<timestamp> either way.\n` +
       `Stop the app first.\n`,
     );
+    return;
+  }
+
+  if (args.includes("--to-json")) {
+    const file = args[args.indexOf("--to-json") + 1];
+    if (!file || file.startsWith("--")) fail("Pass the file to write: --to-json <file>.");
+    try {
+      const out = exportHouseholdJson(config.databasePath, file);
+      console.log(`\n  wrote ${out.path} (${(out.bytes / 1024).toFixed(0)} KB): the whole household, for --from-json\n`);
+    } catch (error) {
+      if (error instanceof RestoreRefused) fail(error.message);
+      throw error;
+    }
     return;
   }
 

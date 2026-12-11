@@ -541,9 +541,13 @@ it. Keep the three together.
 ### Restoring from a JSON export
 
 A household JSON export (`"format": "pathayam-export"`, with no `scope`) can be
-loaded into an **empty** database instead of a SQLite backup:
+loaded into an **empty** database instead of a SQLite backup. Make one from
+the live database with `--to-json` (safe while the app runs; it never
+overwrites a file). A member's own download from Settings is one member's view
+and is refused here.
 
 ```bash
+docker compose exec pathayam node dist/restore.js --to-json /data/household-export.json
 docker compose exec pathayam node dist/restore.js --from-json /data/household-export.json
 ```
 
