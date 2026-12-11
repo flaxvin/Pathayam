@@ -770,6 +770,7 @@ only (out of a token's reach).
 | POST | `/portfolio/instrument/:id/classify` | W | Set an instrument's class. |
 | POST | `/portfolio/instrument/:id/listed` | W | Say whether a bond is listed on an exchange. |
 | POST | `/portfolio/instrument/:id/identifier` | W | Set a share's or ETF's `isin` and `symbol` (NSE symbol or BSE scrip code); blank clears. |
+| POST | `/portfolio/instrument/:id/grandfathered` | W | For units bought before 1 February 2018: `gf_price` (the highest price quoted on 31-01-2018, or the NAV for a fund) and `gf_price_date` (default 2018-01-31; the trading day before when there was no trade); blank `gf_price` clears. |
 | POST | `/portfolio/refresh` | W | Refresh prices (at most once every five minutes; fetches nothing on the demo). |
 | GET | `/net-worth` | R | Net-worth decomposition & history. |
 | GET | `/fire` | R | Financial-independence projection from trailing spending. |
