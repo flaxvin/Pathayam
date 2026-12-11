@@ -132,6 +132,11 @@ describe("AI · every function runs on the demo household", () => {
     assert.equal(snap.currency, "INR");
     assert.equal(snap.spending_by_month.length, 4, "three months back and this one");
     assert.ok(snap.spending_by_month.every((m) => m.top_payees.length <= 20));
+    // Months more than a year back carry at most 10 payees; the last year keeps 20.
+    const long = aiSnapshot(db, members[0]!, { months: 36 });
+    const cut = addMonths(monthOf(todayIST()), -12);
+    assert.ok(long.spending_by_month.filter((m) => m.month < cut).every((m) => m.top_payees.length <= 10));
+    assert.ok(long.spending_by_month.some((m) => m.month >= cut && m.top_payees.length > 10), "the last year keeps the full list");
     assert.ok(!("transactions" in snap), "the register is not in the snapshot");
   });
 

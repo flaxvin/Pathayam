@@ -1,6 +1,6 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { parseAlert, looksLikeUnreadAlert } from "./email-alerts.ts";
+import { parseAlert, looksLikeUnreadAlert, genericAlert } from "./email-alerts.ts";
 
 /**
  * The bodies below are the real formats from this household's inbox, with the
@@ -342,5 +342,37 @@ describe("IMPORT-SND · alert senders and wordings that were not read", () => {
     assert.equal(older?.record.date, "2025-11-08");
     assert.equal(older?.record.amount, -198808);
     assert.equal(older?.record.cardLast4, "7777");
+  });
+
+  test("IMPORT-SND-13: an HDFC savings-account UPI debit, large and small", () => {
+    const large = parseAlert("alerts@hdfcbank.bank.in", "You have done a UPI txn. Check details!",
+      "Dear Customer, Greetings from HDFC Bank! Rs.1200.00 is debited from your account ending 0000 towards VPA zzspa@idfcbank (ZZ SPA) on 09-06-26. UPI transaction reference no.: 400111222555. If you did not authorize this transaction, please report it immediately");
+    assert.equal(large?.bank, "hdfc");
+    assert.equal(large?.record.amount, -120000);
+    assert.equal(large?.record.date, "2026-06-09");
+    assert.equal(large?.record.accountLast4, "0000");
+    assert.equal(large?.record.cardLast4, null);
+    assert.equal(large?.record.narration, "zzspa@idfcbank (ZZ SPA)");
+    assert.equal(large?.record.reference, "400111222555");
+    // From 1 January 2027 a UPI of Rs 500 or less has no SMS, only this email.
+    const small = parseAlert("alerts@hdfcbank.net", "You have done a UPI txn. Check details!",
+      "Dear Customer, Greetings from HDFC Bank! Rs.150.00 is debited from your account ending 0000 towards VPA zz.stores@icici (ZZ STORES) on 05-01-27. UPI transaction reference no.: 400111222666.");
+    assert.equal(small?.record.amount, -15000);
+    assert.equal(small?.record.date, "2027-01-05");
+    assert.equal(small?.record.narration, "zz.stores@icici (ZZ STORES)");
+  });
+});
+
+describe("IMPORT-41 · a long run of mask characters", () => {
+  test("is read in linear time, not exponential", () => {
+    const t = Date.now();
+    assert.equal(genericAlert("Alert", "INR 500.00 has been debited from account " + "*".repeat(5000) + "! Thanks"), null);
+    assert.equal(genericAlert("Alert", "INR 500.00 has been debited from account " + "* ".repeat(5000) + "! Thanks"), null);
+    assert.ok(Date.now() - t < 1000, `took ${Date.now() - t} ms`);
+  });
+
+  test("masked numbers are still read", () => {
+    const r = genericAlert("Alert", "INR 500.00 has been debited from account XX X1234 on 05-12-26. Thanks");
+    assert.ok(r, "read");
   });
 });

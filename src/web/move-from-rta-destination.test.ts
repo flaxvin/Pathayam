@@ -1,7 +1,7 @@
 /**
  * "Ready to Assign" is a source on the Move screen, and the one it selects by
  * default. It is not an envelope, so the visibility guard on envelope ids
- * (6efbf04) must not be asked about it: when it was, every move from Ready to
+ * (633e509) must not be asked about it: when it was, every move from Ready to
  * Assign — the "Cover" button's first suggestion included — answered 404 "That
  * envelope does not exist." Found by clicking Cover on an overspent envelope
  * and then "Ready to Assign" in a real browser.

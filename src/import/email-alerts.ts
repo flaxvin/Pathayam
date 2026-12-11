@@ -54,6 +54,12 @@ export interface AlertRecord {
   cardholderName: string | null;
   /** Available balance, when the alert states one (a reconciliation hint). */
   balance: Paise | null;
+  /**
+   * IMPORT-SND-18 · For a wallet that names no digits (Amazon Pay balance):
+   * the words an account's name or institution must contain to be the one
+   * this alert belongs to.
+   */
+  walletHint?: string;
 }
 
 export interface AlertProfile {
@@ -105,11 +111,22 @@ function parseAlertDate(raw: string): IsoDate | null {
 
 /** `INR 1,234.56`, `INR 198`, `Rs. 600.00` → paise. */
 function parseAlertAmount(raw: string): number | null {
-  const m = /(?:INR|Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(raw);
+  // "Rs. INR 26117.00" (Canara's loan alert) names the currency twice.
+  const m = /(?:(?:Rs\.?\s*)?INR|Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(raw);
   if (!m) return null;
   // The same reader CSV uses, so "INR 1,23" is refused here as it is there
   // rather than stripped of its comma and read as ₹123.
-  return parseAmount(m[1]!, "statement");
+  const strict = parseAmount(m[1]!, "statement");
+  if (strict !== null) return strict;
+  // IMPORT-SND-14 · HDFC's IMPS alert groups digits its own way: "INR
+  // 2,00000.00", "INR 1,37094.20". Every group after a comma has three digits
+  // or more, so no comma can be a decimal point; it is read without them. A
+  // two-digit group ("1,23") still is refused.
+  const groups = m[1]!.split(".")[0]!.split(",");
+  if (groups.length > 1 && groups.slice(1).every((g) => g.length >= 3)) {
+    return parseAmount(m[1]!.replace(/,/g, ""), "statement");
+  }
+  return null;
 }
 
 const DEBIT_WORDS = /\b(debited|spent|withdrawn|paid|purchase|deducted)\b/i;
@@ -289,35 +306,58 @@ const indusind: AlertProfile = {
   },
 };
 
+/**
+ * Axis account alerts written as one sentence. Four wordings, all from
+ * alerts@axis.bank.in:
+ *
+ *   "your A/c no. XX0000 has been debited with INR 23000.00 on 16-09-2026
+ *    06:17:07 IST by NEFT/MB/…"                                  (NEFT, IMPS)
+ *   "your A/c no. XX0000 has been credited with INR 4327.61 on 05-12-2026 at
+ *    18:08:48 IST by NEFT/…"                         (IMPORT-SND-15: "at")
+ *   "INR 2500.00 has been debited from your A/c no. XX420000 on 27-07-2026
+ *    15:52:39 at ATM-WDL/…"                          (IMPORT-SND-15: ATM)
+ *   "INR 1.00 has been credited to A/c no. XX0000 on 30-11-26 at 14:03:10
+ *    IST. Reference no. - IMPS/P2A/…"               (IMPORT-SND-15: IMPS in)
+ *
+ * The narration runs to the sentence's full stop, which is also the decimal
+ * separator's character, so it ends at ". " or the line's end.
+ */
 const axisSentence: AlertProfile = {
   bank: "axis",
   senders: AXIS_ALERTS,
   query: AXIS_QUERY,
   parse(_subject, body) {
-    // NEFT and IMPS come as one sentence, not the label/value summary:
-    //   "We wish to inform you that your A/c no. XX8457 has been debited with
-    //    INR 23000.00 on 16-09-2026 06:17:07 IST by NEFT/MB/AXOMB25…/V. To
-    //    check your available balance, please click here."
-    // The narration runs to the sentence's full stop — which is also the
-    // decimal separator's character, so it ends at ". " or the line's end.
     const flat = body.replace(/\s+/g, " ");
-    const m =
-      /your A\/c no\.?\s*[xX*]*(\d{4})\s+has been (debited|credited) with\s+(INR\s*[\d,]+(?:\.\d{1,2})?)\s+on\s+(\d{1,2}-\d{1,2}-\d{4}(?:\s+[\d:]+)?(?:\s*IST)?)\s+by\s+(.+?)(?:\.\s|\.$|$)/i
-        .exec(flat);
-    if (!m) return null;
+    const WHEN = String.raw`(\d{1,2}-\d{1,2}-\d{2,4}(?:\s+(?:at\s+)?[\d:]+)?(?:\s*IST)?)`;
+    const AMT = String.raw`(INR\s*[\d,]+(?:\.\d{1,2})?)`;
+    const accountFirst = new RegExp(
+      String.raw`your A\/c no\.?\s*[xX*]*\d*?(\d{4})\s+has been (debited|credited) with\s+` + AMT +
+      String.raw`\s+on\s+` + WHEN + String.raw`\s+by\s+(.+?)(?:\.\s|\.$|$)`, "i",
+    ).exec(flat);
+    const amountFirst = accountFirst ? null : new RegExp(
+      AMT + String.raw`\s+has been (debited|credited) (?:from|to) (?:your )?A\/c no\.?\s*[xX*]*\d*?(\d{4})\s+on\s+` +
+      WHEN + String.raw`(?:\s+(?:at|by)\s+(.+?))?(?:\.\s|\.$|$)`, "i",
+    ).exec(flat);
+    if (!accountFirst && !amountFirst) return null;
 
-    const amount = parseAlertAmount(m[3]!);
-    const date = parseAlertDate(m[4]!);
+    const [last, verb, rawAmount, when, info] = accountFirst
+      ? [accountFirst[1]!, accountFirst[2]!, accountFirst[3]!, accountFirst[4]!, accountFirst[5]!]
+      : [amountFirst![3]!, amountFirst![2]!, amountFirst![1]!, amountFirst![4]!, amountFirst![5]];
+    const amount = parseAlertAmount(rawAmount);
+    const date = parseAlertDate(when);
     if (amount === null || !date) return null;
-
-    const sign = m[2]!.toLowerCase() === "credited" ? 1 : -1;
+    // "Reference no. - IMPS/P2A/633400000000/IDFCIMPS" follows the sentence
+    // when the narration is not inside it.
+    const refLine = /Reference no\.?\s*-?\s*(\S+)/i.exec(flat);
+    const narration = (info ?? refLine?.[1] ?? "").trim() || "Axis Bank";
+    const sign = verb.toLowerCase() === "credited" ? 1 : -1;
     return {
       amount: (sign * amount) as Paise,
-      date, when: m[4]!, rawAmount: m[3]!,
-      accountLast4: m[1]!,
+      date, when: when.replace(/\s+at\s+/i, " "), rawAmount,
+      accountLast4: last,
       cardLast4: null,
-      narration: m[5]!.trim(),
-      reference: extractReference(m[5]!),
+      narration,
+      reference: extractReference(narration),
       cardholderName: greetedName(body),
       balance: null,
     };
@@ -406,6 +446,167 @@ const hdfcCard: AlertProfile = {
 };
 
 /**
+ * IMPORT-SND-13 · HDFC savings-account UPI debit, from the same
+ * alerts@hdfcbank.bank.in as the card alerts, under the subject "You have done
+ * a UPI txn. Check details!". One sentence, the date day-first with a
+ * two-digit year:
+ *
+ *   "Rs.1200.00 is debited from your account ending 0000 towards VPA
+ *    zzspa@idfcbank (ZZ SPA) on 09-06-26. UPI transaction reference no.:
+ *    400111222555."
+ *
+ * The card profile above never matched it ("your account ending", not
+ * "Credit Card ending"), so every one was counted as unread. HDFC stops SMS
+ * for UPI of Rs 500 or less from 1 January 2027 and keeps the email, which
+ * makes this the only same-day alert for a small UPI spend.
+ */
+const hdfcAccount: AlertProfile = {
+  bank: "hdfc",
+  senders: [/^alerts@hdfcbank\.(bank\.in|net)$/i],
+  query: ["alerts@hdfcbank.bank.in", "alerts@hdfcbank.net"],
+  parse(_subject, body) {
+    const flat = body.replace(/\s+/g, " ");
+    const m = /(Rs\.?\s*[\d,]+(?:\.\d{1,2})?)\s+(?:is|has been)\s+debited\s+from\s+your\s+(?:HDFC Bank\s+)?(?:a\/c|account)\s+ending\s+[\dxX*]*?(\d{4})\s+towards\s+(.+?)\s+on\s+(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})/i
+      .exec(flat);
+    if (!m) return null;
+    const amount = parseAlertAmount(m[1]!);
+    const date = parseAlertDate(m[4]!);
+    if (amount === null || !date) return null;
+    // "VPA zzspa@idfcbank (ZZ SPA)": the handle and the payee's name in
+    // brackets stay together as the narration, as the other banks keep it.
+    const narration = m[3]!.replace(/^VPA\s+/i, "").trim();
+    const ref = /UPI transaction reference no\.?:?\s*(\d{9,20})/i.exec(flat);
+    return {
+      amount: (-amount) as Paise,
+      date, when: m[4]!, rawAmount: m[1]!,
+      accountLast4: m[2]!,
+      cardLast4: null,
+      narration,
+      reference: ref ? ref[1]! : extractReference(narration),
+      cardholderName: null,
+      balance: null,
+    };
+  },
+};
+
+/**
+ * IMPORT-SND-14 · HDFC savings-account alerts other than the UPI debit above,
+ * from the same senders under the subject "View: Account update for your
+ * HDFC Bank A/c":
+ *
+ *   "Rs. 25000.00 is successfully credited to your account **0000 by VPA
+ *    zz@okaxis ZZ NAME on 19-01-26. Your UPI transaction reference number is
+ *    400111222666."                                        (UPI money in)
+ *   "Your A/c xxxxxxxxxx0000 is debited for INR 2,00000.00 on 28-04-24 and
+ *    A/c xxxxxxxxxxx1111 is credited. (IMPS Ref No. 400111222777).
+ *    Available balance is INR 1,37094.20."                 (IMPS, to 2024)
+ *   "an amount of Rs. 100,000.00 has been debited from your account No.
+ *    XXXX0000 on account of National Electronic Funds Transfer transaction
+ *    using HDFC Bank NetBanking."                          (NEFT, no date)
+ *
+ * The NEFT notice states no date; the message's received date stands in, as
+ * it does for IndusInd.
+ */
+const hdfcAccountMore: AlertProfile = {
+  bank: "hdfc",
+  senders: [/^alerts@hdfcbank\.(bank\.in|net)$/i],
+  query: ["alerts@hdfcbank.bank.in", "alerts@hdfcbank.net"],
+  parse(_subject, body) {
+    const flat = body.replace(/\s+/g, " ");
+    const upiIn =
+      /(Rs\.?\s*[\d,]+(?:\.\d{1,2})?)\s+is successfully credited to your account\s+[*xX]*(\d{4})\s+by\s+(.+?)\s+on\s+(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})/i
+        .exec(flat);
+    if (upiIn) {
+      const amount = parseAlertAmount(upiIn[1]!);
+      const date = parseAlertDate(upiIn[4]!);
+      if (amount === null || !date) return null;
+      const narration = upiIn[3]!.replace(/^VPA\s+/i, "").trim();
+      const ref = /UPI transaction reference (?:number|no\.?)\s*(?:is|:)?\s*(\d{9,20})/i.exec(flat);
+      return {
+        amount: amount as Paise,
+        date, when: upiIn[4]!, rawAmount: upiIn[1]!,
+        accountLast4: upiIn[2]!, cardLast4: null,
+        narration,
+        reference: ref ? ref[1]! : extractReference(narration),
+        cardholderName: null, balance: null,
+      };
+    }
+
+    const imps =
+      /Your A\/c\s+[xX*]*(\d{4})\s+is (debited|credited) for\s+(INR\s*[\d,]+(?:\.\d{1,2})?)\s+on\s+(\d{1,2}-\d{1,2}-\d{2,4})(?:\s+and\s+A\/c\s+[xX*]*(\d{4})\s+is (?:credited|debited))?/i
+        .exec(flat);
+    const impsRef = /\((IMPS|NEFT|RTGS) Ref No\.?\s*(\w+)\)/i.exec(flat);
+    if (imps) {
+      const amount = parseAlertAmount(imps[3]!);
+      const date = parseAlertDate(imps[4]!);
+      if (amount === null || !date) return null;
+      const bal = /Available balance is\s*(INR\s*[\d,]+(?:\.\d{1,2})?)/i.exec(flat);
+      const kind = impsRef?.[1]?.toUpperCase() ?? "IMPS";
+      const narration = imps[5] ? `${kind} to A/c ending ${imps[5]}` : kind;
+      return {
+        amount: ((/credited/i.test(imps[2]!) ? 1 : -1) * amount) as Paise,
+        date, when: imps[4]!, rawAmount: imps[3]!,
+        accountLast4: imps[1]!, cardLast4: null,
+        narration,
+        reference: impsRef?.[2] ?? null,
+        cardholderName: null,
+        balance: bal ? (parseAlertAmount(bal[1]!) as Paise) : null,
+      };
+    }
+
+    const neft =
+      /amount of\s+(Rs\.?\s*[\d,]+(?:\.\d{1,2})?)\s+has been (debited|credited) (?:from|to) your account No\.?\s*[xX*]*(\d{4})\s+on account of\s+(.+?)(?:\s+transaction)?(?:\s+using\s+HDFC Bank\s+\w+)?\./i
+        .exec(flat);
+    if (!neft) return null;
+    const amount = parseAlertAmount(neft[1]!);
+    if (amount === null) return null;
+    return {
+      amount: ((/credited/i.test(neft[2]!) ? 1 : -1) * amount) as Paise,
+      date: "" as IsoDate, when: "", rawAmount: neft[1]!,
+      accountLast4: neft[3]!, cardLast4: null,
+      narration: neft[4]!.trim(),
+      reference: null, cardholderName: null, balance: null,
+    };
+  },
+};
+
+/**
+ * IMPORT-SND-16 · ICICI savings account, from customernotification@icici.bank.in
+ * and, before it, customercare@icicibank.com, under "Transaction alert for
+ * your ICICI Bank account". The account is masked to its last *three* digits:
+ *
+ *   "Your ICICI Bank Account XX000 has been credited with INR 4 on 30-Sep-26.
+ *    Info: XX000:Int.Pd:30-06-2026 to 29-09-2026."
+ *
+ * Three digits are carried as they are; routing matches them against the end
+ * of an account's last four.
+ */
+const iciciAccount: AlertProfile = {
+  bank: "icici",
+  senders: [/^customernotification@icici\.bank\.in$/i, /^customercare@icicibank\.com$/i],
+  query: ["customernotification@icici.bank.in", "customercare@icicibank.com"],
+  parse(_subject, body) {
+    const flat = body.replace(/\s+/g, " ");
+    const m =
+      /ICICI Bank Account\s+[xX*]*(\d{3,4})\s+(?:has been|is)\s+(debited|credited) with\s+(INR\s*[\d,]+(?:\.\d{1,2})?)\s+on\s+(\d{1,2}-[A-Za-z]{3}-\d{2,4}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})(?:\.?\s*Info:\s*(.+?)\.(?:\s|$))?/i
+        .exec(flat);
+    if (!m) return null;
+    const amount = parseAlertAmount(m[3]!);
+    const date = parseAlertDate(m[4]!);
+    if (amount === null || !date) return null;
+    const narration = (m[5] ?? "ICICI Bank").trim();
+    return {
+      amount: ((/credited/i.test(m[2]!) ? 1 : -1) * amount) as Paise,
+      date, when: m[4]!, rawAmount: m[3]!,
+      accountLast4: m[1]!, cardLast4: null,
+      narration,
+      reference: extractReference(narration),
+      cardholderName: null, balance: null,
+    };
+  },
+};
+
+/**
  * IMPORT-SND-5 · ICICI credit card, from credit_cards@icicibank.com and then
  * cards@icici.bank.in. A spend names the date month-first:
  *
@@ -445,6 +646,25 @@ const iciciCard: AlertProfile = {
         reference: null,
         cardholderName: greetedName(body),
         balance: null,
+      };
+    }
+
+    // IMPORT-SND-16 · A payment towards the card: "We have received payment
+    // of INR 99370.05 on your ICICI Bank Credit Card account 4315 XXXX XXXX
+    // 0000 on 13-Nov-2026."
+    const paid =
+      /received payment of\s+(INR\s*[\d,]+(?:\.\d{1,2})?)\s+on your ICICI Bank Credit Card(?: account)?\s+[\dxX*\s]*?(\d{4})\s+on\s+(\d{1,2}-[A-Za-z]{3}-\d{2,4}|\d{1,2}[-/]\d{1,2}[-/]\d{2,4})/i
+        .exec(flat);
+    if (paid) {
+      const amount = parseAlertAmount(paid[1]!);
+      const date = parseAlertDate(paid[3]!);
+      if (amount === null || !date) return null;
+      return {
+        amount: amount as Paise,
+        date, when: paid[3]!, rawAmount: paid[1]!,
+        accountLast4: null, cardLast4: paid[2]!,
+        narration: "Payment received",
+        reference: null, cardholderName: null, balance: null,
       };
     }
 
@@ -517,7 +737,27 @@ const indusindCard: AlertProfile = {
     const m =
       /transaction on your IndusInd Bank Credit Card ending\s+(\d{4})\s+for\s+(INR\s*[\d,]+(?:\.\d{1,2})?)\s+on\s+(\d{1,2}-\d{1,2}-\d{2,4}(?:\s+[\d:]+(?:\s*[ap]m)?)?)\s+at\s+(.+?)\s+is\s+(Approved|Declined)/i
         .exec(flat);
-    if (!m || /declined/i.test(m[5]!)) return null; // a declined card moved no money
+    if (!m) {
+      // IMPORT-SND-16 · "Thank you for your Payment of INR 1.00 towards your
+      // IndusInd Bank Credit Card. Your payment is credited to your Credit
+      // Card account on 30/01/2026." No card digits: read without a card and
+      // left for Review to place, as RBL's payment is.
+      const paid =
+        /Payment of\s+(INR\s*[\d,]+(?:\.\d{1,2})?)\s+towards your IndusInd Bank Credit Card[^.]*\.\s*Your payment is credited to your Credit Card account on\s+(\d{1,2}[-/]\d{1,2}[-/]\d{2,4})/i
+          .exec(flat);
+      if (!paid) return null;
+      const amount = parseAlertAmount(paid[1]!);
+      const date = parseAlertDate(paid[2]!.replace(/\//g, "-"));
+      if (amount === null || !date) return null;
+      return {
+        amount: amount as Paise,
+        date, when: paid[2]!, rawAmount: paid[1]!,
+        accountLast4: null, cardLast4: null,
+        narration: "Payment received",
+        reference: null, cardholderName: null, balance: null,
+      };
+    }
+    if (/declined/i.test(m[5]!)) return null; // a declined card moved no money
     const amount = parseAlertAmount(m[2]!);
     const date = parseAlertDate(m[3]!);
     if (amount === null || !date) return null;
@@ -680,10 +920,309 @@ const canaraCard: AlertProfile = {
   },
 };
 
+/**
+ * IMPORT-SND-18 · Payments towards a loan, which the lender reports as a
+ * credit to the loan account (a Tracking account in Pathayam, matched by its
+ * last four like any other):
+ *
+ *   "Payment of INR 7036 has been credited to your Loan account no. XX0000 on
+ *    05-12-2026."                                    (Axis, alerts@axis.bank.in)
+ *   "Your Loan account no. XXX000 has been credited with amount Rs. INR
+ *    26117.00."                       (Canara, canarabank@canarabank.com; no date)
+ *
+ * The savings account's own debit alert records the other leg, and the
+ * import pairs the two as a transfer as it does for statement lines.
+ */
+function parseLoanCredit(_subject: string, body: string): AlertRecord | null {
+    const flat = body.replace(/\s+/g, " ");
+    const axis =
+      /Payment of\s+(INR\s*[\d,]+(?:\.\d{1,2})?)\s+has been credited to your Loan account no\.?\s*[xX*]*\d*?(\d{3,4})\s+on\s+(\d{1,2}-\d{1,2}-\d{2,4})/i
+        .exec(flat);
+    const canara = axis ? null :
+      /Your Loan account no\.?\s*[xX*]*(\d{3,4})\s+has been credited with amount\s+((?:Rs\.?\s*)?(?:INR)?\s*[\d,]+(?:\.\d{1,2})?)/i
+        .exec(flat);
+    if (!axis && !canara) return null;
+    const rawAmount = axis ? axis[1]! : canara![2]!;
+    const amount = parseAlertAmount(rawAmount);
+    if (amount === null) return null;
+    const when = axis ? axis[3]! : "";
+    const date = when ? parseAlertDate(when) : null;
+    return {
+      amount: amount as Paise,
+      date: date ?? ("" as IsoDate), when: date ? when : "", rawAmount,
+      accountLast4: axis ? axis[2]! : canara![1]!, cardLast4: null,
+      narration: "Loan repayment received",
+      reference: null,
+      cardholderName: greetedName(body),
+      balance: null,
+    };
+}
+
+const axisLoanCredit: AlertProfile = {
+  bank: "axis", senders: AXIS_ALERTS, query: AXIS_QUERY, parse: parseLoanCredit,
+};
+const canaraLoanCredit: AlertProfile = {
+  bank: "canara",
+  senders: [/^canarabank@canarabank\.(com|bank\.in)$/i],
+  query: ["canarabank@canarabank.com", "canarabank@canarabank.bank.in"],
+  parse: parseLoanCredit,
+};
+
+/**
+ * IMPORT-SND-18 · Axis's NEFT/RTGS confirmation, from AxisBank.Alerts@axis.bank.in
+ * (earlier axisbankalerts@axisbank.com):
+ *
+ *   "Your NEFT transaction with reference no. AXOMB00000000000 for INR
+ *    30000.00 has been successfully credited to the beneficiary : ZZ NAME,
+ *    A/c no. XX0000 on November 25, 2026 at 07:35:33 IST."
+ *
+ * The paying Axis account's own debit alert already records the money going
+ * out. This is read as the money *arriving* in the beneficiary account: when
+ * that is one of the household's (a transfer to self), it is placed there and
+ * the receiving bank's own credit alert meets it as a duplicate; when it is
+ * someone else's, no account matches and it is left alone with a note.
+ */
+const axisNeftConfirmation: AlertProfile = {
+  bank: "axis",
+  senders: [/^(axisbank\.alerts|axisbankalerts)@axis(\.bank\.in|bank\.com)$/i],
+  query: ["axisbank.alerts@axis.bank.in", "axisbankalerts@axis.bank.in", "axisbankalerts@axisbank.com"],
+  parse(_subject, body) {
+    const flat = body.replace(/\s+/g, " ");
+    const m =
+      /Your (NEFT|RTGS) transaction with reference no\.?\s*(\w+)\s+for\s+(INR\s*[\d,]+(?:\.\d{1,2})?)\s+has been successfully credited to the beneficiary\s*:\s*(.+?),\s*A\/c no\.?\s*[xX*]*\d*?(\d{4})\s+on\s+([A-Za-z]{3,9}\s+\d{1,2},\s*\d{4})(?:\s+at\s+([\d:]+))?/i
+        .exec(flat);
+    if (!m) return null;
+    const amount = parseAlertAmount(m[3]!);
+    const date = readGenericDate(m[6]!);
+    if (amount === null || !date) return null;
+    return {
+      amount: amount as Paise,
+      date, when: m[7] ? `${m[6]} ${m[7]}` : m[6]!, rawAmount: m[3]!,
+      accountLast4: m[5]!, cardLast4: null,
+      narration: `${m[1]!.toUpperCase()} ${m[2]} from Axis Bank`,
+      reference: m[2]!,
+      cardholderName: null, balance: null,
+    };
+  },
+};
+
+/**
+ * IMPORT-SND-18 · Amazon Pay balance, from no-reply@amazonpay.in. Only what
+ * moves the *balance* is read, placed on the account whose name or
+ * institution says "Amazon Pay":
+ *
+ *   subject "Rs 199.00 was paid on Amazon.in", body "Thanks for using Amazon
+ *   Pay Balance."                                         (spent from it)
+ *   "Refund for your Amazon.in Order has been applied to your Amazon Pay
+ *   balance. … ₹967.04"                                    (refund into it)
+ *   subject "Your cashback of ₹100.00 is here!"           (cashback into it)
+ *
+ * A payment that names no funding ("Your payment to ZZ SHOP is Approved") is
+ * left alone: it may have been made by UPI or card, whose bank alert already
+ * records it, and reading it here would count it twice.
+ */
+const amazonPay: AlertProfile = {
+  bank: "amazonpay",
+  senders: [/^no-reply@amazonpay\.in$/i],
+  query: ["no-reply@amazonpay.in"],
+  parse(subject, body) {
+    const flat = body.replace(/\s+/g, " ");
+    const MONEY = String.raw`((?:Rs\.?|INR|₹)\s*[\d,]+(?:\.\d{1,2})?)`;
+    const spent = new RegExp(String.raw`^\s*` + MONEY + String.raw`\s+was paid on\s+(.+?)\s*$`, "i").exec(subject);
+    if (spent && /Amazon Pay Balance/i.test(flat)) {
+      const amount = parseAlertAmount(spent[1]!);
+      if (amount === null) return null;
+      return wallet(-amount, spent[1]!, spent[2]!.trim(), flat);
+    }
+    if (/applied to your Amazon Pay balance|added .*to your Amazon Pay balance/i.test(`${subject} ${flat}`)) {
+      const m = new RegExp(MONEY).exec(flat);
+      const amount = m ? parseAlertAmount(m[1]!) : null;
+      if (amount === null) return null;
+      return wallet(amount, m![1]!, "Refund to Amazon Pay balance", flat);
+    }
+    const cashback = new RegExp(String.raw`Your cashback of\s+` + MONEY + String.raw`\s+is here`, "i").exec(subject);
+    if (cashback) {
+      const amount = parseAlertAmount(cashback[1]!);
+      if (amount === null) return null;
+      return wallet(amount, cashback[1]!, "Cashback to Amazon Pay balance", flat);
+    }
+    return null;
+  },
+};
+
+function wallet(amount: number, rawAmount: string, narration: string, flat: string): AlertRecord {
+  const ref = /(?:Order ID|Reference ID)\s*:?\s*([\w-]{6,})/i.exec(flat);
+  return {
+    amount: amount as Paise,
+    date: "" as IsoDate, when: "", rawAmount,
+    accountLast4: null, cardLast4: null,
+    narration,
+    reference: ref ? ref[1]! : null,
+    cardholderName: null, balance: null,
+    walletHint: "amazon pay",
+  };
+}
+
 export const ALERT_PROFILES: AlertProfile[] = [
   axisCard, axisAccount, axisSentence, axisCardSentence, yesCard, sbiCard, indusind, indusindCard,
-  hdfcCard, iciciCard, scCard, rblCard, hsbcCard, canaraCard,
+  hdfcCard, hdfcAccount, hdfcAccountMore, iciciCard, iciciAccount, scCard, rblCard, hsbcCard, canaraCard,
+  axisLoanCredit, canaraLoanCredit, axisNeftConfirmation, amazonPay,
 ];
+
+/**
+ * IMPORT-SND-17 · Banks and card issuers with no profile of their own. Their
+ * alerts are read by `genericAlert` below, the one reader that is not written
+ * against a known wording, so these senders are searched only together with
+ * a transaction word (`buildQuery`), which keeps their offers out of the
+ * fetch's cap.
+ *
+ * Domains rather than exact addresses: each bank sends alerts from more than
+ * one address and most are moving to `.bank.in`, so both domains are named.
+ */
+export interface GenericSender { bank: string; domains: string[] }
+
+export const GENERIC_SENDERS: GenericSender[] = [
+  { bank: "sbi", domains: ["sbi.co.in", "sbi.bank.in"] },
+  { bank: "kotak", domains: ["kotak.com", "kotak.bank.in", "kotak811.bank.in"] },
+  { bank: "idfcfirst", domains: ["idfcfirstbank.com", "idfcfirst.bank.in"] },
+  { bank: "bob", domains: ["bankofbaroda.com", "bankofbaroda.co.in", "bankofbaroda.bank.in", "bobcard.in"] },
+  { bank: "pnb", domains: ["pnb.co.in", "pnb.bank.in"] },
+  { bank: "union", domains: ["unionbankofindia.com", "unionbankofindia.co.in", "unionbankofindia.bank.in"] },
+  { bank: "canara", domains: ["canarabank.bank.in"] },
+  { bank: "boi", domains: ["bankofindia.co.in", "bankofindia.bank.in"] },
+  { bank: "indianbank", domains: ["indianbank.co.in", "indianbank.bank.in"] },
+  { bank: "iob", domains: ["iob.in", "iob.bank.in"] },
+  { bank: "central", domains: ["centralbank.co.in", "centralbank.bank.in"] },
+  { bank: "idbi", domains: ["idbibank.co.in", "idbi.bank.in"] },
+  { bank: "federal", domains: ["federalbank.co.in", "federal.bank.in"] },
+  { bank: "sib", domains: ["sib.co.in", "sib.bank.in"] },
+  { bank: "kvb", domains: ["kvb.co.in", "kvb.bank.in"] },
+  { bank: "csb", domains: ["csb.co.in", "csb.bank.in"] },
+  { bank: "au", domains: ["aubank.in", "au.bank.in"] },
+  { bank: "bandhan", domains: ["bandhanbank.com", "bandhan.bank.in"] },
+  { bank: "equitas", domains: ["equitasbank.com", "equitas.bank.in"] },
+  { bank: "ujjivan", domains: ["ujjivansfb.in", "ujjivan.bank.in"] },
+  { bank: "dbs", domains: ["dbs.com"] },
+  { bank: "amex", domains: ["aexp.com", "americanexpress.co.in"] },
+  { bank: "onecard", domains: ["getonecard.app"] },
+];
+
+/** The bank a generic sender's domain belongs to, or null. A subdomain counts. */
+export function genericBankFor(sender: string): string | null {
+  const domain = sender.trim().toLowerCase().split("@")[1] ?? "";
+  for (const g of GENERIC_SENDERS) {
+    if (g.domains.some((d) => domain === d || domain.endsWith(`.${d}`))) return g.bank;
+  }
+  return null;
+}
+
+/**
+ * IMPORT-SND-17 · Read an alert no profile could, by what every Indian bank
+ * alert states: an amount, a past-tense verb, the account or card's masked
+ * digits, and usually a date.
+ *
+ * Deliberately narrow. It reads nothing without all three of an amount, a
+ * verb that says the money *has* moved, and masked digits to place it; a
+ * notice of something still to come, a decline or an OTP is left alone. What
+ * it reads goes to Review like every alert, and its narration keeps the
+ * bank's own words.
+ */
+export function genericAlert(subject: string, body: string): AlertRecord | null {
+  const flat = body.replace(/\s+/g, " ");
+  if (NOT_YET_A_TRANSACTION.test(flat)) return null;
+  if (/\b(declined|failed|unsuccessful|one[- ]time password|OTP)\b/i.test(flat)) return null;
+
+  const MONEY = String.raw`(?:INR|Rs\.?|₹)\s*[\d,]+(?:\.\d{1,2})?`;
+  const VERB = String.raw`(?:has been|have been|is|was|were)\s+(?:successfully\s+)?(debited|credited|spent|withdrawn|deducted|refunded|reversed|charged)|\b(spent|withdrawn)\b|has been used for`;
+  const verb = new RegExp(VERB, "i").exec(flat);
+  if (!verb) return null;
+
+  // The sentence around the verb, from the last full stop that ends a sentence
+  // before it to the next one after it. "Rs.591.00" has stops that end nothing.
+  // Nor does the stop of an abbreviation: "A/c no. XX0000", "Ref. 4726".
+  const STOP = /(?<!\b(?:no|No|NO|Rs|Ref|ref|Avl|Bal|Trxn|Txn|Mr|Ms|Dr|A\/c))\.(?=\s+[A-Z(]|\s*$)/g;
+  let start = 0;
+  for (let m = STOP.exec(flat); m && m.index < verb.index; m = STOP.exec(flat)) start = m.index + 1;
+  STOP.lastIndex = verb.index;
+  const endMatch = STOP.exec(flat);
+  // An amount and a date can sit in the sentence before ("INR 70.00 has been
+  // spent …" keeps both in one), so the window reaches back one sentence too
+  // only when this one has no amount.
+  const sentence = flat.slice(start, endMatch ? endMatch.index : flat.length);
+  if (!new RegExp(MONEY, "i").test(sentence)) return null;
+
+  const money = new RegExp(MONEY, "ig");
+  // The amount the verb speaks of: the nearest one, before or after it.
+  const verbAt = verb.index - start;
+  let rawAmount: string | null = null;
+  let best = Infinity;
+  for (let m = money.exec(sentence); m; m = money.exec(sentence)) {
+    // An available balance or limit is not the transaction's amount.
+    const before = sentence.slice(Math.max(0, m.index - 30), m.index);
+    if (/(bal(ance)?|limit|avl)\W*(is|:)?\s*$/i.test(before)) continue;
+    const d = Math.abs(m.index - verbAt);
+    if (d < best) { best = d; rawAmount = m[0]; }
+  }
+  if (!rawAmount) return null;
+  const amount = parseAlertAmount(rawAmount);
+  if (amount === null || amount === 0) return null;
+
+  const word = (verb[1] ?? verb[2] ?? "used").toLowerCase();
+  const credit = /credited|refunded|reversed/.test(word);
+
+  // The masked digits: "A/c XX1234", "account ending 1234", "Card no. XXXX1234",
+  // "card ending with 1234", "**1234". At least three digits. The mask run is
+  // one class, not a repeated group: "(?:[x*]+\s*)*" backtracks exponentially
+  // on a long run of stars that ends in no digits (CodeQL, PR #68).
+  const MASK = /\b(a\/c|acct|account|card)\b(?:\s+(?:no\.?|number|ending(?:\s+(?:with|in))?))*\s*[:.\-]?\s*(?:[xX*•][xX*•\s]*)?[xX*•\d]*?(\d{3,4})\b/ig;
+  let accountLast4: string | null = null;
+  let cardLast4: string | null = null;
+  for (let m = MASK.exec(sentence); m; m = MASK.exec(sentence)) {
+    // "Card" for a debit card still names the account's money; only a credit
+    // card is placed on the card.
+    const isCard = /card/i.test(m[1]!) && /credit\s+card/i.test(sentence.slice(Math.max(0, m.index - 30), m.index + m[0].length));
+    if (isCard) { cardLast4 ??= m[2]!; } else { accountLast4 ??= m[2]!; }
+    if (accountLast4 || cardLast4) break;
+  }
+  if (!accountLast4 && !cardLast4) return null;
+
+  const dateText = GENERIC_DATE.exec(sentence)?.[0] ?? GENERIC_DATE.exec(flat)?.[0] ?? null;
+  const date = dateText ? readGenericDate(dateText) : null;
+
+  // Narration: the words after "towards", "at", "to", "by", "from" or "Info:"
+  // up to " on <date>" or the sentence's end.
+  const tail = /\b(?:towards|at|to|by|from|Info:)\s+(?!your\b|A\/c\b|account\b)(.+?)(?=\s+on\s+\d|\s+on\s+[A-Z][a-z]{2}\b|\s*\(|$)/i
+    .exec(sentence.slice(verbAt));
+  const narration = (tail?.[1] ?? sentence).replace(/^VPA\s+/i, "").trim().slice(0, 120) || subject;
+  const ref = /\b(?:ref(?:erence)?(?:\s+no\.?|\s+number)?|UTR|RRN)\s*(?:is|:|-)?\s*([A-Z0-9]{6,22})\b/i.exec(flat);
+  const bal = /(?:avl\.?|available)\s+(?:bal(?:ance)?|limit)\s*(?:is|:)?\s*((?:INR|Rs\.?|₹)\s*[\d,]+(?:\.\d{1,2})?)/i.exec(flat);
+
+  return {
+    amount: ((credit ? 1 : -1) * amount) as Paise,
+    date: date ?? ("" as IsoDate),
+    when: date ? dateText! : "",
+    rawAmount,
+    accountLast4: cardLast4 ? null : accountLast4,
+    cardLast4,
+    narration,
+    reference: ref ? ref[1]! : extractReference(narration),
+    cardholderName: greetedName(body),
+    balance: bal ? (parseAlertAmount(bal[1]!) as Paise | null) : null,
+  };
+}
+
+/** "16-09-2026", "05/09/26", "27-Aug-26", "27 Aug 2026", "08 Dec, 2026", "Apr 10, 2026". */
+const GENERIC_DATE =
+  /\b(\d{1,2}[-/]\d{1,2}[-/](?:\d{4}|\d{2})|\d{1,2}[-\s][A-Za-z]{3,9},?[-\s]\d{2,4}|[A-Za-z]{3,9}\s+\d{1,2},\s*\d{4})\b/;
+
+function readGenericDate(text: string): IsoDate | null {
+  const monthFirst = /^([A-Za-z]{3,9})\s+(\d{1,2}),\s*(\d{4})$/.exec(text);
+  if (monthFirst) {
+    const month = monthFromName(monthFirst[1]!.slice(0, 3));
+    return month === null ? null : calendarDate(Number(monthFirst[3]), month, Number(monthFirst[2]));
+  }
+  return parseAlertDate(text.replace(",", "").replace(/\//g, "-"));
+}
 
 /**
  * A notice that names an amount and "debited" but has not happened yet —
@@ -712,15 +1251,24 @@ export function parseAlert(
   sender: string, subject: string, body: string, receivedDate?: IsoDate,
 ): { record: AlertRecord; bank: string } | null {
   const text = normaliseSpaces(body);
+  let known: string | null = null;
   for (const profile of ALERT_PROFILES) {
     if (!profile.senders.some((s) => s.test(sender.trim()))) continue;
+    known ??= profile.bank;
     const record = profile.parse(subject, text);
     if (record) {
       if (!record.date && receivedDate) record.date = receivedDate;
       if (record.date) return { record, bank: profile.bank };
     }
   }
-  return null;
+  // IMPORT-SND-17 · No profile read it: a bank with none of its own, or a
+  // new wording from one that has. The generic reader tries once.
+  const bank = known ?? genericBankFor(sender);
+  if (!bank || bank === "amazonpay") return null;
+  const record = genericAlert(subject, text);
+  if (!record) return null;
+  if (!record.date && receivedDate) record.date = receivedDate;
+  return record.date ? { record, bank } : null;
 }
 
 /**
@@ -731,9 +1279,13 @@ export function parseAlert(
  * name no such verb beside an amount, and stay quiet.
  */
 export function looksLikeUnreadAlert(sender: string, body: string): boolean {
-  if (!ALERT_PROFILES.some((p) => p.senders.some((s) => s.test(sender.trim())))) return false;
+  if (!ALERT_PROFILES.some((p) => p.senders.some((s) => s.test(sender.trim())))
+    && genericBankFor(sender) === null) return false;
   const flat = normaliseSpaces(body).replace(/\s+/g, " ");
   if (NOT_YET_A_TRANSACTION.test(flat)) return false;
+  // Amazon Pay's receipts for UPI or card payments are left alone on purpose
+  // (see `amazonPay`), so they are not "unread".
+  if (/@amazonpay\.in$/i.test(sender.trim())) return false;
   return /(?:INR|Rs\.?|₹)\s*[\d,]+/i.test(flat)
     && /\b(?:spent|debited|credited|refunded|withdrawn)\b/i.test(flat);
 }

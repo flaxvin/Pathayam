@@ -1698,6 +1698,12 @@ export function aiExplain(
 export const SNAPSHOT_DEFAULT_MONTHS = 12;
 export const SNAPSHOT_MAX_MONTHS = 36;
 const TOP_PAYEES = 20;
+/**
+ * Months more than a year back carry fewer payees, so a 36-month snapshot
+ * stays small enough to paste; the recent year keeps the full list.
+ */
+const TOP_PAYEES_OLDER = 10;
+const FULL_PAYEE_MONTHS = 12;
 
 /**
  * Everything above in one document, for pasting into a chat or loading into a
@@ -1737,6 +1743,7 @@ export function aiSnapshot(
   // REPORTS-3 · Reports' "Out" for each month, beside the gross figure.
   const netByMonth = new Map(envelopeSpendByMonth(db, from, today, undefined, viewerMemberId)
     .map((p) => [p.month, p.spent]));
+  const olderThan = addMonths(current, -FULL_PAYEE_MONTHS);
   const spendingByMonth = monthList.map((m) => {
     const rows = byMonth.get(m) ?? [];
     const cat = groupTotals(rows, "category")
@@ -1747,7 +1754,7 @@ export function aiSnapshot(
       .map((g) => ({ name: g.label, spent: inr(Math.abs(g.total)), count: g.count }))
       .filter((g) => (g.spent ?? 0) > 0)
       .sort((a, b) => (b.spent ?? 0) - (a.spent ?? 0))
-      .slice(0, TOP_PAYEES);
+      .slice(0, m < olderThan ? TOP_PAYEES_OLDER : TOP_PAYEES);
     return {
       month: m,
       partial: m === current,

@@ -222,6 +222,23 @@ describe("R20 · rate reset", () => {
     assert.equal(R(options.keepTenure.emiDelta), 1_485, "₹1,485 more per month");
   });
 
+  test("UI-30 — at an unchanged rate, keeping the quoted instalment keeps the tenure", () => {
+    // ₹8,00,000 at 9% over 60 months: the exact EMI is ₹16,606.684..., quoted
+    // ₹16,606.68. Re-run at the rounded-down figure, a 30-paise 61st instalment
+    // appeared and the page read "61, +1" with nothing changed.
+    const principal = rupees(8_00_000);
+    const options = rateResetOptions({
+      outstanding: principal,
+      currentEmi: emiFor(principal, 9, 60),
+      remainingMonths: 60,
+      oldRatePct: 9,
+      newRatePct: 9,
+    });
+    assert.equal(options.keepEmi.months, 60);
+    assert.equal(options.keepEmi.monthsDelta, 0);
+    assert.equal(options.keepTenure.emiDelta, 0);
+  });
+
   test("R20.3 — refuses an option that would not amortise", () => {
     assert.throws(
       () =>

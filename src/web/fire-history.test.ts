@@ -1,5 +1,5 @@
 /**
- * UI-12 · Febin's decision 8: no FIRE figure on a short history.
+ * UI-12 · the owner's decision 8: no FIRE figure on a short history.
  *
  * Top-down pass 13-11-2026: a household two days old read "You would need
  * ₹46,07,02,061.43" — two days of spending times 182. The estimate now waits

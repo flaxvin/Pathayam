@@ -87,7 +87,7 @@ Date & Time:
 describe("04 §3.4 · fetching alerts from Gmail", () => {
   test("the query reads only configured senders", () => {
     const q = buildQuery(90);
-    assert.match(q, /^from:\(/);
+    assert.match(q, /^\{from:\(/);
     assert.match(q, /axis\.bank\.in/);
     assert.match(q, /indusind\.com/);
     assert.match(q, /newer_than:90d/);
@@ -351,7 +351,9 @@ describe("IMPORTS-SCHEDULES-34 · an alert that cannot be read is counted, not d
       fetchImpl: fakeGoogle({
         m1: {
           from: "alerts@yes.bank.in", subject: "Txn alert",
-          body: "INR 70.00 has been spent on your YES BANK Credit Card ending with 8803 at ZZ CAFE today.",
+          // No card digits: even the generic reader (IMPORT-SND-17) cannot
+          // place it, so it is still the unread alert this test needs.
+          body: "INR 70.00 has been spent on your YES BANK Credit Card at ZZ CAFE today.",
         },
         m2: { from: "alerts@yes.bank.in", subject: "Offers", body: "Get 10% back up to INR 500 this festive season!" },
       }),

@@ -20,9 +20,9 @@ import { nowIST, addDays, type IsoDate } from "../core/dates.ts";
 import type { Paise } from "../core/money.ts";
 import { epfAccountFor, isEpfoCredit } from "./epfo.ts";
 import { createTransaction, createTransfer, resolvePayee, livePayeeId, type TransactionSource } from "../domain/transactions.ts";
-import { findCardByLast4 } from "../domain/accounts.ts";
 import { breakCheckpoints, checkpointsAffectedBy } from "../domain/reconciliation.ts";
-import { hiddenAccountSql } from "../domain/member-scope.ts";
+import { hiddenAccountSql, hiddenCategorySql } from "../domain/member-scope.ts";
+import { fileable } from "./learning.ts";
 import {
   findDuplicate, isAlertSource, isStatementSource, STRONG_WINDOW_DAYS, type Candidate, type DuplicateMatch,
 } from "./dedupe.ts";
@@ -282,6 +282,23 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
       ).map((r) => r.source_id),
     );
 
+    /** Weekly 09-12 · Envelopes a rule may file this import's rows to, as they are asked about. */
+    const accountBudget = queryOne<{ budget_id: string | null }>(
+      db, `SELECT budget_id FROM accounts WHERE id = ?`, opts.accountId,
+    )?.budget_id ?? null;
+    const hiddenEnvelope = hiddenCategorySql("c.id", actor.memberId ?? null);
+    const fileableTo = new Map<string, boolean>();
+    const mayFileTo = (categoryId: string): boolean => {
+      let ok = fileableTo.get(categoryId);
+      if (ok === undefined) {
+        ok = !queryOne(db, `SELECT 1 AS x FROM categories c WHERE c.id = ? AND ${hiddenEnvelope.sql}`,
+          categoryId, ...hiddenEnvelope.params)
+          && fileable(db, { accountId: opts.accountId, budgetId: accountBudget }, categoryId);
+        fileableTo.set(categoryId, ok);
+      }
+      return ok;
+    };
+
     /** RATES-4 · Looked up once, the first time a row is from EPFO. */
     let epfAccount: { id: string | null } | undefined;
 
@@ -333,6 +350,20 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
       };
 
       const outcome = applyRules(subject, rules, patternBudget);
+      /*
+       * Weekly 09-12 · Rules are the household's, and one names an envelope
+       * of whoever wrote it. Applied to another member's import it filed (or,
+       * auto-approved, posted) their spending into an envelope of a personal
+       * budget they cannot see, with nothing linking the two budgets: Ravi's
+       * Swiggy in Priya's "Surprise gift". As "Apply to existing" already
+       * does (MONEY-CORE-10 / 27), such an envelope is not used, and the row
+       * waits in Review for an envelope of the importer's own choosing.
+       */
+      const ruleCategory = outcome.subject.categoryId;
+      if (ruleCategory && ruleCategory !== (proposed?.categoryId ?? null)
+        && !mayFileTo(ruleCategory)) {
+        outcome.subject.categoryId = null;
+      }
       if (outcome.ignored) {
         skipped++;
         outcomes.push("ignored");
@@ -516,8 +547,15 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
 function resolveCard(db: DB, accountId: string, narration: string): string | null {
   const match = /\b(?:xx|XX|\*+|ending\s+)(\d{4})\b/.exec(narration) ?? /\b(\d{4})\b/.exec(narration);
   if (!match) return null;
-  const card = findCardByLast4(db, match[1]!);
-  return card && card.account_id === accountId ? card.id : null;
+  // Weekly 09-12 · Among this account's cards. The household's first card
+  // with these digits was looked up and then compared with the account, so
+  // a card on another account sharing them left the row on no card at all,
+  // and an add-on's spending posted as the primary holder's.
+  return queryOne<{ id: string }>(
+    db,
+    `SELECT id FROM cards WHERE account_id = ? AND last4 = ? AND closed_at IS NULL ORDER BY created_at LIMIT 1`,
+    accountId, match[1]!,
+  )?.id ?? null;
 }
 
 function cardLast4Of(db: DB, cardId: string): string | null {
@@ -1376,6 +1414,25 @@ export function undoBatch(db: DB, actor: Actor, batchId: string): UndoBatchResul
         (before.raw_narration as string | null) ?? null, (before.raw_amount as string | null) ?? null,
         (before.raw_date as string | null) ?? null, row.transaction_id,
       );
+      /*
+       * Weekly 09-12 · A statement line merged into its alert (REVIEW-2) also
+       * re-dated it, set its card and replaced its payee text. Undoing the
+       * merge from Activity put those back; undoing the whole import did not,
+       * so the alert stayed on the statement's date, in another month's
+       * envelope when the two straddled a month end.
+       */
+      if ((last.after as { alert_statement?: boolean }).alert_statement) {
+        execute(
+          db,
+          `UPDATE transactions SET date = ?, card_id = ?, raw_payee = ? WHERE id = ?`,
+          before.date as string, (before.card_id as string | null) ?? null,
+          (before.raw_payee as string | null) ?? null, row.transaction_id,
+        );
+        if (before.date !== (last.after as { date?: string }).date) {
+          breakCheckpointsBehind(db, actor, before.account_id as string, (last.after as { date: IsoDate }).date,
+            "a transaction was moved back to its own date by undoing the statement merged into it");
+        }
+      }
       if (before.cleared !== 1) {
         breakCheckpointsBehind(db, actor, before.account_id as string, before.date as IsoDate,
           "a transaction dated on or before it was un-cleared by undoing the import merged into it");

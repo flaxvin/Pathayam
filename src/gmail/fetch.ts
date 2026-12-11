@@ -25,9 +25,9 @@ import type { Paise } from "../core/money.ts";
 import { ingest } from "../import/pipeline.ts";
 import { PatternBudget } from "../import/rules.ts";
 import type { RawRecord } from "../import/csv.ts";
-import { accountsByLast4For, cardsByLast4For } from "../domain/accounts.ts";
+import { accountsByLast4For, cardsByLast4For, accountsByDigitsFor, accountsNamedFor } from "../domain/accounts.ts";
 import { hiddenAccountSql } from "../domain/member-scope.ts";
-import { ALERT_PROFILES, parseAlert, looksLikeUnreadAlert } from "../import/email-alerts.ts";
+import { ALERT_PROFILES, GENERIC_SENDERS, genericBankFor, parseAlert, looksLikeUnreadAlert } from "../import/email-alerts.ts";
 import {
   senderFor, STATEMENT_SENDERS, bankForInstitution, SAFEGOLD_DISTRIBUTOR_BALANCE,
 } from "../import/pdf-statements.ts";
@@ -91,7 +91,13 @@ export interface FetchDeps {
  * `04` §3.4 draws: no message from an unlisted sender is ever fetched.
  */
 export function buildQuery(sinceDays: number): string {
-  return `from:(${bankSenders().join(" OR ")}) newer_than:${sinceDays}d`;
+  // IMPORT-SND-17 · Banks read only by the generic reader are named by domain,
+  // which also brings their offers and notices; those count only with a word
+  // a transaction alert uses, so they cannot crowd real alerts out of the cap.
+  const generic = GENERIC_SENDERS.flatMap((g) => g.domains);
+  return `{from:(${bankSenders().join(" OR ")}) ` +
+    `(from:(${generic.join(" OR ")}) (debited OR credited OR spent OR withdrawn OR refunded))} ` +
+    `newer_than:${sinceDays}d`;
 }
 
 /**
@@ -118,7 +124,8 @@ export function bankSenders(): string[] {
 export function knownBankSender(address: string): boolean {
   const a = address.trim().toLowerCase();
   if (a === "") return false;
-  return senderFor(a) !== null || ALERT_PROFILES.some((p) => p.senders.some((s) => s.test(a)));
+  return senderFor(a) !== null || ALERT_PROFILES.some((p) => p.senders.some((s) => s.test(a)))
+    || genericBankFor(a) !== null;
 }
 
 /** The most messages one fetch reads. */
@@ -365,10 +372,23 @@ function routeAlert(
     if (card) { accountId = card.account_id; cardId = card.id; }
   }
   if (!accountId && record.accountLast4) {
-    const account = onlyOne(accountsByLast4For(db, record.accountLast4, memberId),
+    // IMPORT-SND-16 · ICICI masks its account to three digits, matched
+    // against the end of an account's last four.
+    const candidates = record.accountLast4.length < 4
+      ? accountsByDigitsFor(db, record.accountLast4, memberId)
+      : accountsByLast4For(db, record.accountLast4, memberId);
+    const account = onlyOne(candidates,
       (a) => a.holder_member_id === memberId);
     if (account === AMBIGUOUS) return { ambiguous: record.accountLast4 };
     if (account) accountId = account.id;
+  }
+  // IMPORT-SND-18 · A wallet alert names no digits: the one account whose
+  // name or institution names the wallet.
+  if (!accountId && !record.cardLast4 && !record.accountLast4 && record.walletHint) {
+    const wallets = accountsNamedFor(db, record.walletHint, memberId);
+    const wallet = onlyOne(wallets, (a) => a.holder_member_id === memberId);
+    if (wallet === AMBIGUOUS) return { ambiguous: record.walletHint };
+    if (wallet) accountId = wallet.id;
   }
   if (!accountId) return null;
 

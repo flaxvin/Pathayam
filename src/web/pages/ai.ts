@@ -34,7 +34,7 @@ export interface AiConnectionRow {
  * A token made here, or an AI app's access token, is an API token like any
  * other for reading: every GET route answers it (/export.json, /api/...), in
  * full, and those reads are not in the AI access log, which records /mcp. Only
- * /export/analysis.json is masked for it (AI-3). Febin's call (11-11-2026) was
+ * /export/analysis.json is masked for it (AI-3). The owner's call (11-11-2026) was
  * to say so plainly when the key is made rather than to close the routes.
  */
 export function aiKeyReadsNotice(opts: { approving?: boolean } = {}): SafeHtml {

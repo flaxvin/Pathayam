@@ -16,7 +16,7 @@ import { appendEvent, registerUndoHandler, undoEvent, type Actor } from "../core
 import { Refusal } from "../core/refusal.ts";
 import { refusePaymentCategories, UndoRefused } from "../domain/transactions.ts";
 import { prepareClaim, sharedInstrumentBetween } from "../domain/commitments.ts";
-import { hiddenTransactionSql } from "../domain/member-scope.ts";
+import { hiddenAccountSql, hiddenTransactionSql } from "../domain/member-scope.ts";
 import { nowIST } from "../core/dates.ts";
 import { Missing } from "../core/refusal.ts";
 import type { Rule, RuleStage } from "./rules.ts";
@@ -39,6 +39,16 @@ export interface Proposal {
  * `default`-stage rule for that payee.
  */
 export function proposeCategoryRules(db: DB, actor: Actor): Proposal[] {
+  /*
+   * Weekly 09-12 · Only rows on accounts every member can see. A proposal is
+   * shown to whoever can see its envelope, and its name and reason quote the
+   * payee and how often it was paid ("You've put ZZ Clinic in Health 4
+   * times"), so spending on somebody's private account, filed to a household
+   * envelope, was published on Review, Rules and Activity (as WEB-1 was for a
+   * renamed payee). An envelope of somebody's own budget is hidden where the
+   * proposal is shown, by its envelope, so those rows still count.
+   */
+  const privateAccount = hiddenAccountSql("a", null);
   const candidates = queryAll<{
     payee_id: string; payee: string; category_id: string; category: string; n: number;
   }>(
@@ -47,11 +57,13 @@ export function proposeCategoryRules(db: DB, actor: Actor): Proposal[] {
        FROM transactions t
        JOIN payees p ON p.id = t.payee_id
        JOIN categories c ON c.id = t.category_id
+       JOIN accounts a ON a.id = t.account_id
       WHERE t.deleted_at IS NULL AND t.payee_id IS NOT NULL AND t.category_id IS NOT NULL
-        AND c.payment_account_id IS NULL
+        AND c.payment_account_id IS NULL AND NOT ${privateAccount.sql}
       GROUP BY t.payee_id, t.category_id
      HAVING n >= 2
       ORDER BY n DESC`,
+    ...privateAccount.params,
   );
 
   const created: Proposal[] = [];
@@ -429,7 +441,7 @@ function refuseRuleFiling(
   }
 }
 
-function fileable(db: DB, subject: { accountId: string; budgetId: string | null }, categoryId: string): boolean {
+export function fileable(db: DB, subject: { accountId: string; budgetId: string | null }, categoryId: string): boolean {
   try {
     refuseRuleFiling(db, subject, categoryId);
     return true;
