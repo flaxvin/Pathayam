@@ -14,6 +14,7 @@ import {
   UnsafeConfiguration, devLoginModulePresent,
 } from "./config.ts";
 import { openDatabase, ensureHousehold, queryOne } from "./db/db.ts";
+import { applyDemoStorageCap, demoFullRefusal } from "./ops/demo-storage.ts";
 import { createServer } from "node:http";
 import { createRequestListener, redactedPath } from "./http/server.ts";
 import { createHttpsFrontend, redirectingListener } from "./tls/https.ts";
@@ -66,6 +67,11 @@ function main(): void {
 
   const db = openDatabase({ path: config.databasePath });
   ensureHousehold(db);
+  // DEMO-40 · The demo's database stops growing at DEMO_DB_MAX_MB (null off the demo).
+  if (config.demoMode && config.demoDbMaxMb !== null) {
+    const pages = applyDemoStorageCap(db, config.demoDbMaxMb);
+    log({ level: "info", msg: "demo storage cap", maxMb: config.demoDbMaxMb, maxPages: pages });
+  }
 
   // One-time repair for cross-budget card payments recorded before a transfer
   // opened its own claim. Idempotent; a no-op once history is clean.
@@ -112,7 +118,9 @@ function main(): void {
     trustProxy: config.trustProxy,
     middleware,
     logger: log,
-    onError(err, ctx) {
+    onError(thrown, ctx) {
+      // DEMO-40 · On the demo a full database is the demo being full, not a fault.
+      const err = demoFullRefusal(thrown, config.demoMode);
       const accept = ctx.req.headers.accept ?? "";
       // A Refusal is the domain declining on purpose; it is handled exactly like
       // an HttpError, because to the household they are the same thing.

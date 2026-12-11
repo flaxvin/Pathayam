@@ -93,7 +93,7 @@ A unique index on `transactions(account_id, source, source_id)` where
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `tax_declarations` | `member_id`, `fy`, `gross`, `s80c`, `s80d`, `s80d_senior`, `s80d_parents`, `s80d_parents_senior`, `s80d_checkup`, `s80d_parents_checkup`, `other`, `hra_*`, `s24b_override`, `tds` | One per member per financial year. `s24b_override` and `tds` were added in 0064. `s24b_override` null uses the interest accrued on the member's self-occupied home loans; `tds` is the year's total from Form 16 or 26AS. `filing_date` (0087) is the day the return was or will be filed, for 234A and 234B. |
+| `tax_declarations` | `member_id`, `fy`, `gross`, `s80c`, `s80d`, `s80d_senior`, `s80d_parents`, `s80d_parents_senior`, `s80d_checkup`, `s80d_parents_checkup`, `other`, `hra_*`, `s24b_override`, `tds` | One per member per financial year. `s24b_override` and `tds` were added in 0064. `s24b_override` null uses the interest accrued on the member's self-occupied home loans; `tds` is the year's total from Form 16 or 26AS. `filing_date` (0087) is the day the return was or will be filed, for 234A and 234B. `deposit_interest` (0096, TAX-40) is the member's own figure for FD/RD interest in the year; NULL uses the interest projected from the deposits' terms. |
 | `tax_payments` | `id`, `member_id`, `fy`, `kind`, `date`, `amount`, `note` | Advance (`advance`) or self-assessment (`self-assessment`) tax paid, one row a challan (0064). A member's own; no event is written, as for a declaration. |
 | `tax_loss_carry_forward` | `member_id`, `fy`, `origin_fy`, `stcl`, `ltcl`, `updated_at` | LOSSES-1 · A capital loss brought into `fy` from `origin_fy`, as the member entered it from their return (0087); it replaces the app's own figure for that year. |
 | `foreign_income_choices` | `member_id`, `fy`, `add_perquisite`, `add_dividends` | RSU-1 · Whether the year's perquisite and foreign dividends are added to the estimate (0088). |
@@ -103,7 +103,7 @@ A unique index on `transactions(account_id, source, source_id)` where
 
 | Table | Key columns | Notes |
 |---|---|---|
-| `instruments` | `id`, `name`, `kind`, `symbol`, `isin`, `currency`, `provider`, `manual_only`, `asset_class`, `region`, `listed` | `kind` ∈ `mutual-fund`, `equity`, `etf`, `bond`, `commodity`, `other`. `listed` (0065) is a bond's or share's listing on an exchange: 1, 0, or NULL when unknown, which is taxed as unlisted for a bond and as listed for a share. |
+| `instruments` | `id`, `name`, `kind`, `symbol`, `isin`, `currency`, `provider`, `manual_only`, `asset_class`, `region`, `listed` | `kind` ∈ `mutual-fund`, `equity`, `etf`, `bond`, `commodity`, `other`. `listed` (0065) is a bond's or share's listing on an exchange: 1, 0, or NULL when unknown, which is taxed as unlisted for a bond and as listed for a share. `gf_price` and `gf_price_date` (0095, WEALTH-40) are the highest price quoted on 31-01-2018 (or on the trading day before, when it did not trade that day; a fund unit's NAV that day), in millionths per unit as quoted then, for s112A grandfathering; NULL until entered. |
 | `holdings` | `id`, `account_id`, `instrument_id`, `closed_at` | One instrument in one account. |
 | `lots` | `id`, `holding_id`, `trade_date`, `units`, `price`, `fees`, `cost`, `fx_rate`, `transaction_id`, `closed_at` | FIFO lots. Indexed on `transaction_id` (0078). |
 | `holding_events` | `id`, `holding_id`, `date`, `kind`, `units`, `price`, `amount`, `realised_gain`, `ratio`, `detail_json` | Purchases, sales, dividends, splits, mergers, returns of capital. |

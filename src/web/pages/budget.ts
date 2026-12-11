@@ -15,7 +15,17 @@ import type { BudgetView, CategoryView, GroupView } from "../viewmodel.ts";
 import { PUT_IT_DOWN_TO_ME, PUT_IT_DOWN_TO_ME_HINT } from "../../domain/standing.ts";
 import { cameWithTheCard } from "../../domain/card-shortfall.ts";
 
-export function renderBudget(view: BudgetView, digest?: SafeHtml, opts: { reports?: boolean } = {}): SafeHtml {
+export function renderBudget(
+  view: BudgetView, digest?: SafeHtml, opts: { reports?: boolean; setupComplete?: boolean } = {},
+): SafeHtml {
+  /*
+   * UI-45 · Adding a credit card creates its "Credit Card Payments" group, and
+   * that alone used to hide the empty state and its "Start from a template"
+   * button, though no template had run. While every group is a system one and
+   * setup has not been done, the offer stays.
+   */
+  const onlySystemGroups = view.groups.length > 0 && view.groups.every((g) => g.kind !== "normal");
+  const offerTemplate = onlySystemGroups && opts.setupComplete !== true;
   const page = html`
     ${renderMonthBar(view.month, view.currentMonth, view.firstMonth)}
     ${renderReadyToAssign(view)}
@@ -29,6 +39,7 @@ export function renderBudget(view: BudgetView, digest?: SafeHtml, opts: { report
       </p>
     `)}
     ${renderCardWarnings(view)}
+    ${when(offerTemplate, () => renderTemplateOffer())}
     ${when(view.groups.length > 0, () => renderFilter())}
     ${view.groups.length === 0 ? renderEmptyState() : renderGroups(view)}
     ${renderFooterActions(view)}
@@ -401,6 +412,16 @@ function renderFooterActions(view: BudgetView): SafeHtml {
  * 03 §5: the empty budget is not a blank grid. One call to action, with the
  * starting-template offer.
  */
+function renderTemplateOffer(): SafeHtml {
+  return html`
+    <div class="card empty-state" data-template-offer>
+      <h2>No categories of your own yet</h2>
+      <p>Start from a template for the usual household envelopes, or add categories one by one.</p>
+      <p><a class="button button-primary" href="/setup">Start from a template</a></p>
+    </div>
+  `;
+}
+
 function renderEmptyState(): SafeHtml {
   return html`
     <div class="card empty-state">

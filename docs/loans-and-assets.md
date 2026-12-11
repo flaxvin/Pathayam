@@ -200,7 +200,9 @@ instalment.
 The lump sum comes out of an envelope the household names, moved into the
 loan's payment envelope first so no envelope is quietly overdrawn. That envelope
 has to be in the budget the loan is paid from (the one its payment envelope
-sits in), and the form offers only those.
+sits in), and the form offers only those. Choosing Ready to Assign assigns the
+lump sum (and any charge) to the loan's payment envelope for the month first,
+and is refused when that budget's Ready to Assign holds less.
 
 ### Drift
 
@@ -278,7 +280,7 @@ reason. None is marked undone without moving anything:
 | A re-anchor, a lender statement | The row it wrote. |
 | A disbursement | The draw and both of its legs. |
 | A close | Reopens the loan **and** its account, and removes the principal waived at settlement. The settlement payment and any charge are separate entries, undone separately. |
-| A conversion to EMI | The plan, its credit to the card, the processing fee and the money moved from the card's envelope to the plan's. Refused once an instalment has been recorded against the plan. |
+| A conversion to EMI | The plan, its credit to the card, the processing fee and the money moved from the card's envelope to the plan's. Refused once an instalment has been recorded against the plan, and while the card is closed: reopen it first. |
 
 Events written before these carried the ids an undo needs (rate changes,
 re-anchors, statements and disbursements from before this release, and an
@@ -672,6 +674,14 @@ Hand-valued accounts (gold, retirement balances, property) carry dated entries i
 `asset_valuations` rather than a mutable number. A non-base-currency account's
 valuation is converted the same way a holding is; where no rate exists the value
 is carried at 1, marked stale, and the page names the currency as counted at 1.
+
+The accounts list and an asset's **Revalue**, **Add to** and **Sell** screens
+state such an asset's or deposit's value in its own currency, with the rupee
+figure at the day's rate beside it ("$200,000 (₹1,70,00,000)"), or "no USD to
+INR rate stored" in place of the rupee figure (UI-40). On **Add to**, what you
+paid is in rupees and what the whole thing is worth in the asset's currency;
+on **Sell**, what you got is in rupees (prefilled at the day's rate) and what
+is left in the asset's currency. Each input names its currency.
 
 A **trade** in a non-base instrument is different: the purchase cost and the
 sale proceeds are what left and reached the bank, so they are converted at the
@@ -1193,6 +1203,11 @@ and cess from the first rupee, with no Form 121, and a member whose year is
 non-resident is not offered one. It is stored on the terms
 (`deposit_terms.form121_fy`, migration 0087). The limits are in
 [limitations.md](limitations.md#tax).
+The same projected interest is a line of gross income in the estimate,
+*Deposit interest projected from terms* (TAX-40): income from other sources
+under both regimes, with no standard deduction against it. Type the bank's
+figure to replace it, or 0 when the gross income already includes it. For a
+year with an AIS imported the line is not added: the AIS's interest is used.
 
 **Do not also state a valuation on a deposit you track this way.** A stated
 figure overrides the balance (B56), so the interest transactions stop counting.

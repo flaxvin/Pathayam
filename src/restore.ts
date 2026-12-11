@@ -19,18 +19,26 @@
  *   node --experimental-strip-types src/restore.ts --list
  *   node --experimental-strip-types src/restore.ts --latest
  *   node --experimental-strip-types src/restore.ts backups/budget-2026-09-11....sqlite
+ *   node --experimental-strip-types src/restore.ts --to-json household-export.json
+ *   node --experimental-strip-types src/restore.ts --from-json household-export.json
+ *
+ * OPS-40 · `--from-json` loads a household JSON export into an empty database
+ * instead (src/ops/restore-json.ts): checked against the file's control totals
+ * before anything is kept, and refused for a member's own export or a database
+ * that already holds a household.
  *
  * It refuses to run against a database something else has open, keeps what it
  * replaced, and reads the restored copy back before reporting success.
  */
 
-import { copyFileSync, existsSync, rmSync, renameSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, readFileSync, rmSync, renameSync, statSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { loadConfig } from "./config.ts";
 import { openDatabase } from "./db/db.ts";
 import { listBackups, controlTotals } from "./ops/backup.ts";
 import { reapplyErasures } from "./privacy/erasure.ts";
 import { formatPaise } from "./core/money.ts";
+import { exportHouseholdJson, parseHouseholdExport, restoreFromJson, RestoreRefused } from "./ops/restore-json.ts";
 
 const SIDECARS = ["-wal", "-shm"];
 
@@ -54,10 +62,30 @@ function main(): void {
       `\nRestore a backup over the live database.\n\n` +
       `  --list            show what is available\n` +
       `  --latest          restore the most recent backup\n` +
-      `  <path>            restore a specific file\n\n` +
+      `  <path>            restore a specific file\n` +
+      `  --to-json <file>   write the whole household as a JSON export (the app may run)\n` +
+      `  --from-json <file> load a household JSON export into an empty database\n\n` +
       `The live database is kept as <database>.replaced-<timestamp> either way.\n` +
       `Stop the app first.\n`,
     );
+    return;
+  }
+
+  if (args.includes("--to-json")) {
+    const file = args[args.indexOf("--to-json") + 1];
+    if (!file || file.startsWith("--")) fail("Pass the file to write: --to-json <file>.");
+    try {
+      const out = exportHouseholdJson(config.databasePath, file);
+      console.log(`\n  wrote ${out.path} (${(out.bytes / 1024).toFixed(0)} KB): the whole household, for --from-json\n`);
+    } catch (error) {
+      if (error instanceof RestoreRefused) fail(error.message);
+      throw error;
+    }
+    return;
+  }
+
+  if (args.includes("--from-json")) {
+    restoreJson(config.databasePath, args[args.indexOf("--from-json") + 1]);
     return;
   }
 
@@ -153,6 +181,29 @@ function main(): void {
     `  transactions sum to ${formatPaise(totals.transactionTotal)}\n\n` +
     `  Start the app and check the health page.\n`,
   );
+}
+
+/** OPS-40 · `--from-json <file>`: a household export into an empty database. */
+function restoreJson(live: string, file: string | undefined): void {
+  if (!file || file.startsWith("--")) fail("Pass the export file: --from-json <file>.");
+  if (!existsSync(file)) fail(`No such file: ${file}`);
+  try {
+    const exported = parseHouseholdExport(readFileSync(file, "utf8"));
+    const result = restoreFromJson(exported, live);
+    if (result.replaced) console.log(`  kept the empty database that was there as ${result.replaced.split("/").pop()}`);
+    console.log(
+      `  restored ${file.split("/").pop()} (loaded at schema version ${result.loadedAt}, then migrated)\n\n` +
+      `  ${result.totals.counts.transactions} transactions · ${result.totals.counts.accounts} accounts · ` +
+      `${result.totals.counts.events} events\n` +
+      `  transactions sum to ${formatPaise(result.totals.transactionTotal)}\n\n` +
+      `  Passwords, sessions and tokens are never in an export: each member needs a\n` +
+      `  password link (or SSO) to sign in again. See "Password links" in docs/operations.md.\n` +
+      `  Start the app and check the health page.\n`,
+    );
+  } catch (error) {
+    if (error instanceof RestoreRefused) fail(error.message);
+    throw error;
+  }
 }
 
 main();

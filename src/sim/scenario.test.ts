@@ -293,6 +293,9 @@ describe("top-down · nothing in the domain went unexercised", () => {
     setInstrumentListed: "The simulated household's one bond is a Sovereign Gold Bond, " +
       "taxed by how it was bought rather than by listing. capital-gains-bonds.test.ts " +
       "and portfolio-bond-listed.test.ts drive it.",
+    setGrandfatheredPrice: "The simulated household buys nothing before 1 February 2018, " +
+      "so nothing of theirs is grandfathered. capital-gains-grandfathering.test.ts and " +
+      "portfolio-grandfathered-price.test.ts drive it.",
     importBudgetApp: "A household moves from YNAB or Actual Budget once, before it " +
       "starts here; the simulated one starts here. It ends in ingest(), which the " +
       "scenario calls every month, and budget-app-import.test.ts drives it end to end.",

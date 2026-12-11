@@ -12,6 +12,7 @@ import { prettyJsonChunks, batched } from "./core/json-stream.ts";
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import type { DB } from "./db/db.ts";
 import { queryAll, queryOne, execute, newId , transact } from "./db/db.ts";
+import { GRANDFATHERED_BEFORE } from "./domain/capital-gains-tax.ts";
 import { VERSION, RELEASE_URL } from "./version.ts";
 import { devLoginModulePresent, type Config } from "./config.ts";
 import { pathAvailable, FEATURE_NAMES, FEATURE_ENV } from "./features.ts";
@@ -80,7 +81,7 @@ import {
   type WeekdayOrdinal, lastDayOfMonth,
   isIsoDate,
 } from "./core/dates.ts";
-import { buildBudgetView, reviewCount } from "./web/viewmodel.ts";
+import { buildBudgetView, isSetupComplete, reviewCount } from "./web/viewmodel.ts";
 import { cardPaymentsSinceOpening } from "./domain/card-shortfall.ts";
 import { renderBudget } from "./web/pages/budget.ts";
 import {
@@ -214,7 +215,7 @@ import {
 } from "./web/pages/analysis.ts";
 import { renderOverview } from "./web/pages/overview.ts";
 import {
-  derivedWorth, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope, forecastAdvanceTax,
+  derivedWorth, foreignAssetValue, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope, forecastAdvanceTax,
 } from "./web/screen-data.ts";
 import {
   queryTransactions, hiddenSourceRows, hiddenSourceSpending, hiddenSourceSentence, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
@@ -413,7 +414,7 @@ import {
 } from "./import/cas-plan.ts";
 import {
   createAssetAccount, listAssetAccounts, listValuableAccounts, findOrCreateInstrument,
-  setInstrumentListed, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, latestPrice, recordSplit, recordMerger,
+  setInstrumentListed, setGrandfatheredPrice, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, latestPrice, recordSplit, recordMerger,
   recordValuation, latestValuation, fxRate, listHoldings, viewHolding, priceHistory, previewHoldingSale,
   getInstrument, findManualInstrument, listInstruments, classifyInstrument, ASSET_CLASSES,
   ASSET_CLASS_LABELS, exportHoldingsCsv, exportLotsCsv, exportPriceHistoryCsv, exportNetWorthCsv,
@@ -3110,7 +3111,9 @@ export function buildApp(deps: AppDeps): {
     // 15 · The switcher lives in the sidebar now, on every screen that shows one
     // budget's money. A second copy at the top of this one was the same control
     // twice, and the sidebar's is the one that is always there.
-    return render(ctx, formatMonth(month), renderBudget(view, digest, { reports: config.features.reports }));
+    return render(ctx, formatMonth(month), renderBudget(view, digest, {
+      reports: config.features.reports, setupComplete: isSetupComplete(db),
+    }));
   });
 
   /*
@@ -8822,6 +8825,7 @@ export function buildApp(deps: AppDeps): {
         fundingSources: [...view.categories.values()]
           .filter((c) => !c.isPaymentCategory && c.state.balance > 0)
           .map((c) => ({ id: c.id, name: c.name, balance: c.state.balance })),
+        readyToAssign: view.monthState.readyToAssign,
         emergencyFundWarning: emergencyFundWarning(view, amount),
       }),
     );
@@ -8869,6 +8873,8 @@ export function buildApp(deps: AppDeps): {
         charge,
         fromAccountId: projection.loan.repayment_account_id,
         fundingCategoryId: requireVisibleCategory(ctx, field(ctx.body, "funding_category_id") || null) || null,
+        // LOANS-40 · No envelope named is "Ready to Assign": assigned, not just said.
+        fromReadyToAssign: true,
       });
 
       const after = projectLoan(db, loanId);
@@ -12038,7 +12044,7 @@ export function buildApp(deps: AppDeps): {
       },
     });
 
-    return render(ctx, "Financial independence", renderFire({ projection }));
+    return render(ctx, "Financial independence", renderFire({ projection, loansOn: config.features.loans }));
   });
 
   router.get("/portfolio", (ctx) => {
@@ -12562,6 +12568,27 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  // WEALTH-40 · The highest price on 31-01-2018 (a fund's NAV), for s112A grandfathering.
+  router.post("/portfolio/instrument/:id/grandfathered", (ctx) =>
+    mutate(ctx, (a) => {
+      requireAssets();
+      const id = requireVisibleInstrument(ctx, ctx.params.id!);
+      const rawPrice = field(ctx.body, "gf_price");
+      const input = rawPrice === undefined || rawPrice.trim() === ""
+        ? null
+        : {
+          price: unitPriceField(rawPrice, "Highest price on 31-01-2018"),
+          date: dateField(field(ctx.body, "gf_price_date") || "2018-01-31", "Day it was quoted"),
+        };
+      setGrandfatheredPrice(db, actorFor(a), id, input);
+      const holdingId = field(ctx.body, "holding_id");
+      return {
+        redirect: holdingId ? `/portfolio/${encodeURIComponent(requireVisibleHolding(ctx, holdingId))}` : "/portfolio",
+        message: input ? "Saved." : "Cleared.",
+      };
+    }),
+  );
+
   // BUDGET26-1 · Whether a holding is a Sovereign Gold Bond, and how it was bought.
   router.post("/portfolio/:id/sgb", (ctx) =>
     mutate(ctx, (a) => {
@@ -12877,6 +12904,10 @@ export function buildApp(deps: AppDeps): {
         today: todayIST(),
         bhavcopy: config.bhavcopyPrices,
         isinChange: isinChangeFor(db, view.instrument),
+        heldBefore2018: queryOne<{ n: number }>(
+          db, `SELECT COUNT(*) AS n FROM holding_events WHERE holding_id = ? AND date < ?`,
+          view.holding.id, GRANDFATHERED_BEFORE,
+        )!.n > 0 || view.lots.some((l) => l.tradeDate < GRANDFATHERED_BEFORE),
       }),
     );
   });
@@ -13391,6 +13422,9 @@ export function buildApp(deps: AppDeps): {
     const valuation = latestValuation(db, account.id);
     return render(ctx, `Add to ${account.name}`, renderAddToAsset({
       account: { id: account.id, name: account.name },
+      // UI-40 · A foreign asset's value in its own currency, rupees beside it.
+      foreign: foreignAssetValue(db, account, displayCurrency()),
+      paidIn: displayCurrency(),
       lastValue: valuation?.value ?? (0 as Paise),
       lastAsOf: valuation?.asOf ?? null,
       today: todayIST(),
@@ -13469,6 +13503,8 @@ export function buildApp(deps: AppDeps): {
     const valuation = latestValuation(db, account.id);
     return render(ctx, `Sell ${account.name}`, renderDisposeAsset({
       account: { id: account.id, name: account.name },
+      foreign: foreignAssetValue(db, account, displayCurrency()),
+      paidIn: displayCurrency(),
       lastValue: valuation?.value ?? (0 as Paise),
       lastAsOf: valuation?.asOf ?? null,
       today: todayIST(),
@@ -13532,9 +13568,12 @@ export function buildApp(deps: AppDeps): {
       if (remaining === 0) closeAccount(db, actor, account.id);
 
       return {
-        redirect: remaining > 0 ? `/portfolio/asset/${account.id}` : "/portfolio",
+        redirect: remaining > 0 ? `/accounts/${account.id}` : "/portfolio",
         message: remaining > 0
-          ? `Sold part of ${account.name}; ${formatPaise(remaining as Paise)} left.${note}`
+          ? `Sold part of ${account.name}; ${account.currency !== displayCurrency() && isCurrency(account.currency)
+            // UI-40 · What is left is in the asset's own currency (hundredths of it).
+            ? formatIn(Math.round((remaining * 10 ** exponentOf(account.currency)) / 100), account.currency)
+            : formatPaise(remaining as Paise)} left.${note}`
           : `${account.name} sold.${note}`,
       };
     }),
@@ -13553,6 +13592,7 @@ export function buildApp(deps: AppDeps): {
           id: account.id, name: account.name, currency: account.currency,
           value: valuation?.value ?? 0, asOf: valuation?.asOf ?? todayIST(),
         },
+        foreign: foreignAssetValue(db, account, displayCurrency()),
         today: todayIST(),
       }),
     );
@@ -14186,6 +14226,8 @@ export function buildApp(deps: AppDeps): {
         // TAX-1 · Blank uses what the ledger accrued; a figure, even 0, is theirs.
         s24bOverride: String(field(ctx.body, "s24b") ?? "").trim() ? money("s24b") : null,
         tds: money("tds"),
+        // TAX-40 · Blank uses what the deposits' terms project; a figure, even 0, is theirs.
+        depositInterest: String(field(ctx.body, "deposit_interest") ?? "").trim() ? money("deposit_interest") : null,
       });
 
       return { redirect: `/tax?fy=${fy}`, message: "Saved. The estimate is recalculated." };

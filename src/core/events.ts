@@ -338,7 +338,9 @@ export function undoEvent(
   const handler = undoHandlers.get(event.entity)!;
 
   return transact(db, () => {
+    const closedBefore = moneyOnClosedAccounts(db);
     const summary = handler(db, event, actor);
+    refuseMoneyMovedOnClosed(db, closedBefore);
     const undo = appendEvent(db, actor, {
       entity: event.entity,
       entityId: event.entityId,
@@ -351,6 +353,55 @@ export function undoEvent(
     db.prepare("UPDATE events SET undone_by_event_id = ? WHERE id = ?").run(undo.id, event.id);
     return { ok: true, supersededBy: check.supersededBy, undoEvent: undo };
   });
+}
+
+/** Thrown when an undo is refused for a reason the household can act on. */
+export class UndoRefused extends Error {}
+
+/*
+ * UNDO-40 (11-12-2026) · One guard for every undo: money does not move on an
+ * account that has been closed since.
+ *
+ * A closed account is out of net worth, so money taken back through it reaches
+ * no total. WEALTH-30 and WEALTH-31 found it on family arrangements and loans
+ * one handler at a time (they keep their own wording); the same gap stood open
+ * on any other closable thing whose undo moves money: a wallet, a deposit, a
+ * card EMI plan's account. So undoEvent checks the result, whatever the handler
+ * did: if a live row was added, removed or changed in amount on an account that
+ * was closed before the undo and is still closed after it, the undo is refused
+ * and rolled back. Undoing the close itself reopens the account first, so it
+ * passes.
+ */
+type ClosedMoney = Map<string, { name: string; n: number; total: number; loan: boolean }>;
+
+function moneyOnClosedAccounts(db: DB): ClosedMoney {
+  const rows = queryAll<{ id: string; name: string; n: number; total: number; loan: number }>(
+    db,
+    `SELECT a.id AS id, COALESCE(NULLIF(a.nickname, ''), a.name) AS name,
+            COUNT(t.id) AS n, COALESCE(SUM(t.amount), 0) AS total,
+            EXISTS (SELECT 1 FROM loans l WHERE l.account_id = a.id) AS loan
+       FROM accounts a
+       LEFT JOIN transactions t ON t.account_id = a.id AND t.deleted_at IS NULL
+      WHERE a.closed_at IS NOT NULL
+      GROUP BY a.id`,
+  );
+  return new Map(rows.map((r) => [r.id, { name: r.name, n: r.n, total: r.total, loan: r.loan === 1 }]));
+}
+
+function refuseMoneyMovedOnClosed(db: DB, before: ClosedMoney): void {
+  if (before.size === 0) return;
+  const after = moneyOnClosedAccounts(db);
+  for (const [id, was] of before) {
+    const now = after.get(id);
+    if (!now || (now.n === was.n && now.total === was.total)) continue;
+    throw new UndoRefused(
+      was.loan
+        ? `That would move money on ${was.name}, and the loan has been closed since. ` +
+          `Undo the close first, then this.`
+        : `That would move money on ${was.name}, which has been closed since. ` +
+          `Reopen it (or undo the close) first, then this.`,
+    );
+  }
 }
 
 /**

@@ -49,6 +49,7 @@ import { accountBalances, envelopeSpendBetween } from "../engine/repository.ts";
 import { queryAll } from "../db/db.ts";
 import { hiddenAccountIds, DERIVED_VALUE_SUBTYPES, type HolderScope } from "./accounts.ts";
 import { getDepositTerms } from "./deposits.ts";
+import { hiddenTransactionSql } from "./member-scope.ts";
 import { rateOn } from "./fx.ts";
 import { convertMinor, isCurrency } from "../core/currency.ts";
 import {
@@ -206,6 +207,12 @@ export interface FireProjection {
   basedOn: string | null;
 
   annualExpenses: Paise;
+  /**
+   * FIRE-40 · Loan prepayments in the window, left out of annualExpenses: a
+   * one-off lump sum is not a year's living cost. Listed so it is not hidden.
+   */
+  oneOffPrepayments: { loanId: string; label: string; date: IsoDate; amount: Paise }[];
+  oneOffPrepaymentsTotal: Paise;
   annualIncome: Paise;
   annualSavings: Paise;
   savingsRatePct: number | null;
@@ -382,8 +389,29 @@ export function fireProjection(
   }
 
   // --- What a year costs ----------------------------------------------------
-  const spend = envelopeSpendBetween(db, from, asOf, opts.viewerMemberId);
+  /*
+   * FIRE-40 · A loan prepayment is left out of the spending that is annualised.
+   * A ₹1 lakh lump sum two months into the history was multiplied up to six
+   * lakh a year and the target read ₹2.47 crore. It is shown as a one-off line.
+   */
+  const spend = envelopeSpendBetween(
+    db, from, asOf, opts.viewerMemberId, undefined, { leaveOutLoanPrepayments: true },
+  );
   const annualExpenses = Math.round((spend / observedDays) * 365);
+  const hiddenRow = opts.viewerMemberId === undefined ? null : hiddenTransactionSql("t", opts.viewerMemberId);
+  const oneOffPrepayments = queryAll<{ loanId: string; label: string; date: IsoDate; amount: Paise }>(
+    db,
+    `SELECT l.id AS loanId, COALESCE(NULLIF(l.nickname, ''), l.lender) AS label,
+            t.date AS date, -t.amount AS amount
+       FROM loan_payments lp
+       JOIN loans l ON l.id = lp.loan_id
+       JOIN transactions t ON t.id = lp.transaction_id
+      WHERE lp.kind = 'prepayment' AND t.deleted_at IS NULL
+        AND t.date >= ? AND t.date <= ?${hiddenRow ? ` AND NOT ${hiddenRow.sql}` : ""}
+      ORDER BY t.date, l.id`,
+    from, asOf, ...(hiddenRow?.params ?? []),
+  );
+  const oneOffPrepaymentsTotal = oneOffPrepayments.reduce((sum, p) => sum + p.amount, 0) as Paise;
 
   const income = incomeVsExpense(db, from, asOf, undefined, opts.viewerMemberId)
     .reduce((sum, point) => sum + point.income, 0);
@@ -598,7 +626,7 @@ export function fireProjection(
   return {
     asOf, windowDays, windowIsShort, observedDays,
     historyDays, estimateReady, estimateReadyOn, basedOn,
-    annualExpenses, annualIncome, annualSavings, savingsRatePct,
+    annualExpenses, oneOffPrepayments, oneOffPrepaymentsTotal, annualIncome, annualSavings, savingsRatePct,
     drawableNow, lockedUntilRetirement, corpus, excluded,
     drawableLines, lockedLines, excludedLines, nps,
     countedAtOne: [...atOneCurrencies].sort(),

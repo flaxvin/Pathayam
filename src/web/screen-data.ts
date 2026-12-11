@@ -25,6 +25,7 @@ import {
   todayIST, fiscalYearOf, addDays, addMonths, monthOf, lastDayOfMonth, daysBetween, statementPeriodOf,
   type MonthKey, type IsoDate,
 } from "../core/dates.ts";
+import { exponentOf, isCurrency, type CurrencyCode } from "../core/currency.ts";
 import { listMembers } from "../auth/sessions.ts";
 import {
   listAccounts, paymentCategoryFor, lastCardStatement, creditedSinceStatement, nextDueByDay, hiddenAccountIds,
@@ -121,6 +122,44 @@ export function derivedWorth(
 }
 
 /**
+ * UI-40 · A foreign asset's or deposit's value in its own currency, and its
+ * rupee figure beside it.
+ *
+ * The screens formatted the stored figure with formatPaise, so a flat valued
+ * at $2,00,000 read "₹2,00,000" on the accounts list and on its revalue, add
+ * and sell screens, with no rupee figure anywhere but the portfolio. A hand
+ * valuation is kept in hundredths of the asset's currency and a value worked
+ * out from a deposit's terms in its own minor units (valuationInBase), so
+ * both are put into minor units here before formatIn. `base` is null when no
+ * rate is stored: the screen says so rather than showing an unconverted
+ * figure as rupees.
+ */
+export interface ForeignAssetValue {
+  currency: CurrencyCode;
+  /** In the asset's own minor units. */
+  native: number;
+  baseCurrency: CurrencyCode;
+  base: Paise | null;
+  asOf: IsoDate;
+}
+
+export function foreignAssetValue(
+  db: DB, account: { id: string; currency: string }, baseCurrency: string = "INR",
+): ForeignAssetValue | null {
+  if (account.currency === baseCurrency || !isCurrency(account.currency) || !isCurrency(baseCurrency)) return null;
+  const standing = standingValuation(db, account.id);
+  if (!standing) return null;
+  const inBase = valuationInBase(db, account, todayIST(), baseCurrency);
+  const native = standing.source === "terms"
+    ? standing.value
+    : Math.round((standing.value * 10 ** exponentOf(account.currency)) / 100);
+  return {
+    currency: account.currency, native, baseCurrency,
+    base: inBase?.fx ? inBase.value : null, asOf: standing.asOf,
+  };
+}
+
+/**
  * S2 · The rows of the accounts list: the accounts of one budget, plus the
  * tracking accounts, which fund no budget and so belong to the household's
  * picture whichever one is selected (FW1).
@@ -153,6 +192,12 @@ export function accountRows(
         derived: derivedWorth(db, account, viewerMemberId),
         // FX · A foreign account shows the bank's figure, with the budget's beside it.
         fx: fxPosition(db, account),
+        // UI-40 · A foreign asset or deposit: its own currency, and rupees beside it.
+        foreignValue: (getDepositTerms(db, account.id)
+          || (DERIVED_VALUE_SUBTYPES.has(account.subtype)
+            && !["loan", "emi", "family-loan", "investment"].includes(account.subtype)))
+          ? foreignAssetValue(db, account)
+          : null,
         // DEPOSITS · A deposit with terms is worth what they say, as on net worth.
         deposit: getDepositTerms(db, account.id)
           ? (() => {
@@ -697,8 +742,28 @@ export function taxPageModel(
   // shares, as the member chose to add them (perquisite off by default: it is
   // usually in Form 16 already, and so in the gross).
   const foreignIncome = withHoldings ? foreignIncomeForYear(db, fy, memberId) : null;
-  const estimateGross = (gross + (foreignIncome?.added ?? 0)) as Paise;
   const perquisiteSalary = foreignIncome?.choices.addPerquisite ? foreignIncome.perquisite : 0;
+
+  // FORM121-1 · TDS the member's banks are likely to deduct from deposit interest.
+  const depositTds = projectedDepositTds(db, memberId, fy, seniorInYear(getIdentity(db, memberId)?.dob, fy));
+  /*
+   * TAX-40 · The FD/RD interest that projection is built on is income from
+   * other sources, and the estimate left it out unless an AIS was imported:
+   * ₹7,098 of interest on the TDS table and none of it in gross income. It is
+   * now a line of its own, the member's figure where they saved one. With an
+   * AIS for the year the AIS's interest is what the gross is raised to, so
+   * this line gives way to it rather than counting the interest twice.
+   */
+  const projectedInterest = depositTds.payers.reduce((t, b) => t + b.interest, 0) as Paise;
+  const depositInterest = fromAis
+    ? null
+    : {
+        projected: projectedInterest,
+        used: (stored.depositInterest ?? projectedInterest) as Paise,
+        own: stored.depositInterest !== null && stored.depositInterest !== undefined,
+      };
+  const beforeInterest = (gross + (foreignIncome?.added ?? 0)) as Paise;
+  const estimateGross = (beforeInterest + (depositInterest?.used ?? 0)) as Paise;
 
   let estimate = null;
   let advance: AdvanceInstalment[] = [];
@@ -708,8 +773,11 @@ export function taxPageModel(
   // is a debt-fund gain was told to "enter a gross income" and shown nothing.
   if ((estimateGross > 0 || (gains?.addToSlabIncome ?? 0) > 0 || (gains?.specialRateTax ?? 0) > 0)
       && !staleRatesWarning(fy) && !gainsRefusal && !slabsRefusal) {
+    // TAX-40 · Deposit interest is not salary: without an AIS the rest of the
+    // gross is taken as salary, as before, and the interest is not.
     const salaryPart = "salary" in fromAisDeductions && fromAisDeductions.salary != null
-      ? { salary: (fromAisDeductions.salary + perquisiteSalary) as Paise } : {};
+      ? { salary: (fromAisDeductions.salary + perquisiteSalary) as Paise }
+      : (depositInterest?.used ?? 0) > 0 ? { salary: beforeInterest } : {};
     estimate = estimateTax(fy, estimateGross, {
       ...stored, s24b, ...fromAisDeductions, ...salaryPart, ageBand, residentStatus: residence?.status ?? null,
     }, gainsWithLosses);
@@ -748,8 +816,6 @@ export function taxPageModel(
       })
     : null;
 
-  // FORM121-1 · TDS the member's banks are likely to deduct from deposit interest.
-  const depositTds = projectedDepositTds(db, memberId, fy, seniorInYear(getIdentity(db, memberId)?.dob, fy));
   const form121 = form121Hint(fy, lower as Paise | null, depositTds);
 
   // TAX-AIS · Offered into the form only when asked, and saved only when the form is.
@@ -759,6 +825,7 @@ export function taxPageModel(
   return {
     fy, gross, ledgerIncome, ledgerIncomeAccounts, foreignIncome, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
     lossesBroughtForward, interest, filingDate: stored.filingDate ?? null, depositTds, form121Hint: form121,
+    depositInterest,
     deadlines: taxYearDeadlines(fy),
     applyPolicies: apply,
     fromAis, applyAis: aisApplied,

@@ -13,8 +13,10 @@ import type { Actor } from "../core/events.ts";
 import { createAccount } from "./accounts.ts";
 import {
   createAssetAccount, findOrCreateInstrument, recordPurchase, recordSale, recordSplit, recordPrice,
-  listHoldings,
+  listHoldings, setGrandfatheredPrice, getInstrument, classifyInstrument,
 } from "./assets.ts";
+import { queryOne } from "../db/db.ts";
+import { undoEvent } from "../core/events.ts";
 import { units, price } from "../portfolio/holdings.ts";
 import { gainsBucketsForYear } from "./capital-gains-tax.ts";
 import { freshDb, seedMember } from "../web/harness.test-data.ts";
@@ -25,7 +27,9 @@ const ravi: Actor = { memberId: "m", source: "ui" };
  * 1,000 shares bought 2016-01-04 at ₹100, sold 2025-09-01 at ₹300 (or ₹150
  * a share after a 2-for-1 split in 2020, the same money).
  */
-function oldSale(opts: { fmv?: number; split?: boolean }) {
+function oldSale(opts: {
+  fmv?: number; split?: boolean; close?: number; on?: string; kind?: "equity" | "mutual-fund";
+}) {
   const db = freshDb();
   seedMember(db, "m", "Ravi");
   const bank = createAccount(db, ravi, {
@@ -34,14 +38,18 @@ function oldSale(opts: { fmv?: number; split?: boolean }) {
   }).id;
   const demat = createAssetAccount(db, ravi, { name: "Demat", subtype: "investment" }).id;
   const stock = findOrCreateInstrument(db, ravi, {
-    name: "Fictional Old Co", kind: "equity", symbol: "OLDCO", provider: "manual",
+    name: "Fictional Old Co", kind: opts.kind ?? "equity", symbol: "OLDCO", provider: "manual",
   }).id;
+  if (opts.kind === "mutual-fund") classifyInstrument(db, ravi, stock, { assetClass: "equity" });
   recordPurchase(db, ravi, {
     accountId: demat, instrumentId: stock, tradeDate: "2016-01-04",
     price: price(100), units: units(1_000), fromAccountId: bank,
   });
+  if (opts.close !== undefined) {
+    recordPrice(db, { instrumentId: stock, price: price(opts.close), asOf: "2018-01-31", source: "manual" });
+  }
   if (opts.fmv !== undefined) {
-    recordPrice(db, { instrumentId: stock, price: price(opts.fmv), asOf: "2018-01-31", source: "manual" });
+    setGrandfatheredPrice(db, ravi, stock, { price: price(opts.fmv), date: opts.on ?? "2018-01-31" });
   }
   const holdingId = listHoldings(db, demat)[0]!.id;
   if (opts.split) recordSplit(db, ravi, { holdingId, date: "2020-06-01", ratio: 2 });
@@ -81,5 +89,55 @@ describe("WEALTH-14 · equity bought before 1 February 2018", () => {
     assert.equal(b.equityLong, 0);
     assert.equal(b.unclassified, rupees(200_000));
     assert.match(b.unclassifiedReasons[0]!.reason, /before 1 February 2018/);
+  });
+});
+
+describe("WEALTH-40 · the highest price on 31-01-2018, not the close", () => {
+  test("a share's stored price for that day is not used: the parcel is unplaced and told why", () => {
+    // ₹240 close stored; the day's high is not known. Before, ₹240 stood in.
+    const b = oldSale({ close: 240 });
+    assert.equal(b.equityLong, 0);
+    assert.equal(b.unclassified, rupees(200_000));
+    assert.match(b.unclassifiedReasons[0]!.reason, /Highest price on 31-01-2018/);
+    assert.match(b.unclassifiedReasons[0]!.reason, /usually the close/);
+  });
+
+  test("the entered high wins over a stored close", () => {
+    const b = oldSale({ close: 240, fmv: 250 });
+    assert.equal(b.equityLong, rupees(50_000));
+  });
+
+  test("with no trade that day, the high on the trading day before is accepted", () => {
+    const b = oldSale({ fmv: 250, on: "2018-01-30" });
+    assert.equal(b.equityLong, rupees(50_000));
+  });
+
+  test("a fund unit still reads its NAV stored for 31-01-2018", () => {
+    const b = oldSale({ close: 250, kind: "mutual-fund" });
+    assert.equal(b.unclassified, 0);
+    assert.equal(b.equityLong, rupees(50_000));
+  });
+
+  test("a day after 31-01-2018 is refused, and a fund's NAV must be from that day", () => {
+    const db = freshDb();
+    seedMember(db, "m", "Ravi");
+    const share = findOrCreateInstrument(db, ravi, { name: "S", kind: "equity", provider: "manual" }).id;
+    const fund = findOrCreateInstrument(db, ravi, { name: "F", kind: "mutual-fund", provider: "manual" }).id;
+    assert.throws(() => setGrandfatheredPrice(db, ravi, share, { price: price(10), date: "2018-02-01" }), /31-01-2018/);
+    assert.throws(() => setGrandfatheredPrice(db, ravi, fund, { price: price(10), date: "2018-01-30" }), /NAV/);
+    setGrandfatheredPrice(db, ravi, fund, { price: price(10), date: "2018-01-31" });
+    assert.equal(getInstrument(db, fund)!.gf_price, price(10));
+  });
+
+  test("undo puts the previous figure back", () => {
+    const db = freshDb();
+    seedMember(db, "m", "Ravi");
+    const share = findOrCreateInstrument(db, ravi, { name: "S", kind: "equity", provider: "manual" }).id;
+    setGrandfatheredPrice(db, ravi, share, { price: price(10), date: "2018-01-31" });
+    const ev = queryOne<{ id: string }>(
+      db, `SELECT id FROM events WHERE action = 'grandfathered-price' ORDER BY rowid DESC LIMIT 1`,
+    )!;
+    assert.equal(undoEvent(db, ev.id, ravi).ok, true);
+    assert.equal(getInstrument(db, share)!.gf_price, null);
   });
 });

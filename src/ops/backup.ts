@@ -170,33 +170,38 @@ export const EPHEMERAL = [
   "security_log", "erasure_requests",
 ];
 
+/**
+ * OPS-40 · Each magnitude total as the table and column it sums, so the JSON
+ * restore can check a file's totals on a database at the file's own schema
+ * version (where a table added since may not exist yet) with the same list.
+ */
+export const CONTROL_SUMS = {
+  transactionTotal: ["transactions", "amount"],
+  assignmentTotal: ["assignments", "amount"],
+  splitTotal: ["transaction_splits", "amount"],
+  accountOpeningTotal: ["accounts", "opening_balance"],
+  lotUnitsTotal: ["lots", "units"],
+  lotCostTotal: ["lots", "cost"],
+  loanDisbursedTotal: ["loan_disbursements", "amount"],
+  netWorthSnapshotTotal: ["net_worth_snapshots", "net_worth"],
+  attachmentBytesTotal: ["attachments", "size"],
+} as const satisfies Record<string, readonly [string, string]>;
+
 export function controlTotals(db: DB | DatabaseSync): ControlTotals {
   const handle = db as DB;
   const counts: Record<string, number> = {};
   for (const table of COUNTED_TABLES) {
     counts[table] = queryValue<number>(handle, `SELECT COUNT(*) FROM ${table}`) ?? 0;
   }
+  const sums = {} as Record<keyof typeof CONTROL_SUMS, number>;
+  for (const [key, [table, column]] of Object.entries(CONTROL_SUMS)) {
+    sums[key as keyof typeof CONTROL_SUMS] =
+      queryValue<number>(handle, `SELECT COALESCE(SUM(${column}),0) FROM ${table}`) ?? 0;
+  }
 
   return {
     counts,
-    transactionTotal:
-      queryValue<number>(handle, `SELECT COALESCE(SUM(amount),0) FROM transactions`) ?? 0,
-    assignmentTotal:
-      queryValue<number>(handle, `SELECT COALESCE(SUM(amount),0) FROM assignments`) ?? 0,
-    splitTotal:
-      queryValue<number>(handle, `SELECT COALESCE(SUM(amount),0) FROM transaction_splits`) ?? 0,
-    accountOpeningTotal:
-      queryValue<number>(handle, `SELECT COALESCE(SUM(opening_balance),0) FROM accounts`) ?? 0,
-    lotUnitsTotal:
-      queryValue<number>(handle, `SELECT COALESCE(SUM(units),0) FROM lots`) ?? 0,
-    lotCostTotal:
-      queryValue<number>(handle, `SELECT COALESCE(SUM(cost),0) FROM lots`) ?? 0,
-    loanDisbursedTotal:
-      queryValue<number>(handle, `SELECT COALESCE(SUM(amount),0) FROM loan_disbursements`) ?? 0,
-    netWorthSnapshotTotal:
-      queryValue<number>(handle, `SELECT COALESCE(SUM(net_worth),0) FROM net_worth_snapshots`) ?? 0,
-    attachmentBytesTotal:
-      queryValue<number>(handle, `SELECT COALESCE(SUM(size),0) FROM attachments`) ?? 0,
+    ...(sums as unknown as Omit<ControlTotals, "counts" | "eventCount" | "maxEventSeq">),
     eventCount: queryValue<number>(handle, `SELECT COUNT(*) FROM events`) ?? 0,
     maxEventSeq: queryValue<number>(handle, `SELECT COALESCE(MAX(seq),0) FROM events`) ?? 0,
   };
@@ -680,7 +685,9 @@ export function pruneForRetention(backupDir: string, retentionDays: number | nul
 
 /**
  * F15.1 · The complete budget in one action, in an open documented format, and
- * re-importable into this app (F15.2). Includes the event log (R37.5).
+ * re-importable into this app (F15.2): `restore.ts --from-json <file>` loads a
+ * household export into a fresh database (src/ops/restore-json.ts). Includes
+ * the event log (R37.5).
  */
 /**
  * `10` §3.6 · Never exported, whatever else is.
@@ -730,6 +737,12 @@ export function exportEverything(db: DB): Record<string, unknown> {
   return {
     format: "pathayam-export",
     version: 1,
+    /*
+     * OPS-40 · The database's schema version (PRAGMA user_version), so a
+     * restore loads the rows into the schema they were written under and then
+     * migrates them forward, as it would a backup.
+     */
+    schemaVersion: queryValue<number>(db, "PRAGMA user_version") ?? 0,
     exportedAt: nowIST(),
     exportedOn: todayIST(),
     // Documented inline so the file explains itself years later, without this

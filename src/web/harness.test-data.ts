@@ -28,6 +28,7 @@ import { PLAN_PRESETS, type Features } from "../features.ts";
 import { nowIST } from "../core/dates.ts";
 import { createSession, SESSION_COOKIE } from "../auth/sessions.ts";
 import { recordRequestFailure } from "../ops/errors.ts";
+import { demoFullRefusal } from "../ops/demo-storage.ts";
 
 export interface TestApp {
   db: DB;
@@ -61,6 +62,7 @@ export function testConfig(overrides: TestConfigOverrides = {}): Config {
     google: { clientId: null, clientSecret: null },
     devLogin: false,
     demoMode: false,
+    demoDbMaxMb: null,
     adminDebug: false,
     sessionDays: 30,
     plan: "selfhost",
@@ -105,7 +107,9 @@ export async function startTestApp(
     baseUrl: config.baseUrl,
     trustProxy: config.trustProxy,
     middleware,
-    onError(err, ctx) {
+    onError(thrown, ctx) {
+      // DEMO-40 · As main.ts: on the demo a full database is a deliberate 503.
+      const err = demoFullRefusal(thrown, config.demoMode);
       /*
        * Exactly main.ts's rule: a Refusal is the domain declining on purpose,
        * and is not a fault. Without this line the harness answered 500 where

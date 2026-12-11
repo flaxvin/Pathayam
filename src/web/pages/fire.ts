@@ -69,7 +69,11 @@ function pct(bp: number): string {
   return (bp / 100).toFixed(2).replace(/\.?0+$/, "") || "0";
 }
 
-export function renderFire(opts: { projection: FireProjection }): SafeHtml {
+export function renderFire(opts: {
+  projection: FireProjection;
+  /** FIRE-40 · Whether the loan pages exist, so a one-off line can link to its loan. */
+  loansOn?: boolean;
+}): SafeHtml {
   const p = opts.projection;
   const rate = (p.assumptions.withdrawalRateBp / 100).toFixed(2).replace(/\.?0+$/, "");
   const realReturn = (p.assumptions.realReturnBp / 100).toFixed(2).replace(/\.?0+$/, "");
@@ -174,6 +178,18 @@ export function renderFire(opts: { projection: FireProjection }): SafeHtml {
                 <td>Spending, ${spendingWindowLabel(p.observedDays)}, annualised</td>
                 <td class="amount">${formatPaise(p.annualExpenses)}</td>
               </tr>
+              ${p.oneOffPrepayments.map((o) => html`
+                <!-- FIRE-40 · A one-off, so not annualised and not in the spending above. -->
+                <tr data-testid="fire-one-off-prepayment">
+                  <td>
+                    One-off: prepaid ${opts.loansOn
+                      ? html`<a href="/loans/${o.loanId}">${o.label}</a>`
+                      : o.label} on
+                    ${formatDate(o.date)} <span class="faint">· not counted as spending</span>
+                  </td>
+                  <td class="amount">${formatPaise(o.amount)}</td>
+                </tr>
+              `)}
               <tr>
                 <td>Income, same window</td>
                 <td class="amount">${formatPaise(p.annualIncome)}</td>
@@ -195,7 +211,8 @@ export function renderFire(opts: { projection: FireProjection }): SafeHtml {
           day you make it and paying the card off afterwards does not count again.
           Transfers and income never touch an envelope. Income leaves out money
           a loan paid in and what a sale brought in: borrowed money and your own
-          money coming back are not earnings.
+          money coming back are not earnings. A loan prepayment is a one-off, so
+          it is left out of spending and shown on its own line.
         </p>
         <p class="faint">
           Income and saving are shown because they explain the gap, but the
