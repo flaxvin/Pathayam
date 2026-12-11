@@ -200,7 +200,9 @@ instalment.
 The lump sum comes out of an envelope the household names, moved into the
 loan's payment envelope first so no envelope is quietly overdrawn. That envelope
 has to be in the budget the loan is paid from (the one its payment envelope
-sits in), and the form offers only those.
+sits in), and the form offers only those. Choosing Ready to Assign assigns the
+lump sum (and any charge) to the loan's payment envelope for the month first,
+and is refused when that budget's Ready to Assign holds less.
 
 ### Drift
 

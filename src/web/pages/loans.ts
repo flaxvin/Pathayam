@@ -910,6 +910,8 @@ export function renderPrepaymentComparison(opts: {
   error?: string | null;
   /** R19.4: a lump sum cannot silently drain envelopes. */
   fundingSources?: { id: string; name: string; balance: Paise }[];
+  /** LOANS-40 · Shown beside the "Ready to Assign" source. */
+  readyToAssign?: Paise;
   emergencyFundWarning?: string | null;
 }): SafeHtml {
   const c = opts.comparison;
@@ -1043,21 +1045,26 @@ function comparisonBody(
           month and keeps the closure date.
         </p>
 
-        ${when(opts.fundingSources && opts.fundingSources.length > 0, () => html`
-          <div class="field">
-            <label for="funding">Where is the money coming from?</label>
-            <select id="funding" name="funding_category_id">
-              <option value="">Ready to Assign</option>
-              ${opts.fundingSources!.map(
-                (s) => html`<option value="${s.id}">${s.name} — ${formatPaise(s.balance)}</option>`,
-              )}
-            </select>
-            <p class="field-hint">
-              Say where it comes from, so no envelope is drained without a
-              record.
-            </p>
-          </div>
-        `)}
+        <!--
+          LOANS-40 · Always asked: "Ready to Assign" now assigns the lump sum to
+          the loan's envelope (it used to move nothing and leave that envelope
+          overspent), so it is a real choice even when no envelope holds money.
+        -->
+        <div class="field">
+          <label for="funding">Where is the money coming from?</label>
+          <select id="funding" name="funding_category_id">
+            <option value="">Ready to Assign${opts.readyToAssign !== undefined
+              ? html` — ${formatPaise(opts.readyToAssign)}` : ""}</option>
+            ${(opts.fundingSources ?? []).map(
+              (s) => html`<option value="${s.id}">${s.name} — ${formatPaise(s.balance)}</option>`,
+            )}
+          </select>
+          <p class="field-hint">
+            Say where it comes from, so no envelope is drained without a
+            record. Ready to Assign is assigned to the loan's envelope first,
+            and refused if it holds less than the prepayment.
+          </p>
+        </div>
 
         <div class="field">
           <label for="charge">Prepayment charge <span class="faint">(if any)</span></label>

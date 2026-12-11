@@ -8822,6 +8822,7 @@ export function buildApp(deps: AppDeps): {
         fundingSources: [...view.categories.values()]
           .filter((c) => !c.isPaymentCategory && c.state.balance > 0)
           .map((c) => ({ id: c.id, name: c.name, balance: c.state.balance })),
+        readyToAssign: view.monthState.readyToAssign,
         emergencyFundWarning: emergencyFundWarning(view, amount),
       }),
     );
@@ -8869,6 +8870,8 @@ export function buildApp(deps: AppDeps): {
         charge,
         fromAccountId: projection.loan.repayment_account_id,
         fundingCategoryId: requireVisibleCategory(ctx, field(ctx.body, "funding_category_id") || null) || null,
+        // LOANS-40 · No envelope named is "Ready to Assign": assigned, not just said.
+        fromReadyToAssign: true,
       });
 
       const after = projectLoan(db, loanId);

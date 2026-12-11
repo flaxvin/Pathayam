@@ -16,7 +16,9 @@ import type { DB } from "../db/db.ts";
 import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
 import { appendEvent, registerUndoHandler, type Actor } from "../core/events.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
-import { setTarget, clearTarget, moveMoney } from "./budget.ts";
+import { setTarget, clearTarget, moveMoney, setAssigned, getAssigned } from "./budget.ts";
+import { loadEngineInput } from "../engine/repository.ts";
+import { computeBudget } from "../engine/engine.ts";
 import { nowIST, todayIST, formatDate, monthOf, type IsoDate, type MonthKey } from "../core/dates.ts";
 import { formatPaise, type Paise } from "../core/money.ts";
 import { createAccount, getAccount, updateAccount } from "./accounts.ts";
@@ -1042,6 +1044,11 @@ export function recordPrepayment(
     fromAccountId?: string | null;
     /** R19.4 · The envelope the lump sum comes out of. */
     fundingCategoryId?: string | null;
+    /**
+     * LOANS-40 · The lump sum comes out of Ready to Assign: it is assigned to the
+     * loan's envelope for the month first. Ignored when an envelope is named.
+     */
+    fromReadyToAssign?: boolean;
     charge?: Paise;
   },
 ): void {
@@ -1091,6 +1098,28 @@ export function recordPrepayment(
         toCategoryId: payment.id,
         amount: (input.amount + (input.charge ?? 0)) as Paise,
       });
+    } else if (input.fromReadyToAssign && !input.fundingCategoryId && payment) {
+      /*
+       * LOANS-40 · "Ready to Assign" was offered as the source and moved nothing:
+       * the lump sum left through the loan's envelope, which holds one
+       * instalment, so the budget read "Car loan is over by ₹1,00,000" and
+       * Reports and FIRE counted a lakh of spending. It is assigned to the loan's
+       * envelope first, from the paying budget's Ready to Assign, and refused
+       * with the figure when that is short.
+       */
+      const month = monthOf(input.date);
+      const needed = (input.amount + (input.charge ?? 0)) as Paise;
+      const budgetId = budgetOfCategory(db, payment.id);
+      const rta = computeBudget(loadEngineInput(db, { through: month, budgetId }))
+        .get(month)?.readyToAssign ?? 0;
+      if (rta < needed) {
+        throw new Refusal(
+          `Ready to Assign has ${formatPaise(Math.max(0, rta) as Paise)}, less than the ` +
+          `${formatPaise(needed)} this prepayment needs. Assign it first, or pick an ` +
+          `envelope that holds the money.`,
+        );
+      }
+      setAssigned(db, actor, month, payment.id, (getAssigned(db, month, payment.id) + needed) as Paise);
     }
 
     recordInstalment(db, actor, {
