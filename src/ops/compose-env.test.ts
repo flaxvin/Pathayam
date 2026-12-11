@@ -26,7 +26,7 @@ function productionEnv(): Set<string> {
 /** Variables the image sets itself, or that only development and the demo use. */
 const NOT_FOR_COMPOSE = new Set([
   "NODE_ENV", "PORT", "HOST", "DATA_DIR", "DATABASE_PATH", "BACKUP_DIR", "ATTACHMENT_DIR", "ACME_DIR",
-  "DEV_LOGIN", "DEMO_MODE", "ADMIN_DEBUG",
+  "DEV_LOGIN", "DEMO_MODE", "DEMO_DB_MAX_MB", "ADMIN_DEBUG",
 ]);
 
 function readsOf(dir: string, out = new Set<string>()): Set<string> {

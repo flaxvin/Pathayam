@@ -52,7 +52,10 @@ it is invented.
 The seeder refuses to run against a database that already contains accounts.
 
 The demo image (`docker build --target demo`) bakes a seeded copy and restores
-it on every boot, so nothing a visitor types outlives the machine. The seed's
+it on every boot, so nothing a visitor types outlives the machine. While it runs,
+the database stops growing at `DEMO_DB_MAX_MB` (200 MB unless set), so a
+visitor storing large text in a loop cannot fill the disk; past it every write
+is refused with "The demo is full for now; it resets soon" until the next boot. The seed's
 dates end on the day it ran, so on the first boot in a new IST month the
 container seeds again before it starts (about twenty seconds, once) and keeps
 that copy for the rest of the month. This step, `src/demo-boot.ts`, refuses to
@@ -397,6 +400,7 @@ Everything the app reads, and nothing it does not:
 | `MCP_ALLOWED_ORIGINS` | None | Comma-separated browser origins, besides `BASE_URL`'s, allowed to call `/mcp`. Connectors call from their servers and need none (ai.md). |
 | `ADMIN_DEBUG` | `false` | Enables view-as-another-member, read-only by default, bannered. |
 | `DEMO_MODE` | `false` | Bypasses authentication. Refuses to start alongside `DEV_LOGIN`, Google or OIDC credentials, or `LOCAL_LOGIN`, and against a database with passwords, linked Google accounts, a connected mailbox or a statement identity. |
+| `DEMO_DB_MAX_MB` | `200` with `DEMO_MODE`, unset otherwise | The most the demo's database may grow to, in megabytes (`PRAGMA max_page_count` on the app's connection). A write that would pass it is refused with "The demo is full for now; it resets soon" (a 503 page, or `{"error": ...}` as JSON) instead of a server error, and nothing of it is kept. `0` or `off` removes the cap. Ignored without `DEMO_MODE`: a household's own database is never capped. |
 | `DEV_LOGIN` | `false` | Local auth bypass. Absent from the production image; the app refuses to start with it in a production-shaped environment (production `NODE_ENV`, a public `BASE_URL`, Google or OIDC credentials, `LOCAL_LOGIN`). |
 
 A disabled feature module **keeps its data**. Re-enabling restores it intact.
