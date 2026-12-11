@@ -202,6 +202,13 @@ together (with the filing they had), whichever of the two the edit changed; and
 a transfer leg's partner takes back the same columns as the leg (its date for
 a date edit, its amount for an amount edit) and no others.
 
+Any undo that would move money on an account that has been closed since (add,
+take back or change the amount of a row on it) is refused, whatever it undoes:
+a transaction, a loan payment, a family-arrangement advance, a card EMI
+conversion on a card closed since, an import. The account is out of net worth,
+so the money would reach no total. Reopen the account, or undo the close, first.
+Undoing the close itself reopens the account, so it is not refused.
+
 Undoing an account's **creation** is refused once anything has been recorded
 against it (transactions, schedules, holdings, reconciliations, imports), and
 says so; close the account instead. The list of what counts is read from the

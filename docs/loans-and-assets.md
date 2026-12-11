@@ -280,7 +280,7 @@ reason. None is marked undone without moving anything:
 | A re-anchor, a lender statement | The row it wrote. |
 | A disbursement | The draw and both of its legs. |
 | A close | Reopens the loan **and** its account, and removes the principal waived at settlement. The settlement payment and any charge are separate entries, undone separately. |
-| A conversion to EMI | The plan, its credit to the card, the processing fee and the money moved from the card's envelope to the plan's. Refused once an instalment has been recorded against the plan. |
+| A conversion to EMI | The plan, its credit to the card, the processing fee and the money moved from the card's envelope to the plan's. Refused once an instalment has been recorded against the plan, and while the card is closed: reopen it first. |
 
 Events written before these carried the ids an undo needs (rate changes,
 re-anchors, statements and disbursements from before this release, and an
