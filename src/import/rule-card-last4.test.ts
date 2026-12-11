@@ -79,3 +79,24 @@ describe("IMPORTS-SCHEDULES-23 · card last four in rules", () => {
     assert.equal(previewRetroactive(db, rule, "m-ravi").count, 1);
   });
 });
+
+test("weekly 09-12 · a statement row names its own account's card when another account has one with the same last four", () => {
+  const db = freshDb();
+  seedMember(db, "m-ravi", "Ravi");
+  // Opened first, so a household-wide "first card ending 4321" finds it.
+  const other = createAccount(db, actor, {
+    name: "ZZ Other Card", kind: "credit", subtype: "credit-card", openingDate: "2026-01-01",
+  });
+  createCard(db, actor, { accountId: other.id, label: "ZZ other", last4: "4321" });
+  const card = createAccount(db, actor, {
+    name: "ZZ Card", kind: "credit", subtype: "credit-card", openingDate: "2026-01-01",
+  });
+  const addon = createCard(db, actor, { accountId: card.id, label: "ZZ add-on", last4: "4321" });
+  ingest(db, actor, {
+    accountId: card.id, source: "csv", adapter: "csv", records: [{
+      rowNumber: 1, date: "2026-09-04", amount: -78000, narration: "POS XX4321 ZZ GROCER", reference: null,
+      raw: { date: "04-09-2026", amount: "-780.00", narration: "POS XX4321 ZZ GROCER" },
+    }],
+  });
+  assert.equal(listStaged(db)[0]!.card_id, addon.id, "the add-on on this account, whose holder it is");
+});

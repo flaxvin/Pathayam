@@ -438,7 +438,7 @@ curl -sS https://pathayam.example.com/export.csv \
 A **summary** of the member's figures, meant for pasting into an AI tool or
 loading into a spreadsheet: the overview, each budget's current month and the
 last `months` months (default 12, 1 to 36), spending by envelope and the top
-20 payees per month, loans, portfolio, net worth, the next 30 days' cashflow,
+20 payees per month (10 for months more than a year back), loans, portfolio, net worth, the next 30 days' cashflow,
 goals, insurance, the family handbook's gaps (`family_handbook`: what has no
 nominee, or nowhere recorded for its papers or a contact; the whole book is
 the MCP `family_handbook` tool) and this financial year's tax estimate. Amounts are rupees

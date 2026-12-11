@@ -166,6 +166,31 @@ describe("UI-9 · a loan added part-way says where its lifetime figures start", 
     assert.doesNotMatch(page, /0\.0% of the principal is repaid/);
   });
 
+  test("UI-31 · given what is owed and a 'history known from' date: repaid is still sanctioned less owed", () => {
+    const { db, loan } = carLoan({
+      currentOutstanding: rupees(6_30_000), historyFrom: shiftMonths(today, -3), disbursementDestination: undefined,
+    });
+    const page = flat(renderLoanDetail({
+      projection: projectLoan(db, loan.id)!, payments: [], disbursements: [], rates: [], budgetAccounts: [],
+    }));
+    assert.match(page, /About 21% of the principal is repaid \(₹1,70,000 of ₹8,00,000\)/);
+    assert.doesNotMatch(page, /0\.0% of the principal is repaid/);
+  });
+
+  test("UI-32 · part-drawn: what is repaid is out of what was drawn, not the undrawn sanction", () => {
+    const { db, loan } = carLoan({
+      loanType: "home-under-construction", disbursedAtCreation: rupees(2_00_000),
+      currentOutstanding: rupees(1_50_000), disbursementDestination: undefined,
+    });
+    const p = projectLoan(db, loan.id)!;
+    assert.equal(p.disbursed, rupees(2_00_000));
+    const page = flat(renderLoanDetail({
+      projection: p, payments: [], disbursements: [], rates: [], budgetAccounts: [],
+    }));
+    assert.match(page, /About 25% of the principal is repaid \(₹50,000 of ₹2,00,000\), from what was drawn/);
+    assert.doesNotMatch(page, /of ₹8,00,000\)/);
+  });
+
   test("run on schedule from the first instalment: no 'since', the schedule's progress", () => {
     const { db, loan } = carLoan();
     const page = flat(renderLoanDetail({

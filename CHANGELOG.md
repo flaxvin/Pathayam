@@ -15,8 +15,23 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Deposits: a deposit in Kuwaiti, Bahraini or Omani dinars, or in yen, valued from its terms is counted at the right rupee figure in net worth, FIRE and the allocation (a KWD 1,000 FD at 275 counted as ₹27,50,000), and its principal is typed in its own currency.
+- Portfolio: "Add to" on a hand-valued asset kept in another currency converts what you paid at the day's rate before adding it to the value. ₹10,00,000 spent on a flat valued at $2,00,000 made it $12,00,000. With no rate stored, type the new value.
+- Loans: undoing a draw or a re-anchor on a loan that has been closed since is refused until the close is undone, as an instalment already was. Undoing a draw after settling took the money out of the bank while the closed loan stayed out of net worth, so net worth fell by the amount drawn.
+- Family lending: undoing an advance or a repayment on an arrangement that has been closed since is refused until it is reopened. It put the money back in the bank while the arrangement, closed, stayed out of net worth, so net worth rose by the amount now owed.
+- Your export (JSON) now holds every payment on a household loan, as its page lists them. Before, instalments paid from someone's private account were left out.
+- Your export (JSON) now holds the household side of a transfer to or from someone's private account, as your register and CSV export already did. Before, it was left out and the shared account's figures in the file did not add up.
+- Your export (JSON) now holds an account someone shares with the household from their own budget, and a household loan paid from someone's private envelope. Before, it held that account's transactions without the account, and left the loan out.
+- A home loan still being drawn no longer counts the undrawn sanction as repaid: ₹45 lakh sanctioned, ₹9 lakh drawn and ₹7.95 lakh owed read "82% repaid"; it now reads 12% of what was drawn.
+- A loan added part-way with a "history known from" date shows how much of the principal is repaid (sanctioned less owed) instead of "0.0%".
+- A loan's Rate change page no longer shows one extra instalment ("61, +1") for keeping the instalment when the rate has not changed.
+- AI summary (`/export/analysis.json`, the `snapshot` tool): months more than a year back list their top 10 payees instead of 20, so a 36-month summary stays small enough to paste.
 - **Import: HDFC account UPI alerts are read.** The email HDFC sends for a UPI payment from a savings account ("Rs. … is debited from your account ending … towards VPA …") is now imported as a transaction instead of being reported as an alert that could not be read. From 1 January 2027 HDFC sends no SMS for UPI payments of ₹500 or less, so this email is the only same-day record of them.
 - Code comments refer to "the owner" rather than a person by name, and old commit references point at the current history. Nothing changes in how the app works.
+- Undoing a statement import that had been merged into a bank alert puts the alert back on its own date and card; it stayed on the statement's date, in the next month's envelope when the two fell either side of a month end.
+- A rule the app suggests from how a payee was filed no longer counts spending on somebody's private account: its name and reason quoted that payee and how often it was paid, to every member who could see the envelope.
+- A card statement row that names a card's last four digits goes on that card of the account being imported, even when a card on another account ends in the same four; it went on no card, so an add-on's spending counted as the primary holder's.
+- A rule that files to an envelope of a member's own budget no longer files another member's imported rows there (and, set to approve automatically, straight into that budget). The row now waits in Review for the person importing to choose an envelope.
 
 ## 3.0.0 · 07-12-2026
 

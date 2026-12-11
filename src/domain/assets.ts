@@ -29,6 +29,7 @@ import { Refusal, Missing } from "../core/refusal.ts";
 import { appendEvent, registerUndoHandler, type Actor, type LoggedEvent } from "../core/events.ts";
 import { nowIST, todayIST, formatDate, daysBetween, type IsoDate } from "../core/dates.ts";
 import { allocateByWeight, formatPaise, type Paise } from "../core/money.ts";
+import { convertMinor, isCurrency } from "../core/currency.ts";
 import { SIMPLE_TRACKING_SUBTYPES, createAccount, getAccount } from "./accounts.ts";
 import { createTransaction, UndoRefused } from "./transactions.ts";
 import { dependantsOf } from "./dependants.ts";
@@ -418,9 +419,19 @@ export function valuationInBase(
    * at the rate of the day somebody happened to type it in.
    */
   const fx = fxRate(db, account.currency, baseCurrency, asOf);
+  /*
+   * ENGINE-1 (weekly 09-12-2026) · A figure computed from a deposit's terms is
+   * in the account's own minor units, like its opening balance and register
+   * (fils, yen), so it is converted as a balance is. Multiplying it as if it
+   * were hundredths counted a KWD 1,000 deposit at 275 as ₹27,50,000 and
+   * ¥10,00,000 at 0.56 as ₹5,600. A hand valuation keeps its reading.
+   */
+  const value = valuation.source === "terms" && isCurrency(account.currency) && isCurrency(baseCurrency)
+    ? convertMinor(valuation.value, account.currency, baseCurrency, fx?.rate ?? 1)
+    : Math.round(valuation.value * (fx?.rate ?? 1));
   return {
     ...valuation,
-    value: Math.round(valuation.value * (fx?.rate ?? 1)) as Paise,
+    value: value as Paise,
     stale: valuation.stale || fx === null || fx.stale,
     fx,
   };
