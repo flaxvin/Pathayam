@@ -824,6 +824,22 @@ export function accountsByLast4For(db: DB, last4: string, memberId: string): Acc
   );
 }
 
+/**
+ * IMPORT-SND-16 · Accounts whose last four end in these digits (fewer than
+ * four, as an alert that masks all but three gives them).
+ */
+export function accountsByDigitsFor(db: DB, digits: string, memberId: string): Account[] {
+  if (!/^\d{1,4}$/.test(digits)) return [];
+  const hidden = hiddenAccountSql("a", memberId);
+  return queryAll<Account>(
+    db,
+    `SELECT a.* FROM accounts a
+      WHERE a.last4 IS NOT NULL AND substr(a.last4, -?) = ? AND a.closed_at IS NULL AND NOT ${hidden.sql}
+      ORDER BY a.created_at`,
+    digits.length, digits, ...hidden.params,
+  );
+}
+
 export function cardsByLast4For(db: DB, last4: string, memberId: string): (Card & { account_holder: string | null })[] {
   const hidden = hiddenAccountSql("a", memberId);
   return queryAll<Card & { account_holder: string | null }>(
