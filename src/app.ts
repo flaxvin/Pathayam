@@ -215,7 +215,7 @@ import {
 } from "./web/pages/analysis.ts";
 import { renderOverview } from "./web/pages/overview.ts";
 import {
-  derivedWorth, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope, forecastAdvanceTax,
+  derivedWorth, foreignAssetValue, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope, forecastAdvanceTax,
 } from "./web/screen-data.ts";
 import {
   queryTransactions, hiddenSourceRows, hiddenSourceSpending, hiddenSourceSentence, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
@@ -13420,6 +13420,9 @@ export function buildApp(deps: AppDeps): {
     const valuation = latestValuation(db, account.id);
     return render(ctx, `Add to ${account.name}`, renderAddToAsset({
       account: { id: account.id, name: account.name },
+      // UI-40 · A foreign asset's value in its own currency, rupees beside it.
+      foreign: foreignAssetValue(db, account, displayCurrency()),
+      paidIn: displayCurrency(),
       lastValue: valuation?.value ?? (0 as Paise),
       lastAsOf: valuation?.asOf ?? null,
       today: todayIST(),
@@ -13498,6 +13501,8 @@ export function buildApp(deps: AppDeps): {
     const valuation = latestValuation(db, account.id);
     return render(ctx, `Sell ${account.name}`, renderDisposeAsset({
       account: { id: account.id, name: account.name },
+      foreign: foreignAssetValue(db, account, displayCurrency()),
+      paidIn: displayCurrency(),
       lastValue: valuation?.value ?? (0 as Paise),
       lastAsOf: valuation?.asOf ?? null,
       today: todayIST(),
@@ -13563,7 +13568,10 @@ export function buildApp(deps: AppDeps): {
       return {
         redirect: remaining > 0 ? `/portfolio/asset/${account.id}` : "/portfolio",
         message: remaining > 0
-          ? `Sold part of ${account.name}; ${formatPaise(remaining as Paise)} left.${note}`
+          ? `Sold part of ${account.name}; ${account.currency !== displayCurrency() && isCurrency(account.currency)
+            // UI-40 · What is left is in the asset's own currency (hundredths of it).
+            ? formatIn(Math.round((remaining * 10 ** exponentOf(account.currency)) / 100), account.currency)
+            : formatPaise(remaining as Paise)} left.${note}`
           : `${account.name} sold.${note}`,
       };
     }),
@@ -13582,6 +13590,7 @@ export function buildApp(deps: AppDeps): {
           id: account.id, name: account.name, currency: account.currency,
           value: valuation?.value ?? 0, asOf: valuation?.asOf ?? todayIST(),
         },
+        foreign: foreignAssetValue(db, account, displayCurrency()),
         today: todayIST(),
       }),
     );

@@ -32,7 +32,7 @@ import type { AccountBalances } from "../../engine/repository.ts";
 import type { CardFunding } from "../../engine/engine.ts";
 import type { FxPosition } from "../../domain/revalue.ts";
 import { formatIn, speakForeign } from "../../core/currency.ts";
-import { currencyField, currencyOptions, formatRate } from "./currency.ts";
+import { currencyField, currencyOptions, formatRate, renderForeignValue } from "./currency.ts";
 
 export interface AccountRow {
   account: Account;
@@ -64,6 +64,8 @@ export interface AccountRow {
   deposit?: { value: Paise; source: "hand" | "terms" } | null;
   /** FX · Set on an account in another currency than its budget's. */
   fx?: FxPosition | null;
+  /** UI-40 · A foreign asset or deposit: its value in its own currency and in rupees. */
+  foreignValue?: { currency: string; native: number; baseCurrency: string; base: number | null } | null;
 }
 
 /**
@@ -193,7 +195,7 @@ function renderAccountRow(row: AccountRow): SafeHtml {
             its transaction balance. The balance on a loan or a demat account
             is usually zero, so the row read "₹0" for eighteen lakh of debt.
           -->
-          ${row.fx ? renderFxFigure(row.fx) : html`
+          ${row.fx ? renderFxFigure(row.fx) : row.foreignValue ? renderForeignValue(row.foreignValue) : html`
           <strong class="amount ${(row.derived?.value ?? row.deposit?.value ?? balances.working) < 0 ? "amount-negative" : ""}">
             <span aria-hidden="true">${formatPaise(row.derived?.value ?? row.deposit?.value ?? balances.working)}</span>
             <span class="sr-only">${speakPaise(row.derived?.value ?? row.deposit?.value ?? balances.working)}</span>

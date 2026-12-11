@@ -3,7 +3,7 @@
  */
 
 import { html, raw, type SafeHtml } from "../../http/html.ts";
-import { CURRENCIES } from "../../core/currency.ts";
+import { CURRENCIES, formatIn, isCurrency, speakForeign } from "../../core/currency.ts";
 import { formatDate } from "../../core/dates.ts";
 import type { RateNote } from "../../domain/fx.ts";
 
@@ -84,4 +84,19 @@ export function renderRateNotes(notes: RateNote[], opts: { lead?: string } = {})
 /** A rate as a person reads it: two places from 100 up, four from 1, four significant figures below. */
 export function formatRate(rate: number): string {
   return rate >= 100 ? rate.toFixed(2) : rate >= 1 ? String(Number(rate.toFixed(4))) : String(Number(rate.toPrecision(4)));
+}
+
+/**
+ * UI-40 · A foreign asset's value: its own currency first, the rupee figure
+ * beside it, or a plain "no rate" when none is stored. `native` is in the
+ * asset's own minor units, `base` in the base currency's.
+ */
+export function renderForeignValue(f: {
+  currency: string; native: number; baseCurrency: string; base: number | null;
+}): SafeHtml {
+  if (!isCurrency(f.currency) || !isCurrency(f.baseCurrency)) return html``;
+  const beside = f.base === null
+    ? html`(no ${f.currency} to ${f.baseCurrency} rate stored)`
+    : html`(${formatIn(f.base, f.baseCurrency)})`;
+  return html`<span class="amount" data-testid="foreign-value"><span aria-hidden="true">${formatIn(f.native, f.currency)}</span><span class="sr-only">${speakForeign(f.native, f.currency)}</span></span> <span class="faint">${beside}</span>`;
 }

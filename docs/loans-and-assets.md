@@ -675,6 +675,14 @@ Hand-valued accounts (gold, retirement balances, property) carry dated entries i
 valuation is converted the same way a holding is; where no rate exists the value
 is carried at 1, marked stale, and the page names the currency as counted at 1.
 
+The accounts list and an asset's **Revalue**, **Add to** and **Sell** screens
+state such an asset's or deposit's value in its own currency, with the rupee
+figure at the day's rate beside it ("$200,000 (₹1,70,00,000)"), or "no USD to
+INR rate stored" in place of the rupee figure (UI-40). On **Add to**, what you
+paid is in rupees and what the whole thing is worth in the asset's currency;
+on **Sell**, what you got is in rupees (prefilled at the day's rate) and what
+is left in the asset's currency. Each input names its currency.
+
 A **trade** in a non-base instrument is different: the purchase cost and the
 sale proceeds are what left and reached the bank, so they are converted at the
 rate given on the form, else the stored rate on or before the trade date. With

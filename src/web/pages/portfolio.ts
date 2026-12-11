@@ -8,7 +8,7 @@
  * Deliberately absent from the budget screen. FW3 forbids it there.
  */
 
-import { renderRateNotes } from "./currency.ts";
+import { renderRateNotes, renderForeignValue } from "./currency.ts";
 import type { RateNote } from "../../domain/fx.ts";
 import { offers } from "../offers.ts";
 import type { Features } from "../../features.ts";
@@ -525,11 +525,13 @@ export function renderValuations(opts: {
 export function renderRevalueAsset(opts: {
   asset: { id: string; name: string; value: Paise; asOf: IsoDate; currency?: string };
   today: IsoDate;
+  /** UI-40 · Set for an asset kept in another currency. */
+  foreign?: ForeignFigure | null;
 }): SafeHtml {
   return html`
     <h1>Revalue ${opts.asset.name}</h1>
     <p class="faint">
-      Last valued at ${formatPaise(opts.asset.value)} as of ${formatDate(opts.asset.asOf)}.
+      Last valued at ${lastValueText(opts.asset.value, opts.foreign)} as of ${formatDate(opts.asset.asOf)}.
       A new valuation is added to the history — the old one is kept, so net
       worth over time stays accurate.
     </p>
@@ -2304,6 +2306,20 @@ export function renderAllocation(opts: {
   `;
 }
 
+/** UI-40 · A foreign asset's value: own currency, rupees beside it. */
+export interface ForeignFigure { currency: string; native: number; baseCurrency: string; base: number | null }
+
+/** UI-40 · The last value as the screen states it: in the asset's currency when it is foreign. */
+function lastValueText(value: Paise, foreign: ForeignFigure | null | undefined): SafeHtml {
+  return foreign ? renderForeignValue(foreign) : html`${formatPaise(value)}`;
+}
+
+/** UI-40 · " (USD)" after a label, for an amount in a foreign asset's own currency. */
+function inCurrency(foreign: ForeignFigure | null | undefined, code?: string): SafeHtml {
+  const c = code ?? foreign?.currency;
+  return foreign && c ? html` (${c})` : html``;
+}
+
 /**
  * Disposing of a hand-valued asset.
  *
@@ -2318,12 +2334,20 @@ export function renderDisposeAsset(opts: {
   lastAsOf: IsoDate | null;
   today: IsoDate;
   intoAccounts: { id: string; name: string }[];
+  /** UI-40 · Set for an asset kept in another currency; `paidIn` is the proceeds' currency. */
+  foreign?: ForeignFigure | null;
+  paidIn?: string;
 }): SafeHtml {
+  const f = opts.foreign ?? null;
+  // UI-40 · The proceeds land in a rupee account, so a foreign asset's are prefilled in rupees.
+  const proceedsPrefill = f
+    ? (f.base === null ? "" : (f.base / 100).toFixed(2))
+    : (opts.lastValue / 100).toFixed(2);
   return html`
     <h1>Sell ${opts.account.name}</h1>
     <p class="faint">
       ${opts.lastAsOf
-        ? html`Last valued at ${formatPaise(opts.lastValue)} on ${formatDate(opts.lastAsOf)}.`
+        ? html`Last valued at ${lastValueText(opts.lastValue, f)} on ${formatDate(opts.lastAsOf)}.`
         : html`This asset has never been valued.`}
     </p>
     <p>
@@ -2335,9 +2359,9 @@ export function renderDisposeAsset(opts: {
 
     <form class="card" method="post" action="/portfolio/asset/${opts.account.id}/dispose">
       <div class="field">
-        <label for="proceeds">What you got for it</label>
+        <label for="proceeds">What you got for it${inCurrency(f, opts.paidIn ?? f?.baseCurrency)}</label>
         <input id="proceeds" name="proceeds" inputmode="decimal"
-               value="${(opts.lastValue / 100).toFixed(2)}">
+               value="${proceedsPrefill}">
         <p class="field-hint">
           Prefilled with the last valuation, which is a guess at the price and
           rarely the price. Zero is a valid answer for something given away,
@@ -2358,12 +2382,14 @@ export function renderDisposeAsset(opts: {
       </div>
 
       <div class="field">
-        <label for="remaining">What is left afterwards</label>
+        <label for="remaining">What is left afterwards${inCurrency(f)}</label>
         <input id="remaining" name="remaining" inputmode="decimal" value="0.00">
         <p class="field-hint">
           Zero sells all of it and closes the account. Anything else keeps the
           account open at that value — so selling ₹40,000 of a ₹2,00,000 holding
-          means ₹1,60,000 here, or whatever it is really worth now.
+          means ₹1,60,000 here, or whatever it is really worth now.${f
+            ? html` In ${f.currency}, the currency it is valued in.`
+            : html``}
         </p>
       </div>
 
@@ -2393,18 +2419,22 @@ export function renderAddToAsset(opts: {
   today: IsoDate;
   payFrom: { id: string; name: string }[];
   categories: { id: string; name: string }[];
+  /** UI-40 · Set for an asset kept in another currency; `paidIn` is what was paid in. */
+  foreign?: ForeignFigure | null;
+  paidIn?: string;
 }): SafeHtml {
+  const f = opts.foreign ?? null;
   return html`
     <h1>Add to ${opts.account.name}</h1>
     <p class="faint">
       ${opts.lastAsOf
-        ? html`Currently ${formatPaise(opts.lastValue)}, as of ${formatDate(opts.lastAsOf)}.`
+        ? html`Currently ${lastValueText(opts.lastValue, f)}, as of ${formatDate(opts.lastAsOf)}.`
         : html`This asset has no value recorded yet.`}
     </p>
 
     <form class="card" method="post" action="/portfolio/asset/${opts.account.id}/add">
       <div class="field">
-        <label for="spent">What you paid</label>
+        <label for="spent">What you paid${inCurrency(f, opts.paidIn ?? f?.baseCurrency)}</label>
         <input id="spent" name="spent" inputmode="decimal" placeholder="0.00" required>
       </div>
 
@@ -2425,7 +2455,7 @@ export function renderAddToAsset(opts: {
       </div>
 
       <div class="field">
-        <label for="new_value">What the whole thing is worth now</label>
+        <label for="new_value">What the whole thing is worth now${inCurrency(f)}</label>
         <input id="new_value" name="new_value" inputmode="decimal"
                value="${((opts.lastValue) / 100).toFixed(2)}">
         <p class="field-hint">

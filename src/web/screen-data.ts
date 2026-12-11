@@ -25,6 +25,7 @@ import {
   todayIST, fiscalYearOf, addDays, addMonths, monthOf, lastDayOfMonth, daysBetween, statementPeriodOf,
   type MonthKey, type IsoDate,
 } from "../core/dates.ts";
+import { exponentOf, isCurrency, type CurrencyCode } from "../core/currency.ts";
 import { listMembers } from "../auth/sessions.ts";
 import {
   listAccounts, paymentCategoryFor, lastCardStatement, creditedSinceStatement, nextDueByDay, hiddenAccountIds,
@@ -121,6 +122,44 @@ export function derivedWorth(
 }
 
 /**
+ * UI-40 · A foreign asset's or deposit's value in its own currency, and its
+ * rupee figure beside it.
+ *
+ * The screens formatted the stored figure with formatPaise, so a flat valued
+ * at $2,00,000 read "₹2,00,000" on the accounts list and on its revalue, add
+ * and sell screens, with no rupee figure anywhere but the portfolio. A hand
+ * valuation is kept in hundredths of the asset's currency and a value worked
+ * out from a deposit's terms in its own minor units (valuationInBase), so
+ * both are put into minor units here before formatIn. `base` is null when no
+ * rate is stored: the screen says so rather than showing an unconverted
+ * figure as rupees.
+ */
+export interface ForeignAssetValue {
+  currency: CurrencyCode;
+  /** In the asset's own minor units. */
+  native: number;
+  baseCurrency: CurrencyCode;
+  base: Paise | null;
+  asOf: IsoDate;
+}
+
+export function foreignAssetValue(
+  db: DB, account: { id: string; currency: string }, baseCurrency: string = "INR",
+): ForeignAssetValue | null {
+  if (account.currency === baseCurrency || !isCurrency(account.currency) || !isCurrency(baseCurrency)) return null;
+  const standing = standingValuation(db, account.id);
+  if (!standing) return null;
+  const inBase = valuationInBase(db, account, todayIST(), baseCurrency);
+  const native = standing.source === "terms"
+    ? standing.value
+    : Math.round((standing.value * 10 ** exponentOf(account.currency)) / 100);
+  return {
+    currency: account.currency, native, baseCurrency,
+    base: inBase?.fx ? inBase.value : null, asOf: standing.asOf,
+  };
+}
+
+/**
  * S2 · The rows of the accounts list: the accounts of one budget, plus the
  * tracking accounts, which fund no budget and so belong to the household's
  * picture whichever one is selected (FW1).
@@ -153,6 +192,12 @@ export function accountRows(
         derived: derivedWorth(db, account, viewerMemberId),
         // FX · A foreign account shows the bank's figure, with the budget's beside it.
         fx: fxPosition(db, account),
+        // UI-40 · A foreign asset or deposit: its own currency, and rupees beside it.
+        foreignValue: (getDepositTerms(db, account.id)
+          || (DERIVED_VALUE_SUBTYPES.has(account.subtype)
+            && !["loan", "emi", "family-loan", "investment"].includes(account.subtype)))
+          ? foreignAssetValue(db, account)
+          : null,
         // DEPOSITS · A deposit with terms is worth what they say, as on net worth.
         deposit: getDepositTerms(db, account.id)
           ? (() => {
