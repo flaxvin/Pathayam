@@ -1,6 +1,6 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import { parseAlert, looksLikeUnreadAlert } from "./email-alerts.ts";
+import { parseAlert, looksLikeUnreadAlert, genericAlert } from "./email-alerts.ts";
 
 /**
  * The bodies below are the real formats from this household's inbox, with the
@@ -360,5 +360,19 @@ describe("IMPORT-SND · alert senders and wordings that were not read", () => {
     assert.equal(small?.record.amount, -15000);
     assert.equal(small?.record.date, "2027-01-05");
     assert.equal(small?.record.narration, "zz.stores@icici (ZZ STORES)");
+  });
+});
+
+describe("IMPORT-41 · a long run of mask characters", () => {
+  test("is read in linear time, not exponential", () => {
+    const t = Date.now();
+    assert.equal(genericAlert("Alert", "INR 500.00 has been debited from account " + "*".repeat(5000) + "! Thanks"), null);
+    assert.equal(genericAlert("Alert", "INR 500.00 has been debited from account " + "* ".repeat(5000) + "! Thanks"), null);
+    assert.ok(Date.now() - t < 1000, `took ${Date.now() - t} ms`);
+  });
+
+  test("masked numbers are still read", () => {
+    const r = genericAlert("Alert", "INR 500.00 has been debited from account XX X1234 on 05-12-26. Thanks");
+    assert.ok(r, "read");
   });
 });
