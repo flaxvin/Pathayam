@@ -26,6 +26,14 @@ or tests are not listed here and never change the version. See
 - Selling part of a hand-valued asset (a flat, gold) lands on its account page; it went to an address with no page ("Not found").
 - Operations: `restore.js --from-json <file>` restores a household JSON export into an empty database, checked against the file's control totals before anything is kept. A member's own export (`/export.json`) and a database that already holds a household are refused. Exports now record their schema version, and `restore.js --to-json <file>` writes the whole household as such a file.
 - Budget: "Start from a template" stays on the budget page while the only groups are ones the app made itself (Credit Card Payments, loan payments) and no template or blank start has been chosen. Adding a credit card first used to hide it.
+
+## 4.0.0 · 11-12-2026
+
+[#65](https://github.com/flaxvin/Pathayam/pull/65), [#66](https://github.com/flaxvin/Pathayam/pull/66), [#67](https://github.com/flaxvin/Pathayam/pull/67)
+
+**Breaking.** Some requests accepted before are now refused, because they gave wrong figures: Undo of a draw or re-anchor on a loan closed since, Undo of an advance or repayment on a family arrangement closed since, and "Add to" on a foreign-currency asset with no exchange rate stored and no new value typed.
+
+- Import: a bank alert email whose account number is a long run of stars ("account ****…") is read in a moment; the masked-number reader backtracked exponentially on it, so one crafted email could hold the server for minutes.
 - Deposits: a deposit in Kuwaiti, Bahraini or Omani dinars, or in yen, valued from its terms is counted at the right rupee figure in net worth, FIRE and the allocation (a KWD 1,000 FD at 275 counted as ₹27,50,000), and its principal is typed in its own currency.
 - Portfolio: "Add to" on a hand-valued asset kept in another currency converts what you paid at the day's rate before adding it to the value. ₹10,00,000 spent on a flat valued at $2,00,000 made it $12,00,000. With no rate stored, type the new value.
 - Loans: undoing a draw or a re-anchor on a loan that has been closed since is refused until the close is undone, as an instalment already was. Undoing a draw after settling took the money out of the bank while the closed loan stayed out of net worth, so net worth fell by the amount drawn.

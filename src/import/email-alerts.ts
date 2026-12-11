@@ -1171,8 +1171,10 @@ export function genericAlert(subject: string, body: string): AlertRecord | null 
   const credit = /credited|refunded|reversed/.test(word);
 
   // The masked digits: "A/c XX1234", "account ending 1234", "Card no. XXXX1234",
-  // "card ending with 1234", "**1234". At least three digits.
-  const MASK = /\b(a\/c|acct|account|card)\b(?:\s+(?:no\.?|number|ending(?:\s+(?:with|in))?))*\s*[:.\-]?\s*(?:[xX*•]+\s*)*[xX*•\d]*?(\d{3,4})\b/ig;
+  // "card ending with 1234", "**1234". At least three digits. The mask run is
+  // one class, not a repeated group: "(?:[x*]+\s*)*" backtracks exponentially
+  // on a long run of stars that ends in no digits (CodeQL, PR #68).
+  const MASK = /\b(a\/c|acct|account|card)\b(?:\s+(?:no\.?|number|ending(?:\s+(?:with|in))?))*\s*[:.\-]?\s*(?:[xX*•][xX*•\s]*)?[xX*•\d]*?(\d{3,4})\b/ig;
   let accountLast4: string | null = null;
   let cardLast4: string | null = null;
   for (let m = MASK.exec(sentence); m; m = MASK.exec(sentence)) {
