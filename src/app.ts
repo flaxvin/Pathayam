@@ -14215,6 +14215,8 @@ export function buildApp(deps: AppDeps): {
         // TAX-1 · Blank uses what the ledger accrued; a figure, even 0, is theirs.
         s24bOverride: String(field(ctx.body, "s24b") ?? "").trim() ? money("s24b") : null,
         tds: money("tds"),
+        // TAX-40 · Blank uses what the deposits' terms project; a figure, even 0, is theirs.
+        depositInterest: String(field(ctx.body, "deposit_interest") ?? "").trim() ? money("deposit_interest") : null,
       });
 
       return { redirect: `/tax?fy=${fy}`, message: "Saved. The estimate is recalculated." };

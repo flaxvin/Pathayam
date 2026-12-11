@@ -697,8 +697,28 @@ export function taxPageModel(
   // shares, as the member chose to add them (perquisite off by default: it is
   // usually in Form 16 already, and so in the gross).
   const foreignIncome = withHoldings ? foreignIncomeForYear(db, fy, memberId) : null;
-  const estimateGross = (gross + (foreignIncome?.added ?? 0)) as Paise;
   const perquisiteSalary = foreignIncome?.choices.addPerquisite ? foreignIncome.perquisite : 0;
+
+  // FORM121-1 · TDS the member's banks are likely to deduct from deposit interest.
+  const depositTds = projectedDepositTds(db, memberId, fy, seniorInYear(getIdentity(db, memberId)?.dob, fy));
+  /*
+   * TAX-40 · The FD/RD interest that projection is built on is income from
+   * other sources, and the estimate left it out unless an AIS was imported:
+   * ₹7,098 of interest on the TDS table and none of it in gross income. It is
+   * now a line of its own, the member's figure where they saved one. With an
+   * AIS for the year the AIS's interest is what the gross is raised to, so
+   * this line gives way to it rather than counting the interest twice.
+   */
+  const projectedInterest = depositTds.payers.reduce((t, b) => t + b.interest, 0) as Paise;
+  const depositInterest = fromAis
+    ? null
+    : {
+        projected: projectedInterest,
+        used: (stored.depositInterest ?? projectedInterest) as Paise,
+        own: stored.depositInterest !== null && stored.depositInterest !== undefined,
+      };
+  const beforeInterest = (gross + (foreignIncome?.added ?? 0)) as Paise;
+  const estimateGross = (beforeInterest + (depositInterest?.used ?? 0)) as Paise;
 
   let estimate = null;
   let advance: AdvanceInstalment[] = [];
@@ -708,8 +728,11 @@ export function taxPageModel(
   // is a debt-fund gain was told to "enter a gross income" and shown nothing.
   if ((estimateGross > 0 || (gains?.addToSlabIncome ?? 0) > 0 || (gains?.specialRateTax ?? 0) > 0)
       && !staleRatesWarning(fy) && !gainsRefusal && !slabsRefusal) {
+    // TAX-40 · Deposit interest is not salary: without an AIS the rest of the
+    // gross is taken as salary, as before, and the interest is not.
     const salaryPart = "salary" in fromAisDeductions && fromAisDeductions.salary != null
-      ? { salary: (fromAisDeductions.salary + perquisiteSalary) as Paise } : {};
+      ? { salary: (fromAisDeductions.salary + perquisiteSalary) as Paise }
+      : (depositInterest?.used ?? 0) > 0 ? { salary: beforeInterest } : {};
     estimate = estimateTax(fy, estimateGross, {
       ...stored, s24b, ...fromAisDeductions, ...salaryPart, ageBand, residentStatus: residence?.status ?? null,
     }, gainsWithLosses);
@@ -748,8 +771,6 @@ export function taxPageModel(
       })
     : null;
 
-  // FORM121-1 · TDS the member's banks are likely to deduct from deposit interest.
-  const depositTds = projectedDepositTds(db, memberId, fy, seniorInYear(getIdentity(db, memberId)?.dob, fy));
   const form121 = form121Hint(fy, lower as Paise | null, depositTds);
 
   // TAX-AIS · Offered into the form only when asked, and saved only when the form is.
@@ -759,6 +780,7 @@ export function taxPageModel(
   return {
     fy, gross, ledgerIncome, ledgerIncomeAccounts, foreignIncome, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
     lossesBroughtForward, interest, filingDate: stored.filingDate ?? null, depositTds, form121Hint: form121,
+    depositInterest,
     deadlines: taxYearDeadlines(fy),
     applyPolicies: apply,
     fromAis, applyAis: aisApplied,

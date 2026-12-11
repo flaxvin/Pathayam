@@ -1195,6 +1195,11 @@ and cess from the first rupee, with no Form 121, and a member whose year is
 non-resident is not offered one. It is stored on the terms
 (`deposit_terms.form121_fy`, migration 0087). The limits are in
 [limitations.md](limitations.md#tax).
+The same projected interest is a line of gross income in the estimate,
+*Deposit interest projected from terms* (TAX-40): income from other sources
+under both regimes, with no standard deduction against it. Type the bank's
+figure to replace it, or 0 when the gross income already includes it. For a
+year with an AIS imported the line is not added: the AIS's interest is used.
 
 **Do not also state a valuation on a deposit you track this way.** A stated
 figure overrides the balance (B56), so the interest transactions stop counting.

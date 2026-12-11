@@ -264,6 +264,15 @@ a resident's (s393(6)). A treaty rate is not modelled, and the same rate is
 used for years before 2026-27. When the year's residence is non-resident, no
 Form 121 is offered or hinted at.
 
+**Deposit interest in gross income (TAX-40).** The same projected interest
+is added to gross income as *Deposit interest projected from terms*, income
+from other sources with no standard deduction against it, unless an AIS is
+imported for the year (its interest is used instead). It is the year taken
+whole, like the TDS projection, and does not know whether a payout already
+landed in an account counted in the gross income: enter 0 when it did, or the
+bank's figure to replace it. NRE and FCNR interest exempt for the year is not
+in it.
+
 **Tax year 2026-27 is labelled as the Income-tax Act, 2025 names it
 (TAXYEAR-1).** From the year that began on 01-04-2026 the page, the AI tool and
 the gains report say "Tax year 2026-27"; earlier years keep "FY 2025-26 (AY

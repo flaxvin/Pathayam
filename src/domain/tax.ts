@@ -1142,6 +1142,12 @@ export interface Declaration extends Deductions {
   tds?: Paise;
   /** TAX-5 · The day the return was or will be filed, for 234A and 234B; null not known. */
   filingDate?: IsoDate | null;
+  /**
+   * TAX-40 · The member's own figure for FD/RD interest in the year, income
+   * from other sources. Null (or absent) uses what the deposits' terms
+   * project. Not used for a year with an AIS imported: its figures win.
+   */
+  depositInterest?: Paise | null;
 }
 
 const EMPTY: Declaration = {
@@ -1157,13 +1163,13 @@ export function getDeclaration(db: DB, memberId: string, fy: number): Declaratio
     s80d_parents: number; s80d_parents_senior: number; s80d_checkup: number; s80d_parents_checkup: number;
     hra_received: number; hra_rent_paid: number; hra_basic: number; hra_metro: number;
     s24b_override: number | null; tds: number; s80ccd2: number; s80ccd2_government: number;
-    filing_date: string | null;
+    filing_date: string | null; deposit_interest: number | null;
   }>(
     db,
     `SELECT gross, s80c, s80d, s80d_senior, other,
             s80d_parents, s80d_parents_senior, s80d_checkup, s80d_parents_checkup,
             hra_received, hra_rent_paid, hra_basic, hra_metro, s24b_override, tds,
-            s80ccd2, s80ccd2_government, filing_date
+            s80ccd2, s80ccd2_government, filing_date, deposit_interest
        FROM tax_declarations WHERE member_id = ? AND fy = ?`,
     memberId, fy,
   );
@@ -1183,6 +1189,7 @@ export function getDeclaration(db: DB, memberId: string, fy: number): Declaratio
     s80ccd2: row.s80ccd2 as Paise,
     s80ccd2Government: row.s80ccd2_government === 1,
     filingDate: row.filing_date,
+    depositInterest: row.deposit_interest as Paise | null,
     hra: (row.hra_received || row.hra_rent_paid || row.hra_basic)
       ? {
           received: row.hra_received as Paise,
@@ -1216,7 +1223,7 @@ export function saveDeclaration(db: DB, memberId: string, fy: number, d: Declara
     ["A parents' preventive check-up", d.s80dParentsCheckup ?? 0],
     ["Other deductions", d.other],
     ["Home loan interest", d.s24bOverride ?? 0], ["Tax deducted at source", d.tds ?? 0],
-    ["Employer NPS", d.s80ccd2 ?? 0],
+    ["Employer NPS", d.s80ccd2 ?? 0], ["Deposit interest", d.depositInterest ?? 0],
   ] as const) {
     if (value < 0) throw new Refusal(`${label} cannot be negative.`);
   }
@@ -1230,8 +1237,8 @@ export function saveDeclaration(db: DB, memberId: string, fy: number, d: Declara
        (member_id, fy, gross, s80c, s80d, s80d_senior, other,
         s80d_parents, s80d_parents_senior, s80d_checkup, s80d_parents_checkup,
         hra_received, hra_rent_paid, hra_basic, hra_metro, s24b_override, tds,
-        s80ccd2, s80ccd2_government, updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+        s80ccd2, s80ccd2_government, deposit_interest, updated_at)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(member_id, fy) DO UPDATE SET
          gross = excluded.gross, s80c = excluded.s80c, s80d = excluded.s80d,
          s80d_senior = excluded.s80d_senior, other = excluded.other,
@@ -1241,12 +1248,13 @@ export function saveDeclaration(db: DB, memberId: string, fy: number, d: Declara
          hra_basic = excluded.hra_basic, hra_metro = excluded.hra_metro,
          s24b_override = excluded.s24b_override, tds = excluded.tds,
          s80ccd2 = excluded.s80ccd2, s80ccd2_government = excluded.s80ccd2_government,
+         deposit_interest = excluded.deposit_interest,
          updated_at = excluded.updated_at`,
     memberId, fy, d.gross, d.s80c, d.s80d, d.s80dSenior ? 1 : 0, d.other,
     d.s80dParents ?? 0, d.s80dParentsSenior ? 1 : 0, d.s80dCheckup ?? 0, d.s80dParentsCheckup ?? 0,
     d.hra?.received ?? 0, d.hra?.rentPaid ?? 0, d.hra?.basic ?? 0, d.hra?.metro ? 1 : 0,
     d.s24bOverride ?? null, d.tds ?? 0,
-    d.s80ccd2 ?? 0, d.s80ccd2Government ? 1 : 0,
+    d.s80ccd2 ?? 0, d.s80ccd2Government ? 1 : 0, d.depositInterest ?? null,
     nowIST(),
   );
 }

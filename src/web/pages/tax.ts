@@ -105,6 +105,12 @@ export interface TaxPageProps {
   filingDate?: string | null;
   /** FORM121-1 · Projected TDS on deposit interest, by bank. */
   depositTds?: DepositTdsProjection | null;
+  /**
+   * TAX-40 · FD/RD interest in gross income: projected from the deposits'
+   * terms, and the figure used (the member's own when saved). Null with an
+   * AIS imported for the year, whose figures win.
+   */
+  depositInterest?: { projected: Paise; used: Paise; own: boolean } | null;
   form121Hint?: string | null;
   /** TAX-6 · The year's dates. */
   deadlines?: Deadline[];
@@ -304,6 +310,13 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                   numbers.
                 `}
           </p>
+          ${p.depositInterest && p.depositInterest.used > 0
+            ? html`<p class="field-hint" data-testid="deposit-interest-note">
+                Gross income includes ${formatPaise(p.depositInterest.used)} of interest on your fixed and
+                recurring deposits${p.depositInterest.own ? ", as you entered it" : ", projected from their terms"}
+                (<a href="#deposit_interest">change it</a>).
+              </p>`
+            : html``}
           ${p.aisSplit ? aisSplitNote(p.aisSplit, p.estimate.old) : html``}
           ${(() => {
             const hint = itrFormHint(p.fy, p.estimate, p.gains);
@@ -350,6 +363,29 @@ export function renderTax(p: TaxPageProps): SafeHtml {
             </p>`
           : html``}
       </div>
+
+      ${p.depositInterest === null
+        ? p.fromAis
+          ? html`<p class="field-hint" data-testid="deposit-interest-ais">
+              Deposit interest comes from your AIS for this year, not from your deposits' terms.
+            </p>`
+          : html``
+        : p.depositInterest && (p.depositInterest.projected > 0 || p.depositInterest.own)
+          ? html`
+            <div class="field">
+              <label for="deposit_interest">Deposit interest projected from terms</label>
+              <input id="deposit_interest" name="deposit_interest" inputmode="decimal"
+                     value="${p.depositInterest.own ? (p.depositInterest.used / 100).toFixed(2) : ""}"
+                     placeholder="${(p.depositInterest.projected / 100).toFixed(2)}">
+              <p class="field-hint">
+                Interest on your fixed and recurring deposits in this year, worked out from
+                their terms: ${formatPaise(p.depositInterest.projected)}, the figure the TDS table
+                below uses. It is income from other sources under both regimes, added to the gross
+                income above. Empty uses that projection; type your bank's figure to replace it,
+                or 0 if your gross income above already includes it. Importing your AIS replaces it.
+              </p>
+            </div>`
+          : html``}
 
       <h3>Deductions</h3>
       <p class="faint">

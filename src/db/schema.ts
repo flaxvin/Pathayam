@@ -4117,4 +4117,17 @@ ALTER TABLE instruments ADD COLUMN gf_price_date TEXT
   CHECK (gf_price_date IS NULL OR gf_price_date <= '2018-01-31');
 `,
   },
+  {
+    name: "0096-deposit-interest-on-the-tax-page",
+    sql: `
+--------------------------------------------------------------------------------
+-- TAX-40 · The tax page leaves out the FD/RD interest it projects for the TDS
+-- table. It is now a line of income from other sources, worked out from the
+-- deposits' terms; deposit_interest is the member's own figure for it, and
+-- null uses the projection. Rows saved before this have none.
+--------------------------------------------------------------------------------
+ALTER TABLE tax_declarations ADD COLUMN deposit_interest INTEGER
+  CHECK (deposit_interest IS NULL OR deposit_interest >= 0);
+`,
+  },
 ];
