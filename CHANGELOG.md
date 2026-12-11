@@ -26,6 +26,7 @@ or tests are not listed here and never change the version. See
 - A loan added part-way with a "history known from" date shows how much of the principal is repaid (sanctioned less owed) instead of "0.0%".
 - A loan's Rate change page no longer shows one extra instalment ("61, +1") for keeping the instalment when the rate has not changed.
 - AI summary (`/export/analysis.json`, the `snapshot` tool): months more than a year back list their top 10 payees instead of 20, so a 36-month summary stays small enough to paste.
+- **Import: HDFC account UPI alerts are read.** The email HDFC sends for a UPI payment from a savings account ("Rs. … is debited from your account ending … towards VPA …") is now imported as a transaction instead of being reported as an alert that could not be read. From 1 January 2027 HDFC sends no SMS for UPI payments of ₹500 or less, so this email is the only same-day record of them.
 - Code comments refer to "the owner" rather than a person by name, and old commit references point at the current history. Nothing changes in how the app works.
 - Undoing a statement import that had been merged into a bank alert puts the alert back on its own date and card; it stayed on the statement's date, in the next month's envelope when the two fell either side of a month end.
 - A rule the app suggests from how a payee was filed no longer counts spending on somebody's private account: its name and reason quoted that payee and how often it was paid, to every member who could see the envelope.
