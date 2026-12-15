@@ -3935,7 +3935,14 @@ export function buildApp(deps: AppDeps): {
         // FRESH-WEB-2 · "Private to me": the form sends no holder, and the
         // domain rightly refuses a private account that is private to nobody —
         // so every private account the form tried to make was refused.
-        holderMemberId: field(ctx.body, "visibility") === "private" ? a.member.id : undefined,
+        //
+        // UI-53 · A deposit with terms, added while alone, is stored as that
+        // member's (UI-8's rule for policies, assets and loans). Left without a
+        // holder it was the household's jointly the moment anyone else joined,
+        // even view only, and its interest left the member's tax estimate.
+        holderMemberId: field(ctx.body, "visibility") === "private"
+          ? a.member.id
+          : terms ? holderOrSoleMember(null) ?? undefined : undefined,
       });
       if (terms) {
         setDepositTerms(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, terms);
