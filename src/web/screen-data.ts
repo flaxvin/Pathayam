@@ -775,9 +775,21 @@ export function taxPageModel(
       && !staleRatesWarning(fy) && !gainsRefusal && !slabsRefusal) {
     // TAX-40 · Deposit interest is not salary: without an AIS the rest of the
     // gross is taken as salary, as before, and the interest is not.
+    /*
+     * TAX-50 · And it is deposit interest: the base for a resident senior
+     * citizen's 80TTB (old regime), as the AIS's deposit interest is. It was
+     * added to gross without being named, so without an AIS a senior got no
+     * 80TTB on it. Age from the date of birth, as with an AIS; none saved
+     * takes 80TTA, which is on savings interest only.
+     */
     const salaryPart = "salary" in fromAisDeductions && fromAisDeductions.salary != null
       ? { salary: (fromAisDeductions.salary + perquisiteSalary) as Paise }
-      : (depositInterest?.used ?? 0) > 0 ? { salary: beforeInterest } : {};
+      : (depositInterest?.used ?? 0) > 0
+        ? {
+            salary: beforeInterest, interestDeposits: depositInterest!.used,
+            senior: seniorInYear(getIdentity(db, memberId)?.dob, fy),
+          }
+        : {};
     estimate = estimateTax(fy, estimateGross, {
       ...stored, s24b, ...fromAisDeductions, ...salaryPart, ageBand, residentStatus: residence?.status ?? null,
     }, gainsWithLosses);

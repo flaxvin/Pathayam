@@ -15,6 +15,7 @@ import { getDeclaration, saveDeclaration } from "../domain/tax.ts";
 import { checkAis, replaceAis } from "../domain/ais.ts";
 import { parseAisText } from "../import/ais.ts";
 import { aisText, sampleAis } from "../import/ais.test-data.ts";
+import { setIdentity } from "../import/identity.ts";
 import { taxPageModel } from "./screen-data.ts";
 import { freshDb, seedMember, startTestApp } from "./harness.test-data.ts";
 
@@ -87,5 +88,35 @@ describe("TAX-40 · deposit interest in gross income", () => {
     } finally {
       await app.close();
     }
+  });
+
+  /*
+   * TAX-50 (16-12-2026) · 80TTB covers a resident senior citizen's interest on
+   * bank deposits, FDs and RDs included, up to ₹50,000 under the old regime.
+   * The projected (or typed) FD/RD interest was added to gross income without
+   * being passed as deposit interest, so without an AIS a senior got no 80TTB
+   * on it: ₹6,00,000 of pension and ₹1,00,000 of FD interest was taxed on
+   * ₹6,50,000 instead of ₹6,00,000.
+   */
+  test("TAX-50: a senior citizen's projected deposit interest takes 80TTB under the old regime", () => {
+    const { db } = setup(6_00_000);
+    setIdentity(db, ravi, { name: "Ravi", pan: "ABCDE1234F", dob: "01011950" });
+    saveDeclaration(db, "m", FY, { ...getDeclaration(db, "m", FY), depositInterest: rupees(1_00_000) });
+    const m = taxPageModel(db, "m", FY, false);
+    assert.equal(m.estimate!.old.interestSection, "80TTB");
+    assert.equal(m.estimate!.old.interestDeduction, rupees(50_000));
+    // Standard deduction still on the pension alone.
+    assert.equal(m.estimate!.old.standardDeduction, rupees(50_000));
+    assert.equal(m.estimate!.old.taxable, rupees(6_00_000));
+    // The new regime allows neither deduction.
+    assert.equal(m.estimate!.new.interestDeduction, 0);
+  });
+
+  test("TAX-50: under 60, FD interest takes no 80TTA (savings interest only)", () => {
+    const { db } = setup(6_00_000);
+    setIdentity(db, ravi, { name: "Ravi", pan: "ABCDE1234F", dob: "01011990" });
+    saveDeclaration(db, "m", FY, { ...getDeclaration(db, "m", FY), depositInterest: rupees(1_00_000) });
+    const m = taxPageModel(db, "m", FY, false);
+    assert.equal(m.estimate!.old.interestDeduction, 0);
   });
 });
