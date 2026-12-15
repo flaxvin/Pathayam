@@ -8816,6 +8816,11 @@ export function buildApp(deps: AppDeps): {
           months: Math.max(1, projection.schedule.months),
           prepayment: amount,
           atMonth,
+          // UI-51 · The instalment it is paying, on a reducing-balance loan past
+          // any moratorium (a flat loan's runs to its own schedule).
+          ...(projection.loan.interest_model !== "flat" && !projection.moratorium && projection.preEmi === null
+            ? { emi: projection.emi }
+            : {}),
         }),
         loan: projection.loan,
         amount,
