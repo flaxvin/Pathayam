@@ -17,6 +17,7 @@ import { formatDate, formatMonth, monthOf, type IsoDate, type MonthKey } from ".
 import { renderScopeSwitch } from "../scope-switch.ts";
 import type { QueryRow, GroupedTotal, GroupBy, Period, TrendPoint } from "../../domain/reports.ts";
 import type { Schedule, DetectedSchedule, Cashflow, CalendarDay } from "../../domain/schedules.ts";
+import { describeRecurrence } from "../../domain/schedules.ts";
 import type { GoalProgress } from "../../domain/goals.ts";
 import {
   groupedBarChart, lineChart, progressRing, horizontalBars, donutChart, sparkline,
@@ -865,7 +866,9 @@ export function renderSchedules(opts: {
                       <span class="chip chip-warning">detected — ${s.confidence} confidence</span>
                     `)}
                     <div class="faint">
-                      ${s.recurrence}${s.next_due ? ` · next ${formatDate(s.next_due)}` : ""}
+                      <!-- UI-50 · Said in words: a weekday schedule was
+                           listed by its stored key. -->
+                      ${describeRecurrence(s)}${s.next_due ? ` · next ${formatDate(s.next_due)}` : ""}
                       ${s.category_id ? ` · ${opts.categoryNames.get(s.category_id) ?? ""}` : ""}
                     </div>
                   </div>
