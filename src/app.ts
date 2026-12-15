@@ -14564,6 +14564,23 @@ function numberOrNull(value: string | undefined): number | null {
 }
 
 export function renderErrorPage(status: number, message: string, theme: Theme = "system"): string {
+  /*
+   * UI-52 · A view-only member opening a page outside her reach (an old link,
+   * a bookmark) was told "Something went wrong" — a fault, which it is not —
+   * and offered "Back to the budget", a page she cannot see.
+   */
+  if (status === 403 && message === VIEW_ONLY_REFUSAL) {
+    return page(
+      { title: "View only", theme, bare: true },
+      html`
+        <div class="card empty-state">
+          <h1>View only</h1>
+          <p>${message}</p>
+          <p><a class="button" href="/net-worth">Back to net worth</a></p>
+        </div>
+      `,
+    );
+  }
   return page(
     { title: status === 404 ? "Not found" : "Something went wrong", theme, bare: true },
     status === 404

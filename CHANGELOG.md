@@ -17,6 +17,7 @@ or tests are not listed here and never change the version. See
 
 - Domestic help: undoing the removal of a pay entry is refused when the same bank payment has since been brought in again. It used to count the payment twice, so ₹8,000 handed over read as ₹16,000.
 - Tax: a senior citizen's FD and RD interest projected from deposit terms (or typed in its place) now takes the 80TTB deduction under the old regime, up to ₹50,000, as AIS deposit interest already did. Without an AIS, ₹6,00,000 of pension and ₹1,00,000 of FD interest was taxed on ₹6,50,000 instead of ₹6,00,000.
+- A view-only member who opens a page outside her access (an old link, a bookmark) sees "View only" and a way back to net worth; it said "Something went wrong" and offered the budget, which she cannot see.
 - Loans: after a prepayment that kept the instalment, the next Prepay preview is worked out on that instalment. A ₹6,00,000 car loan paying ₹15,073.88 previewed "₹14,951.64 unchanged", and the instalments left and interest saved beside it on that figure.
 - Schedules: a schedule on a weekday reads "The last Thursday of each month" in the list; it showed the stored key, "monthly-nth-weekday".
 
