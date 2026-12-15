@@ -15,6 +15,8 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Domestic help: undoing the removal of a pay entry is refused when the same bank payment has since been brought in again. It used to count the payment twice, so ₹8,000 handed over read as ₹16,000.
+
 ## 5.0.0 · 11-12-2026
 
 [#69](https://github.com/flaxvin/Pathayam/pull/69)

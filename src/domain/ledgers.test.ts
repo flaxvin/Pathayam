@@ -19,7 +19,7 @@ import {
   createChit, recordChitMonth, recordChitWin, chitSummary, dividendFromDiscount, getChit, listChits,
 } from "./chits.ts";
 import {
-  createHelper, addHelperEntry, helperEntries, helperBalance, payDue, getHelper, listHelpers, unlinkedPayments,
+  createHelper, addHelperEntry, deleteHelperEntry, helperEntries, helperBalance, payDue, getHelper, listHelpers, unlinkedPayments,
 } from "./helpers.ts";
 import { createGift, listGifts, giftSummary } from "./gifts.ts";
 import { netWorthStatement } from "./networth.ts";
@@ -296,6 +296,27 @@ describe("LEDGERS-1 · domestic help", () => {
     addHelperEntry(db, ravi, h.id, { date: offered[0]!.date, kind: "paid", amount: offered[0]!.amount, transactionId: t.id });
     assert.equal(unlinkedPayments(db, getHelper(db, h.id)!, RAVI).length, 0);
     assert.throws(() => addHelperEntry(db, ravi, h.id, { date: "2026-02-07", kind: "paid", amount: 1 as Paise, transactionId: t.id }), /already/);
+  });
+
+  test("weekly 16-12 · undoing a removed entry does not count a payment brought in again twice", () => {
+    const db = household();
+    const bank = createAccount(db, ravi, { name: "SB", kind: "budget", subtype: "savings", openingBalance: rupees(50_000) as Paise });
+    const t = createTransaction(db, ravi, { accountId: bank.id, amount: -rupees(8_000) as Paise, date: "2026-02-07", payeeName: "Lakshmi" });
+    const payee = queryOne<{ payee_id: string }>(db, `SELECT payee_id FROM transactions WHERE id = ?`, t.id)!.payee_id;
+    const h = createHelper(db, ravi, { name: "Lakshmi", startedOn: "2026-01-07", payDay: 7, payeeId: payee, monthlyPay: rupees(8_000) as Paise });
+    const first = addHelperEntry(db, ravi, h.id, { date: "2026-02-07", kind: "paid", amount: rupees(8_000) as Paise, transactionId: t.id });
+    deleteHelperEntry(db, ravi, h.id, first.id);
+    // Brought in again from "Bring in payments", where it is offered once more.
+    addHelperEntry(db, ravi, h.id, { date: "2026-02-07", kind: "paid", amount: rupees(8_000) as Paise, transactionId: t.id });
+    const removal = queryEvents(db, {}).find((e) => e.entity === "helper" && e.action === "entry-delete")!;
+    const result = (() => {
+      try { return undoEvent(db, removal.id, ravi, { force: true }); } catch (e) { return { ok: false, reason: String(e) }; }
+    })();
+    assert.equal(result.ok, false, "refused: that payment is in the register again");
+    assert.match(String(result.reason), /already in the register/);
+    const paid = helperEntries(db, h.id).filter((e) => e.kind === "paid");
+    assert.equal(paid.length, 1, "the ₹8,000 is counted once");
+    assert.equal(helperBalance(db, getHelper(db, h.id)!, "2026-02-28").paid, rupees(8_000));
   });
 
   test("a private helper's register is its holder's", () => {

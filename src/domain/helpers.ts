@@ -252,6 +252,15 @@ registerUndoHandler("helper", (db, event) => {
   }
   if (event.action === "entry-delete") {
     const e = event.before as HelperEntry;
+    /*
+     * weekly 16-12 · A removed payment is offered again by "Bring in payments",
+     * and once brought in again, putting the old entry back counted the same
+     * bank payment twice: ₹8,000 handed over read as ₹16,000. addHelperEntry
+     * refuses a second link; the undo now does too.
+     */
+    if (e.transaction_id && queryOne(db, `SELECT 1 FROM helper_entries WHERE transaction_id = ?`, e.transaction_id)) {
+      throw new Refusal("That payment is already in the register again, so putting this entry back would count it twice.");
+    }
     execute(
       db,
       `INSERT INTO helper_entries (id, helper_id, date, kind, amount, note, transaction_id, created_at, created_by)
