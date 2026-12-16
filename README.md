@@ -21,12 +21,15 @@ v5.0.0 · 0 runtime dependencies · 96 migrations · 341 routes
 the [releases](https://github.com/flaxvin/Pathayam/releases) and
 [docs/versions.md](docs/versions.md).
 
-**Upgrading to 3.0.0.** Some input that gave wrong figures is now refused, and
-a self-hosted server with `TLS_ACME_DOMAIN` and `TRUST_PROXY` both set no
-longer starts until `.env` has `TRUST_PROXY=false`. Scripts that read
-`/query.csv` or post pasted text to Import may need a change. The list, with
-what to do for each:
-[Upgrading to 3.0.0](docs/operations.md#upgrading-to-300).
+**Upgrading to 5.0.0.** 4.0.0 and 5.0.0 refuse a few requests that gave
+wrong figures: an undo that would move money on an account or loan closed
+since, a loan prepayment from Ready to Assign that holds less than the amount,
+and "Add to" on a foreign-currency asset with no rate stored and no value
+typed. A share bought before February 2018 needs its highest price on
+31-01-2018 entered on its holding page to be grandfathered. What to do for
+each: [Upgrading to 5.0.0](docs/operations.md#upgrading-to-500) and
+[Upgrading to 4.0.0](docs/operations.md#upgrading-to-400). Coming from 2.x,
+read [Upgrading to 3.0.0](docs/operations.md#upgrading-to-300) too.
 
 ![The budget screen: the month grid, Ready to Assign, credit-card payment envelopes, and the in-app digest](docs/screenshots/budget.png)
 
@@ -87,6 +90,13 @@ what to do for each:
   row at a time by keyboard, approves a filtered batch behind one confirmation,
   and undoes it as one. A bank alert already filed and its statement line days
   later are offered as one merge that keeps the envelope.
+- **Bank alerts by email.** From Gmail (read-only, your own Google keys) or a
+  forwarding address, alert emails become rows in Review: UPI payments and
+  money received, card spends, NetBanking, IMPS, NEFT and RTGS, ATM
+  withdrawals and loan-account credits from HDFC, Axis, ICICI, IndusInd, SBI
+  Card and others, Amazon Pay balance spends, and a careful general reader for
+  banks with no reader of their own, such as SBI, Kotak and IDFC FIRST.
+  Offers, reminders, declines and one-time passwords are left alone.
 - **Coming from another app.** YNAB and Actual Budget CSV exports are
   recognised on the import screen and land in Review with their transfers and
   splits intact.
