@@ -599,6 +599,57 @@ There is no manual migration step. The app **refuses to start** against a
 database written by a newer build rather than guessing at a schema it does not
 know.
 
+### Upgrading to 5.0.0
+
+5.0.0 is a major release because some requests that 4.0.0 accepted are now
+refused. The upgrade itself is the usual one above (take a backup first);
+migrations 0095 and 0096 run on their own at startup. Some figures move after
+it: the tax estimate counts the FD and RD interest projected from a deposit's
+terms (until an AIS is imported for the year), the financial independence
+target leaves a loan prepayment out of the spending it is built on, and a card
+statement is no longer marked paid by converting a later purchase to EMI.
+What is refused now, and what to do:
+
+- **A loan prepayment "from Ready to Assign" that holds less than the
+  amount.** The prepayment is now assigned to the loan's envelope first, so it
+  is refused with "Ready to Assign has ₹…, less than the ₹… this prepayment
+  needs". Assign the money first, or pick an envelope that holds it.
+- **Any undo that would move money on an account closed since**, whatever is
+  being undone, with "Reopen it (or undo the close) first, then this." (for a
+  loan, "Undo the close first"). Reopen the account, undo, then close it again.
+- **s112A grandfathering from a stored 31-01-2018 price alone.** A share
+  bought before 1 February 2018 is costed from the "Highest price on
+  31-01-2018" entered on its holding page (the day's high, not its close).
+  Until that is entered, its gain is listed as unplaced on the Tax page rather
+  than taxed. A fund's stored NAV for that day still counts. See
+  [limitations.md](limitations.md).
+- **The demo's database past `DEMO_DB_MAX_MB`** (200 MB with `DEMO_MODE`,
+  never capped otherwise): writes are refused with "The demo is full for now;
+  it resets soon" until the next boot. A household's own instance is
+  unaffected.
+
+New in this release for operators: [restoring from a JSON
+export](#restoring-from-a-json-export) (`restore.js --from-json` and
+`--to-json`).
+
+### Upgrading to 4.0.0
+
+4.0.0 is a major release because some requests that 3.0.0 accepted are now
+refused, since each gave wrong figures. No migration is added; the upgrade is
+the usual one above (take a backup first). What is refused now, and what to
+do:
+
+- **Undo of a draw or a re-anchor on a loan closed since**, as an instalment
+  already was. Undo the close first.
+- **Undo of an advance or a repayment on a family arrangement closed since.**
+  Reopen the arrangement first.
+- **"Add to" on a hand-valued asset kept in another currency** with no
+  exchange rate stored for the day and no new value typed. Type the asset's
+  new value in its own currency, or let the daily rate refresh run first.
+
+4.0.0 also reads many more bank alert emails, from Gmail and from the
+forwarding address: see [money-in.md](money-in.md#gmail).
+
 ### Upgrading to 3.0.0
 
 3.0.0 is a major release because some input that 2.10.0 accepted is now

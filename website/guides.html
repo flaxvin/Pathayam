@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guides · Pathayam</title>
-<meta name="description" content="67 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
+<meta name="description" content="69 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
 <link rel="canonical" href="https://pathayam.app/guides.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pathayam">
 <meta property="og:title" content="Guides · Pathayam">
-<meta property="og:description" content="67 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
+<meta property="og:description" content="69 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
 <meta property="og:url" content="https://pathayam.app/guides.html">
 <meta property="og:image" content="https://pathayam.app/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -18,7 +18,7 @@
 <meta property="og:locale" content="en_IN">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Guides · Pathayam">
-<meta name="twitter:description" content="67 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
+<meta name="twitter:description" content="69 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
 <meta name="twitter:image" content="https://pathayam.app/img/og.png">
 <meta name="twitter:image:alt" content="Pathayam: know where every rupee goes, before you spend it. Beside it, the budget screen.">
 <link rel="stylesheet" href="fonts.css">
@@ -74,7 +74,7 @@
       <h1 class="banner__title">How to use Pathayam</h1>
       <div class="banner__side">
         <p class="banner__lede">
-          67 guides covering every screen in the app, in the order you’ll need
+          69 guides covering every screen in the app, in the order you’ll need
           them, including <a href="#connect-ai">asking Claude, ChatGPT or
           Gemini about your own figures</a>, the <a href="#handbook">family
           handbook</a> and <a href="#forecast">where your money is heading</a>.
@@ -171,6 +171,8 @@
             <li><a href="#plans">Plans and modules</a></li>
             <li><a href="#groups">Groups and tidying the grid</a></li>
             <li><a href="#troubleshoot">When something looks wrong</a></li>
+            <li><a href="#whats-new-5">What changed in 5.0.0</a></li>
+            <li><a href="#whats-new-4">What changed in 4.0.0</a></li>
             <li><a href="#whats-new-3">What changed in 3.0.0</a></li>
           </ol>
         </nav>
@@ -1110,6 +1112,20 @@ to live updates as a budget can get without a bank integration.</p>
     is left for you rather than guessed, and an alert that reads like a transaction but
     cannot be parsed is counted in the fetch’s summary, so you can add it by hand.</li>
 </ul>
+<h4>Which alerts it reads</h4>
+<p>Card spends and refunds from HDFC, Axis, ICICI, IndusInd, SBI Card, Yes, Standard
+Chartered, RBL, HSBC and Canara; UPI payments and money received, NetBanking, IMPS,
+NEFT and RTGS on HDFC and Axis accounts; ATM withdrawals; ICICI savings-account
+alerts; card payments received; payments credited to Axis and Canara loan accounts;
+and Amazon Pay balance spends, refunds and cashback, which go to the account you
+name <em>Amazon Pay</em>. From 1 January 2027 HDFC sends no SMS for UPI payments of
+₹500 or less, so its email is the only same-day record of them.</p>
+<p>Banks with no reader of their own, such as SBI, Kotak, IDFC FIRST, Bank of Baroda,
+PNB, Federal, AU and American Express, are read carefully: only an amount that has
+moved, a masked account or card number, and the date. Offers, reminders of payments
+still to come, declines and one-time passwords are left alone. Every alert lands in
+Review, and the statement line for the same money is matched to it rather than
+recorded twice.</p>
 <h4>Statement emails too</h4>
 <p>When a bank sends the monthly statement as an attachment, it is fetched,
 decrypted using your saved identity, parsed and queued, all without you
@@ -1357,7 +1373,9 @@ the figure.</p>
 <p><strong>The option you pick is the one applied.</strong> Choosing to reduce the
 tenure holds your instalment where it is and shortens the loan; choosing to reduce the
 EMI keeps the closure date and lowers the monthly bill. You also choose which envelope the lump sum
-comes from, in the budget the loan is paid from. A prepayment is the largest single payment most households will ever
+comes from, in the budget the loan is paid from. Choose <em>Ready to Assign</em> and the
+amount is assigned to the loan&rsquo;s envelope first; it is refused when Ready to Assign
+holds less. A prepayment is the largest single payment most households will ever
 make, and like any other payment it has to come from a named envelope.</p>
 <h4>When the rate resets</h4>
 <p>A repo-linked loan resets several times a year, and your lender has to offer you two
@@ -2183,7 +2201,8 @@ the rest takes at a return you choose.</p>
 <p>The target is your own spending, not a rule of thumb: money that left your
 envelopes over the last year, annualised, divided by the withdrawal rate. A card
 swipe counts on the day you make it, and paying the card off afterwards does not
-count again.</p>
+count again. A loan prepayment is a one-off, so it is left out of that spending and
+shown on its own line instead.</p>
 <p>What counts towards it is deliberately narrower than net worth:</p>
 <ul>
   <li><strong>Counted</strong>: bank balances, investments, deposits, commodities</li>
@@ -2314,7 +2333,9 @@ listed equity held over a year, 20% on listed equity held less, 12.5% on gold,
 property or foreign shares held over two years, 12.5% on a listed bond held over
 a year, and slab rates on debt, on an unlisted bond (or one not marked listed),
 and on those held less. Listed equity bought before 1 February 2018 is costed at its
-31 January 2018 price where that is higher, as the Act allows. A gain counts only
+31 January 2018 value where that is higher, as the Act allows: for a share, the
+<em>Highest price on 31-01-2018</em> you enter on its holding page (the day&rsquo;s
+high, not its close); for a fund, its NAV that day. A gain counts only
 in the estimate of the member whose account it is in. The holding period that
 divides long from short is twelve months for equity and twenty-four for most
 else, which is why they are separated rather than totalled.</p>
@@ -2325,7 +2346,7 @@ the new. A long-held gain before the date that would need indexation is reported
 will not invent one.</p>
 <div class="note"><b>It will not guess a rate.</b> A fund with no asset class set, a
 hybrid fund, a sale whose lots were never recorded, listed equity from before
-February 2018 with no price for 31 January 2018, or an account that names no holder
+February 2018 with no highest price entered for 31-01-2018, or an account that names no holder
 in a household of more than one are left out of the
 computation and listed on the screen for you to resolve, because a gain in the
 wrong column would be taxed at the wrong rate.</div>
@@ -2655,6 +2676,10 @@ side.</p>
 <p>Selling asks <b>what is left</b>. Zero closes the account; anything else keeps
 it open at that value, because selling a few grams is common and
 should not mean closing the account and starting again.</p>
+<p>An asset kept in another currency, such as a flat abroad, shows its value in that
+currency with the rupee figure beside it: <i>$200,000 (&#8377;1,70,00,000)</i>.
+Revalue, Add to and Sell name the currency of each box. Add to converts what you paid
+at the day&rsquo;s rate; with no rate stored, type the new value instead.</p>
 <div class="note note--good"><b>Its history is on its own account page.</b> That
 account has no transactions, because its worth is stated rather than counted.
 In place of a register, you get every valuation it has ever had, with
@@ -2751,6 +2776,10 @@ replaces 15G and 15H: mark one as given on a deposit, or on every deposit at a b
 for the year, and its likely TDS is nil. When your estimated tax is nil and a bank
 still crosses the line on a deposit not marked, the Tax page says so. A deposit
 held as NRO is the exception: see <a href="#nri">Living abroad</a>.</p>
+<p>The same projected interest counts in the Tax page&rsquo;s gross income, on a line
+called <em>Deposit interest projected from terms</em>. Leave it blank to use the
+projection, type your own figure, or type 0 to leave it out. Once an AIS is imported for
+the year, its interest figures are used instead.</p>
 <h4>An EPF across employers</h4>
 <p>An EPF account&rsquo;s page lists its member IDs, one for each employer under your
 UAN, with joining and leaving dates, whether the balance has been transferred, and
@@ -3152,9 +3181,73 @@ BASE_URL</em> (a 403) means the app is being reached by a name or port that is n
 Behind a reverse proxy, pass the original <code>Host</code> header through, or send
 <code>X-Forwarded-Host</code> and set <code>TRUST_PROXY</code>.</p>
 <h4>Something I did before is now refused</h4>
-<p>Release 3.0.0 refuses a few kinds of input that it used to accept, because they
-gave wrong figures. Each refusal says why. <a href="#whats-new-3">What changed in
-3.0.0</a> lists them, with what to do instead.</p>
+<p>Releases 3.0.0, 4.0.0 and 5.0.0 each refuse a few kinds of input that earlier
+releases accepted, because they gave wrong figures. Each refusal says why. <a
+href="#whats-new-5">What changed in 5.0.0</a>, <a href="#whats-new-4">in 4.0.0</a>
+and <a href="#whats-new-3">in 3.0.0</a> list them, with what to do instead.</p>
+          </article>
+          <article class="guide" id="whats-new-5">
+            <h3>What changed in 5.0.0</h3>
+<p>Release 5.0.0 refuses a few requests that 4.0.0 accepted, because each gave wrong
+figures. Each refusal says why, and nothing you have already recorded changes. Here is
+each one, and what to do instead.</p>
+<ul>
+  <li><strong>A prepayment from Ready to Assign that holds less than the
+    amount.</strong> Choosing <em>Ready to Assign</em> as the source now assigns the
+    lump sum to the loan&rsquo;s envelope first, so the budget no longer shows the
+    envelope overspent and Reports and financial independence no longer count it as
+    spending. When Ready to Assign holds less, assign the money first or pick an
+    envelope that holds it (see <a href="#loans">Loans</a>).</li>
+  <li><strong>An undo that would move money on an account closed since.</strong>
+    Whatever is being undone, reopen the account (or undo the close) first, then undo,
+    then close it again (see <a href="#activity">Activity and undo</a>).</li>
+  <li><strong>Grandfathering a share from its stored 31-01-2018 price.</strong> A share
+    bought before 1 February 2018 is costed from the <em>Highest price on
+    31-01-2018</em> you enter on its holding page: the day&rsquo;s high, not its close,
+    which made the gain too large. Until you enter it, the gain is listed on the Tax page
+    as one it cannot place. A fund&rsquo;s NAV for that day still counts (see <a
+    href="#tax">Tax</a>).</li>
+</ul>
+<h4>Figures that move</h4>
+<ul>
+  <li><strong>Tax.</strong> The FD and RD interest projected from your deposits&rsquo;
+    terms is now part of gross income, as an editable <em>Deposit interest projected
+    from terms</em> line. Leave it blank to use the projection, or type 0 to leave it
+    out. With an AIS imported for the year, the AIS&rsquo;s figures are used instead.</li>
+  <li><strong>Financial independence.</strong> A loan prepayment is left out of the
+    spending the target is built on and shown as a one-off line, so one lump sum no
+    longer inflates the target.</li>
+  <li><strong>Cards.</strong> Converting a purchase made after the last statement to EMI
+    no longer counts as paying that statement.</li>
+  <li><strong>Money in other currencies.</strong> An asset or deposit kept in another
+    currency shows its value in that currency with the rupee figure beside it, on the
+    accounts list and on its Revalue, Add to and Sell screens.</li>
+</ul>
+<h4>If you run your own server</h4>
+<p>A household JSON export can now be restored into an empty database with
+<code>restore.js --from-json</code>, and <code>--to-json</code> writes one from the live
+database. The steps are in the operations guide on GitHub, under <em>Restoring from a
+JSON export</em>.</p>
+          </article>
+          <article class="guide" id="whats-new-4">
+            <h3>What changed in 4.0.0</h3>
+<p>Release 4.0.0 reads many more bank alert emails (see <a href="#gmail">Bank alerts by
+email</a>), and refuses three requests that 3.0.0 accepted, because each gave wrong
+figures:</p>
+<ul>
+  <li><strong>Undo of a draw or a re-anchor on a loan closed since</strong>, as an
+    instalment already was. It took the money out of the bank while the closed loan
+    stayed out of net worth. Undo the close first.</li>
+  <li><strong>Undo of an advance or a repayment on a family arrangement closed
+    since.</strong> Reopen the arrangement first (see <a href="#family">Lending to
+    family</a>).</li>
+  <li><strong>Add to on an asset kept in another currency, with no rate.</strong> What
+    you paid is converted at the day&rsquo;s rate before it is added to the value. When
+    no rate is stored, type the asset&rsquo;s new value in its own currency instead.</li>
+</ul>
+<p>Loans still being drawn now count only what was drawn when they say how much is
+repaid, and your JSON export holds every payment on a household loan and both sides of a
+transfer with a private account.</p>
           </article>
           <article class="guide" id="whats-new-3">
             <h3>What changed in 3.0.0</h3>
