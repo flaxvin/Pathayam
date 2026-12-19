@@ -31,6 +31,7 @@ import { nowIST, todayIST, formatDate, formatMonth, monthOf, type IsoDate } from
 import { formatPaise, type Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { getAccount, hiddenAccountIds } from "./accounts.ts";
+import { fullMemberCount } from "./member-scope.ts";
 import {
   checkTerms, depositValueOn, maturity, payoutsBetween, READS_REGISTER, DEPOSIT_KIND_LABELS, COMPOUNDING_LABELS,
   type DepositTerms, type Contribution, type DepositKind, type Compounding, type Payout,
@@ -75,6 +76,22 @@ function hydrate(row: TermsRow): StoredTerms {
 
 function rowFor(db: DB, accountId: string): TermsRow | null {
   return queryOne<TermsRow>(db, `SELECT * FROM deposit_terms WHERE account_id = ?`, accountId);
+}
+
+/**
+ * FORM121-1 · Whether `memberId` holds the deposit: named its holder, or, with
+ * no holder named, the household's only member on a household account.
+ */
+export function depositHeldBy(db: DB, memberId: string | null, accountId: string): boolean {
+  if (!memberId) return false;
+  const soleMember = fullMemberCount(db) <= 1;
+  const row = queryOne<{ holder: string | null; visibility: string }>(
+    db,
+    `SELECT a.holder_member_id AS holder, a.visibility FROM deposit_terms d JOIN accounts a ON a.id = d.account_id
+      WHERE d.account_id = ? AND d.kind IN ('fd', 'rd')`,
+    accountId,
+  );
+  return !!row && (row.holder === memberId || (row.holder === null && soleMember && row.visibility === "household"));
 }
 
 export function getDepositTerms(db: DB, accountId: string): StoredTerms | null {
@@ -192,8 +209,21 @@ function restoreRow(db: DB, row: TermsRow): void {
   );
 }
 
-registerUndoHandler("deposit-terms", (db, event) => {
+registerUndoHandler("deposit-terms", (db, event, actor) => {
   const id = event.entityId!;
+  /*
+   * TAX-62 · A Form 121 mark (deposit-tds.ts setForm121) is logged on the
+   * deposit's terms, so a later change to the terms shows as superseding it
+   * and the other way round. Undoing it puts back the year that was marked,
+   * and only the deposit's holder may, as only they may mark it.
+   */
+  if (event.action === "form121") {
+    const was = (event.before as { form121_fy?: number | null } | undefined)?.form121_fy ?? null;
+    if (!rowFor(db, id)) throw new Refusal("That deposit no longer has terms.");
+    if (!depositHeldBy(db, actor.memberId, id)) throw new Refusal("Only the deposit's holder can change its Form 121.");
+    execute(db, `UPDATE deposit_terms SET form121_fy = ? WHERE account_id = ?`, was, id);
+    return was === null ? "Took the Form 121 mark off again" : "Put back the Form 121 mark as it was";
+  }
   const before = event.before as TermsRow | undefined;
   if (before) {
     if (!getAccount(db, id)) throw new Refusal("That account no longer exists.");
@@ -202,7 +232,7 @@ registerUndoHandler("deposit-terms", (db, event) => {
   }
   execute(db, `DELETE FROM deposit_terms WHERE account_id = ?`, id);
   return "Removed the deposit terms that were set";
-}, ["set", "remove"]);
+}, ["set", "remove", "form121"]);
 
 /**
  * The register's movements a kind reads: every live transaction from the start date.

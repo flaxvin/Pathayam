@@ -432,6 +432,13 @@ export interface Deductions {
   interestSavings?: Paise;
   interestDeposits?: Paise;
   /**
+   * TAX-64 · Dividends already inside `gross` (from the member's AIS). Taxed
+   * at slab rates like the rest, but the surcharge on the tax on them is
+   * capped at 15% and they are left out of the 25%/37% band test, as the
+   * special-rate gains are. Omitted is none known.
+   */
+  dividends?: Paise;
+  /**
    * DECA-1 · Whether the person is a senior citizen in the year: true takes
    * 80TTB, false or null (not known) 80TTA. Null never takes 80TTB, so an
    * unknown age can only understate the deduction, never overstate it.
@@ -839,15 +846,35 @@ export function estimateUnder(
    * total income put ₹1,50,00,000 of salary plus a ₹1,00,00,000 111A gain in
    * the 25% band: ₹76,96,000 shown against ₹72,71,680.
    */
+  /*
+   * TAX-64 · Dividends are slab income, but the same paragraph treats them as
+   * it treats 111A/112/112A gains: "the rate of surcharge on the amount of
+   * income-tax computed in respect of that part of income shall not exceed
+   * 15 per cent", and the 25% and 37% bands test "total income (excluding
+   * dividend income or capital gains under ... sections 111A, 112 and 112A)"
+   * [verified 19-12-2026: Finance Act 2026, First Schedule, Part I, Paragraph
+   * F, Table 1, Sl. No. 1, clauses (iii) to (vi), incometaxindia.gov.in/w/
+   * first-schedule-104 (stored copy); the same structure was in the 2025
+   * Act's First Schedule, Paragraph A]. Without it ₹1.9 crore of salary and
+   * ₹20 lakh of dividends bore 25% on the whole slab tax.
+   *
+   * The Act does not say how much of the slab tax is "in respect of" the
+   * dividends. This takes its share of the slab tax in proportion to its
+   * share of slab income, the reading that never understates: the other one,
+   * the tax the dividends add at the top slab, puts more of the tax under
+   * the 15% cap.
+   */
+  const dividendPart = Math.min(Math.max(0, deductions.dividends ?? 0), taxable);
   const band = rules.surcharge.find((b) =>
-    (b.rateBp > GAINS_SURCHARGE_CAP_BP ? taxable : totalIncome) > b.above);
-  const gainsBandBp = band ? (sp ? Math.min(band.rateBp, GAINS_SURCHARGE_CAP_BP) : band.rateBp) : 0;
-  const surchargeAt = (b: { rateBp: number } | undefined, slabTax: number): number => {
+    (b.rateBp > GAINS_SURCHARGE_CAP_BP ? taxable - dividendPart : totalIncome) > b.above);
+  const surchargeAt = (b: { rateBp: number } | undefined, slabTax: number, slabBase: number): number => {
     if (!b) return 0;
-    const gainsBp = sp ? Math.min(b.rateBp, GAINS_SURCHARGE_CAP_BP) : b.rateBp;
-    return Math.round((slabTax * b.rateBp + specialAfter * gainsBp) / 10_000);
+    const capped = Math.min(b.rateBp, GAINS_SURCHARGE_CAP_BP);
+    const gainsBp = sp ? capped : b.rateBp;
+    const onDividends = slabBase > 0 ? Math.round((slabTax * Math.min(dividendPart, slabBase)) / slabBase) : 0;
+    return Math.round(((slabTax - onDividends) * b.rateBp + onDividends * capped + specialAfter * gainsBp) / 10_000);
   };
-  const fullSurcharge = surchargeAt(band, afterRebate);
+  const fullSurcharge = surchargeAt(band, afterRebate, taxable);
 
   /*
    * ENGINE-2 · Marginal relief (Finance Act, First Schedule, Part I): where
@@ -867,13 +894,13 @@ export function estimateUnder(
    */
   let surchargeRelief = 0;
   if (band) {
-    const basis = band.rateBp > GAINS_SURCHARGE_CAP_BP ? taxable : totalIncome;
+    const basis = band.rateBp > GAINS_SURCHARGE_CAP_BP ? taxable - dividendPart : totalIncome;
     const excess = basis - band.above;
     const slabAtThreshold = taxable - excess;
     if (excess > 0 && slabAtThreshold >= basicExemption) {
       const below = rules.surcharge.find((b) => band.above > b.above);
       const slabTaxAtThreshold = taxOnSlabs(slabAtThreshold as Paise, slabs);
-      const atThreshold = slabTaxAtThreshold + specialAfter + surchargeAt(below, slabTaxAtThreshold);
+      const atThreshold = slabTaxAtThreshold + specialAfter + surchargeAt(below, slabTaxAtThreshold, slabAtThreshold);
       const actual = afterRebate + specialAfter + fullSurcharge;
       surchargeRelief = Math.min(fullSurcharge, Math.max(0, actual - (atThreshold + excess)));
     }

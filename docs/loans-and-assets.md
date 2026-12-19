@@ -202,7 +202,12 @@ loan's payment envelope first so no envelope is quietly overdrawn. That envelope
 has to be in the budget the loan is paid from (the one its payment envelope
 sits in), and the form offers only those. Choosing Ready to Assign assigns the
 lump sum (and any charge) to the loan's payment envelope for the month first,
-and is refused when that budget's Ready to Assign holds less.
+and is refused when that budget's Ready to Assign holds less, in the
+prepayment's month or any month from it to the current one (a backdated
+prepayment takes the money out of every month since); the refusal names the
+month that holds least. What a prepayment (and its charge) brings into the
+payment envelope does not count toward the envelope's instalment target: the
+row still asks for that month's EMI.
 
 ### Drift
 
@@ -404,6 +409,12 @@ on the company's receipt can be typed instead. Winning records the month, the
 discount you bid and the prize that reached you (the value less your discount,
 unless said otherwise).
 
+The chit's page is its own side of things: the instalments and the prize also
+need recording in the bank account they left or reached, as transactions, and
+the page says so. After a win, **Record the prize** puts it in as money in to
+an account you pick (once; the memo names the chit, or only the month for a
+private chit).
+
 - **Net worth.** Before you win, what you have paid in is an asset, under
   Other assets: the prize is still owed to you. After, the instalments still
   to come are a liability, under Other liabilities, counted at the full
@@ -430,7 +441,10 @@ pay handed over and advances: positive means the household owes them,
 negative that they owe the household. The advance still out (advances less
 what has been kept back) is shown on its own, and a recovery larger than it is
 refused. With a payee named, payments to that payee in the register are
-offered for bringing in as pay handed over, each once.
+offered for bringing in as pay handed over, each once. Pay brought in from a
+payment in a member's private account is private to that member: others do not
+see the entry or count it in the balance, and are told that some pay is not
+shown.
 
 ### Gift register
 
@@ -1192,22 +1206,34 @@ exactly this reason: what arrived in the accounts this app can see is not the
 same thing as taxable income.
 
 **TDS and Form 121 (FORM121-1).** For a fixed or recurring deposit with terms,
-the tax page projects the interest accruing in the tax year and adds it up by
+the tax page projects the interest accruing in the tax year (for a deposit
+closed during the year, up to the day it was closed) and adds it up by
 bank (the account's institution, or its name). Past ₹50,000 at one bank
 (₹1,00,000 for a senior citizen) it shows 10% as likely TDS, and the deposit's
 own page tells its holder the same. A Form 121 given to the bank for a tax
 year (s393(6), which replaced 15G and 15H from 2026-27) is marked on the tax
 page, per deposit or for every deposit at a bank, and makes that deposit's
-projected TDS nil for that year. An NRO deposit is shown at 30% plus surcharge
+projected TDS nil for that year. Each mark or unmark is logged in Activity with
+the year before and after, and can be undone there by the deposit's holder
+(TAX-62). An NRO deposit is shown at 30% plus surcharge
 and cess from the first rupee, with no Form 121, and a member whose year is
-non-resident is not offered one. It is stored on the terms
+non-resident is not offered one. With no AIS for the year, the projected TDS
+is offered into the tax page's TDS box when it is more than the figure there
+(TAX-61); it counts as paid once saved. Form 121 is stored on the terms
 (`deposit_terms.form121_fy`, migration 0087). The limits are in
 [limitations.md](limitations.md#tax).
 The same projected interest is a line of gross income in the estimate,
 *Deposit interest projected from terms* (TAX-40): income from other sources
 under both regimes, with no standard deduction against it. Type the bank's
-figure to replace it, or 0 when the gross income already includes it. For a
+figure to replace it, or 0 when the gross income already includes it. Before a
+gross is saved, a periodic-payout deposit is left out of it, since its payouts
+are already in the ledger's income (TAX-60). For a
 year with an AIS imported the line is not added: the AIS's interest is used.
+A deposit's interest is its holder's ("Whose name is on it"). With two or more
+full members, terms given on Add an account or later on an account with nobody
+named come with that choice, set to whoever is adding them; with one full
+member (view-only members do not count) the deposit is theirs. A deposit held
+jointly is in nobody's estimate, and the tax page names it.
 
 **Do not also state a valuation on a deposit you track this way.** A stated
 figure overrides the balance (B56), so the interest transactions stop counting.

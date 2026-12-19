@@ -191,6 +191,20 @@ function buildBudgetViewNow(
 
   const categories = new Map<string, CategoryView>();
   const progressList: TargetProgress[] = [];
+  let prepaid: Map<string, Paise> | null = null;
+  const prepaidThisMonth = (): Map<string, Paise> => prepaid ??= new Map(
+    queryAll<{ category_id: string; total: number }>(
+      db,
+      `SELECT l.payment_category_id AS category_id, SUM(p.amount) AS total
+         FROM loan_payments p
+         JOIN loans l ON l.id = p.loan_id
+         JOIN transactions t ON t.id = p.transaction_id AND t.deleted_at IS NULL
+        WHERE l.payment_category_id IS NOT NULL AND p.date >= ? AND p.date <= ?
+          AND (p.kind = 'prepayment' OR (p.kind = 'charge' AND p.note = 'Prepayment charge'))
+        GROUP BY l.payment_category_id`,
+      `${target}-01`, lastDayOfMonth(target),
+    ).map((r) => [r.category_id, r.total as Paise]),
+  );
 
   for (const meta of input.categories) {
     const state = monthState.categories.get(meta.id);
@@ -215,8 +229,20 @@ function buildBudgetViewNow(
     if (visibleBudgets && owner !== null && !visibleBudgets.has(owner)) continue;
 
     const t = targets.get(meta.id) ?? null;
+    /*
+     * MONEY-65 · A loan envelope's target is the instalment; a prepayment is
+     * not the instalment funded. LOANS-40 assigns a prepayment from Ready to
+     * Assign to the loan's envelope (and one from an envelope is moved in), so
+     * the row read "Car loan · Funded · ₹1,02,000 of ₹15,073.88" with nothing
+     * left in it for the EMI. What this month's prepayments (and their charges)
+     * took out is left out of what the target counts as assigned.
+     */
+    const prepaid = t ? prepaidThisMonth().get(meta.id) ?? 0 : 0;
+    const forTarget = prepaid > 0
+      ? { ...state, assigned: Math.max(0, state.assigned - prepaid) as Paise }
+      : state;
     // F3.2: a hidden category leaves the underfunded totals.
-    const progress = t && !meta.hidden ? targetProgress(t, state, target, today) : null;
+    const progress = t && !meta.hidden ? targetProgress(t, forTarget, target, today) : null;
     if (progress) progressList.push(progress);
 
     const view: CategoryView = {

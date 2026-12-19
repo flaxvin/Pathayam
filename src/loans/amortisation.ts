@@ -468,6 +468,12 @@ export function comparePrepayment(input: {
   prepayment: Paise;
   atMonth: number;
   prepaymentCharge?: Paise;
+  /**
+   * The instalment the loan is paying now. A loan whose tenure an earlier
+   * prepayment shortened keeps its instalment, which is more than a fresh EMI
+   * over the whole months left (UI-51).
+   */
+  emi?: Paise;
 }): PrepaymentComparison {
   const { principal, annualRatePct, months, prepayment, atMonth } = input;
   const prepaymentCharge = input.prepaymentCharge ?? 0;
@@ -499,7 +505,18 @@ export function comparePrepayment(input: {
     throw new Refusal("A prepayment charge cannot be negative.");
   }
 
-  const base = buildSchedule({ principal, annualRatePct, months });
+  /*
+   * UI-51 · Priced on the loan's own instalment. Rebuilt as a fresh EMI over
+   * the months left, a ₹6,00,000 loan at 9.5% kept at ₹15,073.88 after a
+   * ₹1,00,000 tenure-reducing prepayment previewed the next one on ₹14,951.64
+   * "unchanged", and every figure beside it on that instalment. When it is the
+   * schedule's own EMI rounded to the paisa, the exact figure is kept (UI-30).
+   */
+  const quoted = input.emi;
+  const pinned = quoted !== undefined && quoted > 0 && toPaise(exactEmi(principal, annualRatePct, months)) !== quoted
+    ? { emi: quoted }
+    : {};
+  const base = buildSchedule({ principal, annualRatePct, months, ...pinned });
   // What is still owed when the prepayment is made — after that month's instalment.
   const owedThen = base.instalments[atMonth - 1]?.closing ?? 0;
   if (prepayment >= owedThen) {
@@ -512,10 +529,10 @@ export function comparePrepayment(input: {
   const prepayments = new Map([[atMonth, prepayment]]);
 
   const tenure = buildSchedule({
-    principal, annualRatePct, months, prepayments, prepayMode: "tenure",
+    principal, annualRatePct, months, prepayments, prepayMode: "tenure", ...pinned,
   });
   const emi = buildSchedule({
-    principal, annualRatePct, months, prepayments, prepayMode: "emi",
+    principal, annualRatePct, months: base.months, prepayments, prepayMode: "emi", ...pinned,
   });
 
   const tenureSaved = base.totalInterest - tenure.totalInterest - prepaymentCharge;

@@ -58,6 +58,7 @@ import {
 import { rateOn } from "./fx.ts";
 import { exponentOf, isCurrency } from "../core/currency.ts";
 import { formatUnits, valueOf, UNIT_SCALE, type Milliunits, type MicroRupees } from "../portfolio/holdings.ts";
+import { fullMemberCount } from "./member-scope.ts";
 
 export const GRANT_KINDS = ["rsu", "esop", "espp"] as const;
 export type GrantKind = (typeof GRANT_KINDS)[number];
@@ -601,7 +602,7 @@ function grantView(db: DB, grant: Grant, accountName: string, today: IsoDate): G
 // ---------------------------------------------------------------------------
 
 function soleMember(db: DB): boolean {
-  return (queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`)?.n ?? 0) <= 1;
+  return fullMemberCount(db) <= 1;
 }
 
 function owns(holder: string | null, memberId: string, sole: boolean): boolean {

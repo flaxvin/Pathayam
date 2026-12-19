@@ -85,7 +85,7 @@ function main(): void {
   }
 
   if (args.includes("--from-json")) {
-    restoreJson(config.databasePath, args[args.indexOf("--from-json") + 1]);
+    restoreJson(config.databasePath, args[args.indexOf("--from-json") + 1], args.includes("--force"));
     return;
   }
 
@@ -184,12 +184,12 @@ function main(): void {
 }
 
 /** OPS-40 · `--from-json <file>`: a household export into an empty database. */
-function restoreJson(live: string, file: string | undefined): void {
+function restoreJson(live: string, file: string | undefined, force: boolean): void {
   if (!file || file.startsWith("--")) fail("Pass the export file: --from-json <file>.");
   if (!existsSync(file)) fail(`No such file: ${file}`);
   try {
     const exported = parseHouseholdExport(readFileSync(file, "utf8"));
-    const result = restoreFromJson(exported, live);
+    const result = restoreFromJson(exported, live, new Date(), { force });
     if (result.replaced) console.log(`  kept the empty database that was there as ${result.replaced.split("/").pop()}`);
     console.log(
       `  restored ${file.split("/").pop()} (loaded at schema version ${result.loadedAt}, then migrated)\n\n` +

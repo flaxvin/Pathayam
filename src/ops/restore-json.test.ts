@@ -90,6 +90,23 @@ describe("restore --from-json", () => {
     assert.equal(result.totals.counts.transactions, controlTotals(live).counts.transactions);
   });
 
+  test("PRIV-62 · an empty database the running app has open is refused, as the SQLite restore refuses it", () => {
+    const target = join(dir, "running.sqlite");
+    const running = openDatabase({ path: target, verbose: false });
+    try {
+      assert.ok(existsSync(`${target}-wal`), "the open database has a write-ahead log");
+      const before = readFileSync(target);
+      assert.throws(() => restoreFromJson(parseHouseholdExport(exportText), target), (e: unknown) =>
+        e instanceof RestoreRefused && /still running/.test(e.message) && /--force/.test(e.message));
+      assert.deepEqual(readFileSync(target), before, "nothing was renamed or written");
+      assert.deepEqual(readdirSync(dir).filter((f) => f.startsWith("running.sqlite.")), []);
+    } finally {
+      running.close();
+    }
+    // Stopped, the same file is filled.
+    assert.ok(restoreFromJson(parseHouseholdExport(exportText), target).replaced);
+  });
+
   test("a member's own export is refused", () => {
     const [member] = queryAll<{ id: string }>(live, `SELECT id FROM members LIMIT 1`);
     const text = JSON.stringify(exportForMember(live, member!.id));

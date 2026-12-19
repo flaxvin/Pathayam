@@ -145,10 +145,21 @@ export function renderChits(opts: {
   `;
 }
 
-export function renderChit(opts: { chit: Chit; summary: ChitSummary; members: Named[]; today: IsoDate }): SafeHtml {
+export function renderChit(opts: {
+  chit: Chit; summary: ChitSummary; members: Named[]; today: IsoDate;
+  /** PRIV-63 · Accounts the prize can be recorded into, and whether it already is. */
+  prizeAccounts?: Named[];
+  prizeRecorded?: { account: string; date: IsoDate } | null;
+}): SafeHtml {
   const c = opts.chit;
   const s = opts.summary;
   const commission = commissionOf(c);
+  /*
+   * PRIV-63 (weekly 16-12) · The example discount was a fixed ₹20,000, which
+   * on a ₹5,00,000 chit at 5% (₹25,000 commission) read "gives ₹0 each". The
+   * commission plus a tenth of the chit value always leaves a dividend.
+   */
+  const exampleDiscount = (commission + Math.round(c.chit_value / 10)) as Paise;
   return html`
     <p class="no-print"><a href="/ledgers/chits">Chit funds</a></p>
     <h1>${c.name}${privateChip(c.visibility)}</h1>
@@ -210,10 +221,33 @@ export function renderChit(opts: { chit: Chit; summary: ChitSummary; members: Na
       <p class="field-hint">
         A month's dividend is that month's winning discount less the foreman's
         commission (${formatPaise(commission)} here), shared among ${c.members_count} members:
-        a ${formatPaise(20_000_00 as Paise)} discount gives ${formatPaise(dividendFromDiscount(c, 20_000_00 as Paise))} each.
+        a ${formatPaise(exampleDiscount)} discount gives ${formatPaise(dividendFromDiscount(c, exampleDiscount))} each.
         Where the company's receipt states a different figure, enter that.
       </p>
+      <p class="field-hint">This page tracks the chit's side only. Record each payment itself in the account it left from, as a transaction.</p>
     </section>
+
+    ${when(c.won_month !== null && s.received > 0, () => html`
+      <section class="card no-print">
+        <h2>Record the prize</h2>
+        ${opts.prizeRecorded
+          ? html`<p>The prize is recorded in ${opts.prizeRecorded.account} on ${formatDate(opts.prizeRecorded.date)}.</p>`
+          : html`
+            <p class="faint">The win above is the chit's side. Until the ${formatPaise(s.received)} is also recorded in the account it reached, net worth counts what is still to pay but not the money you received.</p>
+            ${(opts.prizeAccounts ?? []).length === 0
+              ? html`<p class="faint">Add the bank account it reached, then record it here.</p>`
+              : html`
+                <form method="post" action="/ledgers/chits/${c.id}/prize" class="grid-2">
+                  <div class="field"><label for="prize-account">Into</label>
+                    <select id="prize-account" name="account_id">${opts.prizeAccounts!.map((a) => html`<option value="${a.id}">${a.name}</option>`)}</select></div>
+                  <div class="field"><label for="prize-amount">Amount (₹)</label>
+                    <input id="prize-amount" name="amount" inputmode="decimal" required value="${rupeesValue(s.received)}"></div>
+                  <div class="field"><label for="prize-date">On</label>
+                    <input id="prize-date" name="date" type="date" value="${c.prize_date ?? opts.today}"></div>
+                  <div><button class="button-primary" type="submit">Record the prize</button></div>
+                </form>`}`}
+      </section>
+    `)}
 
     <section class="card no-print">
       <h2>${c.won_month ? "Your win" : "When you win"}</h2>
@@ -229,6 +263,7 @@ export function renderChit(opts: { chit: Chit; summary: ChitSummary; members: Na
           <input id="win-date" name="prize_date" type="date" value="${c.prize_date ?? ""}"></div>
         <div><button type="submit">Save the win</button></div>
       </form>
+      <p class="field-hint">Saving the win records it in the chit only. The prize and every payment also need recording in the bank account, as transactions${c.won_month !== null ? "; Record the prize above does the prize" : ""}.</p>
       ${when(c.won_month !== null, () => html`
         <form method="post" action="/ledgers/chits/${c.id}/win"><input type="hidden" name="clear" value="1">
           <button class="button-small" type="submit">Clear the win</button></form>`)}
@@ -328,6 +363,10 @@ export function renderHelper(opts: {
   helper: Helper;
   balance: HelperBalance;
   entries: HelperEntry[];
+  /** PRIV-60 · Entries the viewer sees that are private to her. */
+  privateIds?: Set<string>;
+  /** PRIV-60 · Entries private to somebody else, left out here. */
+  notShown?: number;
   due: PayDue[];
   unlinked: { id: string; date: IsoDate; amount: Paise; account: string }[];
   members: Named[];
@@ -343,7 +382,10 @@ export function renderHelper(opts: {
       date: d.date, what: d.days ? `Pay due, ${d.days.worked} of ${d.days.of} days` : "Pay due",
       amount: d.amount, id: null as string | null, note: null as string | null,
     })),
-    ...opts.entries.map((e) => ({ date: e.date, what: ENTRY_LABELS[e.kind], amount: e.amount, id: e.id, note: e.note })),
+    ...opts.entries.map((e) => ({
+      date: e.date, what: ENTRY_LABELS[e.kind], amount: e.amount, id: e.id as string | null,
+      note: opts.privateIds?.has(e.id) ? [e.note, "private to you: it came from a private account"].filter(Boolean).join(" · ") : e.note,
+    })),
   ].sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0));
   return html`
     <p class="no-print"><a href="/ledgers/help">Domestic help</a></p>
@@ -355,6 +397,7 @@ export function renderHelper(opts: {
         <div>Handed over ${formatPaise(b.paid)}<br>Advances ${formatPaise(b.advances)}, kept back ${formatPaise(b.recovered)}<br>
           <strong>Advance still out ${formatPaise(b.advanceOutstanding)}</strong></div>
       </div>
+      ${when((opts.notShown ?? 0) > 0, () => html`<p class="faint">Some pay was handed over from a member's private account. It is private to that member, so it is not shown or counted here.</p>`)}
     </section>
 
     <section class="card no-print">

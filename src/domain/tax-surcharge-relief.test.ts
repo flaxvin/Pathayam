@@ -50,3 +50,41 @@ describe("ENGINE-2 · marginal relief on surcharge", () => {
     });
   }
 });
+
+/*
+ * TAX-64 (19-12-2026) · Dividends: "the rate of surcharge on the amount of
+ * income-tax computed in respect of that part of income shall not exceed 15
+ * per cent", and the 25%/37% bands test total income "excluding dividend
+ * income" [verified 19-12-2026, Finance Act 2026, First Schedule, Part I,
+ * Paragraph F, Table 1, Sl. No. 1 (iii)-(vi), incometaxindia.gov.in/w/
+ * first-schedule-104].
+ */
+describe("TAX-64 · surcharge on dividends", () => {
+  test("crossing ₹2 crore only because of dividends takes 15%, not 25%", () => {
+    const d = { ...none, salary: rupees(1_90_75_000) };
+    const without = estimateUnder(2025, "new", rupees(2_10_75_000), d);
+    const withDiv = estimateUnder(2025, "new", rupees(2_10_75_000), { ...d, dividends: rupees(20_00_000) as Paise });
+    assert.equal(without.surcharge, rupees(14_70_000));
+    assert.equal(withDiv.surcharge, rupees(8_82_000));
+  });
+
+  test("in the 37% band, the dividends' share of slab tax bears 15%; the band is tested without them", () => {
+    // Old regime, ₹5.5 crore taxable of which ₹1 crore dividends: ₹4.5 crore tests the 25% band, not 37%.
+    const d = { ...none, salary: rupees(5_50_50_000), dividends: rupees(1_00_00_000) as Paise };
+    const e = estimateUnder(2025, "old", rupees(5_50_50_000), d);
+    assert.equal(e.taxable, rupees(5_50_00_000));
+    const onDiv = Math.round((e.taxBeforeRebate * 100) / 550);
+    assert.equal(e.surcharge, Math.round(((e.taxBeforeRebate - onDiv) * 2500 + onDiv * 1500) / 10_000));
+    const noDiv = estimateUnder(2025, "old", rupees(5_50_50_000), { ...d, dividends: 0 as Paise });
+    assert.equal(noDiv.surcharge, Math.round((noDiv.taxBeforeRebate * 3700) / 10_000));
+  });
+
+  test("below ₹50 lakh nothing changes", () => {
+    const d = { ...none, salary: rupees(30_75_000) };
+    assert.deepEqual(
+      estimateUnder(2026, "new", rupees(40_75_000), { ...d, dividends: rupees(10_00_000) as Paise }),
+      estimateUnder(2026, "new", rupees(40_75_000), d),
+    );
+  });
+});
+

@@ -108,7 +108,7 @@ describe("PRICES-1 · the holding page", () => {
       const taken = await app.post(`/portfolio/instrument/${other}/identifier`, { isin: "INE002A01018" });
       assert.match(await taken.text(), /Another instrument already has that ISIN/);
       const notShare = await app.post(`/portfolio/instrument/${fund}/identifier`, { symbol: "RELIANCE" });
-      assert.match(await notShare.text(), /Only a share or an ETF/);
+      assert.match(await notShare.text(), /Only a share, an ETF or a REIT\/InvIT unit/);
       assert.equal(idsOf(db, "Other Co").isin, null);
     } finally {
       await app.close();

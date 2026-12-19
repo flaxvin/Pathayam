@@ -85,7 +85,7 @@ import { buildBudgetView, isSetupComplete, reviewCount } from "./web/viewmodel.t
 import { cardPaymentsSinceOpening } from "./domain/card-shortfall.ts";
 import { renderBudget } from "./web/pages/budget.ts";
 import {
-  renderAccountList, renderAccountDetail, renderNewAccountForm, renderManageCards,
+  renderAccountList, renderAccountDetail, renderNewAccountForm, type DepositHolderChoice, renderManageCards,
   renderCardStatementForm,
   type AccountRow, type RegisterRow,
 } from "./web/pages/accounts.ts";
@@ -152,7 +152,7 @@ import {
 } from "./domain/commitments.ts";
 import { buildHouseholdView } from "./domain/household-view.ts";
 import { eventVisibility } from "./domain/event-visibility.ts";
-import { memberScope, hiddenTransactionSql, hiddenAccountSql } from "./domain/member-scope.ts";
+import { memberScope, hiddenTransactionSql, hiddenAccountSql, fullMemberCount } from "./domain/member-scope.ts";
 import { exportForMember, exportTransactionsCsvForMember } from "./ops/member-export.ts";
 import { aiSnapshot, SNAPSHOT_MAX_MONTHS } from "./ai/analysis.ts";
 import { callItEven } from "./domain/squaring-up.ts";
@@ -377,7 +377,7 @@ import {
 } from "./domain/chits.ts";
 import {
   createHelper, updateHelper, deleteHelper, getHelper, listHelpers, canSeeHelper, addHelperEntry,
-  deleteHelperEntry, helperEntries, helperBalance, payDue, unlinkedPayments, type Helper, type HelperInput,
+  deleteHelperEntry, helperEntries, helperLedgerFor, helperBalance, payDue, unlinkedPayments, type Helper, type HelperInput,
 } from "./domain/helpers.ts";
 import {
   createGift, updateGift, deleteGift, getGift, listGifts, canSeeGift, giftSummary, type Gift, type GiftInput,
@@ -1543,7 +1543,8 @@ export function buildApp(deps: AppDeps): {
    */
   function holderOrSoleMember(holder: string | null | undefined): string | null {
     if (holder) return holder;
-    const members = queryAll<{ id: string }>(db, `SELECT id FROM members WHERE removed_at IS NULL`);
+    // PRIV-64 · A view-only member is not somebody a thing could belong to jointly.
+    const members = queryAll<{ id: string }>(db, `SELECT id FROM members WHERE removed_at IS NULL AND role = 'member'`);
     return members.length === 1 ? members[0]!.id : null;
   }
 
@@ -1598,6 +1599,22 @@ export function buildApp(deps: AppDeps): {
   function requireMember(_ctx: RequestContext, id: string): string {
     if (!getMember(db, id)) throw new NotFound("That member does not exist.");
     return id;
+  }
+
+  /**
+   * PRIV-64 · "Whose name is on it" posted with deposit terms: undefined when
+   * the form did not offer it, null for the household's, jointly.
+   */
+  function depositHolderChoice(ctx: RequestContext): DepositHolderChoice | null {
+    const me = viewer(ctx);
+    if (!me || fullMemberCount(db) < 2) return null;
+    return { members: listMembers(db).map((m) => ({ id: m.id, name: m.name })), me };
+  }
+
+  function depositHolderPosted(ctx: RequestContext): string | null | undefined {
+    const raw = field(ctx.body, "deposit_holder");
+    if (raw === undefined) return undefined;
+    return raw.trim() ? requireMember(ctx, raw.trim()) : null;
   }
 
   /**
@@ -3471,9 +3488,31 @@ export function buildApp(deps: AppDeps): {
       const month = monthParam(ctx);
       const rawAmount = field(ctx.body, "amount") ?? "";
       const amount = rawAmount.trim() === "" ? 0 : amountField(rawAmount);
+      const scope = postedBudget(ctx);
+      /*
+       * MONEY-61 · Held money comes out of this month's Ready to Assign, so a
+       * hold above it (plus what is already held) is refused with the figure.
+       * ₹5,00,000 held with ₹1,29,700.50 ready said "Held ₹5,00,000 for next
+       * month." and the month then read -₹3,20,299.50, "You've assigned more
+       * than you have". Lowering a hold is always allowed. At the route, not in
+       * setHeld, which the engine's fuzz tests drive directly.
+       */
+      const alreadyHeld = getHeld(db, month, scope);
+      if (amount > alreadyHeld) {
+        const ready = buildBudgetView(db, month, scope, viewer(ctx)).monthState.readyToAssign;
+        const most = (alreadyHeld + Math.max(0, ready)) as Paise;
+        if (amount > most) {
+          throw new Refusal(
+            alreadyHeld > 0
+              ? `Ready to Assign holds ${formatPaise(Math.max(0, ready) as Paise)} and ` +
+                `${formatPaise(alreadyHeld)} is already held, so hold ${formatPaise(most)} or less.`
+              : `Ready to Assign holds ${formatPaise(Math.max(0, ready) as Paise)}; hold that or less.`,
+          );
+        }
+      }
       setHeld(
         db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), month, amount,
-        postedBudget(ctx),
+        scope,
       );
       return {
         redirect: `/?month=${month}`,
@@ -3726,6 +3765,7 @@ export function buildApp(deps: AppDeps): {
     render(ctx, "Add an account", renderNewAccountForm({
       features: config.features,
       members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
+      depositHolder: depositHolderChoice(ctx),
       budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
       currency: config.features.multiCurrency
         ? { budget: getBudget(db, currentBudget(ctx, viewer(ctx) ?? ""))?.currency ?? baseCurrency(db) }
@@ -3935,7 +3975,20 @@ export function buildApp(deps: AppDeps): {
         // FRESH-WEB-2 · "Private to me": the form sends no holder, and the
         // domain rightly refuses a private account that is private to nobody —
         // so every private account the form tried to make was refused.
-        holderMemberId: field(ctx.body, "visibility") === "private" ? a.member.id : undefined,
+        //
+        // UI-53 · A deposit with terms, added while alone, is stored as that
+        // member's (UI-8's rule for policies, assets and loans). Left without a
+        // holder it was the household's jointly the moment anyone else joined,
+        // even view only, and its interest left the member's tax estimate.
+        //
+        // PRIV-64 · With two or more full members it was the household's,
+        // jointly, and its interest in nobody's estimate. "Whose name is on
+        // it" now comes with the terms, set to whoever is adding it; not
+        // offered (one full member, or a caller that does not send it), it is
+        // the adder's.
+        holderMemberId: field(ctx.body, "visibility") === "private"
+          ? a.member.id
+          : terms ? (depositHolderPosted(ctx) === undefined ? a.member.id : depositHolderPosted(ctx) ?? undefined) : undefined,
       });
       if (terms) {
         setDepositTerms(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, terms);
@@ -3963,6 +4016,19 @@ export function buildApp(deps: AppDeps): {
       const account = requireVisibleAccount(ctx, ctx.params.id!);
       const terms = depositTermsField(ctx.body, account.currency);
       if (!terms) throw new Refusal("Pick what kind of deposit this is.");
+      /*
+       * PRIV-64 · Terms given for the first time to an account with nobody's
+       * name on it: as on Add an account, it becomes the adder's (the form
+       * offers "Whose name is on it", set to them, when there are two or more
+       * full members), or the only full member's.
+       */
+      const holder = account.holder_member_id === null && account.visibility === "household"
+        && !getDepositTerms(db, account.id)
+        ? (depositHolderPosted(ctx) === undefined ? holderOrSoleMember(null) : depositHolderPosted(ctx))
+        : null;
+      if (holder) {
+        updateAccount(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, { holder_member_id: holder });
+      }
       const saved = setDepositTerms(
         db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, terms,
       );
@@ -4235,6 +4301,7 @@ export function buildApp(deps: AppDeps): {
             ? assetHistory(db, account.id)
             : null,
           members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
+          depositHolder: depositHolderChoice(ctx),
           budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
           balances,
           fx,
@@ -8816,6 +8883,11 @@ export function buildApp(deps: AppDeps): {
           months: Math.max(1, projection.schedule.months),
           prepayment: amount,
           atMonth,
+          // UI-51 · The instalment it is paying, on a reducing-balance loan past
+          // any moratorium (a flat loan's runs to its own schedule).
+          ...(projection.loan.interest_model !== "flat" && !projection.moratorium && projection.preEmi === null
+            ? { emi: projection.emi }
+            : {}),
         }),
         loan: projection.loan,
         amount,
@@ -10999,13 +11071,59 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /*
+   * PRIV-63 (weekly 16-12) · The win is the chit's side only: after "Save the
+   * win" net worth fell by what was still to pay, with nothing for the prize
+   * until somebody recorded it in the bank. The prize is offered as money in to
+   * an account. A private chit's name stays out of the memo, since the account
+   * may be the household's.
+   */
+  const chitPrizeMemo = (chit: Chit) =>
+    chit.visibility === "private" ? `Chit prize, month ${chit.won_month}` : `Chit prize: ${chit.name}, month ${chit.won_month}`;
+  const prizeAccountsFor = (ctx: RequestContext) =>
+    listAccounts(db, { viewerMemberId: viewer(ctx) })
+      .filter((x) => !DERIVED_VALUE_SUBTYPES.has(x.subtype) && x.kind !== "credit");
+  function prizeRecorded(ctx: RequestContext, chit: Chit): { account: string; date: IsoDate } | null {
+    if (chit.won_month === null) return null;
+    const hidden = hiddenTransactionSql("t", viewer(ctx));
+    return queryOne<{ account: string; date: IsoDate }>(
+      db,
+      `SELECT a.name AS account, t.date FROM transactions t JOIN accounts a ON a.id = t.account_id
+        WHERE t.memo = ? AND t.amount > 0 AND t.deleted_at IS NULL AND NOT ${hidden.sql}
+        ORDER BY t.created_at DESC LIMIT 1`,
+      chitPrizeMemo(chit), ...hidden.params,
+    );
+  }
+
   router.get("/ledgers/chits/:id", (ctx) => {
     const chit = requireVisibleChit(ctx);
     auth(ctx);
     return render(ctx, chit.name, renderChit({
       chit, summary: chitSummary(db, chit), members: membersNamed(), today: todayIST(),
+      prizeAccounts: prizeAccountsFor(ctx).map((x) => ({ id: x.id, name: x.name })),
+      prizeRecorded: prizeRecorded(ctx, chit),
     }));
   });
+
+  router.post("/ledgers/chits/:id/prize", (ctx) =>
+    mutate(ctx, (a) => {
+      const chit = requireVisibleChit(ctx);
+      if (chit.won_month === null) throw new Refusal("Save the win first; then record the prize.");
+      const account = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id"));
+      if (!prizeAccountsFor(ctx).some((x) => x.id === account.id)) {
+        throw new Refusal("Record the prize in the bank account it reached.");
+      }
+      if (prizeRecorded(ctx, chit)) throw new Refusal("The prize is already recorded.");
+      const amount = rupeesField(ctx, "amount", "Amount");
+      if (!amount || amount <= 0) throw new Refusal("Enter the amount, above zero.");
+      createTransaction(db, actorFor(a, "ui", idempotencyKey(ctx)), {
+        accountId: account.id, amount: amount as Paise,
+        date: dateField(field(ctx.body, "date"), "Date"),
+        memo: chitPrizeMemo(chit), ownerMemberId: a.member.id,
+      });
+      return { redirect: `/ledgers/chits/${chit.id}`, message: `Recorded in ${account.name}.` };
+    }),
+  );
 
   router.post("/ledgers/chits/:id/edit", (ctx) =>
     mutate(ctx, (a) => {
@@ -11087,7 +11205,8 @@ export function buildApp(deps: AppDeps): {
   router.get("/ledgers/help", (ctx) => {
     auth(ctx);
     return render(ctx, "Domestic help", renderHelpers({
-      helpers: listHelpers(db, { viewerMemberId: viewer(ctx) }).map((helper) => ({ helper, balance: helperBalance(db, helper) })),
+      helpers: listHelpers(db, { viewerMemberId: viewer(ctx) })
+        .map((helper) => ({ helper, balance: helperBalance(db, helper, todayIST(), viewer(ctx)) })),
       members: membersNamed(),
       payees: payeesNamed(ctx),
     }));
@@ -11103,9 +11222,10 @@ export function buildApp(deps: AppDeps): {
   router.get("/ledgers/help/:id", (ctx) => {
     const helper = requireVisibleHelper(ctx);
     auth(ctx);
-    const entries = helperEntries(db, helper.id);
+    // PRIV-60 · Pay brought in from a private account is the payer's alone.
+    const { entries, privateIds, notShown } = helperLedgerFor(db, helper.id, viewer(ctx));
     return render(ctx, helper.name, renderHelper({
-      helper, balance: helperBalance(db, helper), entries,
+      helper, balance: helperBalance(db, helper, todayIST(), viewer(ctx)), entries, privateIds, notShown,
       due: payDue(helper, entries, todayIST()),
       unlinked: unlinkedPayments(db, helper, viewer(ctx)),
       members: membersNamed(), payees: payeesNamed(ctx), today: todayIST(),
@@ -11143,13 +11263,24 @@ export function buildApp(deps: AppDeps): {
       addHelperEntry(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id, {
         kind: "paid", amount: Math.abs(transaction.amount) as Paise, date: transaction.date, transactionId: transaction.id,
       });
-      return { redirect: `/ledgers/help/${helper.id}`, message: "Brought in as pay handed over." };
+      // PRIV-60 · As a gift linked to a private payment is private to whoever links it.
+      const isPrivate = memberScope(db, null).transactions.has(transaction.id);
+      return {
+        redirect: `/ledgers/help/${helper.id}`,
+        message: isPrivate
+          ? "Brought in as pay handed over. It came from a private account, so only you see this entry."
+          : "Brought in as pay handed over.",
+      };
     }),
   );
 
   router.post("/ledgers/help/:id/entry/:entry/delete", (ctx) =>
     mutate(ctx, (a) => {
       const helper = requireVisibleHelper(ctx);
+      // PRIV-60 · An entry private to somebody else is not this member's to remove.
+      if (!helperEntries(db, helper.id, viewer(ctx)).some((e) => e.id === ctx.params.entry)) {
+        throw new NotFound("That entry does not exist.");
+      }
       deleteHelperEntry(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id, ctx.params.entry!);
       return { redirect: `/ledgers/help/${helper.id}`, message: "Removed. Activity can undo it." };
     }),
@@ -14167,6 +14298,7 @@ export function buildApp(deps: AppDeps): {
     const from = new Set((ctx.query.get("from") ?? "").split(","));
     const model = taxPageModel(
       db, a.member.id, fy, insurance && from.has("policies"), from.has("ais"), config.features.assets,
+      from.has("deposit-tds"),
     );
     // PLAN-1 · Without the insurance module there are no policies to suggest from.
     return {
@@ -14442,7 +14574,7 @@ export function buildApp(deps: AppDeps): {
       const fy = Number(field(ctx.body, "fy"));
       if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
       const filed = field(ctx.body, "filed") === "1";
-      setForm121(db, a.member.id, String(field(ctx.body, "account_id") ?? ""), filed ? fy : null);
+      setForm121(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), String(field(ctx.body, "account_id") ?? ""), filed ? fy : null);
       return { redirect: `/tax?fy=${fy}#form121`, message: filed ? "Marked. Its TDS for the year is taken as nil." : "Unmarked." };
     }),
   );
@@ -14452,7 +14584,7 @@ export function buildApp(deps: AppDeps): {
       const fy = Number(field(ctx.body, "fy"));
       if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
       const filed = field(ctx.body, "filed") === "1";
-      const n = setForm121ForPayer(db, a.member.id, fy, String(field(ctx.body, "payer") ?? ""), filed);
+      const n = setForm121ForPayer(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), fy, String(field(ctx.body, "payer") ?? ""), filed);
       return { redirect: `/tax?fy=${fy}#form121`, message: `${filed ? "Marked" : "Unmarked"} ${n} ${n === 1 ? "deposit" : "deposits"}.` };
     }),
   );
@@ -14559,6 +14691,23 @@ function numberOrNull(value: string | undefined): number | null {
 }
 
 export function renderErrorPage(status: number, message: string, theme: Theme = "system"): string {
+  /*
+   * UI-52 · A view-only member opening a page outside her reach (an old link,
+   * a bookmark) was told "Something went wrong" — a fault, which it is not —
+   * and offered "Back to the budget", a page she cannot see.
+   */
+  if (status === 403 && message === VIEW_ONLY_REFUSAL) {
+    return page(
+      { title: "View only", theme, bare: true },
+      html`
+        <div class="card empty-state">
+          <h1>View only</h1>
+          <p>${message}</p>
+          <p><a class="button" href="/net-worth">Back to net worth</a></p>
+        </div>
+      `,
+    );
+  }
   return page(
     { title: status === 404 ? "Not found" : "Something went wrong", theme, bare: true },
     status === 404

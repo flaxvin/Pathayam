@@ -28,7 +28,7 @@ import { queryAll, queryOne, execute } from "../db/db.ts";
 import type { Actor } from "../core/events.ts";
 import { Refusal } from "../core/refusal.ts";
 import { todayIST, nowIST, type IsoDate } from "../core/dates.ts";
-import { recordPrice, recordFetchedFxRate, listInstruments, listHoldings, type Instrument } from "../domain/assets.ts";
+import { recordPrice, recordFetchedFxRate, listInstruments, listHoldings, exchangeTraded, type Instrument } from "../domain/assets.ts";
 import { parseIdentifier, canPrice } from "./bhavcopy.ts";
 import {
   PROVIDERS, quotaFor, jitterMs, backoffMs, fetchFxRate,
@@ -237,7 +237,7 @@ export async function refreshPrices(
       continue;
     }
 
-    const cls: PriceClass = instrument.kind === "equity" || instrument.kind === "etf"
+    const cls: PriceClass = exchangeTraded(instrument.kind)
       ? "equity"
       : "mutual-fund";
 
@@ -452,7 +452,7 @@ export function bhavcopyCanPrice(instrument: Instrument): boolean {
   // Review 5: a share recorded as not listed (ENG-15) is on no exchange's
   // file; a symbol that happens to equal a listed ticker is not its price.
   if (instrument.listed === 0) return false;
-  return (instrument.kind === "equity" || instrument.kind === "etf") &&
+  return exchangeTraded(instrument.kind) &&
     instrument.currency === "INR" &&
     (instrument.provider === "manual" || instrument.provider === "alphavantage") &&
     canPrice(parseIdentifier(instrument.isin, instrument.symbol));

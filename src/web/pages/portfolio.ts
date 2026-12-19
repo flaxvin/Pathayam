@@ -21,7 +21,7 @@ import type { PlannedNps, PlannedDeposit } from "../../import/cas-plan.ts";
 import type { CasNotRead } from "../../import/cas.ts";
 import { NPS_SECTOR_LABELS, type NpsSector } from "../../domain/nps.ts";
 import type { HoldingView, AssetEvent } from "../../domain/assets.ts";
-import { ASSET_LABELS, ASSET_SUBTYPES, sgbKind, type AssetSubtype } from "../../domain/assets.ts";
+import { ASSET_LABELS, ASSET_SUBTYPES, exchangeTraded, sgbKind, type AssetSubtype } from "../../domain/assets.ts";
 import { SUBTYPE_LABELS, REVALUABLE_SUBTYPES } from "../../domain/accounts.ts";
 import { donutChart, lineChart, seriesColor, waterfall } from "../charts.ts";
 import { digitalGoldNote, isDigitalGold } from "./safegold.ts";
@@ -776,7 +776,7 @@ export function renderHoldingDetail(opts: {
   heldBefore2018?: boolean;
 }): SafeHtml {
   const v = opts.view;
-  const exchangePriced = (v.instrument.kind === "equity" || v.instrument.kind === "etf") &&
+  const exchangePriced = exchangeTraded(v.instrument.kind) &&
     v.instrument.currency === "INR" && v.instrument.provider !== "mfapi";
 
   return html`
@@ -1560,6 +1560,7 @@ export function renderAddHolding(opts: {
                     <option value="mutual-fund">Mutual fund</option>
                     <option value="equity">Equity</option>
                     <option value="etf">ETF</option>
+                    <option value="business-trust">REIT or InvIT unit</option>
                     <option value="bond">Bond</option>
                     <option value="commodity">Commodity</option>
                     <option value="other">Other</option>

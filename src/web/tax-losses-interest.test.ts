@@ -4,6 +4,7 @@
  * and Form 121 on a deposit, each the member's own.
  */
 
+import { queryEvents } from "../core/events.ts";
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { rupees } from "../core/money.ts";
@@ -138,6 +139,10 @@ describe("FORM121-1 · Form 121 on the page", () => {
       page = await (await app.get("/tax?fy=2026")).text();
       assert.doesNotMatch(page, /data-testid="form121-hint"/);
       assert.match(page, /nil, Form 121/);
+      // TAX-62 · The mark is in Activity, by the member who made it.
+      const [logged] = queryEvents(db, { entity: "deposit-terms", entityId: fd, action: "form121" });
+      assert.equal(logged!.actorMemberId, "m");
+      assert.deepEqual(logged!.after, { form121_fy: 2026 });
     } finally {
       await app.close();
     }

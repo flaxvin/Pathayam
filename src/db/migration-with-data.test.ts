@@ -130,3 +130,37 @@ describe("H2.2 · rescuing an account private to nobody", () => {
     db.close();
   });
 });
+
+describe("TAX-65 · 0097 rebuilds instruments for business-trust units", () => {
+  test("every column and the rows pointing at it come through; the new kind is accepted, a made-up one is not", () => {
+    const db = open();
+    const at = MIGRATIONS.findIndex((m) => m.name === "0097-business-trust-units");
+    assert.ok(at > 0);
+    migrate(db, false, at);
+    db.exec(`
+      INSERT INTO accounts (id,name,kind,subtype,opening_balance,opening_date,created_at)
+        VALUES ('a1','Demat','tracking','investment',0,'2026-01-01','2026-01-01T00:00:00+05:30');
+      INSERT INTO instruments (id,name,kind,symbol,isin,currency,provider,manual_only,refresh,created_at,
+                               asset_class,region,listed,gf_price,gf_price_date)
+        VALUES ('i1','Fictional Industries','equity','FICT','INE000A01010','INR','manual',1,'weekly',
+                '2026-01-01T00:00:00+05:30','equity','domestic',1,123450000,'2018-01-31');
+      INSERT INTO holdings (id,account_id,instrument_id,created_at)
+        VALUES ('h1','a1','i1','2026-01-01T00:00:00+05:30');
+      INSERT INTO prices (instrument_id,as_of,price,source,fetched_at)
+        VALUES ('i1','2026-01-02',150000000,'manual','2026-01-02T00:00:00+05:30');
+    `);
+    const before = db.prepare(`SELECT * FROM instruments WHERE id = 'i1'`).get();
+    migrate(db, false);
+    assert.deepEqual(db.prepare(`SELECT * FROM instruments WHERE id = 'i1'`).get(), before);
+    assert.equal((db.prepare(`PRAGMA foreign_key_check`).all() as unknown[]).length, 0);
+    assert.equal(
+      (db.prepare(`SELECT COUNT(*) AS n FROM holdings h JOIN instruments i ON i.id = h.instrument_id`).get() as { n: number }).n, 1,
+    );
+    db.exec(`INSERT INTO instruments (id,name,kind,created_at)
+               VALUES ('i2','Fictional REIT','business-trust','2026-01-01T00:00:00+05:30')`);
+    assert.throws(() => db.exec(`INSERT INTO instruments (id,name,kind,created_at)
+               VALUES ('i3','Nonsense','reit','2026-01-01T00:00:00+05:30')`), /CHECK/);
+    assert.ok((db.prepare(`SELECT 1 AS x FROM sqlite_master WHERE name = 'idx_instruments_isin'`).get()));
+    db.close();
+  });
+});

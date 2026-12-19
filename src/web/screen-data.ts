@@ -40,7 +40,9 @@ import {
 } from "../domain/assets.ts";
 import { getDepositTerms, listMaturities } from "../domain/deposits.ts";
 import { netWorthStatement, netWorthHistory } from "../domain/networth.ts";
-import { listSchedules, projectCashflow, describeCashflow, cardPaymentDate } from "../domain/schedules.ts";
+import { listSchedules, projectCashflow, describeCashflow, cycleSplit } from "../domain/schedules.ts";
+// MONEY-62 · cycleSplit lives with the cashflow projection, which now uses it too.
+export { cycleSplit };
 import { policiesDueBy, policyTaxSuggestion, applyPolicySuggestion } from "../domain/insurance.ts";
 import { aisSummary, applyAisSuggestion, aisIncomeSplit, seniorInYear, ageBandInYear } from "../domain/ais.ts";
 import { getIdentity } from "../import/identity.ts";
@@ -58,7 +60,7 @@ import { capitalGainsTaxFor, type GainsTax } from "../domain/capital-gains-tax.t
 import { ltcgHarvestHint, type HarvestHint } from "../domain/ltcg-harvest.ts";
 import { broughtForwardFor } from "../domain/tax-losses-store.ts";
 import { taxInterest, taxYearDeadlines } from "../domain/tax-interest.ts";
-import { projectedDepositTds, form121Hint } from "../domain/deposit-tds.ts";
+import { projectedDepositTds, form121Hint, jointDepositsLeftOut } from "../domain/deposit-tds.ts";
 import { accountBalances, creditOutstanding } from "../engine/repository.ts";
 import { fxPosition } from "../domain/revalue.ts";
 import { cardFunding } from "../engine/engine.ts";
@@ -239,39 +241,6 @@ export function accountRows(
         })(),
       };
     });
-}
-
-/**
- * UI-10 · A card with a statement day and a due day but no statement recorded:
- * of what it owes, what was spent after the last statement date belongs to the
- * next statement, and only the rest falls due on the coming due date. The
- * Cards screen said "₹15,450 · Due in 2 days" for a card whose ₹3,450 of it
- * was spent that morning, in a cycle closing on the 15th and due a month on.
- *
- * Payments since the last statement date are taken off the billed part first.
- * When the billed part's due date has already passed (nothing says whether it
- * was paid before the card was added), the split is not made.
- */
-export function cycleSplit(
-  db: DB, accountId: string, owed: Paise, statementDay: number, dueDay: number, today: IsoDate,
-): { billed: Paise; billedDue: IsoDate; lastClose: IsoDate; next: Paise; nextCloses: IsoDate; nextDue: IsoDate } | null {
-  const changes = cycleChangesFor(db, accountId);
-  const current = statementPeriodOf(today, statementDay, changes);
-  const lastClose = addDays(current.start, -1);
-  const card = { due_day: dueDay, statement_day: statementDay, changes };
-  const billedDue = cardPaymentDate(card, lastClose);
-  if (billedDue < today) return null;
-  const spentSince = queryOne<{ n: number }>(
-    db,
-    `SELECT COALESCE(SUM(-amount), 0) AS n FROM transactions
-      WHERE account_id = ? AND deleted_at IS NULL AND amount < 0 AND date > ? AND date <= ?`,
-    accountId, lastClose, today,
-  )?.n ?? 0;
-  const next = Math.min(owed, Math.max(0, spentSince));
-  return {
-    billed: (owed - next) as Paise, billedDue, lastClose,
-    next: next as Paise, nextCloses: current.end, nextDue: cardPaymentDate(card, current.end),
-  };
 }
 
 /**
@@ -639,6 +608,8 @@ export function taxPageModel(
   db: DB, memberId: string, fy: number, applyPolicies: boolean, applyAis = false,
   /** RSU-1 · False with the assets module off: no holdings, so nothing foreign is added. */
   withHoldings = true,
+  /** TAX-61 · The page's "use the projected bank TDS": raises the TDS box to it, saves nothing. */
+  applyDepositTds = false,
 ): TaxPageProps {
   const stored = getDeclaration(db, memberId, fy);
   // INSURANCE-1 · What the member's policies come to; filled in only when asked.
@@ -732,6 +703,8 @@ export function taxPageModel(
     ? {
         salary: aisSplit.salary, interestSavings: aisSplit.interestSavings,
         interestDeposits: aisSplit.interestDeposits, senior,
+        // TAX-64 · Its own part: surcharge on it capped at 15%, and out of the 25%/37% band test.
+        dividends: aisSplit.dividends,
       }
     : {};
 
@@ -754,13 +727,33 @@ export function taxPageModel(
    * AIS for the year the AIS's interest is what the gross is raised to, so
    * this line gives way to it rather than counting the interest twice.
    */
-  const projectedInterest = depositTds.payers.reduce((t, b) => t + b.interest, 0) as Paise;
+  /*
+   * TAX-60 · Before a declaration is saved, gross is the ledger's receipts,
+   * and a periodic-payout FD's interest arrives in a savings account as one
+   * of them. Projecting it again counted it twice (₹6,00,000 of pension and
+   * ₹70,000 of quarterly FD interest in the ledger, plus the same ₹70,000
+   * from terms). While gross comes from the ledger those deposits are left
+   * out of the line and named in its hint; once a gross is saved, the saved
+   * figure is the member's own and the line holds every deposit again.
+   */
+  const lines = depositTds.payers.flatMap((b) => b.deposits);
+  const ledgerHolds = (d: { periodic: boolean }) => !declared && d.periodic;
+  const projectedInterest = lines.filter((d) => !ledgerHolds(d)).reduce((t, d) => t + d.interest, 0) as Paise;
+  const periodicLeftOut = lines.filter(ledgerHolds);
   const depositInterest = fromAis
     ? null
     : {
         projected: projectedInterest,
         used: (stored.depositInterest ?? projectedInterest) as Paise,
         own: stored.depositInterest !== null && stored.depositInterest !== undefined,
+        ...(periodicLeftOut.length > 0
+          ? {
+              inLedger: {
+                interest: periodicLeftOut.reduce((t, d) => t + d.interest, 0) as Paise,
+                names: periodicLeftOut.map((d) => d.name),
+              },
+            }
+          : {}),
       };
   const beforeInterest = (gross + (foreignIncome?.added ?? 0)) as Paise;
   const estimateGross = (beforeInterest + (depositInterest?.used ?? 0)) as Paise;
@@ -775,9 +768,21 @@ export function taxPageModel(
       && !staleRatesWarning(fy) && !gainsRefusal && !slabsRefusal) {
     // TAX-40 · Deposit interest is not salary: without an AIS the rest of the
     // gross is taken as salary, as before, and the interest is not.
+    /*
+     * TAX-50 · And it is deposit interest: the base for a resident senior
+     * citizen's 80TTB (old regime), as the AIS's deposit interest is. It was
+     * added to gross without being named, so without an AIS a senior got no
+     * 80TTB on it. Age from the date of birth, as with an AIS; none saved
+     * takes 80TTA, which is on savings interest only.
+     */
     const salaryPart = "salary" in fromAisDeductions && fromAisDeductions.salary != null
       ? { salary: (fromAisDeductions.salary + perquisiteSalary) as Paise }
-      : (depositInterest?.used ?? 0) > 0 ? { salary: beforeInterest } : {};
+      : (depositInterest?.used ?? 0) > 0
+        ? {
+            salary: beforeInterest, interestDeposits: depositInterest!.used,
+            senior: seniorInYear(getIdentity(db, memberId)?.dob, fy),
+          }
+        : {};
     estimate = estimateTax(fy, estimateGross, {
       ...stored, s24b, ...fromAisDeductions, ...salaryPart, ageBand, residentStatus: residence?.status ?? null,
     }, gainsWithLosses);
@@ -821,17 +826,28 @@ export function taxPageModel(
   // TAX-AIS · Offered into the form only when asked, and saved only when the form is.
   const aisApplied = applyAis && fromAis !== null;
   const offered = aisApplied ? applyAisSuggestion({ gross, tds: paid.tds }, fromAis) : null;
+  /*
+   * TAX-61 · The TDS the deposit projection expects banks to deduct is tax
+   * paid as surely as the interest is income, but without an AIS it was not
+   * counted: balance due and advance tax were overstated by it. It is
+   * offered into the TDS box the way the AIS's figure is, raise-only and
+   * saved only with the form. An AIS for the year gives way to its own TDS.
+   */
+  const depositTdsOffer = !fromAis && depositTds.tds > paid.tds ? depositTds.tds : null;
+  const depositTdsApplied = applyDepositTds && depositTdsOffer !== null;
 
   return {
     fy, gross, ledgerIncome, ledgerIncomeAccounts, foreignIncome, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
     lossesBroughtForward, interest, filingDate: stored.filingDate ?? null, depositTds, form121Hint: form121,
     depositInterest,
+    jointDeposits: fromAis ? [] : jointDepositsLeftOut(db, fy),
     deadlines: taxYearDeadlines(fy),
     applyPolicies: apply,
     fromAis, applyAis: aisApplied,
     aisSplit: aisSplit ? { salary: aisSplit.salary, other: aisSplit.other, senior } : null,
     formGross: offered?.gross ?? gross,
-    formTds: offered?.tds ?? paid.tds,
+    formTds: offered?.tds ?? (depositTdsApplied ? depositTdsOffer! : paid.tds),
+    depositTdsOffer, applyDepositTds: depositTdsApplied,
     deductions: apply ? applyPolicySuggestion(stored, fromPolicies) : stored,
     homeLoan, s24bOverride: stored.s24bOverride ?? null, payments, paid, settlement,
     advanceThreshold: (ADVANCE_TAX_RULES[fy] ?? ADVANCE_TAX_RULES[2025]!).threshold,
