@@ -53,13 +53,14 @@
  */
 
 import type { DB } from "../db/db.ts";
-import { execute, queryAll, queryOne } from "../db/db.ts";
+import { execute, queryAll, queryOne, transact } from "../db/db.ts";
+import { appendEvent, type Actor } from "../core/events.ts";
 import type { Paise } from "../core/money.ts";
 import type { IsoDate } from "../core/dates.ts";
 import { addDays, fiscalYearRange } from "../core/dates.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { depositValueOn, grow, instalmentDates, type DepositTerms } from "../deposits/accrual.ts";
-import { getDepositTerms } from "./deposits.ts";
+import { depositHeldBy, getDepositTerms } from "./deposits.ts";
 import { residenceTagOf, treatmentOf } from "./nri-accounts.ts";
 import { getResidencyProfile, residenceFor } from "./residency.ts";
 
@@ -212,30 +213,49 @@ export function projectedDepositTds(db: DB, memberId: string, fy: number, senior
  * Marks (or, with `fy` null, unmarks) a Form 121 given for `fy` on a deposit
  * the member holds. Another member's deposit is refused as missing, the way a
  * tax payment is.
+ *
+ * TAX-62 · One event with the year before and after, undoable from Activity
+ * (deposits.ts, the deposit-terms handler). It was a bare UPDATE: the mark
+ * takes that deposit's projected TDS to nil, and nothing showed who set it or
+ * let it be put back. A mark that changes nothing is not logged.
  */
-export function setForm121(db: DB, memberId: string, accountId: string, fy: number | null): void {
+export function setForm121(db: DB, actor: Actor, accountId: string, fy: number | null): void {
   if (fy !== null && fy < FORM121_FROM_FY) {
     throw new Refusal("Form 121 is for tax year 2026-27 on. Before that it was Form 15G or 15H, which this does not record.");
   }
-  const soleMember = (queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`)?.n ?? 0) <= 1;
-  const row = queryOne<{ holder: string | null; visibility: string }>(
-    db,
-    `SELECT a.holder_member_id AS holder, a.visibility FROM deposit_terms d JOIN accounts a ON a.id = d.account_id
-      WHERE d.account_id = ? AND d.kind IN ('fd', 'rd')`,
-    accountId,
-  );
-  if (!row || !(row.holder === memberId || (row.holder === null && soleMember && row.visibility === "household"))) {
-    throw new Missing("That deposit is not one of yours.");
-  }
-  execute(db, `UPDATE deposit_terms SET form121_fy = ? WHERE account_id = ?`, fy, accountId);
+  if (!depositHeldBy(db, actor.memberId, accountId)) throw new Missing("That deposit is not one of yours.");
+  transact(db, () => {
+    const before = queryOne<{ form121_fy: number | null }>(
+      db, `SELECT form121_fy FROM deposit_terms WHERE account_id = ?`, accountId,
+    )?.form121_fy ?? null;
+    if (before === fy) return;
+    execute(db, `UPDATE deposit_terms SET form121_fy = ? WHERE account_id = ?`, fy, accountId);
+    const name = queryOne<{ name: string; nickname: string | null }>(
+      db, `SELECT name, nickname FROM accounts WHERE id = ?`, accountId,
+    );
+    const label = name?.nickname || name?.name || "a deposit";
+    appendEvent(db, actor, {
+      entity: "deposit-terms", entityId: accountId, action: "form121",
+      before: { form121_fy: before }, after: { form121_fy: fy },
+      summary: fy !== null
+        ? `Marked a Form 121 given for tax year ${taxYearLabel(fy)} on ${label}; its projected TDS for that year is nil`
+        : `Took off the Form 121 marked for tax year ${taxYearLabel(before!)} on ${label}`,
+    });
+  });
+}
+
+function taxYearLabel(fy: number): string {
+  return `${fy}-${String((fy + 1) % 100).padStart(2, "0")}`;
 }
 
 /** Every deposit of the member's at one bank, as one Form 121 per payer would cover. */
-export function setForm121ForPayer(db: DB, memberId: string, fy: number, payer: string, filed: boolean): number {
-  const p = projectedDepositTds(db, memberId, fy, null).payers
+export function setForm121ForPayer(db: DB, actor: Actor, fy: number, payer: string, filed: boolean): number {
+  const p = projectedDepositTds(db, actor.memberId ?? "", fy, null).payers
     .find((x) => !x.nro && x.payer.toLowerCase() === payer.trim().toLowerCase());
   if (!p) throw new Missing("No deposit of yours is at that bank.");
-  for (const d of p.deposits) setForm121(db, memberId, d.accountId, filed ? fy : null);
+  transact(db, () => {
+    for (const d of p.deposits) setForm121(db, actor, d.accountId, filed ? fy : null);
+  });
   return p.deposits.length;
 }
 

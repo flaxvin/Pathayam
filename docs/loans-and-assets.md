@@ -1198,7 +1198,9 @@ bank (the account's institution, or its name). Past ₹50,000 at one bank
 own page tells its holder the same. A Form 121 given to the bank for a tax
 year (s393(6), which replaced 15G and 15H from 2026-27) is marked on the tax
 page, per deposit or for every deposit at a bank, and makes that deposit's
-projected TDS nil for that year. An NRO deposit is shown at 30% plus surcharge
+projected TDS nil for that year. Each mark or unmark is logged in Activity with
+the year before and after, and can be undone there by the deposit's holder
+(TAX-62). An NRO deposit is shown at 30% plus surcharge
 and cess from the first rupee, with no Form 121, and a member whose year is
 non-resident is not offered one. With no AIS for the year, the projected TDS
 is offered into the tax page's TDS box when it is more than the figure there

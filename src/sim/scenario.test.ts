@@ -310,6 +310,11 @@ describe("top-down · nothing in the domain went unexercised", () => {
       "is driven by budget-currency.test.ts and foreign-account.test.ts.",
     deleteScenario: "The scenario keeps its what-if for the demo to show; forecast.test.ts and " +
       "forecast-routes.test.ts drive deleting one, with its undo and its privacy.",
+    setForm121: "Form 121 is for a member whose estimate is nil tax, and the simulated household " +
+      "pays tax; deposit-tds.test.ts drives it, its event and its undo, and " +
+      "tax-losses-interest.test.ts the route.",
+    setForm121ForPayer: "As setForm121, which it calls once for each deposit at the bank; " +
+      "deposit-tds.test.ts drives it and undoes each mark.",
   };
 
   test("every mutating domain function is called by the scenario", () => {

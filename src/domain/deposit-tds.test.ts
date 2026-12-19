@@ -5,7 +5,7 @@
 
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
-import type { Actor } from "../core/events.ts";
+import { queryEvents, undoEvent, type Actor } from "../core/events.ts";
 import { rupees, type Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { freshHousehold, RAVI, PRIYA } from "../engine/identity.test-data.ts";
@@ -71,10 +71,10 @@ describe("TDS per bank, and Form 121", () => {
   test("Form 121 makes that deposit's TDS nil, for that tax year only", () => {
     const db = freshHousehold();
     const id = fd(db, "FD", 10_00_000);
-    setForm121(db, RAVI, id, 2026);
+    setForm121(db, ravi, id, 2026);
     assert.equal(projectedDepositTds(db, RAVI, 2026, false).tds, 0);
     assert.ok(projectedDepositTds(db, RAVI, 2027, false).tds > 0);
-    setForm121(db, RAVI, id, null);
+    setForm121(db, ravi, id, null);
     assert.ok(projectedDepositTds(db, RAVI, 2026, false).tds > 0);
   });
 
@@ -82,16 +82,57 @@ describe("TDS per bank, and Form 121", () => {
     const db = freshHousehold();
     fd(db, "FD one", 4_00_000, { institution: "Fictional Bank" });
     fd(db, "FD two", 4_00_000, { institution: "Fictional Bank" });
-    assert.equal(setForm121ForPayer(db, RAVI, 2026, "fictional bank", true), 2);
+    assert.equal(setForm121ForPayer(db, ravi, 2026, "fictional bank", true), 2);
     assert.equal(projectedDepositTds(db, RAVI, 2026, false).tds, 0);
   });
 
   test("another member's deposit is not theirs to mark or to see, and 15G/15H years are refused", () => {
     const db = freshHousehold();
     const priyas = fd(db, "Priya's FD", 10_00_000, { holder: PRIYA });
-    assert.throws(() => setForm121(db, RAVI, priyas, 2026), Missing);
+    assert.throws(() => setForm121(db, ravi, priyas, 2026), Missing);
     assert.deepEqual(projectedDepositTds(db, RAVI, 2026, false).payers, []);
-    assert.throws(() => setForm121(db, PRIYA, priyas, 2025), Refusal);
+    assert.throws(() => setForm121(db, { memberId: PRIYA, source: "ui" }, priyas, 2025), Refusal);
+  });
+});
+
+/*
+ * TAX-62 (19-12-2026) · Marking a Form 121 zeroes that deposit's projected TDS,
+ * and was a bare UPDATE: not in Activity and not undoable.
+ */
+describe("TAX-62 · a Form 121 mark is logged and undoable", () => {
+  test("one event with the year before and after; undo puts the old mark back", () => {
+    const db = freshHousehold();
+    const id = fd(db, "FD", 10_00_000);
+    setForm121(db, ravi, id, 2026);
+    const [marked] = queryEvents(db, { entity: "deposit-terms", entityId: id, action: "form121" });
+    assert.ok(marked);
+    assert.deepEqual(marked.before, { form121_fy: null });
+    assert.deepEqual(marked.after, { form121_fy: 2026 });
+    assert.match(marked.summary ?? "", /Form 121 given for tax year 2026-27 on FD/);
+    // The same mark again changes nothing and logs nothing.
+    setForm121(db, ravi, id, 2026);
+    assert.equal(queryEvents(db, { entity: "deposit-terms", entityId: id, action: "form121" }).length, 1);
+    assert.equal(undoEvent(db, marked.id, ravi).ok, true);
+    assert.ok(projectedDepositTds(db, RAVI, 2026, false).tds > 0);
+    // Unmarking is undone back to the year that was marked.
+    setForm121(db, ravi, id, 2026);
+    setForm121(db, ravi, id, null);
+    const [unmarked] = queryEvents(db, { entity: "deposit-terms", entityId: id, action: "form121" });
+    assert.deepEqual(unmarked!.before, { form121_fy: 2026 });
+    assert.equal(undoEvent(db, unmarked!.id, ravi).ok, true);
+    assert.equal(projectedDepositTds(db, RAVI, 2026, false).tds, 0);
+  });
+
+  test("per bank: one event per deposit, each undoable; only the holder may undo", () => {
+    const db = freshHousehold();
+    fd(db, "FD one", 4_00_000, { institution: "Fictional Bank" });
+    fd(db, "FD two", 4_00_000, { institution: "Fictional Bank" });
+    setForm121ForPayer(db, ravi, 2026, "Fictional Bank", true);
+    const events = queryEvents(db, { entity: "deposit-terms", action: "form121" });
+    assert.equal(events.length, 2);
+    assert.throws(() => undoEvent(db, events[0]!.id, { memberId: PRIYA, source: "ui" }), /holder/);
+    for (const e of events) assert.equal(undoEvent(db, e.id, ravi).ok, true);
+    assert.ok(projectedDepositTds(db, RAVI, 2026, false).tds > 0);
   });
 });
 
@@ -106,7 +147,7 @@ describe("the hint", () => {
     assert.match(hint!, /Under 60/);
     assert.equal(form121Hint(2026, rupees(10) as Paise, p), null);
     assert.equal(form121Hint(2025, 0 as Paise, p), null);
-    setForm121(db, RAVI, id, 2026);
+    setForm121(db, ravi, id, 2026);
     assert.equal(form121Hint(2026, 0 as Paise, projectedDepositTds(db, RAVI, 2026, false)), null);
   });
 });
@@ -165,7 +206,7 @@ describe("TD6-P5a · an NRO deposit, and a non-resident", () => {
     const nro = fd(db, "NRO FD", 4_00_000, { institution: "Fictional Bank" });
     fd(db, "Old FD", 1_00_000, { institution: "Fictional Bank" });
     setResidenceTag(db, ravi, nro, "nro");
-    setForm121(db, RAVI, nro, 2026);
+    setForm121(db, ravi, nro, 2026);
     const p = projectedDepositTds(db, RAVI, 2026, false);
     assert.equal(p.payers.length, 2);
     const n = p.payers.find((x) => x.nro)!;

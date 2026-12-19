@@ -14455,7 +14455,7 @@ export function buildApp(deps: AppDeps): {
       const fy = Number(field(ctx.body, "fy"));
       if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
       const filed = field(ctx.body, "filed") === "1";
-      setForm121(db, a.member.id, String(field(ctx.body, "account_id") ?? ""), filed ? fy : null);
+      setForm121(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), String(field(ctx.body, "account_id") ?? ""), filed ? fy : null);
       return { redirect: `/tax?fy=${fy}#form121`, message: filed ? "Marked. Its TDS for the year is taken as nil." : "Unmarked." };
     }),
   );
@@ -14465,7 +14465,7 @@ export function buildApp(deps: AppDeps): {
       const fy = Number(field(ctx.body, "fy"));
       if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
       const filed = field(ctx.body, "filed") === "1";
-      const n = setForm121ForPayer(db, a.member.id, fy, String(field(ctx.body, "payer") ?? ""), filed);
+      const n = setForm121ForPayer(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), fy, String(field(ctx.body, "payer") ?? ""), filed);
       return { redirect: `/tax?fy=${fy}#form121`, message: `${filed ? "Marked" : "Unmarked"} ${n} ${n === 1 ? "deposit" : "deposits"}.` };
     }),
   );
