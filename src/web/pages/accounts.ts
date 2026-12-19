@@ -1323,6 +1323,8 @@ export function renderCardStatementForm(opts: {
           <label for="statement_date">Statement date</label>
           <input id="statement_date" name="statement_date" type="date" autocomplete="off"
                  value="${opts.today}">
+          <p class="field-hint">Payments dated on this day are on the statement already;
+            only later ones count as paying it.</p>
         </div>
         <div class="field">
           <label for="due_date">Due date</label>
