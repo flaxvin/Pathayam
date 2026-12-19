@@ -404,6 +404,12 @@ on the company's receipt can be typed instead. Winning records the month, the
 discount you bid and the prize that reached you (the value less your discount,
 unless said otherwise).
 
+The chit's page is its own side of things: the instalments and the prize also
+need recording in the bank account they left or reached, as transactions, and
+the page says so. After a win, **Record the prize** puts it in as money in to
+an account you pick (once; the memo names the chit, or only the month for a
+private chit).
+
 - **Net worth.** Before you win, what you have paid in is an asset, under
   Other assets: the prize is still owed to you. After, the instalments still
   to come are a liability, under Other liabilities, counted at the full

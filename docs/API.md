@@ -739,6 +739,7 @@ only (out of a token's reach).
 | POST | `/ledgers/chits/new` · `/ledgers/chits/:id/edit` · `/ledgers/chits/:id/delete` | W | `name`, `foreman`, `chit_value`, `members_count`, `months`, `instalment`, `start_month` (YYYY-MM), `commission_pct`. |
 | POST | `/ledgers/chits/:id/month` | W | `month_no`, then `discount` (works out the dividend) or `dividend`, `paid`, `paid_on`. |
 | POST | `/ledgers/chits/:id/win` | W | `month_no`, `bid_discount`, `prize_received`, `prize_date`; `clear=1` removes the win. |
+| POST | `/ledgers/chits/:id/prize` | W | After a win: `account_id`, `amount`, `date`. Records the prize as money in to that account, once. |
 | GET | `/ledgers/help` · `/ledgers/help/:id` | R | Domestic help, and one person's ledger and balance. |
 | POST | `/ledgers/help/new` · `/ledgers/help/:id/edit` · `/ledgers/help/:id/delete` | W | `name`, `role`, `monthly_pay` (new only), `pay_day`, `started_on`, `ended_on`, `payee_id`. |
 | POST | `/ledgers/help/:id/entry` · `/ledgers/help/:id/entry/:entry/delete` | W | `kind` (`rate`, `paid`, `advance`, `recovery`, `bonus`, `deduction`), `amount`, `date`, `note`. |

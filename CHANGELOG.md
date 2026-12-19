@@ -15,6 +15,7 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Chits: after a win the chit's page offers "Record the prize", which puts the prize into a bank account as money in, and says that the payments and the prize also need recording in the bank. After "Save the win" net worth fell by the ₹3,80,000 still to pay with nothing for the ₹3,98,500 prize. The dividend example no longer reads "₹0 each" on a ₹5,00,000 chit.
 - Restore: `restore --from-json` is now refused while the database's `-wal` is not empty (the app most likely running), as the SQLite restore already was; `--force` overrides. It renamed the database the app had open, and the app went on writing to the renamed copy until restarted.
 - View only: the jewellery register, employer shares and Schedule FA are now refused to a view-only member. Any single word after /portfolio/ was taken for a holding's page, so these three opened to viewers without anybody deciding it; only a holding's own id does now.
 - Domestic help: pay brought in from a payment in a member's private account is private to that member, as a gift linked to one already was. The rest of the household saw its amount and date on the helper's page; they now see neither, the balance they see leaves it out, and a line says some pay is not shown.

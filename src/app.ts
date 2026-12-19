@@ -11011,13 +11011,59 @@ export function buildApp(deps: AppDeps): {
     }),
   );
 
+  /*
+   * PRIV-63 (weekly 16-12) · The win is the chit's side only: after "Save the
+   * win" net worth fell by what was still to pay, with nothing for the prize
+   * until somebody recorded it in the bank. The prize is offered as money in to
+   * an account. A private chit's name stays out of the memo, since the account
+   * may be the household's.
+   */
+  const chitPrizeMemo = (chit: Chit) =>
+    chit.visibility === "private" ? `Chit prize, month ${chit.won_month}` : `Chit prize: ${chit.name}, month ${chit.won_month}`;
+  const prizeAccountsFor = (ctx: RequestContext) =>
+    listAccounts(db, { viewerMemberId: viewer(ctx) })
+      .filter((x) => !DERIVED_VALUE_SUBTYPES.has(x.subtype) && x.kind !== "credit");
+  function prizeRecorded(ctx: RequestContext, chit: Chit): { account: string; date: IsoDate } | null {
+    if (chit.won_month === null) return null;
+    const hidden = hiddenTransactionSql("t", viewer(ctx));
+    return queryOne<{ account: string; date: IsoDate }>(
+      db,
+      `SELECT a.name AS account, t.date FROM transactions t JOIN accounts a ON a.id = t.account_id
+        WHERE t.memo = ? AND t.amount > 0 AND t.deleted_at IS NULL AND NOT ${hidden.sql}
+        ORDER BY t.created_at DESC LIMIT 1`,
+      chitPrizeMemo(chit), ...hidden.params,
+    );
+  }
+
   router.get("/ledgers/chits/:id", (ctx) => {
     const chit = requireVisibleChit(ctx);
     auth(ctx);
     return render(ctx, chit.name, renderChit({
       chit, summary: chitSummary(db, chit), members: membersNamed(), today: todayIST(),
+      prizeAccounts: prizeAccountsFor(ctx).map((x) => ({ id: x.id, name: x.name })),
+      prizeRecorded: prizeRecorded(ctx, chit),
     }));
   });
+
+  router.post("/ledgers/chits/:id/prize", (ctx) =>
+    mutate(ctx, (a) => {
+      const chit = requireVisibleChit(ctx);
+      if (chit.won_month === null) throw new Refusal("Save the win first; then record the prize.");
+      const account = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id"));
+      if (!prizeAccountsFor(ctx).some((x) => x.id === account.id)) {
+        throw new Refusal("Record the prize in the bank account it reached.");
+      }
+      if (prizeRecorded(ctx, chit)) throw new Refusal("The prize is already recorded.");
+      const amount = rupeesField(ctx, "amount", "Amount");
+      if (!amount || amount <= 0) throw new Refusal("Enter the amount, above zero.");
+      createTransaction(db, actorFor(a, "ui", idempotencyKey(ctx)), {
+        accountId: account.id, amount: amount as Paise,
+        date: dateField(field(ctx.body, "date"), "Date"),
+        memo: chitPrizeMemo(chit), ownerMemberId: a.member.id,
+      });
+      return { redirect: `/ledgers/chits/${chit.id}`, message: `Recorded in ${account.name}.` };
+    }),
+  );
 
   router.post("/ledgers/chits/:id/edit", (ctx) =>
     mutate(ctx, (a) => {
