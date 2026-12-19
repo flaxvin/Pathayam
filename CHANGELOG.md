@@ -21,6 +21,7 @@ or tests are not listed here and never change the version. See
 - A view-only member who opens a page outside their access (an old link, a bookmark) sees "View only" and a way back to net worth; it said "Something went wrong" and offered the budget, which they cannot see.
 - Loans: after a prepayment that kept the instalment, the next Prepay preview is worked out on that instalment. A ₹6,00,000 car loan paying ₹15,073.88 previewed "₹14,951.64 unchanged", and the instalments left and interest saved beside it on that figure.
 - Schedules: a schedule on a weekday reads "The last Thursday of each month" in the list; it showed the stored key, "monthly-nth-weekday".
+- Gmail alerts: only the first 16 KB of an alert email is read. A hostile email with a long run of stars (20,000 took 266 ms, 200 KB about 26 s) held the fetch; real alerts are under 5 KB.
 
 ## 5.0.0 · 11-12-2026
 

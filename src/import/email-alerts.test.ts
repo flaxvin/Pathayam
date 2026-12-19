@@ -371,6 +371,26 @@ describe("IMPORT-41 · a long run of mask characters", () => {
     assert.ok(Date.now() - t < 1000, `took ${Date.now() - t} ms`);
   });
 
+  test("IMPORT-60 · a hostile email is read only to 16 KB, so it cannot hold the fetch", () => {
+    // Stars with no digit after them made the mask pattern quadratic: 20,000
+    // took 266 ms, 200 KB would take about 26 s.
+    const stars = "INR 500.00 has been debited from card " + "*".repeat(200_000) + " Thanks";
+    const added = "added ".repeat(40_000);
+    const t = Date.now();
+    assert.equal(parseAlert("alerts@sbi.co.in", "Alert", stars), null);
+    assert.equal(looksLikeUnreadAlert("alerts@sbi.co.in", stars), true);
+    assert.equal(parseAlert("no-reply@amazonpay.in", "Alert", added), null);
+    assert.equal(genericAlert("Alert", stars), null);
+    assert.ok(Date.now() - t < 1500, `took ${Date.now() - t} ms`);
+  });
+
+  test("IMPORT-60 · an alert within 16 KB is still read, padding and all", () => {
+    const body = "Dear Customer, INR 500.00 has been debited from account XX1234 on 05-12-26 at ZZ STORE. Thanks. "
+      + "Do not reply to this email. ".repeat(400);
+    assert.ok(body.length < 16 * 1024);
+    assert.equal(parseAlert("alerts@sbi.co.in", "Alert", body)?.record.amount, -50_000);
+  });
+
   test("masked numbers are still read", () => {
     const r = genericAlert("Alert", "INR 500.00 has been debited from account XX X1234 on 05-12-26. Thanks");
     assert.ok(r, "read");

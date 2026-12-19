@@ -1128,6 +1128,7 @@ export function genericBankFor(sender: string): string | null {
  * bank's own words.
  */
 export function genericAlert(subject: string, body: string): AlertRecord | null {
+  body = capped(body);
   const flat = body.replace(/\s+/g, " ");
   if (NOT_YET_A_TRANSACTION.test(flat)) return null;
   if (/\b(declined|failed|unsuccessful|one[- ]time password|OTP)\b/i.test(flat)) return null;
@@ -1242,6 +1243,19 @@ function normaliseSpaces(text: string): string {
 }
 
 /**
+ * IMPORT-60 · How much of an alert's text is read: the first 16 KB. A real
+ * alert is under 5 KB. Some of the patterns above (the generic reader's mask
+ * run, Amazon Pay's "added … to your Amazon Pay balance") take time that grows
+ * with the square of the text on a hostile message, such as a long run of
+ * stars with no digit after it; capped here, no email can hold the fetch.
+ */
+export const ALERT_TEXT_MAX = 16 * 1024;
+
+function capped(text: string): string {
+  return text.length > ALERT_TEXT_MAX ? text.slice(0, ALERT_TEXT_MAX) : text;
+}
+
+/**
  * Parse an alert, trying each profile whose sender matches.
  *
  * `receivedDate` is the message's own date, used when the body carries a time
@@ -1250,7 +1264,8 @@ function normaliseSpaces(text: string): string {
 export function parseAlert(
   sender: string, subject: string, body: string, receivedDate?: IsoDate,
 ): { record: AlertRecord; bank: string } | null {
-  const text = normaliseSpaces(body);
+  const text = normaliseSpaces(capped(body));
+  subject = capped(subject);
   let known: string | null = null;
   for (const profile of ALERT_PROFILES) {
     if (!profile.senders.some((s) => s.test(sender.trim()))) continue;
@@ -1281,7 +1296,7 @@ export function parseAlert(
 export function looksLikeUnreadAlert(sender: string, body: string): boolean {
   if (!ALERT_PROFILES.some((p) => p.senders.some((s) => s.test(sender.trim())))
     && genericBankFor(sender) === null) return false;
-  const flat = normaliseSpaces(body).replace(/\s+/g, " ");
+  const flat = normaliseSpaces(capped(body)).replace(/\s+/g, " ");
   if (NOT_YET_A_TRANSACTION.test(flat)) return false;
   // Amazon Pay's receipts for UPI or card payments are left alone on purpose
   // (see `amazonPay`), so they are not "unread".
