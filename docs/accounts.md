@@ -321,8 +321,9 @@ Recorded statements keep their own dates either way.
 **The interest-free period.** RBI's card Directions (para 23(3)) suspend the
 interest-free period while any of a previous bill is outstanding. When the last
 recorded statement is still not paid in full after its due date (credits to the
-card since the statement date are less than it asked; an EMI conversion of a
-purchase made after the statement is not one of them), Cards and the
+card after the statement date are less than it asked; an EMI conversion of a
+purchase made after the statement is not one of them, and a credit dated on the
+statement date is on that statement already, so it does not pay it again), Cards and the
 `card-due` digest say that new purchases may attract interest from the date of
 purchase. Before the due date, they say so when the payment envelope holds less
 than what is left of the statement. A statement paid in full, on time or late,

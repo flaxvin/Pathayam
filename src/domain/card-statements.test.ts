@@ -134,6 +134,25 @@ describe("B127 · what has come off the card since the statement", () => {
     });
     assert.equal(creditedSinceStatement(db, card, "2026-08-18"), 0);
   });
+
+  /*
+   * MONEY-60 · The statement date closes its cycle (statementPeriodOf, end
+   * inclusive), so the bank has netted a payment made that day off the balance
+   * it prints. Counting it again read a statement with ₹5,000 left as Paid.
+   */
+  test("a payment dated on the statement date is on that statement, not a payment of it", () => {
+    const { db, card } = withStatement();
+    createTransaction(db, actor, {
+      accountId: card, amount: rupees(5_000) as Paise, date: "2026-08-18",
+      memo: "Card payment", cleared: true,
+    });
+    assert.equal(creditedSinceStatement(db, card, "2026-08-18"), 0);
+    createTransaction(db, actor, {
+      accountId: card, amount: rupees(4_110) as Paise, date: "2026-08-19",
+      memo: "Card payment", cleared: true,
+    });
+    assert.equal(creditedSinceStatement(db, card, "2026-08-18"), rupees(4_110));
+  });
 });
 
 describe("MONEY-CORE-16 · a statement that cannot be right, and undoing one", () => {
