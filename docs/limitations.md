@@ -498,6 +498,18 @@ An Indian share marked not listed on a recognised stock exchange is never
 indexation and with no ₹1,25,000 exemption (20% with indexation before 23 July
 2024, reported rather than computed), and slab-rated before that. A share whose
 listing is not recorded is taxed as listed.
+A REIT or InvIT unit, added with the kind *REIT or InvIT unit* (TAX-65), is
+taxed with listed equity under 111A/112A (s196/s198 of the Income-tax Act,
+2025), which name "a unit of a business trust" sold with securities
+transaction tax (read on incometaxindia.gov.in 19-12-2026), sharing the
+₹1,25,000 exemption: long-term after 12 months from 23-07-2024 and after 36
+months before. Its asset class does not change that. A sale off the exchange,
+which pays no STT, is not told apart and is taxed the same way; grandfathering
+of units bought before 1 February 2018 follows the share rule and was not
+checked against the Act for business trusts. An instrument's kind cannot be
+changed once made, so a REIT entered earlier as an ETF or "other" keeps the
+s112 treatment until it is entered again under the new kind. The long-term
+harvesting hint does not suggest these units.
 
 **FY 2024-25 is split at the sale date.** The Finance (No. 2) Act 2024 changed
 the rates part-way through the year, so a sale is taxed by the rules in force

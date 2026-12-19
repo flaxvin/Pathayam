@@ -87,3 +87,33 @@ describe("a debt fund bought before 1 April 2023 is outside s50AA", () => {
     assert.equal(b.slabRated, rupees(50_000));
   });
 });
+
+/*
+ * TAX-65 (19-12-2026) · A REIT or InvIT unit (a business trust) sold with STT
+ * is in s111A/s112A (s196/s198 of the 2025 Act) with listed equity, sharing
+ * the ₹1.25 lakh exemption; long-term after 12 months from 23 July 2024 and
+ * after 36 before. It went down the s112 path as an ETF or "other".
+ */
+describe("TAX-65 · a business-trust unit is taxed with listed equity", () => {
+  test("held 18 months and sold in 2025-26, it is s112A, whatever its class", () => {
+    assert.equal(sell("business-trust", "real-estate", "2024-05-10", "2025-11-20", 2025).equityLong, rupees(50_000));
+    const other = sell("business-trust", "other", "2024-05-10", "2025-11-20", 2025);
+    assert.equal(other.equityLong, rupees(50_000));
+    assert.equal(other.unclassified, 0);
+  });
+
+  test("held exactly 12 months it is s111A, not slab-rated", () => {
+    const b = sell("business-trust", "real-estate", "2024-11-20", "2025-11-20", 2025);
+    assert.equal(b.equityShort, rupees(50_000));
+    assert.equal(b.slabRated, 0);
+  });
+
+  test("tax year 2026-27: s196/s198, the same heads", () => {
+    assert.equal(sell("business-trust", "real-estate", "2025-01-10", "2026-06-20", 2026).equityLong, rupees(50_000));
+  });
+
+  test("sold before 23 July 2024 it needed more than 36 months", () => {
+    assert.equal(sell("business-trust", "real-estate", "2022-01-10", "2024-07-22", 2024).equityShort, rupees(50_000));
+    assert.equal(sell("business-trust", "real-estate", "2021-01-10", "2024-07-22", 2024).equityLong, rupees(50_000));
+  });
+});

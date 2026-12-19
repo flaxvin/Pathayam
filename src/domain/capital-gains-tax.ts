@@ -590,6 +590,50 @@ export function gainsBucketsForYear(db: DB, fy: number, memberId: string): Gains
         continue;
       }
 
+      /*
+       * TAX-65 · A unit of a business trust — a REIT or an InvIT — sold with
+       * securities transaction tax is in s111A and s112A with listed equity:
+       * "an equity share in a company or a unit of an equity oriented fund or
+       * a unit of a business trust", STT paid on the transfer (s111A(1),
+       * s112A(1)(b)); likewise s196 and s198 of the 2025 Act from tax year
+       * 2026-27 [verified 19-12-2026, incometaxindia.gov.in/w/section-111a-22,
+       * /section-112a-62, /section-196-78 and /section-198-78, stored copies].
+       * The ₹1.25 lakh exemption is shared with shares and equity funds. It is
+       * a listed security other than a share, so long-term after 12 months
+       * from 23 July 2024, when "(other than a unit)" left s2(42A)'s first
+       * proviso, and after 36 months before (Finance (No. 2) Bill 2024, s3(b),
+       * egazette.gov.in, read 19-12-2026): the `listedUnit` periods. Its asset
+       * class (property or infrastructure) does not change that, so it is
+       * placed before the class is looked at. A unit recorded as not listed
+       * sold off the exchange pays no STT and takes the s112 path below; and a
+       * unit bought before 1 February 2018 is grandfathered as a share is,
+       * s55(2)(ac) naming business-trust units too [unverified this session].
+       */
+      if (sale.kind === "business-trust" && sale.listed !== 0) {
+        const acquired = acquiredOn(parcel, sale.date);
+        if (heldMoreThanMonths(acquired, sale.date, rules.longTermMonths.listedUnit)) {
+          if (acquired < GRANDFATHERED_BEFORE) {
+            const fmv = parcel.units === undefined
+              ? null
+              : grandfatheredValue(db, sale.instrument_id, sale.date, parcel.units);
+            if (fmv === null) {
+              out.unclassified = (out.unclassified + gain) as Paise;
+              out.unclassifiedReasons.push({
+                instrument: sale.instrument, gain,
+                reason: grandfatheringMissingReason(db, sale.instrument_id),
+              });
+              continue;
+            }
+            const cost = Math.max(parcel.cost, Math.min(fmv, proceeds));
+            gain = (proceeds - cost) as Paise;
+          }
+          place("equityLong", gain);
+        } else {
+          place("equityShort", gain);
+        }
+        continue;
+      }
+
       if (cls === null || cls === "hybrid" || cls === "other") {
         out.unclassified = (out.unclassified + gain) as Paise;
         out.unclassifiedReasons.push({

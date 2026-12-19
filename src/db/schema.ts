@@ -4130,4 +4130,51 @@ ALTER TABLE tax_declarations ADD COLUMN deposit_interest INTEGER
   CHECK (deposit_interest IS NULL OR deposit_interest >= 0);
 `,
   },
+  {
+    name: "0097-business-trust-units",
+    rebuildsTable: true,
+    sql: `
+--------------------------------------------------------------------------------
+-- TAX-65 · A unit of a business trust (a REIT or an InvIT) is taxed with listed
+-- equity: s111A and s112A of the 1961 Act, s196 and s198 of the 2025 Act, each
+-- naming "a unit of a business trust" sold with securities transaction tax.
+-- With no kind of its own a REIT went in as an ETF or "other" and down the s112
+-- path. instruments.kind gains 'business-trust'. SQLite cannot alter a CHECK
+-- in place, so the table is rebuilt (as 0026 did accounts), every column kept
+-- in order, with foreign keys off around it (holdings, prices, price_fetches,
+-- equity_grants and jewellery point here). It has no triggers; its one index
+-- is made again.
+--------------------------------------------------------------------------------
+CREATE TABLE instruments_new (
+  id            TEXT PRIMARY KEY,
+  name          TEXT NOT NULL,
+  kind          TEXT NOT NULL
+                CHECK (kind IN ('mutual-fund','equity','etf','bond','commodity','other','business-trust')),
+  symbol        TEXT,
+  isin          TEXT,
+  currency      TEXT NOT NULL DEFAULT 'INR',
+  provider      TEXT NOT NULL DEFAULT 'manual'
+                CHECK (provider IN ('mfapi','alphavantage','manual')),
+  manual_only   INTEGER NOT NULL DEFAULT 0,
+  refresh       TEXT NOT NULL DEFAULT 'daily'
+                CHECK (refresh IN ('daily','weekly','never')),
+  created_at    TEXT NOT NULL,
+  asset_class   TEXT,
+  region        TEXT,
+  listed        INTEGER CHECK (listed IS NULL OR listed IN (0, 1)),
+  gf_price      INTEGER CHECK (gf_price IS NULL OR gf_price > 0),
+  gf_price_date TEXT CHECK (gf_price_date IS NULL OR gf_price_date <= '2018-01-31')
+);
+
+INSERT INTO instruments_new
+  SELECT id, name, kind, symbol, isin, currency, provider, manual_only, refresh, created_at,
+         asset_class, region, listed, gf_price, gf_price_date
+    FROM instruments;
+
+DROP TABLE instruments;
+ALTER TABLE instruments_new RENAME TO instruments;
+
+CREATE INDEX idx_instruments_isin ON instruments(isin);
+`,
+  },
 ];
