@@ -33,12 +33,27 @@ const READS: RegExp[] = [
  * A holding's own page, but not the forms that live beside it under
  * /portfolio: adding, importing a CAS or SafeGold, revaluing, and the asset
  * pages under /portfolio/asset/.
+ *
+ * PRIV-61 (weekly 16-12) · Only a segment shaped like a holding's id is a
+ * holding's page. Any other single word under /portfolio was taken for one
+ * unless it was on a list of forms, so /portfolio/jewellery, /portfolio/equity
+ * and /portfolio/schedule-fa, added after that list, opened to a viewer
+ * without anybody deciding it, against the rule at the top of this file.
+ * Holding ids are random UUIDs (newId); a word is never one.
  */
-const PORTFOLIO_FORMS = new Set(["add", "cas", "safegold", "valuations", "asset", "instrument", "refresh"]);
+const HOLDING_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function holdingPage(path: string): boolean {
   const m = /^\/portfolio\/([^/]+)$/.exec(path);
-  return !!m && !PORTFOLIO_FORMS.has(m[1]!);
+  return !!m && HOLDING_ID.test(m[1]!);
 }
+
+/**
+ * PRIV-61 · Portfolio screens decided closed to a viewer. The jewellery
+ * register and employer shares carry their forms and the household's account
+ * and loan names in the forms' options; Schedule FA is a tax working. Listed so
+ * the decision is written down, though the id test above already refuses them.
+ */
+export const VIEW_ONLY_CLOSED_PORTFOLIO = ["/portfolio/jewellery", "/portfolio/equity", "/portfolio/schedule-fa"] as const;
 
 /**
  * The only changes a viewer makes are to their own sign-in, appearance and
@@ -59,6 +74,7 @@ const WRITES = new Set([
 ]);
 
 export function viewOnlyMayRead(path: string): boolean {
+  if ((VIEW_ONLY_CLOSED_PORTFOLIO as readonly string[]).includes(path)) return false;
   return READS.some((r) => r.test(path)) || holdingPage(path);
 }
 
