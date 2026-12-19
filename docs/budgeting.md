@@ -549,6 +549,11 @@ paid on 5 Nov. A
 schedule on a tracking account does not move cash. The same rule holds in every
 scope, and a budget's projection takes only that budget's accounts and cards.
 
+An outgoing schedule paid from cash and not ticked off by its due date is still
+owed: its most recent missed occurrence is projected today, marked "overdue
+since" the first date not ticked off, as the schedule is in the list. Only that
+one; older missed ones and money coming in are not projected on a guess.
+
 The calendar also counts interest a deposit pays out, on each payout date, and
 re-prices a loan's instalments from a rate change recorded ahead.
 

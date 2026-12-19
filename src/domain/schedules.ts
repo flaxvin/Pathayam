@@ -1051,7 +1051,7 @@ function recurrenceForGap(days: number): Recurrence | null {
 export interface CalendarDay {
   date: IsoDate;
   inflows: { label: string; amount: Paise; confirmed: boolean }[];
-  outflows: { label: string; amount: Paise; confirmed: boolean }[];
+  outflows: { label: string; amount: Paise; confirmed: boolean; overdueSince?: IsoDate }[];
   /**
    * DEPOSITS · Deposits maturing that day, and what they pay. Shown, not
    * counted: the money lands in the deposit, not in a budget account, and
@@ -1091,6 +1091,29 @@ export interface CashflowItem {
   accountId: string | null;
   /** What it comes from, so a what-if can take it out or change it. */
   source: { kind: "schedule" | "loan" | "card" | "payout"; id: string };
+  /** MONEY-63 · A missed bill projected today: the first date not ticked off. */
+  overdueSince?: IsoDate;
+}
+
+/**
+ * MONEY-63 · The latest occurrence before today, from the first one not ticked
+ * off (next_due), or null when next_due is not behind. A series that has ended
+ * counts only within a month of its last date.
+ */
+export function lastMissedOccurrence(schedule: Schedule, today: IsoDate): IsoDate | null {
+  if (!schedule.next_due || schedule.next_due >= today) return null;
+  // A series years behind is walked from near today (nextOccurrence catches up).
+  let at: IsoDate | null = schedule.next_due < addDays(today, -400)
+    ? nextOccurrence(schedule, addDays(today, -401))
+    : schedule.next_due;
+  if (!at || at >= today) return null;
+  for (let guard = 0; guard < 500; guard++) {
+    const following = followingOccurrence(schedule, at);
+    if (!following) return at >= addDays(today, -31) ? at : null;
+    if (following >= today) return at;
+    at = following;
+  }
+  return null;
 }
 
 export interface CashflowInputs {
@@ -1195,6 +1218,28 @@ export function cashflowItems(db: DB, opts: CashflowScope = {}): CashflowInputs 
      * statements later, so its walk starts that much earlier.
      */
     const catchUpFrom = card ? addDays(today, -70) : today;
+    /*
+     * MONEY-63 · But a bill just missed is still owed. Rent due 14-12, not
+     * ticked off by 16-12, fell out of "Will you make it?" with the catch-up,
+     * so the lowest point was ₹30,000 too high. The most recent missed
+     * occurrence of an outgoing schedule paid from cash is projected today,
+     * marked overdue since the first one not ticked off. Only one: older ones
+     * are as likely paid and not ticked as owed. Not money coming in, which
+     * would make the forecast rosier on a guess; not a card charge, which the
+     * card's walk below already pays at its due date.
+     */
+    const missed = !card && schedule.amount < 0 && due < today ? lastMissedOccurrence(schedule, today) : null;
+    if (missed) {
+      items.push({
+        date: today,
+        amount: schedule.amount,
+        label: schedule.name,
+        confirmed: schedule.detected === 0,
+        accountId: schedule.account_id,
+        source: { kind: "schedule", id: schedule.id },
+        overdueSince: schedule.next_due,
+      });
+    }
     if (due < catchUpFrom) due = nextOccurrence(schedule, addDays(catchUpFrom, -1));
     for (let guard = 0; due && due <= end && guard < 400; guard++) {
       const leaves = card ? cardPaymentDate(card, due) : due;
@@ -1349,7 +1394,10 @@ export function projectCashflow(
 
   for (const item of inputs.items) {
     const day = dayFor(item.date);
-    const entry = { label: item.label, amount: Math.abs(item.amount), confirmed: item.confirmed };
+    const entry = {
+      label: item.label, amount: Math.abs(item.amount) as Paise, confirmed: item.confirmed,
+      ...(item.overdueSince ? { overdueSince: item.overdueSince } : {}),
+    };
     if (item.amount > 0) day.inflows.push(entry);
     else day.outflows.push(entry);
   }
