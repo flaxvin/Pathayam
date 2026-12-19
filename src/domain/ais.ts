@@ -281,6 +281,8 @@ export interface AisIncomeSplit {
   /** Of `other`, savings-bank interest, and other deposit interest (80TTA/80TTB base). */
   interestSavings: Paise;
   interestDeposits: Paise;
+  /** TAX-64 · Of `other`, the AIS's dividends: surcharge capped at 15%, out of the 25%/37% band test. */
+  dividends: Paise;
 }
 
 /**
@@ -309,7 +311,7 @@ export function aisIncomeSplit(gross: Paise, s: AisSummary): AisIncomeSplit {
     left -= used;
     return used;
   };
-  take(s.dividends);
+  const dividends = take(s.dividends);
   take(s.interestOther);
   const interestDeposits = take(s.interestDeposit);
   const interestSavings = take(s.interestSavings);
@@ -318,6 +320,7 @@ export function aisIncomeSplit(gross: Paise, s: AisSummary): AisIncomeSplit {
     other: (g - salary) as Paise,
     interestSavings: interestSavings as Paise,
     interestDeposits: interestDeposits as Paise,
+    dividends: dividends as Paise,
   };
 }
 

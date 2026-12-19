@@ -541,7 +541,14 @@ band are tested on total income including them; where other income is below
 the basic exemption, the unused part is set against 111A, then 112, then 112A
 gains (the order most favourable to the person; the Act fixes none); 87A never
 relieves 112A tax, and under the new regime relieves no special-rate tax at
-all; and the surcharge on special-rate tax stops at 15%. The basic-exemption
+all; and the surcharge on special-rate tax stops at 15%. Dividends from an
+imported AIS are treated the same way for the surcharge (TAX-64; Finance Act
+2026, First Schedule, Part I, Paragraph F, Table 1, Sl. No. 1, read
+19-12-2026): the 25% and 37% bands are tested without them, and the surcharge
+on their share of the slab tax stops at 15%. That share is taken in proportion
+to their share of slab income; the Act does not say how, and this reading
+never understates. Dividends typed into the gross income without an AIS are
+not known as dividends and bear the full surcharge. The basic-exemption
 adjustment assumes a resident, and under the old regime it uses the age table
 the date of birth chooses (₹2,50,000, ₹3,00,000 or ₹5,00,000).
 

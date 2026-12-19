@@ -734,6 +734,8 @@ export function taxPageModel(
     ? {
         salary: aisSplit.salary, interestSavings: aisSplit.interestSavings,
         interestDeposits: aisSplit.interestDeposits, senior,
+        // TAX-64 · Its own part: surcharge on it capped at 15%, and out of the 25%/37% band test.
+        dividends: aisSplit.dividends,
       }
     : {};
 
