@@ -15,6 +15,7 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Domestic help: pay brought in from a payment in a member's private account is private to that member, as a gift linked to one already was. The rest of the household saw its amount and date on the helper's page; they now see neither, the balance they see leaves it out, and a line says some pay is not shown.
 - Domestic help: undoing the removal of a pay entry is refused when the same bank payment has since been brought in again. It used to count the payment twice, so ₹8,000 handed over read as ₹16,000.
 - Tax: a senior citizen's FD and RD interest projected from deposit terms (or typed in its place) now takes the 80TTB deduction under the old regime, up to ₹50,000, as AIS deposit interest already did. Without an AIS, ₹6,00,000 of pension and ₹1,00,000 of FD interest was taxed on ₹6,50,000 instead of ₹6,00,000.
 - Deposits: a fixed or recurring deposit added with its terms by the household's only member is stored as theirs, as policies, assets and loans already were. Left without a holder, its interest dropped out of their tax estimate as soon as anyone else joined, even view only.

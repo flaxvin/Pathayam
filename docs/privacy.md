@@ -16,7 +16,8 @@ individual accounts.
 `accounts`, `loans`, `family_loans`, `insurance_policies`, `chits`, `helpers`
 and `gifts` each carry `visibility` (`household` or `private`) and
 `holder_member_id`. A chit's months and a helper's entries are private with
-their parent. A piece of gold jewellery is private through the commodity
+their parent; a helper's entry brought in from a payment in a private account
+is also private to whoever may see that payment. A piece of gold jewellery is private through the commodity
 account it is held in. The predicate is identical everywhere:
 
 ```sql

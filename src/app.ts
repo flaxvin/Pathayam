@@ -377,7 +377,7 @@ import {
 } from "./domain/chits.ts";
 import {
   createHelper, updateHelper, deleteHelper, getHelper, listHelpers, canSeeHelper, addHelperEntry,
-  deleteHelperEntry, helperEntries, helperBalance, payDue, unlinkedPayments, type Helper, type HelperInput,
+  deleteHelperEntry, helperEntries, helperLedgerFor, helperBalance, payDue, unlinkedPayments, type Helper, type HelperInput,
 } from "./domain/helpers.ts";
 import {
   createGift, updateGift, deleteGift, getGift, listGifts, canSeeGift, giftSummary, type Gift, type GiftInput,
@@ -11099,7 +11099,8 @@ export function buildApp(deps: AppDeps): {
   router.get("/ledgers/help", (ctx) => {
     auth(ctx);
     return render(ctx, "Domestic help", renderHelpers({
-      helpers: listHelpers(db, { viewerMemberId: viewer(ctx) }).map((helper) => ({ helper, balance: helperBalance(db, helper) })),
+      helpers: listHelpers(db, { viewerMemberId: viewer(ctx) })
+        .map((helper) => ({ helper, balance: helperBalance(db, helper, todayIST(), viewer(ctx)) })),
       members: membersNamed(),
       payees: payeesNamed(ctx),
     }));
@@ -11115,9 +11116,10 @@ export function buildApp(deps: AppDeps): {
   router.get("/ledgers/help/:id", (ctx) => {
     const helper = requireVisibleHelper(ctx);
     auth(ctx);
-    const entries = helperEntries(db, helper.id);
+    // PRIV-60 · Pay brought in from a private account is the payer's alone.
+    const { entries, privateIds, notShown } = helperLedgerFor(db, helper.id, viewer(ctx));
     return render(ctx, helper.name, renderHelper({
-      helper, balance: helperBalance(db, helper), entries,
+      helper, balance: helperBalance(db, helper, todayIST(), viewer(ctx)), entries, privateIds, notShown,
       due: payDue(helper, entries, todayIST()),
       unlinked: unlinkedPayments(db, helper, viewer(ctx)),
       members: membersNamed(), payees: payeesNamed(ctx), today: todayIST(),
@@ -11155,13 +11157,24 @@ export function buildApp(deps: AppDeps): {
       addHelperEntry(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id, {
         kind: "paid", amount: Math.abs(transaction.amount) as Paise, date: transaction.date, transactionId: transaction.id,
       });
-      return { redirect: `/ledgers/help/${helper.id}`, message: "Brought in as pay handed over." };
+      // PRIV-60 · As a gift linked to a private payment is private to whoever links it.
+      const isPrivate = memberScope(db, null).transactions.has(transaction.id);
+      return {
+        redirect: `/ledgers/help/${helper.id}`,
+        message: isPrivate
+          ? "Brought in as pay handed over. It came from a private account, so only you see this entry."
+          : "Brought in as pay handed over.",
+      };
     }),
   );
 
   router.post("/ledgers/help/:id/entry/:entry/delete", (ctx) =>
     mutate(ctx, (a) => {
       const helper = requireVisibleHelper(ctx);
+      // PRIV-60 · An entry private to somebody else is not this member's to remove.
+      if (!helperEntries(db, helper.id, viewer(ctx)).some((e) => e.id === ctx.params.entry)) {
+        throw new NotFound("That entry does not exist.");
+      }
       deleteHelperEntry(db, actorFor(a, "ui", idempotencyKey(ctx)), helper.id, ctx.params.entry!);
       return { redirect: `/ledgers/help/${helper.id}`, message: "Removed. Activity can undo it." };
     }),

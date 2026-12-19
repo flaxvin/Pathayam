@@ -430,7 +430,10 @@ pay handed over and advances: positive means the household owes them,
 negative that they owe the household. The advance still out (advances less
 what has been kept back) is shown on its own, and a recovery larger than it is
 refused. With a payee named, payments to that payee in the register are
-offered for bringing in as pay handed over, each once.
+offered for bringing in as pay handed over, each once. Pay brought in from a
+payment in a member's private account is private to that member: others do not
+see the entry or count it in the balance, and are told that some pay is not
+shown.
 
 ### Gift register
 

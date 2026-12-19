@@ -328,6 +328,10 @@ export function renderHelper(opts: {
   helper: Helper;
   balance: HelperBalance;
   entries: HelperEntry[];
+  /** PRIV-60 · Entries the viewer sees that are private to her. */
+  privateIds?: Set<string>;
+  /** PRIV-60 · Entries private to somebody else, left out here. */
+  notShown?: number;
   due: PayDue[];
   unlinked: { id: string; date: IsoDate; amount: Paise; account: string }[];
   members: Named[];
@@ -343,7 +347,10 @@ export function renderHelper(opts: {
       date: d.date, what: d.days ? `Pay due, ${d.days.worked} of ${d.days.of} days` : "Pay due",
       amount: d.amount, id: null as string | null, note: null as string | null,
     })),
-    ...opts.entries.map((e) => ({ date: e.date, what: ENTRY_LABELS[e.kind], amount: e.amount, id: e.id, note: e.note })),
+    ...opts.entries.map((e) => ({
+      date: e.date, what: ENTRY_LABELS[e.kind], amount: e.amount, id: e.id as string | null,
+      note: opts.privateIds?.has(e.id) ? [e.note, "private to you: it came from a private account"].filter(Boolean).join(" · ") : e.note,
+    })),
   ].sort((x, y) => (x.date < y.date ? 1 : x.date > y.date ? -1 : 0));
   return html`
     <p class="no-print"><a href="/ledgers/help">Domestic help</a></p>
@@ -355,6 +362,7 @@ export function renderHelper(opts: {
         <div>Handed over ${formatPaise(b.paid)}<br>Advances ${formatPaise(b.advances)}, kept back ${formatPaise(b.recovered)}<br>
           <strong>Advance still out ${formatPaise(b.advanceOutstanding)}</strong></div>
       </div>
+      ${when((opts.notShown ?? 0) > 0, () => html`<p class="faint">Some pay was handed over from a member's private account. It is private to that member, so it is not shown or counted here.</p>`)}
     </section>
 
     <section class="card no-print">
