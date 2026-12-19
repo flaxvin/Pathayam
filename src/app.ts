@@ -14179,6 +14179,7 @@ export function buildApp(deps: AppDeps): {
     const from = new Set((ctx.query.get("from") ?? "").split(","));
     const model = taxPageModel(
       db, a.member.id, fy, insurance && from.has("policies"), from.has("ais"), config.features.assets,
+      from.has("deposit-tds"),
     );
     // PLAN-1 · Without the insurance module there are no policies to suggest from.
     return {

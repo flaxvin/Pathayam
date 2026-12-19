@@ -1200,7 +1200,9 @@ year (s393(6), which replaced 15G and 15H from 2026-27) is marked on the tax
 page, per deposit or for every deposit at a bank, and makes that deposit's
 projected TDS nil for that year. An NRO deposit is shown at 30% plus surcharge
 and cess from the first rupee, with no Form 121, and a member whose year is
-non-resident is not offered one. It is stored on the terms
+non-resident is not offered one. With no AIS for the year, the projected TDS
+is offered into the tax page's TDS box when it is more than the figure there
+(TAX-61); it counts as paid once saved. Form 121 is stored on the terms
 (`deposit_terms.form121_fy`, migration 0087). The limits are in
 [limitations.md](limitations.md#tax).
 The same projected interest is a line of gross income in the estimate,

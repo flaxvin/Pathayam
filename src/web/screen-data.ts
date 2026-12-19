@@ -639,6 +639,8 @@ export function taxPageModel(
   db: DB, memberId: string, fy: number, applyPolicies: boolean, applyAis = false,
   /** RSU-1 · False with the assets module off: no holdings, so nothing foreign is added. */
   withHoldings = true,
+  /** TAX-61 · The page's "use the projected bank TDS": raises the TDS box to it, saves nothing. */
+  applyDepositTds = false,
 ): TaxPageProps {
   const stored = getDeclaration(db, memberId, fy);
   // INSURANCE-1 · What the member's policies come to; filled in only when asked.
@@ -853,6 +855,15 @@ export function taxPageModel(
   // TAX-AIS · Offered into the form only when asked, and saved only when the form is.
   const aisApplied = applyAis && fromAis !== null;
   const offered = aisApplied ? applyAisSuggestion({ gross, tds: paid.tds }, fromAis) : null;
+  /*
+   * TAX-61 · The TDS the deposit projection expects banks to deduct is tax
+   * paid as surely as the interest is income, but without an AIS it was not
+   * counted: balance due and advance tax were overstated by it. It is
+   * offered into the TDS box the way the AIS's figure is, raise-only and
+   * saved only with the form. An AIS for the year gives way to its own TDS.
+   */
+  const depositTdsOffer = !fromAis && depositTds.tds > paid.tds ? depositTds.tds : null;
+  const depositTdsApplied = applyDepositTds && depositTdsOffer !== null;
 
   return {
     fy, gross, ledgerIncome, ledgerIncomeAccounts, foreignIncome, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
@@ -863,7 +874,8 @@ export function taxPageModel(
     fromAis, applyAis: aisApplied,
     aisSplit: aisSplit ? { salary: aisSplit.salary, other: aisSplit.other, senior } : null,
     formGross: offered?.gross ?? gross,
-    formTds: offered?.tds ?? paid.tds,
+    formTds: offered?.tds ?? (depositTdsApplied ? depositTdsOffer! : paid.tds),
+    depositTdsOffer, applyDepositTds: depositTdsApplied,
     deductions: apply ? applyPolicySuggestion(stored, fromPolicies) : stored,
     homeLoan, s24bOverride: stored.s24bOverride ?? null, payments, paid, settlement,
     advanceThreshold: (ADVANCE_TAX_RULES[fy] ?? ADVANCE_TAX_RULES[2025]!).threshold,

@@ -180,4 +180,44 @@ describe("TAX-40 · deposit interest in gross income", () => {
     assert.equal(m.depositInterest!.projected, periodic.interest + cumulative.interest);
     assert.equal(m.depositInterest!.inLedger, undefined);
   });
+
+  /*
+   * TAX-61 (19-12-2026) · The TDS the projection expects the banks to deduct
+   * was not counted as paid without an AIS, so balance due and advance tax
+   * were overstated by it. It is offered into the TDS box, raise-only.
+   */
+  test("TAX-61: the projected bank TDS is offered into the TDS box, raise-only, saved with the form", async () => {
+    const { db } = setup(12_00_000);
+    const tds = projectedDepositTds(db, "m", FY, false).tds;
+    assert.ok(tds > 0);
+    const m = taxPageModel(db, "m", FY, false);
+    assert.equal(m.depositTdsOffer, tds);
+    assert.equal(m.formTds, 0);
+    const applied = taxPageModel(db, "m", FY, false, false, true, true);
+    assert.equal(applied.applyDepositTds, true);
+    assert.equal(applied.formTds, tds);
+    // Nothing is saved by the offer itself.
+    assert.equal(getDeclaration(db, "m", FY).tds, 0);
+    const app = await startTestApp(db, { memberId: "m" });
+    try {
+      assert.match(await (await app.get(`/tax?fy=${FY}`)).text(), /data-testid="deposit-tds-offer"[\s\S]*from=deposit-tds/);
+      const page = await (await app.get(`/tax?fy=${FY}&from=deposit-tds`)).text();
+      assert.match(page, /data-testid="deposit-tds-applied"/);
+      assert.match(page, new RegExp(`id="tds" name="tds" inputmode="decimal" value="${(tds / 100).toFixed(2)}"`));
+    } finally {
+      await app.close();
+    }
+    // A saved TDS already above it is never lowered, and no offer is made.
+    saveDeclaration(db, "m", FY, { ...getDeclaration(db, "m", FY), tds: tds + rupees(1) });
+    const higher = taxPageModel(db, "m", FY, false, false, true, true);
+    assert.equal(higher.depositTdsOffer, null);
+    assert.equal(higher.formTds, tds + rupees(1));
+  });
+
+  test("TAX-61: with an AIS for the year, its TDS is offered instead", () => {
+    const { db } = setup(12_00_000);
+    const statement = parseAisText(aisText(sampleAis()));
+    replaceAis(db, "m", FY, statement, checkAis(db, "m", FY, statement));
+    assert.equal(taxPageModel(db, "m", FY, false).depositTdsOffer, null);
+  });
 });

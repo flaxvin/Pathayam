@@ -83,6 +83,13 @@ export interface TaxPageProps {
   fromAis?: AisSummary | null;
   /** Whether the gross and TDS below were raised to the AIS's (not yet saved). */
   applyAis?: boolean;
+  /**
+   * TAX-61 · With no AIS, the TDS banks are projected to deduct from deposit
+   * interest, when it is more than the saved TDS; null otherwise.
+   */
+  depositTdsOffer?: Paise | null;
+  /** TAX-61 · Whether the TDS box below was raised to that figure (not yet saved). */
+  applyDepositTds?: boolean;
   /** What the form's gross and TDS boxes show: the saved figures, or the AIS's when applied. */
   formGross?: Paise;
   formTds?: Paise;
@@ -483,6 +490,17 @@ export function renderTax(p: TaxPageProps): SafeHtml {
         ${p.applyAis && (p.formTds ?? p.paid.tds) !== p.paid.tds
           ? html`<p class="field-hint"><strong>Raised from ${formatPaise(p.paid.tds)} to the TDS in your AIS.</strong> Not saved until you press Save.</p>`
           : html``}
+        ${p.applyDepositTds && (p.formTds ?? p.paid.tds) !== p.paid.tds
+          ? html`<p class="field-hint" data-testid="deposit-tds-applied"><strong>Raised from ${formatPaise(p.paid.tds)} to the TDS your banks are projected to deduct from deposit interest.</strong> Not saved until you press Save.</p>`
+          : p.depositTdsOffer
+            ? html`<p class="field-hint no-print" data-testid="deposit-tds-offer">
+                Your banks are projected to deduct ${formatPaise(p.depositTdsOffer)} from your deposit
+                interest this year (the <em>TDS on deposit interest</em> table).
+                <a href="/tax?fy=${p.fy}&amp;from=deposit-tds#tds">Use it</a> — raises this box to at
+                least that, never lowers it, and saves nothing on its own. If your figure already
+                holds the banks' TDS, leave it.
+              </p>`
+            : html``}
         <p class="field-hint">
           The total from your ${formLabel(p.fy, "16")}, or from ${formLabel(p.fy, "26AS")} where more than one employer
           or bank deducted — or read from your Annual Information Statement,
