@@ -10,7 +10,7 @@ import { rupees, type Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { freshHousehold, RAVI, PRIYA } from "../engine/identity.test-data.ts";
 import { createAccount } from "./accounts.ts";
-import { setDepositTerms } from "./deposits.ts";
+import { getDepositTerms, setDepositTerms } from "./deposits.ts";
 import { setResidenceTag } from "./nri-accounts.ts";
 import { saveResidencyProfile } from "./residency.ts";
 import {
@@ -92,6 +92,27 @@ describe("TDS per bank, and Form 121", () => {
     assert.throws(() => setForm121(db, ravi, priyas, 2026), Missing);
     assert.deepEqual(projectedDepositTds(db, RAVI, 2026, false).payers, []);
     assert.throws(() => setForm121(db, { memberId: PRIYA, source: "ui" }, priyas, 2025), Refusal);
+  });
+});
+
+/*
+ * TAX-63 (19-12-2026) · A deposit closed during the year earned interest in it
+ * up to the closing day; open accounts only dropped it from the line and the
+ * TDS table.
+ */
+describe("TAX-63 · a deposit closed during the year", () => {
+  test("its interest counts up to the closing date; closed before the year, not at all", () => {
+    const db = freshHousehold();
+    const id = fd(db, "Closed FD", 10_00_000);
+    const terms = getDepositTerms(db, id)!;
+    db.prepare(`UPDATE accounts SET closed_at = ? WHERE id = ?`).run("2026-09-30T11:00:00.000+05:30", id);
+    const p = projectedDepositTds(db, RAVI, 2026, false);
+    const line = p.payers.flatMap((x) => x.deposits).find((d) => d.accountId === id);
+    assert.ok(line, "a deposit closed in the year is still projected");
+    assert.equal(line.interest, depositInterestInYear(terms, 2026, "2026-09-30"));
+    assert.ok(line.interest > 0 && line.interest < depositInterestInYear(terms, 2026));
+    // Closed before the year began: nothing in it.
+    assert.deepEqual(projectedDepositTds(db, RAVI, 2027, false).payers, []);
   });
 });
 

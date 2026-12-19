@@ -15,6 +15,7 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Tax: a fixed or recurring deposit closed during the tax year now counts its interest up to the day it was closed, in *Deposit interest projected from terms* and the TDS on deposit interest table. An FD that matured in June and was closed dropped out of the year entirely.
 - Tax: marking or unmarking a Form 121 on a deposit (one deposit or every deposit at a bank) now shows in Activity with the year before and after, and can be undone there by the deposit's holder. It took that deposit's projected TDS to nil with no record.
 - Tax: with no AIS imported, the TDS your banks are projected to deduct from FD/RD interest is offered into the TDS box ("Use it"), raise-only like the AIS's figure and saved only with the form. It was income in the estimate but not tax paid, so the balance due and advance tax were overstated by it.
 - Tax: while the gross income is still the ledger's receipts (nothing saved for the year), a fixed deposit that pays its interest out is left out of *Deposit interest projected from terms* and named under it. Its payouts are already among those receipts, so ₹70,000 of quarterly FD interest was counted twice.

@@ -1192,7 +1192,8 @@ exactly this reason: what arrived in the accounts this app can see is not the
 same thing as taxable income.
 
 **TDS and Form 121 (FORM121-1).** For a fixed or recurring deposit with terms,
-the tax page projects the interest accruing in the tax year and adds it up by
+the tax page projects the interest accruing in the tax year (for a deposit
+closed during the year, up to the day it was closed) and adds it up by
 bank (the account's institution, or its name). Past ₹50,000 at one bank
 (₹1,00,000 for a senior citizen) it shows 10% as likely TDS, and the deposit's
 own page tells its holder the same. A Form 121 given to the bank for a tax

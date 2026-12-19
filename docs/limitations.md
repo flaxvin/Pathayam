@@ -238,7 +238,8 @@ confirmed as enacted and is not shown. The 31 August date for non-audit
 business returns is not shown, as the app models no business income.
 
 **Form 121 and TDS on deposit interest (FORM121-1).** For each fixed and
-recurring deposit the member holds, the interest accruing in the tax year is
+recurring deposit the member holds, including one closed during the year (up
+to the day it was closed, TAX-63), the interest accruing in the tax year is
 projected from its terms and added up by bank (the account's institution, or
 its name where none is set). Where a bank's total passes ₹50,000, or ₹1,00,000
 for a senior citizen by the date of birth in Settings, 10% of it is shown as

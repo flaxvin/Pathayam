@@ -90,11 +90,16 @@ export function nroTdsRateBp(interest: Paise): number {
 /** Form 121 is the 2025 Act's; before tax year 2026-27 it was 15G or 15H. */
 export const FORM121_FROM_FY = 2026;
 
-/** Interest accruing on `terms` in the tax year starting 1 April `fy`, up to maturity. */
-export function depositInterestInYear(terms: DepositTerms, fy: number): Paise {
+/**
+ * Interest accruing on `terms` in the tax year starting 1 April `fy`, up to
+ * maturity, or up to `closedOn` for a deposit closed (broken or paid out)
+ * before then.
+ */
+export function depositInterestInYear(terms: DepositTerms, fy: number, closedOn: IsoDate | null = null): Paise {
   const { from, to } = fiscalYearRange(fy);
   const begin = terms.startDate > from ? terms.startDate : from;
-  const end = terms.maturityDate && terms.maturityDate < to ? terms.maturityDate : to;
+  let end = terms.maturityDate && terms.maturityDate < to ? terms.maturityDate : to;
+  if (closedOn && closedOn < end) end = closedOn;
   if (end <= begin) return 0 as Paise;
   if (terms.kind === "fd") {
     if (terms.payout === "periodic") {
@@ -152,14 +157,23 @@ export interface DepositTdsProjection {
  */
 export function projectedDepositTds(db: DB, memberId: string, fy: number, senior: boolean | null): DepositTdsProjection {
   const soleMember = (queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`)?.n ?? 0) <= 1;
-  const rows = queryAll<{ id: string; name: string; nickname: string | null; institution: string | null; form121_fy: number | null }>(
+  /*
+   * TAX-63 · A deposit closed during the year (matured and paid out, or
+   * broken) earned interest in it up to the day it closed. Open accounts only
+   * dropped that interest from the TAX-40 line and the TDS table both: an FD
+   * that matured in June and was closed lost its April-June interest.
+   */
+  const rows = queryAll<{
+    id: string; name: string; nickname: string | null; institution: string | null; form121_fy: number | null;
+    closed_at: string | null;
+  }>(
     db,
-    `SELECT a.id, a.name, a.nickname, a.institution, d.form121_fy
+    `SELECT a.id, a.name, a.nickname, a.institution, d.form121_fy, a.closed_at
        FROM deposit_terms d JOIN accounts a ON a.id = d.account_id
-      WHERE a.closed_at IS NULL AND d.kind IN ('fd', 'rd')
+      WHERE (a.closed_at IS NULL OR substr(a.closed_at, 1, 10) >= ?) AND d.kind IN ('fd', 'rd')
         AND (a.holder_member_id = ? OR (a.holder_member_id IS NULL AND ? = 1 AND a.visibility = 'household'))
       ORDER BY a.name`,
-    memberId, soleMember ? 1 : 0,
+    fiscalYearRange(fy).from, memberId, soleMember ? 1 : 0,
   );
   const threshold = senior === true ? DEPOSIT_TDS_THRESHOLD_SENIOR : DEPOSIT_TDS_THRESHOLD;
   /*
@@ -180,7 +194,7 @@ export function projectedDepositTds(db: DB, memberId: string, fy: number, senior
     const tag = residenceTagOf(db, r.id);
     if (tag && treatmentOf(tag, statusOf(), profile, fy).treatment === "exempt") continue;
     const terms = getDepositTerms(db, r.id)!;
-    const interest = depositInterestInYear(terms, fy);
+    const interest = depositInterestInYear(terms, fy, r.closed_at ? r.closed_at.slice(0, 10) : null);
     if (interest <= 0) continue;
     const nro = tag === "nro";
     const payer = (r.institution ?? "").trim() || r.nickname || r.name;
