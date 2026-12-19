@@ -154,6 +154,19 @@ describe("FAMILY-2 · a view-only member, signed in", () => {
     assert.ok(!settings.includes('action="/members/invite"'));
   });
 
+  test("PRIV-61 · jewellery, employer shares and Schedule FA are closed to her; a holding's page is not", async () => {
+    // These were opened by accident: any one word under /portfolio was taken for a holding's id.
+    for (const path of ["/portfolio/jewellery", "/portfolio/equity", "/portfolio/schedule-fa", "/portfolio/anything-new"]) {
+      assert.equal(viewOnlyMayRead(path), false, path);
+      const res = await app.get(path);
+      assert.ok(res.status === 403 || (res.status === 404 && !pathAvailable(path, testConfig().features)), `${path} answered ${res.status}`);
+    }
+    assert.equal(viewOnlyMayRead(`/portfolio/${ids.holding}`), true);
+    assert.equal((await app.get(`/portfolio/${ids.holding}`)).status, 200);
+    const portfolio = await (await app.get("/portfolio")).text();
+    assert.ok(!portfolio.includes('href="/portfolio/jewellery"'), "Portfolio does not link her to the jewellery register");
+  });
+
   test("she can still change her theme and sign out", async () => {
     const res = await app.post("/settings/theme", { theme: "dark", return_to: "/net-worth" });
     assert.ok(res.status === 302 || res.status === 303, String(res.status));

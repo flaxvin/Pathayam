@@ -60,6 +60,7 @@ import {
   GRANDFATHERED_BEFORE, capitalGainsTaxFor, gainsRulesOn, grandfatheredValue,
 } from "./capital-gains-tax.ts";
 import { DEFAULT_ORDER, inTime, setOff, type LossPool } from "./tax-losses.ts";
+import { fullMemberCount } from "./member-scope.ts";
 
 export interface HarvestLine {
   holdingId: string;
@@ -230,9 +231,7 @@ export function ltcgHarvestHint(
   const taxableLong = (after.s112 + Math.max(0, after.s112a - exemption)) as Paise;
   const lossLines: LossHarvestLine[] = [];
 
-  const soleMember = (queryAll<{ n: number }>(
-    db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`,
-  )[0]?.n ?? 0) <= 1;
+  const soleMember = fullMemberCount(db) <= 1;
 
   /*
    * WEALTH-7 · The member's own holdings: accounts they are named holder of.

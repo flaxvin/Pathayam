@@ -60,7 +60,7 @@ import { capitalGainsTaxFor, type GainsTax } from "../domain/capital-gains-tax.t
 import { ltcgHarvestHint, type HarvestHint } from "../domain/ltcg-harvest.ts";
 import { broughtForwardFor } from "../domain/tax-losses-store.ts";
 import { taxInterest, taxYearDeadlines } from "../domain/tax-interest.ts";
-import { projectedDepositTds, form121Hint } from "../domain/deposit-tds.ts";
+import { projectedDepositTds, form121Hint, jointDepositsLeftOut } from "../domain/deposit-tds.ts";
 import { accountBalances, creditOutstanding } from "../engine/repository.ts";
 import { fxPosition } from "../domain/revalue.ts";
 import { cardFunding } from "../engine/engine.ts";
@@ -840,6 +840,7 @@ export function taxPageModel(
     fy, gross, ledgerIncome, ledgerIncomeAccounts, foreignIncome, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
     lossesBroughtForward, interest, filingDate: stored.filingDate ?? null, depositTds, form121Hint: form121,
     depositInterest,
+    jointDeposits: fromAis ? [] : jointDepositsLeftOut(db, fy),
     deadlines: taxYearDeadlines(fy),
     applyPolicies: apply,
     fromAis, applyAis: aisApplied,

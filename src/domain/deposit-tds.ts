@@ -63,6 +63,7 @@ import { depositValueOn, grow, instalmentDates, type DepositTerms } from "../dep
 import { depositHeldBy, getDepositTerms } from "./deposits.ts";
 import { residenceTagOf, treatmentOf } from "./nri-accounts.ts";
 import { getResidencyProfile, residenceFor } from "./residency.ts";
+import { fullMemberCount } from "./member-scope.ts";
 
 /** s393(1) Table S. No. 5(ii): per bank, per year. */
 export const DEPOSIT_TDS_THRESHOLD = (50_000 * 100) as Paise;
@@ -156,7 +157,7 @@ export interface DepositTdsProjection {
  * holder of; with no holder named, only in a one-member household), by bank.
  */
 export function projectedDepositTds(db: DB, memberId: string, fy: number, senior: boolean | null): DepositTdsProjection {
-  const soleMember = (queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`)?.n ?? 0) <= 1;
+  const soleMember = fullMemberCount(db) <= 1;
   /*
    * TAX-63 · A deposit closed during the year (matured and paid out, or
    * broken) earned interest in it up to the day it closed. Open accounts only
@@ -221,6 +222,25 @@ export function projectedDepositTds(db: DB, memberId: string, fy: number, senior
     fy, threshold, senior, nonResident: statusOf() === "non-resident", payers,
     tds: payers.reduce((t, p) => t + p.tds, 0) as Paise,
   };
+}
+
+/**
+ * PRIV-64 (weekly 16-12) · Fixed and recurring deposits with nobody's name on
+ * them, while two or more full members could hold them: their interest is in
+ * nobody's estimate. The tax page names them, so somebody names a holder.
+ */
+export function jointDepositsLeftOut(db: DB, fy: number): { accountId: string; name: string; interest: Paise }[] {
+  if (fullMemberCount(db) <= 1) return [];
+  const rows = queryAll<{ id: string; name: string; nickname: string | null }>(
+    db,
+    `SELECT a.id, a.name, a.nickname FROM deposit_terms d JOIN accounts a ON a.id = d.account_id
+      WHERE a.closed_at IS NULL AND d.kind IN ('fd', 'rd')
+        AND a.holder_member_id IS NULL AND a.visibility = 'household'
+      ORDER BY a.name`,
+  );
+  return rows
+    .map((r) => ({ accountId: r.id, name: r.nickname || r.name, interest: depositInterestInYear(getDepositTerms(db, r.id)!, fy) }))
+    .filter((r) => r.interest > 0);
 }
 
 /**

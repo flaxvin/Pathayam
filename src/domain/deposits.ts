@@ -31,6 +31,7 @@ import { nowIST, todayIST, formatDate, formatMonth, monthOf, type IsoDate } from
 import { formatPaise, type Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { getAccount, hiddenAccountIds } from "./accounts.ts";
+import { fullMemberCount } from "./member-scope.ts";
 import {
   checkTerms, depositValueOn, maturity, payoutsBetween, READS_REGISTER, DEPOSIT_KIND_LABELS, COMPOUNDING_LABELS,
   type DepositTerms, type Contribution, type DepositKind, type Compounding, type Payout,
@@ -83,7 +84,7 @@ function rowFor(db: DB, accountId: string): TermsRow | null {
  */
 export function depositHeldBy(db: DB, memberId: string | null, accountId: string): boolean {
   if (!memberId) return false;
-  const soleMember = (queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`)?.n ?? 0) <= 1;
+  const soleMember = fullMemberCount(db) <= 1;
   const row = queryOne<{ holder: string | null; visibility: string }>(
     db,
     `SELECT a.holder_member_id AS holder, a.visibility FROM deposit_terms d JOIN accounts a ON a.id = d.account_id

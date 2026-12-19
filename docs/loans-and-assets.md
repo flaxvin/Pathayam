@@ -409,6 +409,12 @@ on the company's receipt can be typed instead. Winning records the month, the
 discount you bid and the prize that reached you (the value less your discount,
 unless said otherwise).
 
+The chit's page is its own side of things: the instalments and the prize also
+need recording in the bank account they left or reached, as transactions, and
+the page says so. After a win, **Record the prize** puts it in as money in to
+an account you pick (once; the memo names the chit, or only the month for a
+private chit).
+
 - **Net worth.** Before you win, what you have paid in is an asset, under
   Other assets: the prize is still owed to you. After, the instalments still
   to come are a liability, under Other liabilities, counted at the full
@@ -435,7 +441,10 @@ pay handed over and advances: positive means the household owes them,
 negative that they owe the household. The advance still out (advances less
 what has been kept back) is shown on its own, and a recovery larger than it is
 refused. With a payee named, payments to that payee in the register are
-offered for bringing in as pay handed over, each once.
+offered for bringing in as pay handed over, each once. Pay brought in from a
+payment in a member's private account is private to that member: others do not
+see the entry or count it in the balance, and are told that some pay is not
+shown.
 
 ### Gift register
 
@@ -1220,6 +1229,11 @@ figure to replace it, or 0 when the gross income already includes it. Before a
 gross is saved, a periodic-payout deposit is left out of it, since its payouts
 are already in the ledger's income (TAX-60). For a
 year with an AIS imported the line is not added: the AIS's interest is used.
+A deposit's interest is its holder's ("Whose name is on it"). With two or more
+full members, terms given on Add an account or later on an account with nobody
+named come with that choice, set to whoever is adding them; with one full
+member (view-only members do not count) the deposit is theirs. A deposit held
+jointly is in nobody's estimate, and the tax page names it.
 
 **Do not also state a valuation on a deposit you track this way.** A stated
 figure overrides the balance (B56), so the interest transactions stop counting.

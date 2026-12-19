@@ -122,6 +122,8 @@ export interface TaxPageProps {
     /** TAX-60 · Periodic-payout deposits left out because the ledger gross already holds their payouts. */
     inLedger?: { interest: Paise; names: string[] };
   } | null;
+  /** PRIV-64 · Deposits held jointly, whose interest is in nobody's estimate. */
+  jointDeposits?: { accountId: string; name: string; interest: Paise }[];
   form121Hint?: string | null;
   /** TAX-6 · The year's dates. */
   deadlines?: Deadline[];
@@ -407,6 +409,14 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                 : html``}
             </div>`
           : html``}
+
+      ${(p.jointDeposits?.length ?? 0) > 0
+        ? html`<p class="field-hint" data-testid="joint-deposits">
+            ${p.jointDeposits!.map((d, i) => html`${i > 0 ? "; " : ""}<a href="/accounts/${d.accountId}">${d.name}</a> (${formatPaise(d.interest)} this year)`)}
+            ${p.jointDeposits!.length === 1 ? "is" : "are"} held jointly, so ${p.jointDeposits!.length === 1 ? "its" : "their"} interest is not in anyone's
+            estimate, including this one. Name a holder on the account's page, under Whose name is on it.
+          </p>`
+        : html``}
 
       <h3>Deductions</h3>
       <p class="faint">

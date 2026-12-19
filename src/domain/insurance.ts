@@ -40,6 +40,7 @@ import { formatPaise, type Paise } from "../core/money.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { handbookText, undoHandbookDetails } from "./handbook-fields.ts";
 import { householdBudgetId, personalBudgetFor } from "./budgets.ts";
+import { fullMemberCount } from "./member-scope.ts";
 
 export const POLICY_KINDS = ["term-life", "life", "health", "vehicle", "home", "other"] as const;
 export type PolicyKind = (typeof POLICY_KINDS)[number];
@@ -594,8 +595,7 @@ export function policyTaxSuggestion(db: DB, memberId: string, fy: number): Polic
    * "Whose is it" picker below two members, so every policy it records has
    * none. There it can only be the one member's, and is counted as theirs.
    */
-  const alone =
-    queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`)?.n === 1;
+  const alone = fullMemberCount(db) === 1;
   const held = queryAll<Policy>(
     db,
     `SELECT * FROM insurance_policies

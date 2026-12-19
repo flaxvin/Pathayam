@@ -280,8 +280,48 @@ registerUndoHandler("helper", (db, event) => {
   return `Put ${b.name} back as they were`;
 }, ["create", "update", "delete", "entry", "entry-delete"]);
 
-export function helperEntries(db: DB, helperId: string): HelperEntry[] {
-  return queryAll<HelperEntry>(db, `SELECT * FROM helper_entries WHERE helper_id = ? ORDER BY date, created_at`, helperId);
+/**
+ * The helper's entries. With `viewerMemberId` (null is nobody in particular),
+ * only those that member may see.
+ *
+ * PRIV-60 (weekly 16-12) · Pay brought in from a payment in a member's private
+ * account is private to that member, as a gift linked to one is: the household
+ * saw the payment's amount and date on the helper's page. The entry is left
+ * out for anybody who may not see the payment it names, and so is its share of
+ * the balance.
+ */
+export function helperEntries(db: DB, helperId: string, viewerMemberId?: string | null): HelperEntry[] {
+  if (viewerMemberId === undefined) {
+    return queryAll<HelperEntry>(db, `SELECT * FROM helper_entries WHERE helper_id = ? ORDER BY date, created_at`, helperId);
+  }
+  const hidden = hiddenTransactionSql("t", viewerMemberId);
+  return queryAll<HelperEntry>(
+    db,
+    `SELECT e.* FROM helper_entries e
+      WHERE e.helper_id = ?
+        AND NOT (e.transaction_id IS NOT NULL AND EXISTS (
+          SELECT 1 FROM transactions t WHERE t.id = e.transaction_id AND ${hidden.sql}))
+      ORDER BY e.date, e.created_at`,
+    helperId, ...hidden.params,
+  );
+}
+
+/**
+ * PRIV-60 · What `viewerMemberId` sees of the helper's ledger: her entries,
+ * which of them are private to her (they name a payment the household may not
+ * see), and how many are private to somebody else and left out.
+ */
+export function helperLedgerFor(
+  db: DB, helperId: string, viewerMemberId: string | null,
+): { entries: HelperEntry[]; privateIds: Set<string>; notShown: number } {
+  const entries = helperEntries(db, helperId, viewerMemberId);
+  const household = new Set(helperEntries(db, helperId, null).map((e) => e.id));
+  const all = helperEntries(db, helperId).length;
+  return {
+    entries,
+    privateIds: new Set(entries.filter((e) => !household.has(e.id)).map((e) => e.id)),
+    notShown: all - entries.length,
+  };
 }
 
 /** One month's pay falling due, or a part month's by the days worked. */
@@ -359,8 +399,10 @@ export interface HelperBalance {
   currentRate: Paise | null;
 }
 
-export function helperBalance(db: DB, helper: Helper, asOf: IsoDate = todayIST()): HelperBalance {
-  const entries = helperEntries(db, helper.id);
+export function helperBalance(
+  db: DB, helper: Helper, asOf: IsoDate = todayIST(), viewerMemberId?: string | null,
+): HelperBalance {
+  const entries = helperEntries(db, helper.id, viewerMemberId);
   const dated = entries.filter((e) => e.date <= asOf);
   const sum = (kind: EntryKind) => dated.filter((e) => e.kind === kind).reduce((n, e) => n + e.amount, 0);
   const due = payDue(helper, entries, asOf).reduce((n, p) => n + p.amount, 0);

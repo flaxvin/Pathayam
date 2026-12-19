@@ -16,7 +16,8 @@ individual accounts.
 `accounts`, `loans`, `family_loans`, `insurance_policies`, `chits`, `helpers`
 and `gifts` each carry `visibility` (`household` or `private`) and
 `holder_member_id`. A chit's months and a helper's entries are private with
-their parent. A piece of gold jewellery is private through the commodity
+their parent; a helper's entry brought in from a payment in a private account
+is also private to whoever may see that payment. A piece of gold jewellery is private through the commodity
 account it is held in. The predicate is identical everywhere:
 
 ```sql
@@ -239,7 +240,9 @@ with it. Any full member sets this from Settings, for anybody but themselves.
   Every other screen answers 403, including budgets, envelopes, accounts'
   registers, transactions, Activity, Review, reports, exports and the AI pages.
   The list is an allow-list in `src/auth/view-only.ts`: a screen added later is
-  closed to a viewer until it is added there.
+  closed to a viewer until it is added there. Only an address that is a
+  holding's id counts as a holding's page; the jewellery register, employer
+  shares and Schedule FA under `/portfolio` are closed to a viewer.
 - A viewer changes nothing in the household. Every POST answers 403 before
   any handler runs, except signing out, accepting the privacy notice, the
   theme, their own password, their own devices, and on a hosted plan asking
