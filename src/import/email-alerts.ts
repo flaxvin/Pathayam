@@ -1130,7 +1130,6 @@ export function genericBankFor(sender: string): string | null {
 export function genericAlert(subject: string, body: string): AlertRecord | null {
   body = capped(body);
   const flat = body.replace(/\s+/g, " ");
-  if (NOT_YET_A_TRANSACTION.test(flat)) return null;
   if (/\b(declined|failed|unsuccessful|one[- ]time password|OTP)\b/i.test(flat)) return null;
 
   const MONEY = String.raw`(?:INR|Rs\.?|₹)\s*[\d,]+(?:\.\d{1,2})?`;
@@ -1138,18 +1137,11 @@ export function genericAlert(subject: string, body: string): AlertRecord | null 
   const verb = new RegExp(VERB, "i").exec(flat);
   if (!verb) return null;
 
-  // The sentence around the verb, from the last full stop that ends a sentence
-  // before it to the next one after it. "Rs.591.00" has stops that end nothing.
-  // Nor does the stop of an abbreviation: "A/c no. XX0000", "Ref. 4726".
-  const STOP = /(?<!\b(?:no|No|NO|Rs|Ref|ref|Avl|Bal|Trxn|Txn|Mr|Ms|Dr|A\/c))\.(?=\s+[A-Z(]|\s*$)/g;
-  let start = 0;
-  for (let m = STOP.exec(flat); m && m.index < verb.index; m = STOP.exec(flat)) start = m.index + 1;
-  STOP.lastIndex = verb.index;
-  const endMatch = STOP.exec(flat);
-  // An amount and a date can sit in the sentence before ("INR 70.00 has been
-  // spent …" keeps both in one), so the window reaches back one sentence too
-  // only when this one has no amount.
-  const sentence = flat.slice(start, endMatch ? endMatch.index : flat.length);
+  const { start, sentence } = sentenceAt(flat, verb.index);
+  // IMPORT-61 · A notice of money still to come is no transaction, but only
+  // when the verb's own sentence says so: "Your EMI of Rs 9,999 is due on
+  // 10-12-2026" in a footer does not undo the debit before it.
+  if (NOT_YET_A_TRANSACTION.test(sentence)) return null;
   if (!new RegExp(MONEY, "i").test(sentence)) return null;
 
   const money = new RegExp(MONEY, "ig");
@@ -1210,6 +1202,22 @@ export function genericAlert(subject: string, body: string): AlertRecord | null 
     cardholderName: greetedName(body),
     balance: bal ? (parseAlertAmount(bal[1]!) as Paise | null) : null,
   };
+}
+
+/**
+ * The sentence of `flat` (whitespace already folded) around `index`, from the
+ * last full stop that ends a sentence before it to the next one after it.
+ * "Rs.591.00" has stops that end nothing. Nor does the stop of an
+ * abbreviation: "A/c no. XX0000", "Ref. 4726".
+ */
+function sentenceAt(flat: string, index: number): { start: number; end: number; sentence: string } {
+  const STOP = /(?<!\b(?:no|No|NO|Rs|Ref|ref|Avl|Bal|Trxn|Txn|Mr|Ms|Dr|A\/c))\.(?=\s+[A-Z(]|\s*$)/g;
+  let start = 0;
+  for (let m = STOP.exec(flat); m && m.index < index; m = STOP.exec(flat)) start = m.index + 1;
+  STOP.lastIndex = index;
+  const endMatch = STOP.exec(flat);
+  const end = endMatch ? endMatch.index : flat.length;
+  return { start, end, sentence: flat.slice(start, end) };
 }
 
 /** "16-09-2026", "05/09/26", "27-Aug-26", "27 Aug 2026", "08 Dec, 2026", "Apr 10, 2026". */
@@ -1297,12 +1305,18 @@ export function looksLikeUnreadAlert(sender: string, body: string): boolean {
   if (!ALERT_PROFILES.some((p) => p.senders.some((s) => s.test(sender.trim())))
     && genericBankFor(sender) === null) return false;
   const flat = normaliseSpaces(capped(body)).replace(/\s+/g, " ");
-  if (NOT_YET_A_TRANSACTION.test(flat)) return false;
   // Amazon Pay's receipts for UPI or card payments are left alone on purpose
   // (see `amazonPay`), so they are not "unread".
   if (/@amazonpay\.in$/i.test(sender.trim())) return false;
-  return /(?:INR|Rs\.?|₹)\s*[\d,]+/i.test(flat)
-    && /\b(?:spent|debited|credited|refunded|withdrawn)\b/i.test(flat);
+  if (!/(?:INR|Rs\.?|₹)\s*[\d,]+/i.test(flat)) return false;
+  // IMPORT-61 · A verb whose own sentence is no notice of money still to come
+  // ("will be debited", "is due on"); such a notice elsewhere in the body, an
+  // EMI reminder in a footer, does not make the alert quiet.
+  const VERB = /\b(?:spent|debited|credited|refunded|withdrawn)\b/gi;
+  for (let m = VERB.exec(flat); m; m = VERB.exec(flat)) {
+    if (!NOT_YET_A_TRANSACTION.test(sentenceAt(flat, m.index).sentence)) return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------

@@ -383,8 +383,9 @@ Express and OneCard) are searched only together with a transaction word, and
 read by one general reader that takes an alert only when a verb says the
 money has moved, an amount sits in the same sentence and a masked account or
 card number places it. A balance or limit is never read as the amount.
-Notices of a payment still to come, declines, failures and one-time passwords
-are left alone. Every alert, whichever reader took it, lands in Review. Only
+Notices of a payment still to come (judged on the transaction's own sentence,
+so an EMI reminder in a footer does not hide a debit), declines, failures and
+one-time passwords are left alone. Every alert, whichever reader took it, lands in Review. Only
 the first 16 KB of an alert's text is read (real alerts are under 5 KB).
 
 An alert is routed by the last four digits it names, among only the accounts

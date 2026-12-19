@@ -188,6 +188,27 @@ describe("IMPORT-SND-17 · the generic reader for banks without a profile", () =
     });
   }
 
+  test("IMPORT-61 · a debit is read though a footer says something else is due", () => {
+    const body = "Dear Customer, Rs 2,000.00 has been debited from a/c XX1234 on 05-12-2026 towards ZZ GROCER. "
+      + "Your EMI of Rs 9,999.00 is due on 10-12-2026. Please keep your account funded.";
+    const r = parseAlert("alerts@kotak.bank.in", "x", body, RECEIVED)!;
+    assert.equal(r.record.amount, -200_000);
+    assert.equal(r.record.accountLast4, "1234");
+    assert.equal(r.record.date, "2026-12-05");
+  });
+
+  test("IMPORT-61 · a debit no reader can place, with a due notice in the footer, is called unread", () => {
+    const body = "Rs 2,000.00 has been debited from your account. Your EMI of Rs 9,999.00 is due on 10-12-2026.";
+    assert.equal(parseAlert("alerts@kotak.bank.in", "x", body, RECEIVED), null);
+    assert.equal(looksLikeUnreadAlert("alerts@kotak.bank.in", body), true);
+  });
+
+  test("IMPORT-61 · a sentence that is itself a notice is still neither read nor unread", () => {
+    const body = "Dear Customer, Rs 9,999.00 for your EMI is due on 10-12-2026 and will be debited from a/c XX1234. Thank you.";
+    assert.equal(parseAlert("alerts@kotak.bank.in", "x", body, RECEIVED), null);
+    assert.equal(looksLikeUnreadAlert("alerts@kotak.bank.in", body), false);
+  });
+
   test("a known bank's new wording falls through to it, after every profile", () => {
     const r = parseAlert("alerts@hdfcbank.bank.in", "x",
       "Dear Customer, Rs. 75.00 has been debited from your HDFC Bank Debit Card ending 4321 at ZZ BAKERY on 06-12-2026.", RECEIVED)!;
