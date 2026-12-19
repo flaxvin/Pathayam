@@ -202,7 +202,10 @@ loan's payment envelope first so no envelope is quietly overdrawn. That envelope
 has to be in the budget the loan is paid from (the one its payment envelope
 sits in), and the form offers only those. Choosing Ready to Assign assigns the
 lump sum (and any charge) to the loan's payment envelope for the month first,
-and is refused when that budget's Ready to Assign holds less.
+and is refused when that budget's Ready to Assign holds less, in the
+prepayment's month or any month from it to the current one (a backdated
+prepayment takes the money out of every month since); the refusal names the
+month that holds least.
 
 ### Drift
 

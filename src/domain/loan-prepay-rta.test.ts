@@ -17,7 +17,8 @@ import { createLoan, recordPrepayment, paymentCategoryForLoan } from "./loans.ts
 import { execute } from "../db/db.ts";
 import { loadEngineInput } from "../engine/repository.ts";
 import { computeBudget } from "../engine/engine.ts";
-import { monthOf, todayIST } from "../core/dates.ts";
+import { monthOf, todayIST, addMonths, formatMonth } from "../core/dates.ts";
+import { setHeld } from "./budget.ts";
 import { Refusal } from "../core/refusal.ts";
 import { rupees, type Paise } from "../core/money.ts";
 
@@ -83,5 +84,35 @@ describe("LOANS-40 · prepaying from Ready to Assign", () => {
       assert.ok(res.status < 400, `posted: ${res.status}`);
       assert.equal(state().categories.get(envelope)!.balance, envBefore);
     } finally { await app.close(); }
+  });
+});
+
+/*
+ * MONEY-64 · Weekly 16-12-2026: the check read Ready to Assign only in the
+ * prepayment's month. A month after it can hold less (money held for next
+ * month, a cash overspend carried in), so a prepayment dated two months back
+ * passed on that month's ₹2,00,000 while this month held ₹1,00,000 back, and
+ * this month's Ready to Assign went to -₹50,000.
+ */
+describe("MONEY-64 · a backdated prepayment from Ready to Assign", () => {
+  test("is refused when a later month would go below zero, naming that month", () => {
+    const { db, loan, month, state } = setup(rupees(2_00_000));
+    setHeld(db, actor, month, rupees(1_00_000) as Paise, "budget-household");
+    const before = state().readyToAssign;
+    assert.equal(before, rupees(1_00_000));
+    const earlier = addMonths(month, -2);
+    assert.throws(
+      () => recordPrepayment(db, actor, {
+        loanId: loan.id, date: `${earlier}-10`, amount: rupees(1_50_000), mode: "tenure", fromReadyToAssign: true,
+      }),
+      (err: unknown) => err instanceof Refusal
+        && err.message.includes(`Ready to Assign in ${formatMonth(month)} has ₹1,00,000`),
+    );
+    assert.equal(state().readyToAssign, before, "nothing moved");
+    recordPrepayment(db, actor, {
+      loanId: loan.id, date: `${earlier}-10`, amount: rupees(1_00_000), mode: "tenure", fromReadyToAssign: true,
+    });
+    assert.equal(state().readyToAssign, 0, "up to what every month can spare still goes");
+    db.close();
   });
 });
