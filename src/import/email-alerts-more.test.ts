@@ -266,6 +266,41 @@ describe("IMPORT-SND-18 · loan payments, Axis NEFT confirmations, Amazon Pay ba
     assert.equal(cashback.record.amount, 10_000);
   });
 
+  test("IMPORT-62 · a split payment takes off the wallet only what the balance paid", () => {
+    const subject = "Rs 199.00 was paid on Amazon.in";
+    const after = parseAlert("no-reply@amazonpay.in", subject,
+      "Hi Ravi,\nYour payment was successful. Order total ₹199.00. Paid using Amazon Pay Balance ₹50.00 and HDFC Credit Card ₹149.00.", RECEIVED)!;
+    assert.equal(after.record.amount, -5_000);
+    assert.equal(after.record.rawAmount, "₹50.00");
+    const before = parseAlert("no-reply@amazonpay.in", subject,
+      "Hi Ravi, ₹149.00 was paid by UPI and ₹50.00 from Amazon Pay Balance. Thank you.", RECEIVED)!;
+    assert.equal(before.record.amount, -5_000);
+  });
+
+  test("IMPORT-62 · a split that does not say the balance's part is not guessed, and is called unread", () => {
+    const body = "Hi Ravi, Thanks for using Amazon Pay Balance. ₹149.00 was paid using your HDFC Credit Card. Your payment was successful.";
+    assert.equal(parseAlert("no-reply@amazonpay.in", "Rs 199.00 was paid on Amazon.in", body, RECEIVED), null);
+    assert.equal(looksLikeUnreadAlert("no-reply@amazonpay.in", body), true);
+    const both = "Hi Ravi, Paid using Amazon Pay Balance and UPI. Amount ₹199.00. Your payment was successful.";
+    assert.equal(parseAlert("no-reply@amazonpay.in", "Rs 199.00 was paid on Amazon.in", both, RECEIVED), null);
+  });
+
+  test("IMPORT-62 · a footer that names the balance does not make a card payment a wallet spend", () => {
+    const body = "Hi Ravi, Your payment of ₹199.00 was successful. Add money to your Amazon Pay Balance for faster checkout.";
+    assert.equal(parseAlert("no-reply@amazonpay.in", "Rs 199.00 was paid on Amazon.in", body, RECEIVED), null);
+    assert.equal(looksLikeUnreadAlert("no-reply@amazonpay.in", body), false);
+  });
+
+  test("IMPORT-62 · a refund reads the refunded amount, not the order total before it", () => {
+    const subject = "Amazon has added a Refund Gift Card to your Amazon Pay balance";
+    const labelled = parseAlert("no-reply@amazonpay.in", subject,
+      "Dear Customer, Your order of ₹1,499.00 was partly cancelled. A refund of ₹499.00 has been applied to your Amazon Pay balance. Reference ID 6000000000953838", RECEIVED)!;
+    assert.equal(labelled.record.amount, 49_900);
+    const nearest = parseAlert("no-reply@amazonpay.in", subject,
+      "Dear Customer, Item total ₹1,499.00. ₹499.00 for your Amazon.in Order has been applied to your Amazon Pay balance.", RECEIVED)!;
+    assert.equal(nearest.record.amount, 49_900);
+  });
+
   test("an Amazon Pay payment that names no funding is left to the bank's alert, and not called unread", () => {
     const body = "Hi Ravi,\n\nYour payment to ZZ BURGERS is Approved.\n\nAmount: ₹494.58\nPayment date: Monday, 07 December, 2026";
     assert.equal(parseAlert("no-reply@amazonpay.in", "Your payment of ₹ 494.58 to ZZ BURGERS was successful", body, RECEIVED), null);

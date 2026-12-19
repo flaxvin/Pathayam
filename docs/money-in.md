@@ -374,7 +374,10 @@ payments credited to Axis and Canara loan accounts; Axis NEFT/RTGS
 confirmations, placed on the receiving account when it is one of yours; and
 Amazon Pay balance spends, refunds and cashback, placed on the account named
 "Amazon Pay" (an Amazon Pay payment made by UPI or card is left to the bank's
-own alert).
+own alert). Only the amount the balance paid is taken off it: a payment split
+with a card or UPI takes the balance's part, and one that does not say that
+part is not read but noted as unread. A refund reads the refunded amount, not
+the order total.
 
 Banks with no reader of their own (`GENERIC_SENDERS`: SBI, Kotak, IDFC FIRST,
 Bank of Baroda, PNB, Union, Bank of India, Indian Bank, IOB, Central, IDBI,
