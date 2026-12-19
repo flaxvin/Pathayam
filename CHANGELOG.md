@@ -15,6 +15,7 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Schedules: "Will you make it?" and the forecast pay a card's debt by its billing cycle, and a recorded statement's unpaid part on that statement's due date. With the statement on the 15th and due on the 5th, what was spent on 16 Dec was projected for 5 Jan instead of 5 Feb, and a statement due 03-01 was paid on the 5th.
 - Budget: holding money for next month above Ready to Assign plus what is already held is now refused, naming the figure. Holding ₹5,00,000 with ₹1,29,700.50 ready was taken, and the month then read -₹3,20,299.50, "You've assigned more than you have".
 - Cards: a payment dated on a card's statement date no longer counts as paying that statement, since the statement already takes it off. A ₹5,000 payment on the 15th could read a statement with ₹5,000 still owed as Paid on Cards and drop the RBI interest-free warning.
 - Domestic help: undoing the removal of a pay entry is refused when the same bank payment has since been brought in again. It used to count the payment twice, so ₹8,000 handed over read as ₹16,000.

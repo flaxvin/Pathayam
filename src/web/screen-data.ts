@@ -40,7 +40,9 @@ import {
 } from "../domain/assets.ts";
 import { getDepositTerms, listMaturities } from "../domain/deposits.ts";
 import { netWorthStatement, netWorthHistory } from "../domain/networth.ts";
-import { listSchedules, projectCashflow, describeCashflow, cardPaymentDate } from "../domain/schedules.ts";
+import { listSchedules, projectCashflow, describeCashflow, cycleSplit } from "../domain/schedules.ts";
+// MONEY-62 · cycleSplit lives with the cashflow projection, which now uses it too.
+export { cycleSplit };
 import { policiesDueBy, policyTaxSuggestion, applyPolicySuggestion } from "../domain/insurance.ts";
 import { aisSummary, applyAisSuggestion, aisIncomeSplit, seniorInYear, ageBandInYear } from "../domain/ais.ts";
 import { getIdentity } from "../import/identity.ts";
@@ -239,39 +241,6 @@ export function accountRows(
         })(),
       };
     });
-}
-
-/**
- * UI-10 · A card with a statement day and a due day but no statement recorded:
- * of what it owes, what was spent after the last statement date belongs to the
- * next statement, and only the rest falls due on the coming due date. The
- * Cards screen said "₹15,450 · Due in 2 days" for a card whose ₹3,450 of it
- * was spent that morning, in a cycle closing on the 15th and due a month on.
- *
- * Payments since the last statement date are taken off the billed part first.
- * When the billed part's due date has already passed (nothing says whether it
- * was paid before the card was added), the split is not made.
- */
-export function cycleSplit(
-  db: DB, accountId: string, owed: Paise, statementDay: number, dueDay: number, today: IsoDate,
-): { billed: Paise; billedDue: IsoDate; lastClose: IsoDate; next: Paise; nextCloses: IsoDate; nextDue: IsoDate } | null {
-  const changes = cycleChangesFor(db, accountId);
-  const current = statementPeriodOf(today, statementDay, changes);
-  const lastClose = addDays(current.start, -1);
-  const card = { due_day: dueDay, statement_day: statementDay, changes };
-  const billedDue = cardPaymentDate(card, lastClose);
-  if (billedDue < today) return null;
-  const spentSince = queryOne<{ n: number }>(
-    db,
-    `SELECT COALESCE(SUM(-amount), 0) AS n FROM transactions
-      WHERE account_id = ? AND deleted_at IS NULL AND amount < 0 AND date > ? AND date <= ?`,
-    accountId, lastClose, today,
-  )?.n ?? 0;
-  const next = Math.min(owed, Math.max(0, spentSince));
-  return {
-    billed: (owed - next) as Paise, billedDue, lastClose,
-    next: next as Paise, nextCloses: current.end, nextDue: cardPaymentDate(card, current.end),
-  };
 }
 
 /**

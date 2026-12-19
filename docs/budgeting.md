@@ -538,7 +538,11 @@ the 1st is next expected on the 1st, not 30.75 days after the last one.
 ### The cashflow calendar and cards
 
 A card's balance is not cash leaving on the day it is charged; it leaves on the
-due date. What a card owes today is projected once, at its next due date. A
+due date. What a card owes today is projected once: the unpaid part of a
+recorded statement on that statement's due date (today, once it has passed);
+the rest by the billing cycle, what the last statement date took in on its due
+date and what was spent after it on the next one. A card with no statement day
+pays it all on its next due date. A
 schedule billed to a card leaves cash on the due date of the statement it falls
 into. With the statement on the 20th and due on the 5th, a charge on 12 Oct is
 paid on 5 Nov. A

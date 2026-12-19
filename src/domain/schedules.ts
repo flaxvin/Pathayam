@@ -23,7 +23,7 @@ import { accountBalances } from "../engine/repository.ts";
 import { listLoans, projectLoan } from "./loans.ts";
 import { listMaturities, listInterestPayouts } from "./deposits.ts";
 import { loanFlowsAhead } from "./forecast-loans.ts";
-import { nextDueByDay, cycleChangesFor } from "./accounts.ts";
+import { nextDueByDay, cycleChangesFor, lastCardStatement, creditedSinceStatement } from "./accounts.ts";
 import { Refusal, Missing } from "../core/refusal.ts";
 import { createTransaction, refusePaymentCategories, UndoRefused } from "./transactions.ts";
 
@@ -1247,16 +1247,55 @@ export function cashflowItems(db: DB, opts: CashflowScope = {}): CashflowInputs 
   const maturing = listMaturities(db, { from: today, to: end, viewerMemberId: opts.viewerMemberId })
     .map((m) => ({ date: m.date, label: `${m.name} matures`, amount: m.amount, accountId: m.accountId }));
 
-  // What each card owes today, paid once, at its next due date (S5).
+  /*
+   * What each card owes today, paid once (S5), on the due date each part of it
+   * falls on.
+   *
+   * MONEY-62 · All of it was put on the next due day, whatever the cycle: with
+   * a statement on the 15th and the due on the 5th, on 16 Dec everything spent
+   * since the 15th was projected for 5 Jan instead of 5 Feb, and a statement
+   * recorded "due 03-01" was still paid on the 5th. Now a recorded statement's
+   * unpaid part leaves on its own due date (today, once that has passed); the
+   * rest is split by the billing cycle as the Cards screen splits it (UI-10
+   * cycleSplit): what the last statement date took in on its due date, what
+   * was spent after it on the next one. A card with no cycle keeps the next
+   * due day.
+   */
   for (const card of cards.values()) {
     const owed = Math.max(0, -(balances.get(card.id)?.working ?? 0));
-    if (owed === 0 || !card.due_day) continue;
-    const due = nextDueByDay(card.due_day, today);
-    if (due > end) continue;
-    items.push({
-      date: due, amount: -owed as Paise, label: `${card.name} due`, confirmed: true,
-      accountId: null, source: { kind: "card", id: card.id },
-    });
+    if (owed === 0) continue;
+    const parts: { date: IsoDate; amount: number; label: string }[] = [];
+    let rest = owed;
+    const statement = lastCardStatement(db, card.id);
+    if (statement) {
+      const unpaid = statement.amount - creditedSinceStatement(db, card.id, statement.statement_date);
+      const part = Math.min(rest, Math.max(0, unpaid));
+      if (part > 0) {
+        parts.push({
+          date: statement.due_date > today ? statement.due_date : today,
+          amount: part, label: `${card.name} statement due`,
+        });
+        rest -= part;
+      }
+    }
+    if (rest > 0 && card.due_day) {
+      const split = card.statement_day
+        ? cycleSplit(db, card.id, rest as Paise, card.statement_day, card.due_day, today)
+        : null;
+      if (split) {
+        if (split.billed > 0) parts.push({ date: split.billedDue, amount: split.billed, label: `${card.name} due` });
+        if (split.next > 0) parts.push({ date: split.nextDue, amount: split.next, label: `${card.name} due` });
+      } else {
+        parts.push({ date: nextDueByDay(card.due_day, today), amount: rest, label: `${card.name} due` });
+      }
+    }
+    for (const part of parts) {
+      if (part.date > end) continue;
+      items.push({
+        date: part.date, amount: -part.amount as Paise, label: part.label, confirmed: true,
+        accountId: null, source: { kind: "card", id: card.id },
+      });
+    }
   }
 
   /*
@@ -1363,6 +1402,39 @@ export function cardPaymentDate(
     const due = resolveDayOfMonth(addMonths(monthOf(closes), m), card.due_day, "last-day")!;
     if (due > closes) return due;
   }
+}
+
+/**
+ * UI-10 · A card with a statement day and a due day but no statement recorded:
+ * of what it owes, what was spent after the last statement date belongs to the
+ * next statement, and only the rest falls due on the coming due date. The
+ * Cards screen said "₹15,450 · Due in 2 days" for a card whose ₹3,450 of it
+ * was spent that morning, in a cycle closing on the 15th and due a month on.
+ *
+ * Payments since the last statement date are taken off the billed part first.
+ * When the billed part's due date has already passed (nothing says whether it
+ * was paid before the card was added), the split is not made.
+ */
+export function cycleSplit(
+  db: DB, accountId: string, owed: Paise, statementDay: number, dueDay: number, today: IsoDate,
+): { billed: Paise; billedDue: IsoDate; lastClose: IsoDate; next: Paise; nextCloses: IsoDate; nextDue: IsoDate } | null {
+  const changes = cycleChangesFor(db, accountId);
+  const current = statementPeriodOf(today, statementDay, changes);
+  const lastClose = addDays(current.start, -1);
+  const card = { due_day: dueDay, statement_day: statementDay, changes };
+  const billedDue = cardPaymentDate(card, lastClose);
+  if (billedDue < today) return null;
+  const spentSince = queryOne<{ n: number }>(
+    db,
+    `SELECT COALESCE(SUM(-amount), 0) AS n FROM transactions
+      WHERE account_id = ? AND deleted_at IS NULL AND amount < 0 AND date > ? AND date <= ?`,
+    accountId, lastClose, today,
+  )?.n ?? 0;
+  const next = Math.min(owed, Math.max(0, spentSince));
+  return {
+    billed: (owed - next) as Paise, billedDue, lastClose,
+    next: next as Paise, nextCloses: current.end, nextDue: cardPaymentDate(card, current.end),
+  };
 }
 
 /** F7.9 · Subscriptions, with what they actually cost per year. */
