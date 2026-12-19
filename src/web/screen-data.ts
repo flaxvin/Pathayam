@@ -754,13 +754,33 @@ export function taxPageModel(
    * AIS for the year the AIS's interest is what the gross is raised to, so
    * this line gives way to it rather than counting the interest twice.
    */
-  const projectedInterest = depositTds.payers.reduce((t, b) => t + b.interest, 0) as Paise;
+  /*
+   * TAX-60 · Before a declaration is saved, gross is the ledger's receipts,
+   * and a periodic-payout FD's interest arrives in a savings account as one
+   * of them. Projecting it again counted it twice (₹6,00,000 of pension and
+   * ₹70,000 of quarterly FD interest in the ledger, plus the same ₹70,000
+   * from terms). While gross comes from the ledger those deposits are left
+   * out of the line and named in its hint; once a gross is saved, the saved
+   * figure is the member's own and the line holds every deposit again.
+   */
+  const lines = depositTds.payers.flatMap((b) => b.deposits);
+  const ledgerHolds = (d: { periodic: boolean }) => !declared && d.periodic;
+  const projectedInterest = lines.filter((d) => !ledgerHolds(d)).reduce((t, d) => t + d.interest, 0) as Paise;
+  const periodicLeftOut = lines.filter(ledgerHolds);
   const depositInterest = fromAis
     ? null
     : {
         projected: projectedInterest,
         used: (stored.depositInterest ?? projectedInterest) as Paise,
         own: stored.depositInterest !== null && stored.depositInterest !== undefined,
+        ...(periodicLeftOut.length > 0
+          ? {
+              inLedger: {
+                interest: periodicLeftOut.reduce((t, d) => t + d.interest, 0) as Paise,
+                names: periodicLeftOut.map((d) => d.name),
+              },
+            }
+          : {}),
       };
   const beforeInterest = (gross + (foreignIncome?.added ?? 0)) as Paise;
   const estimateGross = (beforeInterest + (depositInterest?.used ?? 0)) as Paise;

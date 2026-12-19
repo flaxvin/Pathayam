@@ -110,7 +110,11 @@ export interface TaxPageProps {
    * terms, and the figure used (the member's own when saved). Null with an
    * AIS imported for the year, whose figures win.
    */
-  depositInterest?: { projected: Paise; used: Paise; own: boolean } | null;
+  depositInterest?: {
+    projected: Paise; used: Paise; own: boolean;
+    /** TAX-60 · Periodic-payout deposits left out because the ledger gross already holds their payouts. */
+    inLedger?: { interest: Paise; names: string[] };
+  } | null;
   form121Hint?: string | null;
   /** TAX-6 · The year's dates. */
   deadlines?: Deadline[];
@@ -370,7 +374,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
               Deposit interest comes from your AIS for this year, not from your deposits' terms.
             </p>`
           : html``
-        : p.depositInterest && (p.depositInterest.projected > 0 || p.depositInterest.own)
+        : p.depositInterest && (p.depositInterest.projected > 0 || p.depositInterest.own || p.depositInterest.inLedger)
           ? html`
             <div class="field">
               <label for="deposit_interest">Deposit interest projected from terms</label>
@@ -384,6 +388,16 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                 income above. Empty uses that projection; type your bank's figure to replace it,
                 or 0 if your gross income above already includes it. Importing your AIS replaces it.
               </p>
+              ${p.depositInterest.inLedger
+                ? html`<p class="field-hint" data-testid="deposit-interest-in-ledger">
+                    Left out: ${formatPaise(p.depositInterest.inLedger.interest)} from
+                    ${p.depositInterest.inLedger.names.join(", ")}, which
+                    ${p.depositInterest.inLedger.names.length === 1 ? "pays" : "pay"} interest out as it
+                    falls due. Those payouts arrive in your accounts, so the ledger's income above already
+                    holds them. Once you save a gross income of your own, every deposit is counted here
+                    again; enter 0 then if your figure includes the interest.
+                  </p>`
+                : html``}
             </div>`
           : html``}
 

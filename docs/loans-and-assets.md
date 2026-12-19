@@ -1206,7 +1206,9 @@ non-resident is not offered one. It is stored on the terms
 The same projected interest is a line of gross income in the estimate,
 *Deposit interest projected from terms* (TAX-40): income from other sources
 under both regimes, with no standard deduction against it. Type the bank's
-figure to replace it, or 0 when the gross income already includes it. For a
+figure to replace it, or 0 when the gross income already includes it. Before a
+gross is saved, a periodic-payout deposit is left out of it, since its payouts
+are already in the ledger's income (TAX-60). For a
 year with an AIS imported the line is not added: the AIS's interest is used.
 
 **Do not also state a valuation on a deposit you track this way.** A stated

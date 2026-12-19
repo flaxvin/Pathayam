@@ -115,6 +115,12 @@ export interface DepositTdsLine {
   name: string;
   interest: Paise;
   form121: boolean;
+  /**
+   * TAX-60 · A fixed deposit that pays its interest out (monthly, quarterly):
+   * the payouts land in an account as receipts, so a gross income read from
+   * the ledger already holds this interest.
+   */
+  periodic: boolean;
   /** 10% of its interest where the bank's total crosses the line and no Form 121 was given (NRO: 30% plus surcharge and cess); else nil. */
   tds: Paise;
 }
@@ -182,7 +188,8 @@ export function projectedDepositTds(db: DB, memberId: string, fy: number, senior
     const p = byPayer.get(key) ?? { payer, nro, interest: 0 as Paise, crosses: false, tds: 0 as Paise, deposits: [] };
     p.interest = (p.interest + interest) as Paise;
     p.deposits.push({
-      accountId: r.id, name: r.nickname || r.name, interest, form121: !nro && r.form121_fy === fy, tds: 0 as Paise,
+      accountId: r.id, name: r.nickname || r.name, interest, form121: !nro && r.form121_fy === fy,
+      periodic: terms.kind === "fd" && terms.payout === "periodic", tds: 0 as Paise,
     });
     byPayer.set(key, p);
   }

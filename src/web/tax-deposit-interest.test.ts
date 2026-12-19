@@ -9,6 +9,7 @@ import assert from "node:assert/strict";
 import { rupees, type Paise } from "../core/money.ts";
 import type { Actor } from "../core/events.ts";
 import { createAccount } from "../domain/accounts.ts";
+import { createTransaction } from "../domain/transactions.ts";
 import { setDepositTerms } from "../domain/deposits.ts";
 import { projectedDepositTds } from "../domain/deposit-tds.ts";
 import { getDeclaration, saveDeclaration } from "../domain/tax.ts";
@@ -118,5 +119,65 @@ describe("TAX-40 · deposit interest in gross income", () => {
     saveDeclaration(db, "m", FY, { ...getDeclaration(db, "m", FY), depositInterest: rupees(1_00_000) });
     const m = taxPageModel(db, "m", FY, false);
     assert.equal(m.estimate!.old.interestDeduction, 0);
+  });
+
+  /*
+   * TAX-60 (19-12-2026) · Before a declaration is saved, gross is the
+   * ledger's receipts. A periodic-payout FD's interest arrives in the bank as
+   * one of them, and was projected again on the line: counted twice.
+   */
+  function periodicSetup() {
+    const db = freshDb();
+    seedMember(db, "m", "Ravi");
+    const bank = createAccount(db, ravi, {
+      name: "Savings", kind: "budget", subtype: "savings", openingDate: "2025-04-01", holderMemberId: "m",
+    }).id;
+    const fd = createAccount(db, ravi, {
+      name: "Monthly FD", kind: "tracking", subtype: "fixed-deposit", openingDate: "2025-04-01", holderMemberId: "m",
+    }).id;
+    setDepositTerms(db, ravi, fd, {
+      kind: "fd", principal: rupees(10_00_000), rateBp: 700, compounding: "quarterly", payout: "periodic",
+      startDate: "2025-04-01", maturityDate: "2028-04-01",
+    }, "2025-04-01");
+    const cum = createAccount(db, ravi, {
+      name: "Cumulative FD", kind: "tracking", subtype: "fixed-deposit", openingDate: "2025-04-01", holderMemberId: "m",
+    }).id;
+    setDepositTerms(db, ravi, cum, {
+      kind: "fd", principal: rupees(1_00_000), rateBp: 700, compounding: "quarterly",
+      startDate: "2025-04-01", maturityDate: "2028-04-01",
+    }, "2025-04-01");
+    // The year's payouts, as the bank credits them.
+    createTransaction(db, ravi, { accountId: bank, amount: rupees(70_000), date: "2025-12-31", memo: "FD interest" });
+    const lines = projectedDepositTds(db, "m", FY, false).payers.flatMap((p) => p.deposits);
+    return { db, periodic: lines.find((d) => d.name === "Monthly FD")!, cumulative: lines.find((d) => d.name === "Cumulative FD")! };
+  }
+
+  test("TAX-60: with gross from the ledger, a periodic-payout deposit is left out of the line", async () => {
+    const { db, periodic, cumulative } = periodicSetup();
+    assert.equal(periodic.periodic, true);
+    assert.equal(cumulative.periodic, false);
+    const m = taxPageModel(db, "m", FY, false);
+    assert.equal(m.gross, rupees(70_000));
+    assert.equal(m.depositInterest!.projected, cumulative.interest);
+    assert.deepEqual(m.depositInterest!.inLedger, { interest: periodic.interest, names: ["Monthly FD"] });
+    assert.equal(m.estimate!.new.gross, rupees(70_000) + cumulative.interest);
+    // The TDS table still projects the bank's deduction on it.
+    assert.ok(m.depositTds.payers.some((p) => p.deposits.some((d) => d.name === "Monthly FD")));
+    const app = await startTestApp(db, { memberId: "m" });
+    try {
+      const page = await (await app.get(`/tax?fy=${FY}`)).text();
+      assert.match(page, /data-testid="deposit-interest-in-ledger"/);
+      assert.match(page, /Monthly FD/);
+    } finally {
+      await app.close();
+    }
+  });
+
+  test("TAX-60: once a gross is saved, every deposit is on the line again", () => {
+    const { db, periodic, cumulative } = periodicSetup();
+    saveDeclaration(db, "m", FY, { ...getDeclaration(db, "m", FY), gross: rupees(6_00_000) });
+    const m = taxPageModel(db, "m", FY, false);
+    assert.equal(m.depositInterest!.projected, periodic.interest + cumulative.interest);
+    assert.equal(m.depositInterest!.inLedger, undefined);
   });
 });

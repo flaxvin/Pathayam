@@ -268,10 +268,12 @@ Form 121 is offered or hinted at.
 is added to gross income as *Deposit interest projected from terms*, income
 from other sources with no standard deduction against it, unless an AIS is
 imported for the year (its interest is used instead). It is the year taken
-whole, like the TDS projection, and does not know whether a payout already
-landed in an account counted in the gross income: enter 0 when it did, or the
-bank's figure to replace it. NRE and FCNR interest exempt for the year is not
-in it.
+whole, like the TDS projection. While no gross income is saved for the year
+(the gross is the ledger's receipts), a fixed deposit that pays its interest
+out is left out of the line and named under it, as its payouts are already
+among those receipts (TAX-60). Once a gross is saved every deposit is counted:
+enter 0 when the saved gross already holds the interest, or the bank's figure
+to replace it. NRE and FCNR interest exempt for the year is not in it.
 
 **Tax year 2026-27 is labelled as the Income-tax Act, 2025 names it
 (TAXYEAR-1).** From the year that began on 01-04-2026 the page, the AI tool and
