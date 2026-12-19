@@ -116,3 +116,29 @@ describe("MONEY-64 · a backdated prepayment from Ready to Assign", () => {
     db.close();
   });
 });
+
+/*
+ * MONEY-65 · Weekly UI pass 16-12-2026: after a ₹1,00,000 prepayment from Ready
+ * to Assign (plus a ₹2,000 charge) the loan's row read "Car loan · Funded ·
+ * ₹1,02,000 of ₹15,073.88" with ₹0 in it. A prepayment is not the instalment.
+ */
+describe("MONEY-65 · a prepayment does not fund the instalment target", () => {
+  test("the loan envelope's target still asks for the instalment, then counts what is assigned for it", async () => {
+    const { buildBudgetView } = await import("../web/viewmodel.ts");
+    const { setAssigned, getAssigned } = await import("./budget.ts");
+    const { db, loan, month, envelope } = setup(rupees(10_00_000));
+    recordPrepayment(db, actor, {
+      loanId: loan.id, date: todayIST(), amount: rupees(1_00_000), mode: "tenure",
+      charge: rupees(2_000), fromReadyToAssign: true,
+    });
+    const row = () => buildBudgetView(db, month, "budget-household").categories.get(envelope)!;
+    const progress = row().progress!;
+    assert.ok(progress.needed > 0, "the instalment is the target");
+    assert.equal(progress.underfunded, progress.needed, "nothing assigned for the instalment yet");
+    assert.equal(progress.state, "unfunded");
+
+    setAssigned(db, actor, month, envelope, (getAssigned(db, month, envelope) + progress.needed) as Paise);
+    assert.equal(row().progress!.state, "funded");
+    db.close();
+  });
+});

@@ -15,6 +15,7 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Loans: a prepayment no longer counts toward the loan envelope's instalment target. After ₹1,02,000 was prepaid from Ready to Assign the row read "Funded · ₹1,02,000 of ₹15,073.88" with nothing left in it for the EMI.
 - Loans: a backdated prepayment from Ready to Assign is now refused when any month from its date to the current one holds less than it needs, naming that month. It was checked against its own month only, so it could push this month's Ready to Assign below zero.
 - Schedules: a bill not ticked off by its due date stays in "Will you make it?", projected today and marked "overdue since" its date, as it is in the list. Rent of ₹30,000 due 14-12 and unticked on 16-12 dropped out, and the lowest point read ₹30,000 too high.
 - Schedules: "Will you make it?" and the forecast pay a card's debt by its billing cycle, and a recorded statement's unpaid part on that statement's due date. With the statement on the 15th and due on the 5th, what was spent on 16 Dec was projected for 5 Jan instead of 5 Feb, and a statement due 03-01 was paid on the 5th.
