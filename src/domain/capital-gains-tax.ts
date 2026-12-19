@@ -53,6 +53,7 @@ import type { AssetClass } from "./assets.ts";
 import type { SpecialRateGains } from "./tax.ts";
 import { valueOf } from "../portfolio/holdings.ts";
 import { Refusal } from "../core/refusal.ts";
+import { fullMemberCount } from "./member-scope.ts";
 
 /**
  * Months held before a gain becomes long-term, by class. "More than" that
@@ -453,9 +454,7 @@ export function gainsBucketsForYear(db: DB, fy: number, memberId: string): Gains
    * that could not be placed, like every other thing this refuses to guess —
    * naming the holder on the account resolves it.
    */
-  const soleMember = (queryAll<{ n: number }>(
-    db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`,
-  )[0]?.n ?? 0) <= 1;
+  const soleMember = fullMemberCount(db) <= 1;
 
   for (const sale of sales) {
     if (sale.holder !== null && sale.holder !== memberId) continue;

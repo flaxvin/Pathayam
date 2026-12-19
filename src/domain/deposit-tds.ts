@@ -62,6 +62,7 @@ import { depositValueOn, grow, instalmentDates, type DepositTerms } from "../dep
 import { getDepositTerms } from "./deposits.ts";
 import { residenceTagOf, treatmentOf } from "./nri-accounts.ts";
 import { getResidencyProfile, residenceFor } from "./residency.ts";
+import { fullMemberCount } from "./member-scope.ts";
 
 /** s393(1) Table S. No. 5(ii): per bank, per year. */
 export const DEPOSIT_TDS_THRESHOLD = (50_000 * 100) as Paise;
@@ -144,7 +145,7 @@ export interface DepositTdsProjection {
  * holder of; with no holder named, only in a one-member household), by bank.
  */
 export function projectedDepositTds(db: DB, memberId: string, fy: number, senior: boolean | null): DepositTdsProjection {
-  const soleMember = (queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`)?.n ?? 0) <= 1;
+  const soleMember = fullMemberCount(db) <= 1;
   const rows = queryAll<{ id: string; name: string; nickname: string | null; institution: string | null; form121_fy: number | null }>(
     db,
     `SELECT a.id, a.name, a.nickname, a.institution, d.form121_fy
@@ -202,6 +203,25 @@ export function projectedDepositTds(db: DB, memberId: string, fy: number, senior
 }
 
 /**
+ * PRIV-64 (weekly 16-12) · Fixed and recurring deposits with nobody's name on
+ * them, while two or more full members could hold them: their interest is in
+ * nobody's estimate. The tax page names them, so somebody names a holder.
+ */
+export function jointDepositsLeftOut(db: DB, fy: number): { accountId: string; name: string; interest: Paise }[] {
+  if (fullMemberCount(db) <= 1) return [];
+  const rows = queryAll<{ id: string; name: string; nickname: string | null }>(
+    db,
+    `SELECT a.id, a.name, a.nickname FROM deposit_terms d JOIN accounts a ON a.id = d.account_id
+      WHERE a.closed_at IS NULL AND d.kind IN ('fd', 'rd')
+        AND a.holder_member_id IS NULL AND a.visibility = 'household'
+      ORDER BY a.name`,
+  );
+  return rows
+    .map((r) => ({ accountId: r.id, name: r.nickname || r.name, interest: depositInterestInYear(getDepositTerms(db, r.id)!, fy) }))
+    .filter((r) => r.interest > 0);
+}
+
+/**
  * Marks (or, with `fy` null, unmarks) a Form 121 given for `fy` on a deposit
  * the member holds. Another member's deposit is refused as missing, the way a
  * tax payment is.
@@ -210,7 +230,7 @@ export function setForm121(db: DB, memberId: string, accountId: string, fy: numb
   if (fy !== null && fy < FORM121_FROM_FY) {
     throw new Refusal("Form 121 is for tax year 2026-27 on. Before that it was Form 15G or 15H, which this does not record.");
   }
-  const soleMember = (queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`)?.n ?? 0) <= 1;
+  const soleMember = fullMemberCount(db) <= 1;
   const row = queryOne<{ holder: string | null; visibility: string }>(
     db,
     `SELECT a.holder_member_id AS holder, a.visibility FROM deposit_terms d JOIN accounts a ON a.id = d.account_id

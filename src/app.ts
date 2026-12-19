@@ -85,7 +85,7 @@ import { buildBudgetView, isSetupComplete, reviewCount } from "./web/viewmodel.t
 import { cardPaymentsSinceOpening } from "./domain/card-shortfall.ts";
 import { renderBudget } from "./web/pages/budget.ts";
 import {
-  renderAccountList, renderAccountDetail, renderNewAccountForm, renderManageCards,
+  renderAccountList, renderAccountDetail, renderNewAccountForm, type DepositHolderChoice, renderManageCards,
   renderCardStatementForm,
   type AccountRow, type RegisterRow,
 } from "./web/pages/accounts.ts";
@@ -152,7 +152,7 @@ import {
 } from "./domain/commitments.ts";
 import { buildHouseholdView } from "./domain/household-view.ts";
 import { eventVisibility } from "./domain/event-visibility.ts";
-import { memberScope, hiddenTransactionSql, hiddenAccountSql } from "./domain/member-scope.ts";
+import { memberScope, hiddenTransactionSql, hiddenAccountSql, fullMemberCount } from "./domain/member-scope.ts";
 import { exportForMember, exportTransactionsCsvForMember } from "./ops/member-export.ts";
 import { aiSnapshot, SNAPSHOT_MAX_MONTHS } from "./ai/analysis.ts";
 import { callItEven } from "./domain/squaring-up.ts";
@@ -1543,7 +1543,8 @@ export function buildApp(deps: AppDeps): {
    */
   function holderOrSoleMember(holder: string | null | undefined): string | null {
     if (holder) return holder;
-    const members = queryAll<{ id: string }>(db, `SELECT id FROM members WHERE removed_at IS NULL`);
+    // PRIV-64 · A view-only member is not somebody a thing could belong to jointly.
+    const members = queryAll<{ id: string }>(db, `SELECT id FROM members WHERE removed_at IS NULL AND role = 'member'`);
     return members.length === 1 ? members[0]!.id : null;
   }
 
@@ -1598,6 +1599,22 @@ export function buildApp(deps: AppDeps): {
   function requireMember(_ctx: RequestContext, id: string): string {
     if (!getMember(db, id)) throw new NotFound("That member does not exist.");
     return id;
+  }
+
+  /**
+   * PRIV-64 · "Whose name is on it" posted with deposit terms: undefined when
+   * the form did not offer it, null for the household's, jointly.
+   */
+  function depositHolderChoice(ctx: RequestContext): DepositHolderChoice | null {
+    const me = viewer(ctx);
+    if (!me || fullMemberCount(db) < 2) return null;
+    return { members: listMembers(db).map((m) => ({ id: m.id, name: m.name })), me };
+  }
+
+  function depositHolderPosted(ctx: RequestContext): string | null | undefined {
+    const raw = field(ctx.body, "deposit_holder");
+    if (raw === undefined) return undefined;
+    return raw.trim() ? requireMember(ctx, raw.trim()) : null;
   }
 
   /**
@@ -3726,6 +3743,7 @@ export function buildApp(deps: AppDeps): {
     render(ctx, "Add an account", renderNewAccountForm({
       features: config.features,
       members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
+      depositHolder: depositHolderChoice(ctx),
       budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
       currency: config.features.multiCurrency
         ? { budget: getBudget(db, currentBudget(ctx, viewer(ctx) ?? ""))?.currency ?? baseCurrency(db) }
@@ -3940,9 +3958,15 @@ export function buildApp(deps: AppDeps): {
         // member's (UI-8's rule for policies, assets and loans). Left without a
         // holder it was the household's jointly the moment anyone else joined,
         // even view only, and its interest left the member's tax estimate.
+        //
+        // PRIV-64 · With two or more full members it was the household's,
+        // jointly, and its interest in nobody's estimate. "Whose name is on
+        // it" now comes with the terms, set to whoever is adding it; not
+        // offered (one full member, or a caller that does not send it), it is
+        // the adder's.
         holderMemberId: field(ctx.body, "visibility") === "private"
           ? a.member.id
-          : terms ? holderOrSoleMember(null) ?? undefined : undefined,
+          : terms ? (depositHolderPosted(ctx) === undefined ? a.member.id : depositHolderPosted(ctx) ?? undefined) : undefined,
       });
       if (terms) {
         setDepositTerms(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, terms);
@@ -3970,6 +3994,19 @@ export function buildApp(deps: AppDeps): {
       const account = requireVisibleAccount(ctx, ctx.params.id!);
       const terms = depositTermsField(ctx.body, account.currency);
       if (!terms) throw new Refusal("Pick what kind of deposit this is.");
+      /*
+       * PRIV-64 · Terms given for the first time to an account with nobody's
+       * name on it: as on Add an account, it becomes the adder's (the form
+       * offers "Whose name is on it", set to them, when there are two or more
+       * full members), or the only full member's.
+       */
+      const holder = account.holder_member_id === null && account.visibility === "household"
+        && !getDepositTerms(db, account.id)
+        ? (depositHolderPosted(ctx) === undefined ? holderOrSoleMember(null) : depositHolderPosted(ctx))
+        : null;
+      if (holder) {
+        updateAccount(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, { holder_member_id: holder });
+      }
       const saved = setDepositTerms(
         db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), account.id, terms,
       );
@@ -4242,6 +4279,7 @@ export function buildApp(deps: AppDeps): {
             ? assetHistory(db, account.id)
             : null,
           members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
+          depositHolder: depositHolderChoice(ctx),
           budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
           balances,
           fx,

@@ -1217,6 +1217,11 @@ The same projected interest is a line of gross income in the estimate,
 under both regimes, with no standard deduction against it. Type the bank's
 figure to replace it, or 0 when the gross income already includes it. For a
 year with an AIS imported the line is not added: the AIS's interest is used.
+A deposit's interest is its holder's ("Whose name is on it"). With two or more
+full members, terms given on Add an account or later on an account with nobody
+named come with that choice, set to whoever is adding them; with one full
+member (view-only members do not count) the deposit is theirs. A deposit held
+jointly is in nobody's estimate, and the tax page names it.
 
 **Do not also state a valuation on a deposit you track this way.** A stated
 figure overrides the balance (B56), so the interest transactions stop counting.

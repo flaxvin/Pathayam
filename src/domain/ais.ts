@@ -26,6 +26,7 @@ import { assertKnownYear, type AgeBand } from "./tax.ts";
 import { getIdentity } from "../import/identity.ts";
 import type { AisCategory, AisLine, AisStatement } from "../import/ais.ts";
 import { isClearlyTds } from "../import/ais.ts";
+import { fullMemberCount } from "./member-scope.ts";
 
 /** A PAN shown masked, the way the identity screen shows it. */
 function maskPan(pan: string): string {
@@ -241,9 +242,7 @@ export function aisSummary(db: DB, memberId: string, fy: number): AisSummary | n
  */
 export function saleProceedsFor(db: DB, memberId: string, fy: number): Paise {
   const { from, to } = fiscalYearRange(fy);
-  const soleMember = (queryOne<{ n: number }>(
-    db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`,
-  )?.n ?? 0) <= 1;
+  const soleMember = fullMemberCount(db) <= 1;
   const row = queryOne<{ total: number | null }>(
     db,
     `SELECT SUM(e.amount) AS total

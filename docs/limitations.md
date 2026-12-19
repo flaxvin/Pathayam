@@ -482,8 +482,9 @@ tracked here), and a sale with no recorded lots are excluded from the
 computation and reported on the screen instead of being guessed into a bucket.
 A gain is the account holder's: a member's estimate takes sales from the
 accounts they are named holder of, whoever else can see them. A sale in an
-account with no holder is the sole member's in a one-member household and is
-otherwise reported as unplaced until a holder is named.
+account with no holder is the sole member's in a household with one full
+member (view-only members do not count) and is otherwise reported as unplaced
+until a holder is named.
 Listed bonds held more than 12 months are taxed at 12.5% under 112 with no
 indexation; an unlisted bond, or one whose listing has not been recorded, is
 taxed at slab rates whatever the holding period (s50AA), because guessing

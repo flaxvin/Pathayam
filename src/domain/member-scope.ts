@@ -24,7 +24,7 @@
  */
 
 import type { DB } from "../db/db.ts";
-import { queryAll } from "../db/db.ts";
+import { queryAll, queryOne } from "../db/db.ts";
 
 export interface MemberScope {
   viewerMemberId: string | null;
@@ -222,4 +222,17 @@ export function memberScope(db: DB, viewerMemberId: string | null): MemberScope 
     schedules, goals, holdings, lots, instruments, loans, familyLoans, policies, ledgers, hides,
     mentionsHidden,
   };
+}
+
+/**
+ * PRIV-64 (weekly 16-12) · Full members, not view-only ones. "The only member"
+ * decides whose a thing with no holder named is (a deposit, a policy, a demat,
+ * a loan). A view-only member counted, so inviting a parent to look at net
+ * worth made everything recorded alone the household's, jointly, and took its
+ * interest, premiums and gains out of the one full member's tax estimate.
+ */
+export function fullMemberCount(db: DB): number {
+  return queryOne<{ n: number }>(
+    db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL AND role = 'member'`,
+  )?.n ?? 0;
 }
