@@ -563,6 +563,8 @@ beside the database). It refuses:
 - **a database that already holds a household**: point `DATABASE_PATH` at a new
   file, or move the old one aside. An empty database the app created on a first
   start is kept as `<database>.replaced-<timestamp>`;
+- **a database the app may still have open**: a non-empty `<database>-wal`, the
+  same check as the SQLite restore. Stop the app first; `--force` overrides;
 - a file from a newer schema than this build, or one whose tables or columns
   this build does not have.
 
