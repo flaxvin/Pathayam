@@ -3471,9 +3471,31 @@ export function buildApp(deps: AppDeps): {
       const month = monthParam(ctx);
       const rawAmount = field(ctx.body, "amount") ?? "";
       const amount = rawAmount.trim() === "" ? 0 : amountField(rawAmount);
+      const scope = postedBudget(ctx);
+      /*
+       * MONEY-61 · Held money comes out of this month's Ready to Assign, so a
+       * hold above it (plus what is already held) is refused with the figure.
+       * ₹5,00,000 held with ₹1,29,700.50 ready said "Held ₹5,00,000 for next
+       * month." and the month then read -₹3,20,299.50, "You've assigned more
+       * than you have". Lowering a hold is always allowed. At the route, not in
+       * setHeld, which the engine's fuzz tests drive directly.
+       */
+      const alreadyHeld = getHeld(db, month, scope);
+      if (amount > alreadyHeld) {
+        const ready = buildBudgetView(db, month, scope, viewer(ctx)).monthState.readyToAssign;
+        const most = (alreadyHeld + Math.max(0, ready)) as Paise;
+        if (amount > most) {
+          throw new Refusal(
+            alreadyHeld > 0
+              ? `Ready to Assign holds ${formatPaise(Math.max(0, ready) as Paise)} and ` +
+                `${formatPaise(alreadyHeld)} is already held, so hold ${formatPaise(most)} or less.`
+              : `Ready to Assign holds ${formatPaise(Math.max(0, ready) as Paise)}; hold that or less.`,
+          );
+        }
+      }
       setHeld(
         db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), month, amount,
-        postedBudget(ctx),
+        scope,
       );
       return {
         redirect: `/?month=${month}`,

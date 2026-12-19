@@ -134,6 +134,10 @@ household's. The table is keyed by `(month, budget_id)`; on a database still
 keyed by month alone, a second budget holding money in a month another already
 holds in is refused until the table is rebuilt.
 
+A hold larger than that budget's Ready to Assign plus what it already holds that
+month is refused, naming the figure ("Ready to Assign holds ₹1,29,700.50; hold
+that or less"). Lowering a hold is always allowed.
+
 ## Goals
 
 A goal has a target amount, an optional target date, and one or more envelopes.

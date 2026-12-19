@@ -128,4 +128,35 @@ describe("D4 · through the page", () => {
     assert.deepEqual(held(db, month, ravi), { held: 50_000, rta: before - 50_000 });
     assert.equal(held(db, month, HH).held, 0);
   });
+
+  /*
+   * MONEY-61 · A hold above Ready to Assign was taken: ₹5,00,000 held with
+   * ₹1,29,700.50 ready, and the month read -₹3,20,299.50. Refused with the
+   * figure; lowering a hold, or holding up to ready plus held, still goes.
+   */
+  test("a hold above Ready to Assign plus what is held is refused, naming the figure", async () => {
+    const { db } = setup();
+    execute(db, `UPDATE household SET setup_completed_at = ? WHERE id = 1`, nowIST());
+    const month = nowIST().slice(0, 7);
+    const ready = held(db, month, HH).rta;
+    assert.equal(ready, 10_000_000, "the household's ₹1,00,000 is ready to assign");
+    const app = await startTestApp(db, { memberId: RAVI });
+    try {
+      const over = await app.post(`/hold`, { month, amount: "100000.01", budget: HH });
+      assert.equal(over.status, 422);
+      assert.match(await over.text(), /Ready to Assign holds ₹1,00,000(\.00)?; hold that or less/);
+      assert.equal(getHeld(db, month, HH), 0);
+
+      assert.equal((await app.post(`/hold`, { month, amount: "60000", budget: HH })).status, 303);
+      const again = await app.post(`/hold`, { month, amount: "100001", budget: HH });
+      assert.equal(again.status, 422);
+      assert.match(await again.text(), /₹60,000(\.00)? is already held, so hold ₹1,00,000(\.00)? or less/);
+      assert.equal((await app.post(`/hold`, { month, amount: "100000", budget: HH })).status, 303);
+      assert.equal((await app.post(`/hold`, { month, amount: "20000", budget: HH })).status, 303);
+      assert.deepEqual(app.failures, []);
+    } finally {
+      await app.close();
+    }
+    assert.equal(getHeld(db, month, HH), 2_000_000);
+  });
 });
