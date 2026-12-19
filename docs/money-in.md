@@ -360,6 +360,32 @@ Gmail (`POST /gmail/keys`) into `gmail_clients`, the secret sealed. A
 connection records the client id that issued its token and always renews
 under it. See [operations](operations.md#gmail-with-your-own-google-keys).
 
+### Which alert emails are read
+
+Each bank's own wording has a reader (`ALERT_PROFILES` in
+`src/import/email-alerts.ts`): card spends and refunds from HDFC, Axis, ICICI,
+IndusInd, SBI Card, Yes, Standard Chartered, RBL, HSBC and Canara; HDFC
+savings-account UPI payments ("… is debited from your account ending …
+towards VPA …"), UPI money received and NetBanking/IMPS transfers; Axis
+account debits and credits, ATM withdrawals and IMPS receipts; ICICI
+savings-account alerts, whose three masked digits are matched to the account
+that ends in them; card payments received on ICICI and IndusInd cards;
+payments credited to Axis and Canara loan accounts; Axis NEFT/RTGS
+confirmations, placed on the receiving account when it is one of yours; and
+Amazon Pay balance spends, refunds and cashback, placed on the account named
+"Amazon Pay" (an Amazon Pay payment made by UPI or card is left to the bank's
+own alert).
+
+Banks with no reader of their own (`GENERIC_SENDERS`: SBI, Kotak, IDFC FIRST,
+Bank of Baroda, PNB, Union, Bank of India, Indian Bank, IOB, Central, IDBI,
+Federal, South Indian, KVB, CSB, AU, Bandhan, Equitas, Ujjivan, DBS, American
+Express and OneCard) are searched only together with a transaction word, and
+read by one general reader that takes an alert only when a verb says the
+money has moved, an amount sits in the same sentence and a masked account or
+card number places it. A balance or limit is never read as the amount.
+Notices of a payment still to come, declines, failures and one-time passwords
+are left alone. Every alert, whichever reader took it, lands in Review.
+
 An alert is routed by the last four digits it names, among only the accounts
 and cards the member whose mailbox it came from can see. Another member's
 private account ending in the same digits is never a candidate. The ones that
