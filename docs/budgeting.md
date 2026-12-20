@@ -134,6 +134,10 @@ household's. The table is keyed by `(month, budget_id)`; on a database still
 keyed by month alone, a second budget holding money in a month another already
 holds in is refused until the table is rebuilt.
 
+A hold larger than that budget's Ready to Assign plus what it already holds that
+month is refused, naming the figure ("Ready to Assign holds ₹1,29,700.50; hold
+that or less"). Lowering a hold is always allowed.
+
 ## Goals
 
 A goal has a target amount, an optional target date, and one or more envelopes.
@@ -534,12 +538,21 @@ the 1st is next expected on the 1st, not 30.75 days after the last one.
 ### The cashflow calendar and cards
 
 A card's balance is not cash leaving on the day it is charged; it leaves on the
-due date. What a card owes today is projected once, at its next due date. A
+due date. What a card owes today is projected once: the unpaid part of a
+recorded statement on that statement's due date (today, once it has passed);
+the rest by the billing cycle, what the last statement date took in on its due
+date and what was spent after it on the next one. A card with no statement day
+pays it all on its next due date. A
 schedule billed to a card leaves cash on the due date of the statement it falls
 into. With the statement on the 20th and due on the 5th, a charge on 12 Oct is
 paid on 5 Nov. A
 schedule on a tracking account does not move cash. The same rule holds in every
 scope, and a budget's projection takes only that budget's accounts and cards.
+
+An outgoing schedule paid from cash and not ticked off by its due date is still
+owed: its most recent missed occurrence is projected today, marked "overdue
+since" the first date not ticked off, as the schedule is in the list. Only that
+one; older missed ones and money coming in are not projected on a guess.
 
 The calendar also counts interest a deposit pays out, on each payout date, and
 re-prices a loan's instalments from a rate change recorded ahead.

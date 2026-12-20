@@ -45,8 +45,16 @@ import {
 } from "../portfolio/holdings.ts";
 import { csvCell } from "../core/csv.ts";
 
-export const INSTRUMENT_KINDS = ["mutual-fund", "equity", "etf", "bond", "commodity", "other"] as const;
+export const INSTRUMENT_KINDS = ["mutual-fund", "equity", "etf", "bond", "commodity", "other", "business-trust"] as const;
 export type InstrumentKind = (typeof INSTRUMENT_KINDS)[number];
+
+/**
+ * TAX-65 · Kinds traded on an exchange and priced from its closing files: a
+ * share, an ETF, and a REIT or InvIT unit (a business trust, migration 0097).
+ */
+export function exchangeTraded(kind: string): boolean {
+  return kind === "equity" || kind === "etf" || kind === "business-trust";
+}
 
 /**
  * WEALTH-39 · The dearest a single unit of anything is allowed to be, in
@@ -78,7 +86,9 @@ export function classFromKind(kind: InstrumentKind): AssetClass | null {
     case "etf": return "equity";
     case "bond": return "debt";
     case "commodity": return "gold";
-    default: return null; // mutual-fund, other — the household classifies these
+    // mutual-fund, other — the household classifies these; and a business
+    // trust, which may be property (a REIT) or roads and power lines (an InvIT).
+    default: return null;
   }
 }
 export type PriceProvider = "mfapi" | "alphavantage" | "manual";
@@ -818,8 +828,8 @@ export function setInstrumentIdentifier(
   transact(db, () => {
     const before = getInstrument(db, instrumentId);
     if (!before) throw new Missing("That instrument does not exist.");
-    if (before.kind !== "equity" && before.kind !== "etf") {
-      throw new Refusal("Only a share or an ETF is looked up on the exchanges by its ISIN or symbol.");
+    if (!exchangeTraded(before.kind)) {
+      throw new Refusal("Only a share, an ETF or a REIT/InvIT unit is looked up on the exchanges by its ISIN or symbol.");
     }
     const isin = (input.isin ?? "").trim().toUpperCase() || null;
     let symbol = (input.symbol ?? "").trim().toUpperCase() || null;

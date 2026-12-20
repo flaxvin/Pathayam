@@ -53,15 +53,17 @@
  */
 
 import type { DB } from "../db/db.ts";
-import { execute, queryAll, queryOne } from "../db/db.ts";
+import { execute, queryAll, queryOne, transact } from "../db/db.ts";
+import { appendEvent, type Actor } from "../core/events.ts";
 import type { Paise } from "../core/money.ts";
 import type { IsoDate } from "../core/dates.ts";
 import { addDays, fiscalYearRange } from "../core/dates.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 import { depositValueOn, grow, instalmentDates, type DepositTerms } from "../deposits/accrual.ts";
-import { getDepositTerms } from "./deposits.ts";
+import { depositHeldBy, getDepositTerms } from "./deposits.ts";
 import { residenceTagOf, treatmentOf } from "./nri-accounts.ts";
 import { getResidencyProfile, residenceFor } from "./residency.ts";
+import { fullMemberCount } from "./member-scope.ts";
 
 /** s393(1) Table S. No. 5(ii): per bank, per year. */
 export const DEPOSIT_TDS_THRESHOLD = (50_000 * 100) as Paise;
@@ -89,11 +91,16 @@ export function nroTdsRateBp(interest: Paise): number {
 /** Form 121 is the 2025 Act's; before tax year 2026-27 it was 15G or 15H. */
 export const FORM121_FROM_FY = 2026;
 
-/** Interest accruing on `terms` in the tax year starting 1 April `fy`, up to maturity. */
-export function depositInterestInYear(terms: DepositTerms, fy: number): Paise {
+/**
+ * Interest accruing on `terms` in the tax year starting 1 April `fy`, up to
+ * maturity, or up to `closedOn` for a deposit closed (broken or paid out)
+ * before then.
+ */
+export function depositInterestInYear(terms: DepositTerms, fy: number, closedOn: IsoDate | null = null): Paise {
   const { from, to } = fiscalYearRange(fy);
   const begin = terms.startDate > from ? terms.startDate : from;
-  const end = terms.maturityDate && terms.maturityDate < to ? terms.maturityDate : to;
+  let end = terms.maturityDate && terms.maturityDate < to ? terms.maturityDate : to;
+  if (closedOn && closedOn < end) end = closedOn;
   if (end <= begin) return 0 as Paise;
   if (terms.kind === "fd") {
     if (terms.payout === "periodic") {
@@ -115,6 +122,12 @@ export interface DepositTdsLine {
   name: string;
   interest: Paise;
   form121: boolean;
+  /**
+   * TAX-60 · A fixed deposit that pays its interest out (monthly, quarterly):
+   * the payouts land in an account as receipts, so a gross income read from
+   * the ledger already holds this interest.
+   */
+  periodic: boolean;
   /** 10% of its interest where the bank's total crosses the line and no Form 121 was given (NRO: 30% plus surcharge and cess); else nil. */
   tds: Paise;
 }
@@ -144,15 +157,24 @@ export interface DepositTdsProjection {
  * holder of; with no holder named, only in a one-member household), by bank.
  */
 export function projectedDepositTds(db: DB, memberId: string, fy: number, senior: boolean | null): DepositTdsProjection {
-  const soleMember = (queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`)?.n ?? 0) <= 1;
-  const rows = queryAll<{ id: string; name: string; nickname: string | null; institution: string | null; form121_fy: number | null }>(
+  const soleMember = fullMemberCount(db) <= 1;
+  /*
+   * TAX-63 · A deposit closed during the year (matured and paid out, or
+   * broken) earned interest in it up to the day it closed. Open accounts only
+   * dropped that interest from the TAX-40 line and the TDS table both: an FD
+   * that matured in June and was closed lost its April-June interest.
+   */
+  const rows = queryAll<{
+    id: string; name: string; nickname: string | null; institution: string | null; form121_fy: number | null;
+    closed_at: string | null;
+  }>(
     db,
-    `SELECT a.id, a.name, a.nickname, a.institution, d.form121_fy
+    `SELECT a.id, a.name, a.nickname, a.institution, d.form121_fy, a.closed_at
        FROM deposit_terms d JOIN accounts a ON a.id = d.account_id
-      WHERE a.closed_at IS NULL AND d.kind IN ('fd', 'rd')
+      WHERE (a.closed_at IS NULL OR substr(a.closed_at, 1, 10) >= ?) AND d.kind IN ('fd', 'rd')
         AND (a.holder_member_id = ? OR (a.holder_member_id IS NULL AND ? = 1 AND a.visibility = 'household'))
       ORDER BY a.name`,
-    memberId, soleMember ? 1 : 0,
+    fiscalYearRange(fy).from, memberId, soleMember ? 1 : 0,
   );
   const threshold = senior === true ? DEPOSIT_TDS_THRESHOLD_SENIOR : DEPOSIT_TDS_THRESHOLD;
   /*
@@ -173,7 +195,7 @@ export function projectedDepositTds(db: DB, memberId: string, fy: number, senior
     const tag = residenceTagOf(db, r.id);
     if (tag && treatmentOf(tag, statusOf(), profile, fy).treatment === "exempt") continue;
     const terms = getDepositTerms(db, r.id)!;
-    const interest = depositInterestInYear(terms, fy);
+    const interest = depositInterestInYear(terms, fy, r.closed_at ? r.closed_at.slice(0, 10) : null);
     if (interest <= 0) continue;
     const nro = tag === "nro";
     const payer = (r.institution ?? "").trim() || r.nickname || r.name;
@@ -182,7 +204,8 @@ export function projectedDepositTds(db: DB, memberId: string, fy: number, senior
     const p = byPayer.get(key) ?? { payer, nro, interest: 0 as Paise, crosses: false, tds: 0 as Paise, deposits: [] };
     p.interest = (p.interest + interest) as Paise;
     p.deposits.push({
-      accountId: r.id, name: r.nickname || r.name, interest, form121: !nro && r.form121_fy === fy, tds: 0 as Paise,
+      accountId: r.id, name: r.nickname || r.name, interest, form121: !nro && r.form121_fy === fy,
+      periodic: terms.kind === "fd" && terms.payout === "periodic", tds: 0 as Paise,
     });
     byPayer.set(key, p);
   }
@@ -202,33 +225,71 @@ export function projectedDepositTds(db: DB, memberId: string, fy: number, senior
 }
 
 /**
+ * PRIV-64 (weekly 16-12) · Fixed and recurring deposits with nobody's name on
+ * them, while two or more full members could hold them: their interest is in
+ * nobody's estimate. The tax page names them, so somebody names a holder.
+ */
+export function jointDepositsLeftOut(db: DB, fy: number): { accountId: string; name: string; interest: Paise }[] {
+  if (fullMemberCount(db) <= 1) return [];
+  const rows = queryAll<{ id: string; name: string; nickname: string | null }>(
+    db,
+    `SELECT a.id, a.name, a.nickname FROM deposit_terms d JOIN accounts a ON a.id = d.account_id
+      WHERE a.closed_at IS NULL AND d.kind IN ('fd', 'rd')
+        AND a.holder_member_id IS NULL AND a.visibility = 'household'
+      ORDER BY a.name`,
+  );
+  return rows
+    .map((r) => ({ accountId: r.id, name: r.nickname || r.name, interest: depositInterestInYear(getDepositTerms(db, r.id)!, fy) }))
+    .filter((r) => r.interest > 0);
+}
+
+/**
  * Marks (or, with `fy` null, unmarks) a Form 121 given for `fy` on a deposit
  * the member holds. Another member's deposit is refused as missing, the way a
  * tax payment is.
+ *
+ * TAX-62 · One event with the year before and after, undoable from Activity
+ * (deposits.ts, the deposit-terms handler). It was a bare UPDATE: the mark
+ * takes that deposit's projected TDS to nil, and nothing showed who set it or
+ * let it be put back. A mark that changes nothing is not logged.
  */
-export function setForm121(db: DB, memberId: string, accountId: string, fy: number | null): void {
+export function setForm121(db: DB, actor: Actor, accountId: string, fy: number | null): void {
   if (fy !== null && fy < FORM121_FROM_FY) {
     throw new Refusal("Form 121 is for tax year 2026-27 on. Before that it was Form 15G or 15H, which this does not record.");
   }
-  const soleMember = (queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`)?.n ?? 0) <= 1;
-  const row = queryOne<{ holder: string | null; visibility: string }>(
-    db,
-    `SELECT a.holder_member_id AS holder, a.visibility FROM deposit_terms d JOIN accounts a ON a.id = d.account_id
-      WHERE d.account_id = ? AND d.kind IN ('fd', 'rd')`,
-    accountId,
-  );
-  if (!row || !(row.holder === memberId || (row.holder === null && soleMember && row.visibility === "household"))) {
-    throw new Missing("That deposit is not one of yours.");
-  }
-  execute(db, `UPDATE deposit_terms SET form121_fy = ? WHERE account_id = ?`, fy, accountId);
+  if (!depositHeldBy(db, actor.memberId, accountId)) throw new Missing("That deposit is not one of yours.");
+  transact(db, () => {
+    const before = queryOne<{ form121_fy: number | null }>(
+      db, `SELECT form121_fy FROM deposit_terms WHERE account_id = ?`, accountId,
+    )?.form121_fy ?? null;
+    if (before === fy) return;
+    execute(db, `UPDATE deposit_terms SET form121_fy = ? WHERE account_id = ?`, fy, accountId);
+    const name = queryOne<{ name: string; nickname: string | null }>(
+      db, `SELECT name, nickname FROM accounts WHERE id = ?`, accountId,
+    );
+    const label = name?.nickname || name?.name || "a deposit";
+    appendEvent(db, actor, {
+      entity: "deposit-terms", entityId: accountId, action: "form121",
+      before: { form121_fy: before }, after: { form121_fy: fy },
+      summary: fy !== null
+        ? `Marked a Form 121 given for tax year ${taxYearLabel(fy)} on ${label}; its projected TDS for that year is nil`
+        : `Took off the Form 121 marked for tax year ${taxYearLabel(before!)} on ${label}`,
+    });
+  });
+}
+
+function taxYearLabel(fy: number): string {
+  return `${fy}-${String((fy + 1) % 100).padStart(2, "0")}`;
 }
 
 /** Every deposit of the member's at one bank, as one Form 121 per payer would cover. */
-export function setForm121ForPayer(db: DB, memberId: string, fy: number, payer: string, filed: boolean): number {
-  const p = projectedDepositTds(db, memberId, fy, null).payers
+export function setForm121ForPayer(db: DB, actor: Actor, fy: number, payer: string, filed: boolean): number {
+  const p = projectedDepositTds(db, actor.memberId ?? "", fy, null).payers
     .find((x) => !x.nro && x.payer.toLowerCase() === payer.trim().toLowerCase());
   if (!p) throw new Missing("No deposit of yours is at that bank.");
-  for (const d of p.deposits) setForm121(db, memberId, d.accountId, filed ? fy : null);
+  transact(db, () => {
+    for (const d of p.deposits) setForm121(db, actor, d.accountId, filed ? fy : null);
+  });
   return p.deposits.length;
 }
 

@@ -1020,6 +1020,13 @@ const axisNeftConfirmation: AlertProfile = {
  * A payment that names no funding ("Your payment to ZZ SHOP is Approved") is
  * left alone: it may have been made by UPI or card, whose bank alert already
  * records it, and reading it here would count it twice.
+ *
+ * IMPORT-62 · The amount comes from the sentence that speaks of the balance,
+ * never simply the first in the body. A payment split between the balance
+ * and a card or UPI takes off the wallet only the balance's part ("Amazon Pay
+ * Balance ₹50.00, HDFC Credit Card ₹149.00" is ₹50.00); a split that does not
+ * say how much came from the balance is not read, rather than guessed. A
+ * refund reads the refunded amount, not an order or item total beside it.
  */
 const amazonPay: AlertProfile = {
   bank: "amazonpay",
@@ -1027,20 +1034,25 @@ const amazonPay: AlertProfile = {
   query: ["no-reply@amazonpay.in"],
   parse(subject, body) {
     const flat = body.replace(/\s+/g, " ");
-    const MONEY = String.raw`((?:Rs\.?|INR|₹)\s*[\d,]+(?:\.\d{1,2})?)`;
-    const spent = new RegExp(String.raw`^\s*` + MONEY + String.raw`\s+was paid on\s+(.+?)\s*$`, "i").exec(subject);
-    if (spent && /Amazon Pay Balance/i.test(flat)) {
-      const amount = parseAlertAmount(spent[1]!);
-      if (amount === null) return null;
-      return wallet(-amount, spent[1]!, spent[2]!.trim(), flat);
+    const spent = new RegExp(String.raw`^\s*` + AMAZON_MONEY + String.raw`\s+was paid on\s+(.+?)\s*$`, "i").exec(subject);
+    if (spent) {
+      const total = parseAlertAmount(spent[1]!);
+      if (total === null) return null;
+      const part = amazonBalancePart(flat);
+      if (part === null) return null;
+      if (part === "whole") return wallet(-total, spent[1]!, spent[2]!.trim(), flat);
+      const amount = parseAlertAmount(part);
+      // The balance's part cannot be more than was paid.
+      if (amount === null || amount === 0 || amount > total) return null;
+      return wallet(-amount, part, spent[2]!.trim(), flat);
     }
-    if (/applied to your Amazon Pay balance|added .*to your Amazon Pay balance/i.test(`${subject} ${flat}`)) {
-      const m = new RegExp(MONEY).exec(flat);
-      const amount = m ? parseAlertAmount(m[1]!) : null;
-      if (amount === null) return null;
-      return wallet(amount, m![1]!, "Refund to Amazon Pay balance", flat);
+    if (isAmazonTopUp(subject) || amazonTopUpSentence(amazonSentences(flat)) >= 0) {
+      const raw = amazonRefundAmount(subject, flat);
+      const amount = raw ? parseAlertAmount(raw) : null;
+      if (amount === null || amount === 0) return null;
+      return wallet(amount, raw!, "Refund to Amazon Pay balance", flat);
     }
-    const cashback = new RegExp(String.raw`Your cashback of\s+` + MONEY + String.raw`\s+is here`, "i").exec(subject);
+    const cashback = new RegExp(String.raw`Your cashback of\s+` + AMAZON_MONEY + String.raw`\s+is here`, "i").exec(subject);
     if (cashback) {
       const amount = parseAlertAmount(cashback[1]!);
       if (amount === null) return null;
@@ -1049,6 +1061,107 @@ const amazonPay: AlertProfile = {
     return null;
   },
 };
+
+const AMAZON_MONEY = String.raw`((?:Rs\.?|INR|₹)\s*[\d,]+(?:\.\d{1,2})?)`;
+
+/** Words before an amount that make it an order or item figure, not money that moved. */
+const ORDER_FIGURE = /(?:\btotal|\bMRP|\bprice|\border(?:\s+(?:value|amount))?|\bitems?(?:\s+(?:value|amount))?)\W*(?:of|is|:)?\s*$/i;
+
+/** A way to pay other than the balance: its part is in the bank's own alert. */
+const OTHER_FUNDING = /\b(?:credit card|debit card|card ending|UPI|net ?banking|bank account|EMI)\b/i;
+
+/** The sentence says money was paid from the balance ("Thanks for using Amazon Pay Balance"). */
+const BALANCE_FUNDING = /\b(?:paid|using|used|via|through|debited|deducted)\b[^.]*?Amazon Pay Balance|Amazon Pay Balance\s*(?::|-)?\s*(?:Rs\.?|INR|₹)|(?:from|by) (?:your )?Amazon Pay Balance/i;
+
+/** The amounts of `sentence` that are not order figures, with where each stands. */
+function amountsIn(sentence: string): { raw: string; at: number; end: number }[] {
+  const out: { raw: string; at: number; end: number }[] = [];
+  const money = new RegExp(AMAZON_MONEY, "ig");
+  for (let m = money.exec(sentence); m; m = money.exec(sentence)) {
+    if (ORDER_FIGURE.test(sentence.slice(Math.max(0, m.index - 30), m.index))) continue;
+    out.push({ raw: m[1]!, at: m.index, end: m.index + m[0].length });
+  }
+  return out;
+}
+
+/**
+ * The amount nearest the span [from, to) of `sentence`, or null. With
+ * `notAcross`, one with words matching it between them does not count.
+ */
+function nearestAmount(sentence: string, from: number, to: number, notAcross?: RegExp): string | null {
+  let best: { raw: string; at: number; end: number } | null = null;
+  let gap = Infinity;
+  for (const a of amountsIn(sentence)) {
+    const d = a.end <= from ? from - a.end : a.at >= to ? a.at - to : 0;
+    if (d < gap) { gap = d; best = a; }
+  }
+  if (best && notAcross) {
+    const between = best.end <= from ? sentence.slice(best.end, from) : sentence.slice(to, best.at);
+    if (notAcross.test(between)) return null;
+  }
+  return best ? best.raw : null;
+}
+
+/**
+ * Amazon Pay's sentences: as `sentenceAt` splits them, and a stop before an amount ends
+ * one too ("… Amazon Pay Balance. ₹149.00 was paid using …").
+ */
+function amazonSentences(flat: string): string[] {
+  return flat.split(/(?<!\b(?:no|No|NO|Rs|Ref|ref))\.(?=\s+[A-Z(₹\d]|\s*$)/);
+}
+
+/**
+ * How much of an Amazon.in payment came from the balance: the amount beside
+ * "Amazon Pay Balance" in the sentence that says it paid; "whole" when that
+ * sentence names no amount and no other way to pay was used; null when the
+ * balance did not pay, or paid an untold part.
+ */
+function amazonBalancePart(flat: string): string | "whole" | null {
+  const sentences = amazonSentences(flat);
+  const i = sentences.findIndex((x) => BALANCE_FUNDING.test(x));
+  if (i < 0) return null;
+  const sentence = sentences[i]!;
+  const mention = /Amazon Pay Balance/i.exec(sentence)!;
+  const part = nearestAmount(sentence, mention.index, mention.index + mention[0].length, OTHER_FUNDING);
+  if (part) return part;
+  // No amount beside the balance: whole, unless another way to pay is named
+  // with it, or with an amount elsewhere.
+  if (amountsIn(sentence).length > 0 || OTHER_FUNDING.test(sentence)) return null;
+  if (sentences.some((x) => OTHER_FUNDING.test(x) && amountsIn(x).length > 0)) return null;
+  return "whole";
+}
+
+function isAmazonTopUp(text: string): boolean {
+  return /\b(?:applied|added)\b/i.test(text) && /to your Amazon Pay balance/i.test(text);
+}
+
+/** Index of the body's sentence that says money went into the balance, or -1. */
+function amazonTopUpSentence(sentences: string[]): number {
+  return sentences.findIndex(isAmazonTopUp);
+}
+
+/**
+ * The refunded amount: one labelled as the refund; else the one nearest
+ * "to your Amazon Pay balance" in that sentence; else the first in the
+ * sentence after it ("… applied to your Amazon Pay balance. Received Amount
+ * … ₹967.04"); else, the sentence naming the refund, then the subject's.
+ */
+function amazonRefundAmount(subject: string, flat: string): string | null {
+  const sentences = amazonSentences(flat);
+  let i = amazonTopUpSentence(sentences);
+  if (i < 0) i = sentences.findIndex((x) => /\brefund/i.test(x));
+  if (i < 0) return amountsIn(subject)[0]?.raw ?? null;
+  const here = sentences[i]!;
+  const next = sentences[i + 1] ?? "";
+  const LABELLED = new RegExp(String.raw`\brefund(?:ed)?(?:\s+amount)?\s*(?:of|:)?\s*` + AMAZON_MONEY + "|" + AMAZON_MONEY + String.raw`\s+(?:has been |was |is )?refunded`, "i");
+  for (const x of [here, next]) {
+    const m = LABELLED.exec(x);
+    if (m) return m[1] ?? m[2]!;
+  }
+  const anchor = /to your Amazon Pay balance|\brefund/i.exec(here);
+  const near = anchor ? nearestAmount(here, anchor.index, anchor.index + anchor[0].length) : null;
+  return near ?? amountsIn(next)[0]?.raw ?? amountsIn(subject)[0]?.raw ?? null;
+}
 
 function wallet(amount: number, rawAmount: string, narration: string, flat: string): AlertRecord {
   const ref = /(?:Order ID|Reference ID)\s*:?\s*([\w-]{6,})/i.exec(flat);
@@ -1128,8 +1241,8 @@ export function genericBankFor(sender: string): string | null {
  * bank's own words.
  */
 export function genericAlert(subject: string, body: string): AlertRecord | null {
+  body = capped(body);
   const flat = body.replace(/\s+/g, " ");
-  if (NOT_YET_A_TRANSACTION.test(flat)) return null;
   if (/\b(declined|failed|unsuccessful|one[- ]time password|OTP)\b/i.test(flat)) return null;
 
   const MONEY = String.raw`(?:INR|Rs\.?|₹)\s*[\d,]+(?:\.\d{1,2})?`;
@@ -1137,18 +1250,11 @@ export function genericAlert(subject: string, body: string): AlertRecord | null 
   const verb = new RegExp(VERB, "i").exec(flat);
   if (!verb) return null;
 
-  // The sentence around the verb, from the last full stop that ends a sentence
-  // before it to the next one after it. "Rs.591.00" has stops that end nothing.
-  // Nor does the stop of an abbreviation: "A/c no. XX0000", "Ref. 4726".
-  const STOP = /(?<!\b(?:no|No|NO|Rs|Ref|ref|Avl|Bal|Trxn|Txn|Mr|Ms|Dr|A\/c))\.(?=\s+[A-Z(]|\s*$)/g;
-  let start = 0;
-  for (let m = STOP.exec(flat); m && m.index < verb.index; m = STOP.exec(flat)) start = m.index + 1;
-  STOP.lastIndex = verb.index;
-  const endMatch = STOP.exec(flat);
-  // An amount and a date can sit in the sentence before ("INR 70.00 has been
-  // spent …" keeps both in one), so the window reaches back one sentence too
-  // only when this one has no amount.
-  const sentence = flat.slice(start, endMatch ? endMatch.index : flat.length);
+  const { start, sentence } = sentenceAt(flat, verb.index);
+  // IMPORT-61 · A notice of money still to come is no transaction, but only
+  // when the verb's own sentence says so: "Your EMI of Rs 9,999 is due on
+  // 10-12-2026" in a footer does not undo the debit before it.
+  if (NOT_YET_A_TRANSACTION.test(sentence)) return null;
   if (!new RegExp(MONEY, "i").test(sentence)) return null;
 
   const money = new RegExp(MONEY, "ig");
@@ -1211,6 +1317,24 @@ export function genericAlert(subject: string, body: string): AlertRecord | null 
   };
 }
 
+const SENTENCE_STOP = /(?<!\b(?:no|No|NO|Rs|Ref|ref|Avl|Bal|Trxn|Txn|Mr|Ms|Dr|A\/c))\.(?=\s+[A-Z(]|\s*$)/;
+
+/**
+ * The sentence of `flat` (whitespace already folded) around `index`, from the
+ * last full stop that ends a sentence before it to the next one after it.
+ * "Rs.591.00" has stops that end nothing. Nor does the stop of an
+ * abbreviation: "A/c no. XX0000", "Ref. 4726".
+ */
+function sentenceAt(flat: string, index: number): { start: number; end: number; sentence: string } {
+  const STOP = new RegExp(SENTENCE_STOP, "g");
+  let start = 0;
+  for (let m = STOP.exec(flat); m && m.index < index; m = STOP.exec(flat)) start = m.index + 1;
+  STOP.lastIndex = index;
+  const endMatch = STOP.exec(flat);
+  const end = endMatch ? endMatch.index : flat.length;
+  return { start, end, sentence: flat.slice(start, end) };
+}
+
 /** "16-09-2026", "05/09/26", "27-Aug-26", "27 Aug 2026", "08 Dec, 2026", "Apr 10, 2026". */
 const GENERIC_DATE =
   /\b(\d{1,2}[-/]\d{1,2}[-/](?:\d{4}|\d{2})|\d{1,2}[-\s][A-Za-z]{3,9},?[-\s]\d{2,4}|[A-Za-z]{3,9}\s+\d{1,2},\s*\d{4})\b/;
@@ -1242,6 +1366,19 @@ function normaliseSpaces(text: string): string {
 }
 
 /**
+ * IMPORT-60 · How much of an alert's text is read: the first 16 KB. A real
+ * alert is under 5 KB. Some of the patterns above (the generic reader's mask
+ * run, Amazon Pay's "added … to your Amazon Pay balance") take time that grows
+ * with the square of the text on a hostile message, such as a long run of
+ * stars with no digit after it; capped here, no email can hold the fetch.
+ */
+export const ALERT_TEXT_MAX = 16 * 1024;
+
+function capped(text: string): string {
+  return text.length > ALERT_TEXT_MAX ? text.slice(0, ALERT_TEXT_MAX) : text;
+}
+
+/**
  * Parse an alert, trying each profile whose sender matches.
  *
  * `receivedDate` is the message's own date, used when the body carries a time
@@ -1250,7 +1387,8 @@ function normaliseSpaces(text: string): string {
 export function parseAlert(
   sender: string, subject: string, body: string, receivedDate?: IsoDate,
 ): { record: AlertRecord; bank: string } | null {
-  const text = normaliseSpaces(body);
+  const text = normaliseSpaces(capped(body));
+  subject = capped(subject);
   let known: string | null = null;
   for (const profile of ALERT_PROFILES) {
     if (!profile.senders.some((s) => s.test(sender.trim()))) continue;
@@ -1281,13 +1419,24 @@ export function parseAlert(
 export function looksLikeUnreadAlert(sender: string, body: string): boolean {
   if (!ALERT_PROFILES.some((p) => p.senders.some((s) => s.test(sender.trim())))
     && genericBankFor(sender) === null) return false;
-  const flat = normaliseSpaces(body).replace(/\s+/g, " ");
-  if (NOT_YET_A_TRANSACTION.test(flat)) return false;
+  const flat = normaliseSpaces(capped(body)).replace(/\s+/g, " ");
   // Amazon Pay's receipts for UPI or card payments are left alone on purpose
-  // (see `amazonPay`), so they are not "unread".
-  if (/@amazonpay\.in$/i.test(sender.trim())) return false;
-  return /(?:INR|Rs\.?|₹)\s*[\d,]+/i.test(flat)
-    && /\b(?:spent|debited|credited|refunded|withdrawn)\b/i.test(flat);
+  // (see `amazonPay`), so they are not "unread". One that says the balance
+  // paid, and was still not read (a split that does not say the balance's
+  // part), is.
+  if (/@amazonpay\.in$/i.test(sender.trim())) {
+    return amazonSentences(flat).some((x) => BALANCE_FUNDING.test(x))
+      && /\b(?:paid|successful)\b/i.test(flat) && /(?:INR|Rs\.?|₹)\s*[\d,]+/i.test(flat);
+  }
+  if (!/(?:INR|Rs\.?|₹)\s*[\d,]+/i.test(flat)) return false;
+  // IMPORT-61 · A verb whose own sentence is no notice of money still to come
+  // ("will be debited", "is due on"); such a notice elsewhere in the body, an
+  // EMI reminder in a footer, does not make the alert quiet.
+  const VERB = /\b(?:spent|debited|credited|refunded|withdrawn)\b/gi;
+  for (let m = VERB.exec(flat); m; m = VERB.exec(flat)) {
+    if (!NOT_YET_A_TRANSACTION.test(sentenceAt(flat, m.index).sentence)) return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------

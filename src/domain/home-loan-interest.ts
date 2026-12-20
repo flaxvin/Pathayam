@@ -40,6 +40,7 @@ import type { Paise } from "../core/money.ts";
 import { addDays, daysBetween, fiscalYearRange, type IsoDate } from "../core/dates.ts";
 import { shiftMonths } from "../loans/amortisation.ts";
 import { getLoan, listPayments, projectLoan, type PropertyUse } from "./loans.ts";
+import { fullMemberCount } from "./member-scope.ts";
 
 /** Interest that accrued evenly over the days after `start`, up to and including `end`. */
 export interface InterestPeriod {
@@ -169,9 +170,7 @@ export interface HomeLoanInterest {
  */
 export function homeLoanInterestFor(db: DB, fy: number, memberId: string): HomeLoanInterest {
   const { from, to } = fiscalYearRange(fy);
-  const soleMember = (queryAll<{ n: number }>(
-    db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`,
-  )[0]?.n ?? 0) <= 1;
+  const soleMember = fullMemberCount(db) <= 1;
 
   const loans = queryAll<{
     id: string; lender: string; nickname: string | null; loan_type: string;

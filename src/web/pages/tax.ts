@@ -83,6 +83,13 @@ export interface TaxPageProps {
   fromAis?: AisSummary | null;
   /** Whether the gross and TDS below were raised to the AIS's (not yet saved). */
   applyAis?: boolean;
+  /**
+   * TAX-61 · With no AIS, the TDS banks are projected to deduct from deposit
+   * interest, when it is more than the saved TDS; null otherwise.
+   */
+  depositTdsOffer?: Paise | null;
+  /** TAX-61 · Whether the TDS box below was raised to that figure (not yet saved). */
+  applyDepositTds?: boolean;
   /** What the form's gross and TDS boxes show: the saved figures, or the AIS's when applied. */
   formGross?: Paise;
   formTds?: Paise;
@@ -110,7 +117,13 @@ export interface TaxPageProps {
    * terms, and the figure used (the member's own when saved). Null with an
    * AIS imported for the year, whose figures win.
    */
-  depositInterest?: { projected: Paise; used: Paise; own: boolean } | null;
+  depositInterest?: {
+    projected: Paise; used: Paise; own: boolean;
+    /** TAX-60 · Periodic-payout deposits left out because the ledger gross already holds their payouts. */
+    inLedger?: { interest: Paise; names: string[] };
+  } | null;
+  /** PRIV-64 · Deposits held jointly, whose interest is in nobody's estimate. */
+  jointDeposits?: { accountId: string; name: string; interest: Paise }[];
   form121Hint?: string | null;
   /** TAX-6 · The year's dates. */
   deadlines?: Deadline[];
@@ -370,7 +383,7 @@ export function renderTax(p: TaxPageProps): SafeHtml {
               Deposit interest comes from your AIS for this year, not from your deposits' terms.
             </p>`
           : html``
-        : p.depositInterest && (p.depositInterest.projected > 0 || p.depositInterest.own)
+        : p.depositInterest && (p.depositInterest.projected > 0 || p.depositInterest.own || p.depositInterest.inLedger)
           ? html`
             <div class="field">
               <label for="deposit_interest">Deposit interest projected from terms</label>
@@ -384,8 +397,26 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                 income above. Empty uses that projection; type your bank's figure to replace it,
                 or 0 if your gross income above already includes it. Importing your AIS replaces it.
               </p>
+              ${p.depositInterest.inLedger
+                ? html`<p class="field-hint" data-testid="deposit-interest-in-ledger">
+                    Left out: ${formatPaise(p.depositInterest.inLedger.interest)} from
+                    ${p.depositInterest.inLedger.names.join(", ")}, which
+                    ${p.depositInterest.inLedger.names.length === 1 ? "pays" : "pay"} interest out as it
+                    falls due. Those payouts arrive in your accounts, so the ledger's income above already
+                    holds them. Once you save a gross income of your own, every deposit is counted here
+                    again; enter 0 then if your figure includes the interest.
+                  </p>`
+                : html``}
             </div>`
           : html``}
+
+      ${(p.jointDeposits?.length ?? 0) > 0
+        ? html`<p class="field-hint" data-testid="joint-deposits">
+            ${p.jointDeposits!.map((d, i) => html`${i > 0 ? "; " : ""}<a href="/accounts/${d.accountId}">${d.name}</a> (${formatPaise(d.interest)} this year)`)}
+            ${p.jointDeposits!.length === 1 ? "is" : "are"} held jointly, so ${p.jointDeposits!.length === 1 ? "its" : "their"} interest is not in anyone's
+            estimate, including this one. Name a holder on the account's page, under Whose name is on it.
+          </p>`
+        : html``}
 
       <h3>Deductions</h3>
       <p class="faint">
@@ -469,6 +500,17 @@ export function renderTax(p: TaxPageProps): SafeHtml {
         ${p.applyAis && (p.formTds ?? p.paid.tds) !== p.paid.tds
           ? html`<p class="field-hint"><strong>Raised from ${formatPaise(p.paid.tds)} to the TDS in your AIS.</strong> Not saved until you press Save.</p>`
           : html``}
+        ${p.applyDepositTds && (p.formTds ?? p.paid.tds) !== p.paid.tds
+          ? html`<p class="field-hint" data-testid="deposit-tds-applied"><strong>Raised from ${formatPaise(p.paid.tds)} to the TDS your banks are projected to deduct from deposit interest.</strong> Not saved until you press Save.</p>`
+          : p.depositTdsOffer
+            ? html`<p class="field-hint no-print" data-testid="deposit-tds-offer">
+                Your banks are projected to deduct ${formatPaise(p.depositTdsOffer)} from your deposit
+                interest this year (the <em>TDS on deposit interest</em> table).
+                <a href="/tax?fy=${p.fy}&amp;from=deposit-tds#tds">Use it</a> — raises this box to at
+                least that, never lowers it, and saves nothing on its own. If your figure already
+                holds the banks' TDS, leave it.
+              </p>`
+            : html``}
         <p class="field-hint">
           The total from your ${formLabel(p.fy, "16")}, or from ${formLabel(p.fy, "26AS")} where more than one employer
           or bank deducted — or read from your Annual Information Statement,

@@ -287,6 +287,8 @@ export function renderAccountDetail(opts: {
   cardNumberOnFile?: { count: number; tail: string } | null;
   /** H2 · Who this account could belong to. Empty for a one-person household. */
   members?: { id: string; name: string }[];
+  /** PRIV-64 · With two or more full members: who may hold a deposit, and who is adding it. */
+  depositHolder?: DepositHolderChoice | null;
   /** 15 · The budgets this account could live in. */
   budgets?: { id: string; name: string; kind: string }[];
   balances: AccountBalances;
@@ -562,7 +564,7 @@ export function renderAccountDetail(opts: {
     </details>
     ${when(opts.currencyLock, () => renderAccountCurrency(account.id, opts.currencyLock!))}
 
-    ${when(opts.deposit, () => renderDepositPanel(account, opts.deposit!))}
+    ${when(opts.deposit, () => renderDepositPanel(account, opts.deposit!, opts.depositHolder))}
     ${when(opts.epf, () => renderEpfPanel(opts.epf!))}
     ${when(opts.residenceTag, () => renderResidenceTagPanel(account.id, opts.residenceTag!.tag))}
     ${when(account.kind === "credit", () => renderCardPanel(opts))}
@@ -794,10 +796,30 @@ function grewFromOpening(account: Account, terms: DepositTerms): boolean {
     && terms.principal === account.opening_balance && terms.startDate === account.opening_date;
 }
 
+/**
+ * PRIV-64 · "Whose name is on it", offered with deposit terms when two or more
+ * full members could hold it, set to whoever is adding them. Its interest
+ * counts in that person's tax estimate; held jointly, in nobody's.
+ */
+export interface DepositHolderChoice { members: { id: string; name: string }[]; me: string }
+function depositHolderField(prefix: string, choice: DepositHolderChoice | null | undefined): SafeHtml {
+  if (!choice) return raw("");
+  return html`
+    <div class="field">
+      <label for="${prefix}-holder">Whose name is on it</label>
+      <select id="${prefix}-holder" name="deposit_holder">
+        ${choice.members.map((m) => html`<option value="${m.id}" ${raw(m.id === choice.me ? "selected" : "")}>${m.name}</option>`)}
+        <option value="">The household's, jointly</option>
+      </select>
+      <p class="field-hint">Its interest counts in this person's tax estimate. Held jointly, it is in nobody's, and the tax page says so.</p>
+    </div>`;
+}
+
 /** DEPOSITS · What the terms make the account worth, and the forms to change them. */
 function renderDepositPanel(
   account: Account,
   deposit: NonNullable<Parameters<typeof renderAccountDetail>[0]["deposit"]>,
+  holderChoice?: DepositHolderChoice | null,
 ): SafeHtml {
   const { terms, standing } = deposit;
   return html`
@@ -887,6 +909,7 @@ function renderDepositPanel(
             </p>
             <form method="post" action="/accounts/${account.id}/deposit">
               ${depositTermsFields("dep-new", null)}
+              ${depositHolderField("dep-new", account.holder_member_id === null && account.visibility === "household" ? holderChoice : null)}
               <button type="submit">Value it from these terms</button>
             </form>
           `}
@@ -1096,6 +1119,8 @@ export function renderNewAccountForm(opts: {
   features?: Features;
   error?: string | null;
   members?: { id: string; name: string }[];
+  /** PRIV-64 · With two or more full members: who may hold a deposit, and who is adding it. */
+  depositHolder?: DepositHolderChoice | null;
   budgets?: { id: string; name: string; kind: string }[];
   /** FX · With multi-currency on: the currency to preselect (the budget's). */
   currency?: { budget: string } | null;
@@ -1240,6 +1265,7 @@ export function renderNewAccountForm(opts: {
           With terms, it is worth what they say on any day rather than its balance.
         </p>
         ${depositTermsFields("new-dep", null, { optional: true })}
+        ${depositHolderField("new-dep", opts.depositHolder)}
       </details>
       `)}
 
@@ -1323,6 +1349,8 @@ export function renderCardStatementForm(opts: {
           <label for="statement_date">Statement date</label>
           <input id="statement_date" name="statement_date" type="date" autocomplete="off"
                  value="${opts.today}">
+          <p class="field-hint">Payments dated on this day are on the statement already;
+            only later ones count as paying it.</p>
         </div>
         <div class="field">
           <label for="due_date">Due date</label>

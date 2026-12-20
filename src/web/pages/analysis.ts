@@ -13,10 +13,11 @@ import type { GainsYear } from "../../domain/reports.ts";
 import { renderCategoryLines } from "./category-lines.ts";
 import { renderRecurrence } from "./recurrence.ts";
 import { formatPaise, formatCompact, type Paise } from "../../core/money.ts";
-import { formatDate, formatMonth, monthOf, type IsoDate, type MonthKey } from "../../core/dates.ts";
+import { formatDate, formatMonth, monthOf, todayIST, type IsoDate, type MonthKey } from "../../core/dates.ts";
 import { renderScopeSwitch } from "../scope-switch.ts";
 import type { QueryRow, GroupedTotal, GroupBy, Period, TrendPoint } from "../../domain/reports.ts";
 import type { Schedule, DetectedSchedule, Cashflow, CalendarDay } from "../../domain/schedules.ts";
+import { describeRecurrence } from "../../domain/schedules.ts";
 import type { GoalProgress } from "../../domain/goals.ts";
 import {
   groupedBarChart, lineChart, progressRing, horizontalBars, donutChart, sparkline,
@@ -801,6 +802,8 @@ export function renderSchedules(opts: {
    * hand every month, which is the work a schedule exists to remove.
    */
   splits?: Map<string, { category_id: string | null; amount: Paise }[]>;
+  /** MONEY-63 · For the "overdue since" chip; today in IST when left out. */
+  today?: IsoDate;
 }): SafeHtml {
   /*
    * IMPORTS-SCHEDULES-17 · A schedule's own envelopes stay on its own form.
@@ -860,12 +863,18 @@ export function renderSchedules(opts: {
                     ${when((s.amount ?? 0) > 0, () => html`
                       <span class="chip chip-positive">coming in</span>
                     `)}
+                    ${when((s.amount ?? 0) < 0 && s.next_due !== null && s.next_due < (opts.today ?? todayIST()), () => html`
+                      <!-- MONEY-63 · Not ticked off since its due date. -->
+                      <span class="chip chip-warning">overdue since ${formatDate(s.next_due!)}</span>
+                    `)}
                     ${when(s.detected === 1, () => html`
                       <!-- F7.8: detected is never presented as confirmed. -->
                       <span class="chip chip-warning">detected — ${s.confidence} confidence</span>
                     `)}
                     <div class="faint">
-                      ${s.recurrence}${s.next_due ? ` · next ${formatDate(s.next_due)}` : ""}
+                      <!-- UI-50 · Said in words: a weekday schedule was
+                           listed by its stored key. -->
+                      ${describeRecurrence(s)}${s.next_due ? ` · next ${formatDate(s.next_due)}` : ""}
                       ${s.category_id ? ` · ${opts.categoryNames.get(s.category_id) ?? ""}` : ""}
                     </div>
                   </div>
@@ -1163,6 +1172,7 @@ function renderCalendarDay(day: CalendarDay): SafeHtml {
         (f) => html`
           <div class="faint">
             − ${formatPaise(f.amount)} ${f.label}
+            ${when(f.overdueSince, () => html`<span class="chip chip-warning">overdue since ${formatDate(f.overdueSince!)}</span>`)}
             ${when(!f.confirmed, () => html`<span class="chip">detected</span>`)}
           </div>
         `,

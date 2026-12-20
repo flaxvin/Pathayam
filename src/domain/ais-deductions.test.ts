@@ -92,6 +92,7 @@ describe("DECA-1 · standard deduction only on the AIS's salary", () => {
     // Gross holds ₹35,000 over the salary: dividends first, then ₹5,000 of savings interest.
     assert.deepEqual(aisIncomeSplit(rupees(5_35_000), s), {
       salary: rupees(5_00_000), other: rupees(35_000), interestSavings: rupees(5_000), interestDeposits: 0,
+      dividends: rupees(30_000),
     });
     // Gross below the AIS salary: all salary, no interest.
     assert.equal(aisIncomeSplit(rupees(4_00_000), s).other, 0);
@@ -175,5 +176,22 @@ describe("WEB-1 (25-11) · the AI tax tool lists every deduction the estimate ta
     }
     assert.equal(out.estimate.new_regime.interest_deduction, 0);
     assert.equal(out.estimate.new_regime.interest_deduction_section, null);
+  });
+});
+
+/*
+ * TAX-64 (19-12-2026) · The AIS's dividends are passed to the estimate as
+ * their own part: surcharge on their tax capped at 15%, and out of the
+ * 25%/37% band test (Finance Act 2026, First Schedule, Part I, Paragraph F,
+ * Table 1, Sl. No. 1 (iii)-(vi), read 19-12-2026).
+ */
+describe("TAX-64 · dividends from the AIS and the surcharge", () => {
+  test("₹1.9 crore of salary and ₹20 lakh of dividends: 15% band, not 25%", () => {
+    const { model } = withAis(2025, [["salary", 1_90_75_000], ["dividend", 20_00_000]]);
+    const e = model.estimate!.new;
+    assert.equal(e.taxable, rupees(2_10_00_000));
+    // ₹3,00,000 to ₹24 lakh, then 30% of ₹1.86 crore; 15% on all of it.
+    assert.equal(e.taxBeforeRebate, rupees(58_80_000));
+    assert.equal(e.surcharge, rupees(8_82_000));
   });
 });

@@ -1244,7 +1244,7 @@ export function lastCardStatement(db: DB, accountId: string): CardStatement | nu
  * teaches you to stop reading it, which is exactly when the real one slips past.
  *
  * There is no `paid_at` on a statement and there should not be: the ledger
- * already knows. Anything credited to the card since the statement date counts,
+ * already knows. Anything credited to the card after the statement date counts,
  * because from the card's point of view a payment and a refund both reduce what
  * that statement asked for.
  */
@@ -1259,11 +1259,18 @@ export function creditedSinceStatement(
    * warning about the unpaid ₹7,000 gone, while the bank still wanted it. A
    * converted purchase that was on the statement still counts: the bank takes
    * it off what that statement asked for.
+   *
+   * MONEY-60 · Strictly after the statement date. The statement date is the last
+   * day of its cycle (statementPeriodOf, end inclusive; cycleSplit counts
+   * spending after it as the next cycle's), so a payment dated on it is already
+   * netted off in the statement's balance. Counting it again understated what
+   * was left to pay, and a ₹5,000 payment on the 15th could read a ₹5,000-short
+   * statement as Paid and drop the RBI interest-free warning.
    */
   return (queryOne<{ total: number }>(
     db,
     `SELECT COALESCE(SUM(t.amount), 0) AS total FROM transactions t
-      WHERE t.account_id = ? AND t.deleted_at IS NULL AND t.amount > 0 AND t.date >= ?
+      WHERE t.account_id = ? AND t.deleted_at IS NULL AND t.amount > 0 AND t.date > ?
         AND NOT EXISTS (
           SELECT 1 FROM loan_disbursements d
             JOIN loans l ON l.id = d.loan_id

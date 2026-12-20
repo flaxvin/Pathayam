@@ -26,6 +26,7 @@ import { assertKnownYear, type AgeBand } from "./tax.ts";
 import { getIdentity } from "../import/identity.ts";
 import type { AisCategory, AisLine, AisStatement } from "../import/ais.ts";
 import { isClearlyTds } from "../import/ais.ts";
+import { fullMemberCount } from "./member-scope.ts";
 
 /** A PAN shown masked, the way the identity screen shows it. */
 function maskPan(pan: string): string {
@@ -241,9 +242,7 @@ export function aisSummary(db: DB, memberId: string, fy: number): AisSummary | n
  */
 export function saleProceedsFor(db: DB, memberId: string, fy: number): Paise {
   const { from, to } = fiscalYearRange(fy);
-  const soleMember = (queryOne<{ n: number }>(
-    db, `SELECT COUNT(*) AS n FROM members WHERE removed_at IS NULL`,
-  )?.n ?? 0) <= 1;
+  const soleMember = fullMemberCount(db) <= 1;
   const row = queryOne<{ total: number | null }>(
     db,
     `SELECT SUM(e.amount) AS total
@@ -281,6 +280,8 @@ export interface AisIncomeSplit {
   /** Of `other`, savings-bank interest, and other deposit interest (80TTA/80TTB base). */
   interestSavings: Paise;
   interestDeposits: Paise;
+  /** TAX-64 · Of `other`, the AIS's dividends: surcharge capped at 15%, out of the 25%/37% band test. */
+  dividends: Paise;
 }
 
 /**
@@ -309,7 +310,7 @@ export function aisIncomeSplit(gross: Paise, s: AisSummary): AisIncomeSplit {
     left -= used;
     return used;
   };
-  take(s.dividends);
+  const dividends = take(s.dividends);
   take(s.interestOther);
   const interestDeposits = take(s.interestDeposit);
   const interestSavings = take(s.interestSavings);
@@ -318,6 +319,7 @@ export function aisIncomeSplit(gross: Paise, s: AisSummary): AisIncomeSplit {
     other: (g - salary) as Paise,
     interestSavings: interestSavings as Paise,
     interestDeposits: interestDeposits as Paise,
+    dividends: dividends as Paise,
   };
 }
 

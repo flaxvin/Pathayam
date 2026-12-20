@@ -19,7 +19,7 @@ import { Missing, Refusal } from "../core/refusal.ts";
 import { setTarget, clearTarget, moveMoney, setAssigned, getAssigned } from "./budget.ts";
 import { loadEngineInput } from "../engine/repository.ts";
 import { computeBudget } from "../engine/engine.ts";
-import { nowIST, todayIST, formatDate, monthOf, type IsoDate, type MonthKey } from "../core/dates.ts";
+import { nowIST, todayIST, formatDate, formatMonth, monthOf, type IsoDate, type MonthKey } from "../core/dates.ts";
 import { formatPaise, type Paise } from "../core/money.ts";
 import { createAccount, getAccount, updateAccount } from "./accounts.ts";
 import { createTransaction, createTransfer, eraseTransaction, UndoRefused } from "./transactions.ts";
@@ -1110,11 +1110,29 @@ export function recordPrepayment(
       const month = monthOf(input.date);
       const needed = (input.amount + (input.charge ?? 0)) as Paise;
       const budgetId = budgetOfCategory(db, payment.id);
-      const rta = computeBudget(loadEngineInput(db, { through: month, budgetId }))
-        .get(month)?.readyToAssign ?? 0;
+      /*
+       * MONEY-64 · Every month from the prepayment's to now, not only its own.
+       * Assigning in October takes the money out of October's Ready to Assign
+       * and every month after it; a backdated prepayment passed on October's
+       * figure while November and December had already assigned that money,
+       * and pushed this month's Ready to Assign below zero. The tightest month
+       * is named.
+       */
+      const current = monthOf(todayIST());
+      const through = month > current ? month : current;
+      const months = computeBudget(loadEngineInput(db, { through, budgetId }));
+      let tightest: { month: MonthKey; rta: number } | null = null;
+      for (const [m, state] of months) {
+        if (m < month || m > through) continue;
+        if (!tightest || state.readyToAssign < tightest.rta) tightest = { month: m, rta: state.readyToAssign };
+      }
+      const rta = tightest?.rta ?? 0;
       if (rta < needed) {
         throw new Refusal(
-          `Ready to Assign has ${formatPaise(Math.max(0, rta) as Paise)}, less than the ` +
+          (tightest && tightest.month !== month
+            ? `Ready to Assign in ${formatMonth(tightest.month)} has `
+            : `Ready to Assign has `) +
+          `${formatPaise(Math.max(0, rta) as Paise)}, less than the ` +
           `${formatPaise(needed)} this prepayment needs. Assign it first, or pick an ` +
           `envelope that holds the money.`,
         );

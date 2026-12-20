@@ -188,6 +188,27 @@ describe("IMPORT-SND-17 · the generic reader for banks without a profile", () =
     });
   }
 
+  test("IMPORT-61 · a debit is read though a footer says something else is due", () => {
+    const body = "Dear Customer, Rs 2,000.00 has been debited from a/c XX1234 on 05-12-2026 towards ZZ GROCER. "
+      + "Your EMI of Rs 9,999.00 is due on 10-12-2026. Please keep your account funded.";
+    const r = parseAlert("alerts@kotak.bank.in", "x", body, RECEIVED)!;
+    assert.equal(r.record.amount, -200_000);
+    assert.equal(r.record.accountLast4, "1234");
+    assert.equal(r.record.date, "2026-12-05");
+  });
+
+  test("IMPORT-61 · a debit no reader can place, with a due notice in the footer, is called unread", () => {
+    const body = "Rs 2,000.00 has been debited from your account. Your EMI of Rs 9,999.00 is due on 10-12-2026.";
+    assert.equal(parseAlert("alerts@kotak.bank.in", "x", body, RECEIVED), null);
+    assert.equal(looksLikeUnreadAlert("alerts@kotak.bank.in", body), true);
+  });
+
+  test("IMPORT-61 · a sentence that is itself a notice is still neither read nor unread", () => {
+    const body = "Dear Customer, Rs 9,999.00 for your EMI is due on 10-12-2026 and will be debited from a/c XX1234. Thank you.";
+    assert.equal(parseAlert("alerts@kotak.bank.in", "x", body, RECEIVED), null);
+    assert.equal(looksLikeUnreadAlert("alerts@kotak.bank.in", body), false);
+  });
+
   test("a known bank's new wording falls through to it, after every profile", () => {
     const r = parseAlert("alerts@hdfcbank.bank.in", "x",
       "Dear Customer, Rs. 75.00 has been debited from your HDFC Bank Debit Card ending 4321 at ZZ BAKERY on 06-12-2026.", RECEIVED)!;
@@ -243,6 +264,41 @@ describe("IMPORT-SND-18 · loan payments, Axis NEFT confirmations, Amazon Pay ba
 
     const cashback = parseAlert("no-reply@amazonpay.in", "Your cashback of ₹100.00 is here!", "Hi Ravi, Here's ₹100.00 cashback!", RECEIVED)!;
     assert.equal(cashback.record.amount, 10_000);
+  });
+
+  test("IMPORT-62 · a split payment takes off the wallet only what the balance paid", () => {
+    const subject = "Rs 199.00 was paid on Amazon.in";
+    const after = parseAlert("no-reply@amazonpay.in", subject,
+      "Hi Ravi,\nYour payment was successful. Order total ₹199.00. Paid using Amazon Pay Balance ₹50.00 and HDFC Credit Card ₹149.00.", RECEIVED)!;
+    assert.equal(after.record.amount, -5_000);
+    assert.equal(after.record.rawAmount, "₹50.00");
+    const before = parseAlert("no-reply@amazonpay.in", subject,
+      "Hi Ravi, ₹149.00 was paid by UPI and ₹50.00 from Amazon Pay Balance. Thank you.", RECEIVED)!;
+    assert.equal(before.record.amount, -5_000);
+  });
+
+  test("IMPORT-62 · a split that does not say the balance's part is not guessed, and is called unread", () => {
+    const body = "Hi Ravi, Thanks for using Amazon Pay Balance. ₹149.00 was paid using your HDFC Credit Card. Your payment was successful.";
+    assert.equal(parseAlert("no-reply@amazonpay.in", "Rs 199.00 was paid on Amazon.in", body, RECEIVED), null);
+    assert.equal(looksLikeUnreadAlert("no-reply@amazonpay.in", body), true);
+    const both = "Hi Ravi, Paid using Amazon Pay Balance and UPI. Amount ₹199.00. Your payment was successful.";
+    assert.equal(parseAlert("no-reply@amazonpay.in", "Rs 199.00 was paid on Amazon.in", both, RECEIVED), null);
+  });
+
+  test("IMPORT-62 · a footer that names the balance does not make a card payment a wallet spend", () => {
+    const body = "Hi Ravi, Your payment of ₹199.00 was successful. Add money to your Amazon Pay Balance for faster checkout.";
+    assert.equal(parseAlert("no-reply@amazonpay.in", "Rs 199.00 was paid on Amazon.in", body, RECEIVED), null);
+    assert.equal(looksLikeUnreadAlert("no-reply@amazonpay.in", body), false);
+  });
+
+  test("IMPORT-62 · a refund reads the refunded amount, not the order total before it", () => {
+    const subject = "Amazon has added a Refund Gift Card to your Amazon Pay balance";
+    const labelled = parseAlert("no-reply@amazonpay.in", subject,
+      "Dear Customer, Your order of ₹1,499.00 was partly cancelled. A refund of ₹499.00 has been applied to your Amazon Pay balance. Reference ID 6000000000953838", RECEIVED)!;
+    assert.equal(labelled.record.amount, 49_900);
+    const nearest = parseAlert("no-reply@amazonpay.in", subject,
+      "Dear Customer, Item total ₹1,499.00. ₹499.00 for your Amazon.in Order has been applied to your Amazon Pay balance.", RECEIVED)!;
+    assert.equal(nearest.record.amount, 49_900);
   });
 
   test("an Amazon Pay payment that names no funding is left to the bank's alert, and not called unread", () => {

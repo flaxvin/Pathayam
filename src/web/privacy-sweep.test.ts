@@ -39,6 +39,17 @@ import { createPolicy } from "../domain/insurance.ts";
 import { ensurePersonalBudget } from "../domain/budgets.ts";
 import { monthOf } from "../core/dates.ts";
 import { reviewCount } from "./viewmodel.ts";
+import { queryAll } from "../db/db.ts";
+import { setMemberRole } from "../auth/sessions.ts";
+import { createChit } from "../domain/chits.ts";
+import { createGift } from "../domain/gifts.ts";
+import { addJewellery } from "../domain/jewellery.ts";
+import { createGoal } from "../domain/goals.ts";
+import { createSchedule } from "../domain/schedules.ts";
+import { createScenario } from "../domain/forecast.ts";
+import { createAssetAccount, findOrCreateInstrument, recordPurchase } from "../domain/assets.ts";
+import { setDepositTerms } from "../domain/deposits.ts";
+import { units, price } from "../portfolio/holdings.ts";
 
 const RAVI = "m-ravi";
 const PRIYA = "m-priya";
@@ -339,5 +350,108 @@ describe("15 · and the holder still sees their own", () => {
     } finally {
       await mine.close();
     }
+  });
+});
+
+/*
+ * PRIV-61 (weekly 16-12, web proposal 3) · The kinds of private thing the
+ * sweep above does not plant, and every `:param` route filled in turn with each
+ * of their ids, as a member and as a view-only member. Ravi reads the plain
+ * screens too, which proves each plant shows somewhere.
+ */
+describe("15 · every kind of private thing, by every route and every id", () => {
+  const VANI = "m-vani";
+  const KINDS = {
+    chit: "Pangolin Chit", gift: "Quokka Gifter", jewel: "Marmoset Mala", goal: "Capybara Goal",
+    schedule: "Wombat Schedule", fund: "Tarsier Fund", demat: "Tarsier Demat", flat: "Ocelot Flat",
+    scenario: "Lemur Scenario", fd: "Dugong FD", account: "Zzyzx Private Account",
+  } as const;
+  const ids: string[] = [];
+  let priya: TestApp, vani: TestApp, his: TestApp;
+
+  before(async () => {
+    const db = freshDb();
+    seedMember(db, RAVI, "Ravi"); seedMember(db, PRIYA, "Priya"); seedMember(db, VANI, "Vani");
+    const budget = ensurePersonalBudget(db, RAVI, "Ravi");
+    const acc = createAccount(db, ravi, {
+      name: KINDS.account, kind: "budget", subtype: "savings", openingDate: "2026-01-01",
+      openingBalance: rupees(3_00_000), holderMemberId: RAVI, visibility: "private", budgetId: budget.id,
+    });
+    const env = createCategory(db, ravi, { groupId: createGroup(db, ravi, "Mine", "normal", budget.id).id, name: "Secret Env Qq" });
+    const t = createTransaction(db, ravi, { accountId: acc.id, amount: -rupees(100) as Paise, categoryId: env.id, payeeName: "Secret Payee Qq" });
+    ids.push(acc.id, env.id, t.id);
+    ids.push(createChit(db, ravi, {
+      name: KINDS.chit, chitValue: rupees(1_00_000) as Paise, membersCount: 20, startMonth: monthOf(todayIST()),
+      holderMemberId: RAVI, visibility: "private",
+    }).id);
+    ids.push(createGift(db, ravi, {
+      direction: "given", person: KINDS.gift, date: todayIST(), amount: rupees(1001) as Paise, holderMemberId: RAVI, visibility: "private",
+    }).id);
+    ids.push(addJewellery(db, ravi, {
+      name: KINDS.jewel, karat: 22, grossMg: 10000, netMg: 9000, kept: "home", ownerMemberId: RAVI, visibility: "private",
+      purchaseDate: "2026-01-01", cost: rupees(50000) as Paise,
+    }).id);
+    ids.push(createGoal(db, ravi, { name: KINDS.goal, targetAmount: rupees(10000) as Paise, budgetId: budget.id }).id);
+    ids.push(createSchedule(db, ravi, {
+      name: KINDS.schedule, accountId: acc.id, categoryId: env.id, amount: -rupees(500) as Paise, recurrence: "monthly", nextDue: todayIST(),
+    } as never).id);
+    ids.push(createScenario(db, ravi, { name: KINDS.scenario }).id);
+    const demat = createAssetAccount(db, ravi, { name: KINDS.demat, subtype: "investment", holderMemberId: RAVI, visibility: "private" });
+    const inst = findOrCreateInstrument(db, ravi, { name: KINDS.fund, kind: "mutual-fund", provider: "manual" });
+    // Bought before 2018, so the grandfathering screens have something of his to name.
+    recordPurchase(db, ravi, { accountId: demat.id, instrumentId: inst.id, tradeDate: "2017-08-01", price: price(10), units: units(100) });
+    ids.push(demat.id, inst.id);
+    for (const r of queryAll<{ id: string }>(db, `SELECT id FROM holdings UNION ALL SELECT id FROM lots`)) ids.push(r.id);
+    ids.push(createAssetAccount(db, ravi, {
+      name: KINDS.flat, subtype: "physical", holderMemberId: RAVI, visibility: "private",
+      openingValue: rupees(5000000) as Paise, asOf: "2026-01-01",
+    }).id);
+    const fd = createAccount(db, ravi, {
+      name: KINDS.fd, kind: "tracking", subtype: "fixed-deposit", openingDate: "2026-01-01",
+      openingBalance: rupees(100000), holderMemberId: RAVI, visibility: "private",
+    });
+    setDepositTerms(db, ravi, fd.id, { kind: "fd", principal: rupees(100000) as Paise, rateBp: 700, startDate: "2026-01-01", maturityDate: "2027-01-01" });
+    ids.push(fd.id);
+    setMemberRole(db, ravi, VANI, "viewer");
+    priya = await startTestApp(db, { memberId: PRIYA });
+    vani = await startTestApp(db, { memberId: VANI });
+    his = await startTestApp(db, { memberId: RAVI });
+  });
+  after(async () => {
+    assert.deepEqual([...priya.failures, ...vani.failures, ...his.failures], [], "a screen 500ed during the sweep");
+    await priya.close(); await vani.close(); await his.close();
+  });
+
+  const routes = () => [...new Set([...readFileSync(
+    join(dirname(fileURLToPath(import.meta.url)), "..", "app.ts"), "utf8",
+  ).matchAll(/router\.get\(\s*"([^"]+)"/g)].map((m) => m[1]!))]
+    .filter((r) => !/signout|callback|gmail\/connect|auth\//.test(r));
+
+  test("Ravi sees each of them somewhere, so the plants worked", async () => {
+    const seen = new Set<string>();
+    for (const route of routes().filter((r) => !r.includes(":"))) {
+      const body = await (await his.get(route)).text();
+      for (const [kind, name] of Object.entries(KINDS)) if (body.includes(name)) seen.add(kind);
+    }
+    assert.deepEqual(Object.keys(KINDS).filter((k) => !seen.has(k)), []);
+  });
+
+  test("neither a member nor a view-only member is shown any of them, at any id", async () => {
+    const leaks: string[] = [];
+    for (const [who, app] of [["Priya", priya], ["Vani", vani]] as const) {
+      for (const route of routes()) {
+        const paths = route.includes(":")
+          ? ids.map((id) => route.replace(/:month/g, monthOf(todayIST())).replace(/:fy/g, "2026").replace(/:\w+/g, encodeURIComponent(id)))
+          : [route];
+        for (const path of paths) {
+          const res = await app.get(path);
+          const body = await res.text();
+          for (const [kind, name] of Object.entries(KINDS)) {
+            if (body.includes(name)) leaks.push(`${who} ${res.status} ${path} -> ${kind}`);
+          }
+        }
+      }
+    }
+    assert.deepEqual(leaks, []);
   });
 });

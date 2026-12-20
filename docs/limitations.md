@@ -238,7 +238,8 @@ confirmed as enacted and is not shown. The 31 August date for non-audit
 business returns is not shown, as the app models no business income.
 
 **Form 121 and TDS on deposit interest (FORM121-1).** For each fixed and
-recurring deposit the member holds, the interest accruing in the tax year is
+recurring deposit the member holds, including one closed during the year (up
+to the day it was closed, TAX-63), the interest accruing in the tax year is
 projected from its terms and added up by bank (the account's institution, or
 its name where none is set). Where a bank's total passes ₹50,000, or ₹1,00,000
 for a senior citizen by the date of birth in Settings, 10% of it is shown as
@@ -262,16 +263,20 @@ in the year is not read, the year is taken whole; an unknown age uses the
 listed apart from the same bank's other deposits and with no Form 121, which is
 a resident's (s393(6)). A treaty rate is not modelled, and the same rate is
 used for years before 2026-27. When the year's residence is non-resident, no
-Form 121 is offered or hinted at.
+Form 121 is offered or hinted at. With no AIS for the year, when the projected
+TDS is more than the TDS saved, the TDS box offers it (TAX-61): raise-only,
+like the AIS's figure, and counted only once saved.
 
 **Deposit interest in gross income (TAX-40).** The same projected interest
 is added to gross income as *Deposit interest projected from terms*, income
 from other sources with no standard deduction against it, unless an AIS is
 imported for the year (its interest is used instead). It is the year taken
-whole, like the TDS projection, and does not know whether a payout already
-landed in an account counted in the gross income: enter 0 when it did, or the
-bank's figure to replace it. NRE and FCNR interest exempt for the year is not
-in it.
+whole, like the TDS projection. While no gross income is saved for the year
+(the gross is the ledger's receipts), a fixed deposit that pays its interest
+out is left out of the line and named under it, as its payouts are already
+among those receipts (TAX-60). Once a gross is saved every deposit is counted:
+enter 0 when the saved gross already holds the interest, or the bank's figure
+to replace it. NRE and FCNR interest exempt for the year is not in it.
 
 **Tax year 2026-27 is labelled as the Income-tax Act, 2025 names it
 (TAXYEAR-1).** From the year that began on 01-04-2026 the page, the AI tool and
@@ -482,8 +487,9 @@ tracked here), and a sale with no recorded lots are excluded from the
 computation and reported on the screen instead of being guessed into a bucket.
 A gain is the account holder's: a member's estimate takes sales from the
 accounts they are named holder of, whoever else can see them. A sale in an
-account with no holder is the sole member's in a one-member household and is
-otherwise reported as unplaced until a holder is named.
+account with no holder is the sole member's in a household with one full
+member (view-only members do not count) and is otherwise reported as unplaced
+until a holder is named.
 Listed bonds held more than 12 months are taxed at 12.5% under 112 with no
 indexation; an unlisted bond, or one whose listing has not been recorded, is
 taxed at slab rates whatever the holding period (s50AA), because guessing
@@ -493,6 +499,18 @@ An Indian share marked not listed on a recognised stock exchange is never
 indexation and with no ₹1,25,000 exemption (20% with indexation before 23 July
 2024, reported rather than computed), and slab-rated before that. A share whose
 listing is not recorded is taxed as listed.
+A REIT or InvIT unit, added with the kind *REIT or InvIT unit* (TAX-65), is
+taxed with listed equity under 111A/112A (s196/s198 of the Income-tax Act,
+2025), which name "a unit of a business trust" sold with securities
+transaction tax (read on incometaxindia.gov.in 19-12-2026), sharing the
+₹1,25,000 exemption: long-term after 12 months from 23-07-2024 and after 36
+months before. Its asset class does not change that. A sale off the exchange,
+which pays no STT, is not told apart and is taxed the same way; grandfathering
+of units bought before 1 February 2018 follows the share rule and was not
+checked against the Act for business trusts. An instrument's kind cannot be
+changed once made, so a REIT entered earlier as an ETF or "other" keeps the
+s112 treatment until it is entered again under the new kind. The long-term
+harvesting hint does not suggest these units.
 
 **FY 2024-25 is split at the sale date.** The Finance (No. 2) Act 2024 changed
 the rates part-way through the year, so a sale is taxed by the rules in force
@@ -536,7 +554,14 @@ band are tested on total income including them; where other income is below
 the basic exemption, the unused part is set against 111A, then 112, then 112A
 gains (the order most favourable to the person; the Act fixes none); 87A never
 relieves 112A tax, and under the new regime relieves no special-rate tax at
-all; and the surcharge on special-rate tax stops at 15%. The basic-exemption
+all; and the surcharge on special-rate tax stops at 15%. Dividends from an
+imported AIS are treated the same way for the surcharge (TAX-64; Finance Act
+2026, First Schedule, Part I, Paragraph F, Table 1, Sl. No. 1, read
+19-12-2026): the 25% and 37% bands are tested without them, and the surcharge
+on their share of the slab tax stops at 15%. That share is taken in proportion
+to their share of slab income; the Act does not say how, and this reading
+never understates. Dividends typed into the gross income without an AIS are
+not known as dividends and bear the full surcharge. The basic-exemption
 adjustment assumes a resident, and under the old regime it uses the age table
 the date of birth chooses (₹2,50,000, ₹3,00,000 or ₹5,00,000).
 

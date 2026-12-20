@@ -23,7 +23,7 @@
  *   beside the database, which only takes the database's place once it passes.
  */
 
-import { chmodSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, renameSync, rmSync, statSync } from "node:fs";
 import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { migrate, openDatabase, queryAll, queryValue, type DB } from "../db/db.ts";
@@ -199,7 +199,31 @@ function removeWithSidecars(path: string): void {
  * Restore `exported` to `targetPath`, which must hold no household data. The
  * database at the path is untouched unless every check passes.
  */
-export function restoreFromJson(exported: HouseholdExport, targetPath: string, now = new Date()): JsonRestoreResult {
+/**
+ * True when `<path>-wal` is there and not empty: the app most likely has the
+ * database open, or was killed mid-write. A weak check, since it only sees the
+ * sidecar, but the one the SQLite restore makes.
+ */
+export function walInUse(path: string): boolean {
+  return existsSync(`${path}-wal`) && statSync(`${path}-wal`).size > 0;
+}
+
+export function restoreFromJson(
+  exported: HouseholdExport, targetPath: string, now = new Date(), opts: { force?: boolean } = {},
+): JsonRestoreResult {
+  /*
+   * PRIV-62 (weekly 16-12) · The database at the path is renamed aside below.
+   * With the app running it keeps writing to the renamed file until it is
+   * restarted, and everything entered meanwhile is in neither. The SQLite
+   * restore refuses a non-empty -wal unless --force; this now does too.
+   */
+  if (walInUse(targetPath) && !opts.force) {
+    throw new RestoreRefused(
+      `${targetPath}-wal is not empty, which usually means the app is still running or was killed ` +
+      "mid-write. Refusing to restore over a database that may still be open, so nothing was changed. " +
+      "Stop the app first, then run this again, or use --force to override.",
+    );
+  }
   if (databaseHasData(targetPath)) {
     throw new RestoreRefused(
       `${targetPath} already holds a household. Restoring from JSON only fills an empty database, ` +

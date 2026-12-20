@@ -374,7 +374,10 @@ payments credited to Axis and Canara loan accounts; Axis NEFT/RTGS
 confirmations, placed on the receiving account when it is one of yours; and
 Amazon Pay balance spends, refunds and cashback, placed on the account named
 "Amazon Pay" (an Amazon Pay payment made by UPI or card is left to the bank's
-own alert).
+own alert). Only the amount the balance paid is taken off it: a payment split
+with a card or UPI takes the balance's part, and one that does not say that
+part is not read but noted as unread. A refund reads the refunded amount, not
+the order total.
 
 Banks with no reader of their own (`GENERIC_SENDERS`: SBI, Kotak, IDFC FIRST,
 Bank of Baroda, PNB, Union, Bank of India, Indian Bank, IOB, Central, IDBI,
@@ -383,8 +386,10 @@ Express and OneCard) are searched only together with a transaction word, and
 read by one general reader that takes an alert only when a verb says the
 money has moved, an amount sits in the same sentence and a masked account or
 card number places it. A balance or limit is never read as the amount.
-Notices of a payment still to come, declines, failures and one-time passwords
-are left alone. Every alert, whichever reader took it, lands in Review.
+Notices of a payment still to come (judged on the transaction's own sentence,
+so an EMI reminder in a footer does not hide a debit), declines, failures and
+one-time passwords are left alone. Every alert, whichever reader took it, lands in Review. Only
+the first 16 KB of an alert's text is read (real alerts are under 5 KB).
 
 An alert is routed by the last four digits it names, among only the accounts
 and cards the member whose mailbox it came from can see. Another member's
