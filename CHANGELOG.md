@@ -15,6 +15,12 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+## 6.0.0 · 20-12-2026
+
+[#73](https://github.com/flaxvin/Pathayam/pull/73)
+
+**Breaking.** Some requests accepted before are now refused: holding money for next month above Ready to Assign plus what is already held; a backdated loan prepayment from Ready to Assign when any month from its date to the current one holds less than it needs; undoing the removal of a domestic-help pay entry whose bank payment has since been brought in again; `restore --from-json` while the database's `-wal` is not empty (`--force` overrides); and, for a view-only member, the jewellery register, employer shares and Schedule FA. Migration 0097 is added.
+
 - Portfolio and tax: a new holding kind, *REIT or InvIT unit*, is taxed with listed equity under 111A/112A (s196/s198 from tax year 2026-27), sharing the ₹1,25,000 exemption and long-term after 12 months. Entered as an ETF or "other", a REIT was taxed under 112 with no exemption, and short-term at slab rates. Migration 0097 rebuilds the instruments table to allow it.
 - Tax: dividends from an imported AIS now bear at most 15% surcharge and are left out of the 25% and 37% band test, as capital gains under 111A/112A already were (Finance Act 2026, First Schedule). ₹1.9 crore of salary and ₹20 lakh of dividends took ₹14,70,000 of surcharge instead of ₹8,82,000.
 - Tax: a fixed or recurring deposit closed during the tax year now counts its interest up to the day it was closed, in *Deposit interest projected from terms* and the TDS on deposit interest table. An FD that matured in June and was closed dropped out of the year entirely.
