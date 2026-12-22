@@ -79,4 +79,29 @@ describe("PRIV-60 · help pay brought in from a private account", () => {
       assert.deepEqual(asRavi.failures, []);
     } finally { await asRavi.close(); }
   });
+
+  test("WEB-70 · Activity does not spell it out as a later change under an undo", async () => {
+    const { db, helper, paid, shared } = household();
+    const asPriya = await startTestApp(db, { memberId: PRIYA });
+    try {
+      for (const id of [paid, shared]) {
+        assert.equal((await asPriya.post(`/ledgers/help/${helper}/bring-in`, { transaction_id: id })).status, 303);
+      }
+      const own = await (await asPriya.get("/activity")).text();
+      assert.ok(own.includes("8,123"), "Priya's own Activity still names her payment");
+    } finally { await asPriya.close(); }
+
+    const asRavi = await startTestApp(db, { memberId: RAVI });
+    try {
+      const res = await asRavi.get("/activity");
+      assert.equal(res.status, 200);
+      const text = await res.text();
+      assert.ok(text.includes("to domestic help"), "the helper being added is the household's to see");
+      assert.ok(text.includes("1,111"), "and so is the pay from the joint account");
+      assert.ok(!text.includes("8,123"), "the private payment's amount is listed under Undo as a later change");
+      assert.ok(!text.includes("07-11-2026"), "and so is its date");
+      assert.ok(text.includes("A change private to another member"), "it is counted, and not described");
+      assert.deepEqual(asRavi.failures, []);
+    } finally { await asRavi.close(); }
+  });
 });
