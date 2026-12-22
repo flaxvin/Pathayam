@@ -14,6 +14,8 @@ or tests are not listed here and never change the version. See
 ## Unreleased
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
+- RECENT-72: /tax projects a full year's interest on a fixed deposit that pays its interest out, and keeps the last day of a deposit maturing or closed on 1 April. Each year was measured over 364 days: ₹10,00,000 at 7% read ₹69,808.22 a year, not ₹70,000, and the same deposit's years added up to ₹191.78 less than it pays for each 1 April it runs through.
+- RECENT-71: Activity no longer narrates another member's private help pay under the helper's own entry. The list of later changes an undo would discard was not checked against who may read each one, so "Pay handed over ₹8,123 for Asha, 07-11-2026", brought in from a private account, was shown to the rest of the household; a change the reader may not see is now counted without its words.
 - RECENT-70: a REIT or InvIT unit held abroad (priced in another currency, or marked international) is no longer taxed with Indian listed equity; no securities transaction tax is paid on a foreign exchange, so it is slab-rated up to 24 months and s112 after, as a foreign share is. A ₹16,00,000 gain on a US REIT held 15 months used to read as s112A, ₹1,84,375 after the ₹1.25 lakh exemption.
 
 - Goals: rolling a completed goal into a new one now refuses a target date it cannot read, as adding and editing a goal do. "31-31-2027" completed the old goal and saved the new one with no date, so it showed no monthly figure.
