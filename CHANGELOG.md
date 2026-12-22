@@ -15,6 +15,8 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Goals: when money is spent or moved out of a goal's envelope during the month and not put back, the monthly figure now spreads what is left over the months left. It kept the share worked out from the start of the month: ₹1,20,000 due in six months with ₹60,000 held and ₹5,000 spent read "₹65,000 to go. Putting ₹10,000 aside each month for the next 6 gets you there on time", which ends ₹5,000 short; it now reads ₹10,833.34.
+
 ## 6.0.0 · 20-12-2026
 
 [#73](https://github.com/flaxvin/Pathayam/pull/73)
