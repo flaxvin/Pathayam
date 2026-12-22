@@ -1333,8 +1333,13 @@ export function viewHolding(
   const fxAtPurchase = paidForeign > 0
     ? holding.lots.reduce((sum, lot) => sum + lot.units * lot.price * (lot.fxRate ?? rate), 0) / paidForeign
     : firstLot?.fxRate ?? rate;
+  /*
+   * UI-71 · Only with a rate on record. With none the units are counted one
+   * for one (the owner, 06-12), and splitting that figure said "100% of your
+   * gain came from the rupee weakening" of a loss the missing rate invented.
+   */
   const decomposition =
-    instrument.currency !== baseCurrency && firstLot && quote
+    instrument.currency !== baseCurrency && firstLot && quote && fx
       ? decomposeGain({
           quantity: totalUnits(holding),
           // The price paid in the instrument's own currency — averageCost is

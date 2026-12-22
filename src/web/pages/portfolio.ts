@@ -16,16 +16,6 @@ import { html, raw, when, type SafeHtml } from "../../http/html.ts";
 import { formatPaise, formatCompact, type Paise } from "../../core/money.ts";
 import { formatDate, type IsoDate } from "../../core/dates.ts";
 import { formatUnits, formatPrice } from "../../portfolio/holdings.ts";
-
-/**
- * UI-70 · The sign a unit price is written with: an instrument's price is in
- * its own currency, so a US share at $150 is not "₹150.00". The holding page,
- * its lots and price history, and the sale preview wrote the rupee sign on
- * every price; only the list on Portfolio chose by currency.
- */
-function priceSign(currency: string): string {
-  return currency === "INR" ? "₹" : currency === "USD" ? "$" : `${currency} `;
-}
 import type { HarvestHint } from "../../domain/ltcg-harvest.ts";
 import type { PlannedNps, PlannedDeposit } from "../../import/cas-plan.ts";
 import type { CasNotRead } from "../../import/cas.ts";
@@ -38,6 +28,26 @@ import { digitalGoldNote, isDigitalGold } from "./safegold.ts";
 import type {
   NetWorthStatement, NetWorthChange, NetWorthGroup, Snapshot,
 } from "../../domain/networth.ts";
+
+/**
+ * UI-70 · The sign a unit price is written with: an instrument's price is in
+ * its own currency, so a US share at $150 is not "₹150.00". The holding page,
+ * its lots and price history, and the sale preview wrote the rupee sign on
+ * every price; only the list on Portfolio chose by currency.
+ */
+function priceSign(currency: string): string {
+  return currency === "INR" ? "₹" : currency === "USD" ? "$" : `${currency} `;
+}
+
+/**
+ * UI-71 · A priced holding in another currency with no exchange rate on
+ * record: its value is its foreign price counted one for one (the owner,
+ * 06-12: keep counting it, and say so wherever it happens). An unpriced one
+ * is carried at its rupee cost and needs no rate.
+ */
+function countedAtOne(v: HoldingView): boolean {
+  return v.instrument.currency !== "INR" && v.quote !== null && v.fx === null;
+}
 
 export interface PortfolioRow {
   view: HoldingView;
@@ -634,7 +644,13 @@ function renderHoldingRow(row: PortfolioRow): SafeHtml {
           </div>
         `)}
       </td>
-      <td class="num amount">${formatPaise(v.marketValue)}</td>
+      <td class="num amount">
+        ${formatPaise(v.marketValue)}
+        ${when(countedAtOne(v), () => html`
+          <!-- UI-71 · Net worth and Allocation said so; this list did not. -->
+          <div><span class="chip chip-warning">no ${v.instrument.currency} rate stored · counted 1:1</span></div>
+        `)}
+      </td>
       <td class="num amount ${v.unrealisedGain < 0 ? "amount-negative" : "amount-positive"}">
         ${formatPaise(v.unrealisedGain)}
         <div class="faint">${v.absoluteReturn.toFixed(1)}%</div>
@@ -842,6 +858,16 @@ export function renderHoldingDetail(opts: {
           : html`No price recorded yet, so the value above uses average cost.
                  <a href="/portfolio/${v.holding.id}/price">Enter one</a>`}
       </p>
+
+      ${when(countedAtOne(v), () => html`
+        <!-- UI-71 · Counted one for one, and said so here as on Net worth. -->
+        <p class="notice notice-warning">
+          No ${v.instrument.currency} rate is stored yet, so the market value and gain above
+          count 1 ${v.instrument.currency} as ₹1. The cost is right: it uses the rate of each
+          purchase. A rate is fetched with the evening's prices, or by
+          <em>Refresh prices</em> on <a href="/portfolio">Portfolio</a>.
+        </p>
+      `)}
 
       ${when(isDigitalGold(v.instrument), () => digitalGoldNote())}
 
