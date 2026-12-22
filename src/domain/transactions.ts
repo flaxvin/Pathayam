@@ -521,6 +521,26 @@ export function updateTransaction(
     if (before.deleted_at) throw new Refusal(DELETED_TRANSACTION);
 
     /*
+     * ENGINE-70 · The money behind a loan repayment keeps the repayment's
+     * amount. Deleting it is refused (MONEY-CORE-8) because the bank would get
+     * its money back while the loan still showed it repaid; an edited amount
+     * did the same by another door. A ₹20,000 instalment's bank line edited to
+     * ₹2,000 gave the bank ₹18,000 back, and the loan still read ₹20,000 paid
+     * and ₹15,000 less owed; edited on the loan account's side, the account
+     * and the outstanding parted.
+     */
+    if (patch.amount !== undefined && patch.amount !== (before.native_amount ?? before.amount)) {
+      const repayment = loanRepaymentOn(db, [id]);
+      if (repayment) {
+        throw new Refusal(
+          `That transaction is recorded as ${repayment}, so changing its amount would leave the ` +
+          `loan showing a payment the money no longer matches. Undo ${repayment.replace(/^a /, "the ")} ` +
+          `in Activity, then record it again with the right amount.`,
+        );
+      }
+    }
+
+    /*
      * FX · On a foreign account the posted amount and lines are the bank's
      * figures. They become the budget's here, at the frozen rate (or a new one
      * typed), and from here on the edit is in the budget's figures like any
@@ -797,7 +817,6 @@ export function deleteTransaction(db: DB, actor: Actor, id: string): void {
      */
     const plan = convertedPlan(db, ids);
     if (plan) throw new Refusal(convertedRefusal(plan, "deleting"));
-
     const dependant = loadBearingDependant(db, ids);
     if (dependant) {
       throw new Refusal(
@@ -1760,6 +1779,28 @@ function convertedPlan(db: DB, ids: string[]): string | null {
       db, `SELECT nickname, lender FROM loans WHERE converted_from_transaction_id = ? LIMIT 1`, id,
     );
     if (plan) return plan.nickname || plan.lender;
+  }
+  return null;
+}
+
+/**
+ * ENGINE-70 · What a loan repayment the first of `ids` moved the money for is
+ * called, or null. Charges (a fee, the GST on a card EMI's interest) are left
+ * out: they repay nothing, so no outstanding hangs on their amount.
+ */
+function loanRepaymentOn(db: DB, ids: string[]): string | null {
+  for (const id of ids) {
+    const row = queryOne<{ kind: string }>(
+      db,
+      `SELECT kind FROM loan_payments
+        WHERE (transaction_id = ? OR loan_transaction_id = ?) AND kind <> 'charge' LIMIT 1`,
+      id, id,
+    );
+    if (row) {
+      return row.kind === "prepayment" ? "a loan prepayment"
+        : row.kind === "foreclosure" ? "a loan settlement"
+        : "a loan instalment";
+    }
   }
   return null;
 }

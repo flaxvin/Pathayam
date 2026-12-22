@@ -19,6 +19,7 @@ or tests are not listed here and never change the version. See
 - Portfolio: undoing a purchase that a later bonus issue was sized from is now refused, naming the bonus (previously accepted when forced past the "changed since" warning). With two purchases of 100 shares and a 1:1 bonus, undoing one purchase left 300 units (100 bought, 200 bonus) where 200 are held, and net worth counted the extra 100.
 - CAS import: a bank deposit row whose amounts are printed in whole rupees ("100000", with no paise) is now listed under what could not be read, with the reason. It was skipped without a word, so a ₹1,03,512 fixed deposit on the statement was in neither the deposits to add nor the lines not read.
 - Goals: when money is spent or moved out of a goal's envelope during the month and not put back, the monthly figure now spreads what is left over the months left. It kept the share worked out from the start of the month: ₹1,20,000 due in six months with ₹60,000 held and ₹5,000 spent read "₹65,000 to go. Putting ₹10,000 aside each month for the next 6 gets you there on time", which ends ₹5,000 short; it now reads ₹10,833.34.
+- Loans: the amount of a transaction that a loan instalment, prepayment or settlement recorded can no longer be changed from the register; undo the payment in Activity and record it again. Deleting it was already refused, but an edit was not: a ₹20,000 instalment's bank line edited to ₹2,000 gave the bank ₹18,000 back while the loan still read ₹20,000 paid and ₹15,000 less owed.
 
 ## 6.0.0 · 20-12-2026
 
