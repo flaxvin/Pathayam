@@ -27,6 +27,8 @@ or tests are not listed here and never change the version. See
 - `restore.ts --latest` (or a path) onto a machine whose data folder does not exist yet now makes the folder and restores. It used to stop with `ENOENT: no such file or directory, copyfile` and a stack trace; `--from-json` already made the folder.
 - Activity no longer describes, under "Undo — 1 later change", a change the reader may not see: pay brought in for the household's helper from another member's private account was listed there to everybody with its amount and date ("Pay handed over ₹7,313 for Lakshmi, 23-12-2026"). It is now counted as "A change private to another member". The same list on "Undo today's AI changes" follows the rule.
 
+- Portfolio: a holding priced in another currency shows its prices in that currency on its own page and in the sale preview. Ten US shares bought at $150 read "Priced at ₹150.00", with ₹150.00 against each lot, each price in the history and each lot of a sale preview, beside a rupee cost of ₹1,24,500; they now read $150.00, as the Portfolio list already did.
+
 ## 6.0.0 · 20-12-2026
 
 [#73](https://github.com/flaxvin/Pathayam/pull/73)

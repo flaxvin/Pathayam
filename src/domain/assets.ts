@@ -1470,7 +1470,10 @@ export function previewHoldingSale(
   const holding = holdingOf(db, holdingId);
   const fx = tradeFxRate(db, instrumentOfHolding(db, holdingId), opts.saleDate ?? todayIST(), opts.fxRate);
   assertSaleInput(holding, quantity, unitPrice, { ...opts, fxRate: fx });
-  return previewSale(holding, quantity, unitPrice, { ...opts, fxRate: fx });
+  // UI-70 · The lots' prices are in the instrument's currency, and said so.
+  const currency = getInstrument(db, instrumentOfHolding(db, holdingId))?.currency ?? "INR";
+  const priceSign = currency === "INR" ? "₹" : currency === "USD" ? "$" : `${currency} `;
+  return previewSale(holding, quantity, unitPrice, { ...opts, fxRate: fx, priceSign });
 }
 
 function instrumentOfHolding(db: DB, holdingId: string): string {
