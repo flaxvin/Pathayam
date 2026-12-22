@@ -158,3 +158,45 @@ describe("WEALTH-22 · instrument undo", () => {
     } finally { await app.close(); }
   });
 });
+
+describe("WEALTH-72 (23-12-2026) · a purchase a bonus issue was sized from", () => {
+  test("is not undone, even forced: the bonus units would stand on shares never bought", async () => {
+    const { db, app, bank, demat, holdingId } = await setup();
+    try {
+      const inst = queryOne<{ instrument_id: string }>(db, `SELECT instrument_id FROM holdings WHERE id = ?`, holdingId)!.instrument_id;
+      recordPurchase(db, actor, {
+        accountId: demat, instrumentId: inst, tradeDate: "2025-07-01",
+        price: price(100), units: units(10), fromAccountId: bank,
+      });
+      // 20 held, a 1:1 bonus adds 20.
+      recordSplit(db, actor, { holdingId, date: "2025-09-02", ratio: 2, kind: "bonus" });
+      assert.equal(held(db, holdingId), units(40));
+
+      const second = queryOne<{ id: string }>(
+        db, `SELECT id FROM events WHERE entity = 'holding' AND action = 'purchase' ORDER BY seq DESC LIMIT 1`,
+      )!.id;
+      const r = await app.post(`/activity/${second}/undo`, { force: "1" });
+      assert.equal(r.status, 422);
+      assert.match(await r.text(), /bonus issue on 02-09-2025/);
+      // It left 30: ten bought and twenty bonus.
+      assert.equal(held(db, holdingId), units(40));
+    } finally { await app.close(); }
+  });
+
+  test("a purchase made after the bonus is still undone with its payment", async () => {
+    const { db, app, bank, demat, holdingId } = await setup();
+    try {
+      const inst = queryOne<{ instrument_id: string }>(db, `SELECT instrument_id FROM holdings WHERE id = ?`, holdingId)!.instrument_id;
+      recordSplit(db, actor, { holdingId, date: "2025-09-02", ratio: 2, kind: "bonus" });
+      recordPurchase(db, actor, {
+        accountId: demat, instrumentId: inst, tradeDate: "2025-10-01",
+        price: price(100), units: units(5), fromAccountId: bank,
+      });
+      const later = queryOne<{ id: string }>(
+        db, `SELECT id FROM events WHERE entity = 'holding' AND action = 'purchase' ORDER BY seq DESC LIMIT 1`,
+      )!.id;
+      assert.equal((await app.post(`/activity/${later}/undo`, { force: "1" })).status, 303);
+      assert.equal(held(db, holdingId), units(20));
+    } finally { await app.close(); }
+  });
+});

@@ -2086,6 +2086,24 @@ registerUndoHandler("holding", (db, event) => {
         "those records pointing at units that were never bought. Undo the later change first, if it can be.",
       );
     }
+    /*
+     * WEALTH-72 (23-12-2026) · A bonus issue leaves the lots it was sized from
+     * as they were (it adds a lot of its own), so the check above did not see
+     * it. Undoing one of two 100-unit purchases after a 1:1 bonus left the 200
+     * bonus units standing on 100 bought: 300 units where 200 are held.
+     */
+    const bonus = queryOne<{ date: IsoDate }>(
+      db,
+      `SELECT date FROM holding_events WHERE holding_id = ? AND kind = 'bonus' AND date > ? ORDER BY date LIMIT 1`,
+      event.entityId!, lot.tradeDate,
+    );
+    if (bonus) {
+      throw new UndoRefused(
+        `A bonus issue on ${formatDate(bonus.date)} was sized from the units held then, these among them, ` +
+        "so removing this purchase would leave bonus units for shares that were never bought. " +
+        "A bonus cannot be undone from here.",
+      );
+    }
     execute(db, `DELETE FROM lots WHERE id = ?`, lot.id);
     if (row.transaction_id) {
       // Soft, like a delete: it can be restored from the transaction for 30 days.
