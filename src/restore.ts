@@ -31,7 +31,8 @@
  * replaced, and reads the restored copy back before reporting success.
  */
 
-import { copyFileSync, existsSync, readFileSync, rmSync, renameSync, statSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, renameSync, statSync } from "node:fs";
+import { dirname } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { loadConfig } from "./config.ts";
 import { openDatabase } from "./db/db.ts";
@@ -157,6 +158,12 @@ function main(): void {
   // already missing), so there is nothing of value in it to keep.
   for (const suffix of SIDECARS) rmSync(`${live}${suffix}`, { force: true });
 
+  /*
+   * WEB-71 (weekly 23-12) · On a new machine the data folder is not there yet,
+   * and the copy failed with a bare ENOENT and a stack trace: the one moment a
+   * restore must work. --from-json already made the folder; this now does too.
+   */
+  mkdirSync(dirname(live), { recursive: true, mode: 0o700 });
   copyFileSync(chosen, live);
   console.log(`  restored ${chosen.split("/").pop()}`);
 
