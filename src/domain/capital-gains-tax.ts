@@ -608,7 +608,18 @@ export function gainsBucketsForYear(db: DB, fy: number, memberId: string): Gains
        * unit bought before 1 February 2018 is grandfathered as a share is,
        * s55(2)(ac) naming business-trust units too [unverified this session].
        */
-      if (sale.kind === "business-trust" && sale.listed !== 0) {
+      /*
+       * RECENT-70 (weekly 23-12-2026) · And only one sold in India: STT is
+       * paid on an Indian exchange, never on a foreign one, so a US-listed
+       * REIT entered under this kind is where a US share is (WEALTH-13,
+       * `foreign` below) — slab-rated up to 24 months, then s112 with no
+       * ₹1.25 lakh exemption. It was filed under s111A/s112A: a ₹16,00,000
+       * gain on one held 15 months read as s112A, ₹1,84,375 of tax, against
+       * slab rates on the whole of it.
+       */
+      const foreignUnit = sale.region === "international"
+        || (sale.region === null && sale.currency !== "INR");
+      if (sale.kind === "business-trust" && sale.listed !== 0 && !foreignUnit) {
         const acquired = acquiredOn(parcel, sale.date);
         if (heldMoreThanMonths(acquired, sale.date, rules.longTermMonths.listedUnit)) {
           if (acquired < GRANDFATHERED_BEFORE) {

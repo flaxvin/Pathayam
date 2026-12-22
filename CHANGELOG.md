@@ -14,6 +14,7 @@ or tests are not listed here and never change the version. See
 ## Unreleased
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
+- RECENT-70: a REIT or InvIT unit held abroad (priced in another currency, or marked international) is no longer taxed with Indian listed equity; no securities transaction tax is paid on a foreign exchange, so it is slab-rated up to 24 months and s112 after, as a foreign share is. A ₹16,00,000 gain on a US REIT held 15 months used to read as s112A, ₹1,84,375 after the ₹1.25 lakh exemption.
 
 - Goals: rolling a completed goal into a new one now refuses a target date it cannot read, as adding and editing a goal do. "31-31-2027" completed the old goal and saved the new one with no date, so it showed no monthly figure.
 - Portfolio: undoing a purchase that a later bonus issue was sized from is now refused, naming the bonus (previously accepted when forced past the "changed since" warning). With two purchases of 100 shares and a 1:1 bonus, undoing one purchase left 300 units (100 bought, 200 bonus) where 200 are held, and net worth counted the extra 100.
