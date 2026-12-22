@@ -9884,7 +9884,10 @@ export function buildApp(deps: AppDeps): {
         ? {
           name: requiredField(ctx.body, "name"),
           targetAmount: amountField(field(ctx.body, "target_amount"), "Target"),
-          targetDate: targetDate?.trim() ? parseDate(targetDate) : null,
+          // WEALTH-73 (23-12-2026) · As on /goals/new: an unreadable date is
+          // refused. parseDate gave null, so the goal it rolled into was saved
+          // with no date and no monthly figure, and the page said "completed".
+          targetDate: targetDate?.trim() ? dateField(targetDate, "Target date") : null,
         }
         : undefined;
       const rolled = completeGoal(

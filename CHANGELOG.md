@@ -15,6 +15,7 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Goals: rolling a completed goal into a new one now refuses a target date it cannot read, as adding and editing a goal do. "31-31-2027" completed the old goal and saved the new one with no date, so it showed no monthly figure.
 - Portfolio: undoing a purchase that a later bonus issue was sized from is now refused, naming the bonus (previously accepted when forced past the "changed since" warning). With two purchases of 100 shares and a 1:1 bonus, undoing one purchase left 300 units (100 bought, 200 bonus) where 200 are held, and net worth counted the extra 100.
 - CAS import: a bank deposit row whose amounts are printed in whole rupees ("100000", with no paise) is now listed under what could not be read, with the reason. It was skipped without a word, so a ₹1,03,512 fixed deposit on the statement was in neither the deposits to add nor the lines not read.
 - Goals: when money is spent or moved out of a goal's envelope during the month and not put back, the monthly figure now spreads what is left over the months left. It kept the share worked out from the start of the month: ₹1,20,000 due in six months with ₹60,000 held and ₹5,000 spent read "₹65,000 to go. Putting ₹10,000 aside each month for the next 6 gets you there on time", which ends ₹5,000 short; it now reads ₹10,833.34.
