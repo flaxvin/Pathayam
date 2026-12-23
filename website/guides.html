@@ -4,12 +4,12 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Guides · Pathayam</title>
-<meta name="description" content="69 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
+<meta name="description" content="70 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
 <link rel="canonical" href="https://pathayam.app/guides.html">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="Pathayam">
 <meta property="og:title" content="Guides · Pathayam">
-<meta property="og:description" content="69 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
+<meta property="og:description" content="70 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
 <meta property="og:url" content="https://pathayam.app/guides.html">
 <meta property="og:image" content="https://pathayam.app/img/og.png">
 <meta property="og:image:width" content="1200">
@@ -18,7 +18,7 @@
 <meta property="og:locale" content="en_IN">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="Guides · Pathayam">
-<meta name="twitter:description" content="69 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
+<meta name="twitter:description" content="70 guides covering every screen in Pathayam: budgeting, asking an AI about your figures, separate budgets, money in other currencies, statements, credit cards, loans, deposits, insurance, tax, employer shares, investments, the family handbook, backups and troubleshooting.">
 <meta name="twitter:image" content="https://pathayam.app/img/og.png">
 <meta name="twitter:image:alt" content="Pathayam: know where every rupee goes, before you spend it. Beside it, the budget screen.">
 <link rel="stylesheet" href="fonts.css">
@@ -74,7 +74,7 @@
       <h1 class="banner__title">How to use Pathayam</h1>
       <div class="banner__side">
         <p class="banner__lede">
-          69 guides covering every screen in the app, in the order you’ll need
+          70 guides covering every screen in the app, in the order you’ll need
           them, including <a href="#connect-ai">asking Claude, ChatGPT or
           Gemini about your own figures</a>, the <a href="#handbook">family
           handbook</a> and <a href="#forecast">where your money is heading</a>.
@@ -171,6 +171,7 @@
             <li><a href="#plans">Plans and modules</a></li>
             <li><a href="#groups">Groups and tidying the grid</a></li>
             <li><a href="#troubleshoot">When something looks wrong</a></li>
+            <li><a href="#whats-new-6">What changed in 6.0.0</a></li>
             <li><a href="#whats-new-5">What changed in 5.0.0</a></li>
             <li><a href="#whats-new-4">What changed in 4.0.0</a></li>
             <li><a href="#whats-new-3">What changed in 3.0.0</a></li>
@@ -344,7 +345,8 @@ you really do mean to take it below zero, tick <em>Allow it to go below zero</em
 move it anyway.</p>
 <h4>Hold</h4>
 <p>Takes money out of this month’s Ready to Assign and places it at the top of next
-month’s. This is how you get a month ahead. See its own guide.</p>
+month’s. This is how you get a month ahead. You can hold up to what Ready to Assign
+has, plus anything already held; a larger hold is refused with the most you can hold.</p>
 <div class="note"><b>Fill from last month</b> gives every empty category in the budget on
 screen what it was assigned last month, in one step, so a routine month takes about
 thirty seconds.</div>
@@ -1375,7 +1377,9 @@ tenure holds your instalment where it is and shortens the loan; choosing to redu
 EMI keeps the closure date and lowers the monthly bill. You also choose which envelope the lump sum
 comes from, in the budget the loan is paid from. Choose <em>Ready to Assign</em> and the
 amount is assigned to the loan&rsquo;s envelope first; it is refused when Ready to Assign
-holds less. A prepayment is the largest single payment most households will ever
+holds less, and a backdated one when any month from its date to now holds less, naming
+that month. The lump sum does not count toward the envelope&rsquo;s instalment target, so
+the envelope still asks for the next EMI. A prepayment is the largest single payment most households will ever
 make, and like any other payment it has to come from a named envelope.</p>
 <h4>When the rate resets</h4>
 <p>A repo-linked loan resets several times a year, and your lender has to offer you two
@@ -1620,6 +1624,10 @@ second Saturday or the last Friday of the month.</p>
   <li><strong>Money coming in</strong> is a schedule too. Add a salary on the 1st, rent from
     a tenant or a quarterly dividend, and the calendar includes it instead of
     projecting from today’s balance alone.</li>
+  <li><strong>A bill you missed</strong> is still owed. One not ticked off by its due date
+    stays in the projection today, marked &ldquo;overdue since&rdquo; its date.</li>
+  <li><strong>Cards are paid by their billing cycle.</strong> What a statement took in
+    leaves on its due date, what you spent after it on the next one.</li>
 </ul>
 <h4>Every outgoing schedule names an envelope</h4>
 <p>A payment schedule has to spend from an envelope. Money leaving with nothing set
@@ -1882,6 +1890,9 @@ true return figure possible.</p>
     rate, so what left the bank is what the cost says.</li>
   <li><strong>Every price carries its date</strong>, so you can see when a figure is
     out of date.</li>
+  <li><strong>REIT and InvIT units</strong> have their own kind, <em>REIT or InvIT
+    unit</em>, and are taxed with listed shares under 111A/112A. A kind cannot be
+    changed later, so pick it when you add the holding.</li>
   <li><strong>Selling shows a preview</strong> naming the exact lots it will consume
     before you confirm. When it cannot show one, it says why: more units than you
     hold, a unit count or price it cannot read, or no exchange rate for today on a
@@ -2773,13 +2784,21 @@ worked out and added up by bank. Where a bank&rsquo;s total passes ₹50,000
 (₹1,00,000 for a senior citizen, by the date of birth in Settings), the deposit&rsquo;s
 page and the Tax page show 10% of it as likely TDS. From tax year 2026-27, Form 121
 replaces 15G and 15H: mark one as given on a deposit, or on every deposit at a bank,
-for the year, and its likely TDS is nil. When your estimated tax is nil and a bank
+for the year, and its likely TDS is nil. Each mark shows in Activity and can be undone
+there. When your estimated tax is nil and a bank
 still crosses the line on a deposit not marked, the Tax page says so. A deposit
 held as NRO is the exception: see <a href="#nri">Living abroad</a>.</p>
 <p>The same projected interest counts in the Tax page&rsquo;s gross income, on a line
 called <em>Deposit interest projected from terms</em>. Leave it blank to use the
-projection, type your own figure, or type 0 to leave it out. Once an AIS is imported for
-the year, its interest figures are used instead.</p>
+projection, type your own figure, or type 0 to leave it out. A deposit closed during the
+year counts up to the day it closed. For a senior citizen under the old regime, up to
+₹50,000 of it is deducted under 80TTB. Once an AIS is imported for the year, its interest
+figures are used instead. Without one, the Tax page offers the TDS your banks are projected
+to deduct into the TDS box: press <em>Use it</em> to raise the box to that figure, then
+Save.</p>
+<p>With more than one member, a deposit you give terms to is yours unless you pick someone
+else under <em>Whose name is on it</em>. One held jointly counts in nobody&rsquo;s
+estimate, and the Tax page names it so you can add your share.</p>
 <h4>An EPF across employers</h4>
 <p>An EPF account&rsquo;s page lists its member IDs, one for each employer under your
 UAN, with joining and leaving dates, whether the balance has been transferred, and
@@ -2843,8 +2862,9 @@ beside someone already there.</p>
 <ul>
   <li><strong>What they see:</strong> net worth, the portfolio and each holding,
     allocation, the family handbook, and their own settings. Budgets, envelopes,
-    account registers, transactions, reports, Activity and Review are closed to
-    them.</li>
+    account registers, transactions, reports, Activity, Review, the jewellery
+    register, employer shares and Schedule FA are closed to them. A page they
+    cannot open says View only and offers a way back to net worth.</li>
   <li><strong>What they can change:</strong> nothing but their own password, theme
     and devices. Their Settings name each device the way a member’s do, as
     “Chrome on Android” and the like, show the version under About, and link the
@@ -2872,7 +2892,9 @@ and every change undoes from Activity.</p>
 instalment and the foreman&rsquo;s commission. Each month, record what you paid and the
 dividend; type the winning discount and the dividend is worked out for you, or type
 the figure on the receipt. When you win, record the month, your discount and the
-prize you received.</p>
+prize you received. Then <strong>Record the prize</strong> puts it into the bank account
+it reached as money in; until you do, net worth counts what is still to pay but not the
+prize. Each payment still needs recording in the bank too.</p>
 <ul>
   <li><strong>In net worth</strong>, what you have paid in is an asset until you win.
     After, the instalments still to come are a liability, at the full instalment,
@@ -2888,7 +2910,9 @@ and leave deductions. The balance says whether you owe them or they owe you, and
 the advance still outstanding is shown on its own. A part month at the start or
 the end is paid by the days worked, and the ledger shows them, as in <em>Pay due,
 22 of 31 days</em>. Name the payee you pay them as,
-and payments to that payee are offered for bringing in as pay handed over.</p>
+and payments to that payee are offered for bringing in as pay handed over. Pay brought in
+from a member&rsquo;s private account stays private to them: the others see a line saying
+some pay is not shown, and a balance without it.</p>
 <h4>Gift register</h4>
 <p>Record each gift given or received at a wedding or function: the person, their
 family, the occasion, the date, and an amount, an item or both. The register adds
@@ -3181,10 +3205,75 @@ BASE_URL</em> (a 403) means the app is being reached by a name or port that is n
 Behind a reverse proxy, pass the original <code>Host</code> header through, or send
 <code>X-Forwarded-Host</code> and set <code>TRUST_PROXY</code>.</p>
 <h4>Something I did before is now refused</h4>
-<p>Releases 3.0.0, 4.0.0 and 5.0.0 each refuse a few kinds of input that earlier
+<p>Releases 3.0.0, 4.0.0, 5.0.0 and 6.0.0 each refuse a few kinds of input that earlier
 releases accepted, because they gave wrong figures. Each refusal says why. <a
-href="#whats-new-5">What changed in 5.0.0</a>, <a href="#whats-new-4">in 4.0.0</a>
-and <a href="#whats-new-3">in 3.0.0</a> list them, with what to do instead.</p>
+href="#whats-new-6">What changed in 6.0.0</a>, <a href="#whats-new-5">in 5.0.0</a>,
+<a href="#whats-new-4">in 4.0.0</a> and <a href="#whats-new-3">in 3.0.0</a> list them,
+with what to do instead.</p>
+          </article>
+          <article class="guide" id="whats-new-6">
+            <h3>What changed in 6.0.0</h3>
+<p>Release 6.0.0 refuses a few requests that 5.0.0 accepted, because each gave wrong
+figures. Each refusal says why, and nothing you have already recorded changes. Here is
+each one, and what to do instead.</p>
+<ul>
+  <li><strong>Holding more for next month than Ready to Assign has.</strong> A hold
+    larger than Ready to Assign plus what is already held left the month overspent. It
+    is now refused with the most you can hold; lowering a hold is always fine (see <a
+    href="#assign">Assign, move and hold</a>).</li>
+  <li><strong>A backdated prepayment that a later month cannot cover.</strong> A loan
+    prepayment from Ready to Assign dated in an earlier month is checked against every
+    month from then to now, and refused naming the month that holds too little. Assign
+    the money in that month first, or pick an envelope that holds it (see <a
+    href="#loans">Loans</a>).</li>
+  <li><strong>Undoing a removed help payment that has been brought in again.</strong>
+    The bank payment is already in the helper&rsquo;s ledger once, so the undo would
+    count it twice. Leave it as it is.</li>
+  <li><strong>Three pages for view-only members.</strong> The jewellery register,
+    employer shares and Schedule FA are closed to them. They still see net worth, the
+    portfolio and each holding (see <a href="#view-only">View-only members</a>).</li>
+</ul>
+<h4>New</h4>
+<ul>
+  <li><strong>REIT and InvIT units.</strong> Choose <em>REIT or InvIT unit</em> as the
+    kind when you add the holding, and it is taxed with listed shares under 111A/112A,
+    sharing the ₹1,25,000 exemption and long-term after 12 months. A REIT entered
+    earlier as an ETF or &ldquo;other&rdquo; keeps the old treatment until you add it
+    again under the new kind (see <a href="#portfolio">Portfolio</a>).</li>
+  <li><strong>Record the prize.</strong> After a chit win, the chit&rsquo;s page offers
+    to put the prize into a bank account as money in, so net worth no longer drops by
+    the instalments still to pay with nothing for the prize (see <a
+    href="#ledgers">Chit funds</a>).</li>
+  <li><strong>Your banks&rsquo; TDS on deposit interest.</strong> With no AIS imported,
+    the Tax page offers the TDS your banks are projected to deduct into the TDS box
+    (<em>Use it</em>). It only raises the figure and saves nothing until you press Save.</li>
+</ul>
+<h4>Figures that move</h4>
+<ul>
+  <li><strong>Tax.</strong> AIS dividends bear at most 15% surcharge, as listed capital
+    gains already did. A deposit closed during the year counts its interest up to the
+    day it closed. A senior citizen&rsquo;s projected deposit interest takes 80TTB under
+    the old regime. An FD that pays its interest out is not counted twice while gross
+    income still comes from the ledger. Marking a Form 121 shows in Activity and can be
+    undone there.</li>
+  <li><strong>Loans.</strong> A prepayment no longer counts toward the loan
+    envelope&rsquo;s instalment target, so the envelope still asks for the next EMI.</li>
+  <li><strong>Cashflow.</strong> <em>Will you make it?</em> and the forecast pay a card
+    by its billing cycle, and a bill not ticked off by its date stays in, marked
+    &ldquo;overdue since&rdquo; that date.</li>
+  <li><strong>Cards.</strong> A payment dated on the statement date no longer counts as
+    paying that statement, since the statement already includes it.</li>
+  <li><strong>Deposits with more than one member.</strong> An FD or RD you give terms to
+    is yours unless you choose otherwise under <em>Whose name is on it</em>, and the Tax
+    page names any deposit held jointly, whose interest is in nobody&rsquo;s estimate.</li>
+  <li><strong>Domestic help.</strong> Pay brought in from a member&rsquo;s private
+    account is private to that member; the others see a line saying some pay is not
+    shown.</li>
+</ul>
+<h4>If you run your own server</h4>
+<p><code>restore.js --from-json</code> is refused while the database&rsquo;s write-ahead
+log is not empty, since the app is most likely still running. Stop the app first, or pass
+<code>--force</code>.</p>
           </article>
           <article class="guide" id="whats-new-5">
             <h3>What changed in 5.0.0</h3>

@@ -21,15 +21,17 @@ v6.0.0 · 0 runtime dependencies · 97 migrations · 341 routes
 the [releases](https://github.com/flaxvin/Pathayam/releases) and
 [docs/versions.md](docs/versions.md).
 
-**Upgrading to 5.0.0.** 4.0.0 and 5.0.0 refuse a few requests that gave
-wrong figures: an undo that would move money on an account or loan closed
-since, a loan prepayment from Ready to Assign that holds less than the amount,
-and "Add to" on a foreign-currency asset with no rate stored and no value
-typed. A share bought before February 2018 needs its highest price on
-31-01-2018 entered on its holding page to be grandfathered. What to do for
-each: [Upgrading to 5.0.0](docs/operations.md#upgrading-to-500) and
-[Upgrading to 4.0.0](docs/operations.md#upgrading-to-400). Coming from 2.x,
-read [Upgrading to 3.0.0](docs/operations.md#upgrading-to-300) too.
+**Upgrading to 6.0.0.** 6.0.0 refuses a few more requests that gave wrong
+figures: holding money for next month above Ready to Assign, a backdated loan
+prepayment from Ready to Assign that a later month cannot cover,
+`restore.js --from-json` while the app may still have the database open, and,
+for a view-only member, the jewellery register, employer shares and Schedule
+FA. Migration 0097 adds a *REIT or InvIT unit* holding kind, taxed with listed
+equity. What to do for each:
+[Upgrading to 6.0.0](docs/operations.md#upgrading-to-600). Coming from 4.x or
+earlier, read [5.0.0](docs/operations.md#upgrading-to-500),
+[4.0.0](docs/operations.md#upgrading-to-400) and
+[3.0.0](docs/operations.md#upgrading-to-300) as well.
 
 ![The budget screen: the month grid, Ready to Assign, credit-card payment envelopes, and the in-app digest](docs/screenshots/budget.png)
 
@@ -120,7 +122,9 @@ read [Upgrading to 3.0.0](docs/operations.md#upgrading-to-300) too.
   deductor, salary, interest and dividends instead of typing them; only the
   figures are kept, never the file, and only for the member who uploaded it.
   With an AIS, the standard deduction is given on its salary alone, and the old
-  regime takes 80TTA or 80TTB on its interest. FY
+  regime takes 80TTA or 80TTB on its interest. Without one, the TDS your banks
+  are projected to deduct from FD and RD interest is offered into the TDS box.
+  REIT and InvIT units are taxed with listed equity under 111A/112A. FY
   2024-25 gains are split at 23-07-2024, and listed bonds held over a year
   are taxed at 12.5%. From 01-04-2026 the year is "Tax year 2026-27", as the
   Income-tax Act, 2025 names it, with each new section number beside the old
@@ -144,7 +148,8 @@ read [Upgrading to 3.0.0](docs/operations.md#upgrading-to-300) too.
   with each account's lowest point and saved what-ifs that never touch the
   ledger.
 - **Indian household registers.** Gold jewellery valued by weight and karat,
-  chit funds with their cost or return, domestic help pay and advances, and a
+  chit funds with their cost or return (and the prize recorded as money in),
+  domestic help pay and advances, and a
   gift register for weddings and functions. EPF member IDs across employers
   are listed, with UANs that need merging flagged.
 - **Financial independence.** A target based on what the household actually
