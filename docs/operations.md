@@ -601,6 +601,41 @@ There is no manual migration step. The app **refuses to start** against a
 database written by a newer build rather than guessing at a schema it does not
 know.
 
+### Upgrading to 6.0.0
+
+6.0.0 is a major release because some requests that 5.0.0 accepted are now
+refused. The upgrade itself is the usual one above (take a backup first);
+migration 0097 runs on its own at startup and rebuilds the `instruments` table
+to allow the new holding kind *REIT or InvIT unit*. Some figures move after
+it: AIS dividends bear at most 15% surcharge, a deposit closed during the year
+counts its interest up to the day it closed, a senior citizen's projected
+deposit interest takes 80TTB under the old regime, a loan prepayment no longer
+counts toward the loan envelope's instalment target, and "Will you make it?"
+and the forecast pay a card by its billing cycle and keep a bill missed in the
+last few days as overdue. What is refused now, and what to do:
+
+- **Holding money for next month above Ready to Assign plus what is already
+  held**, with "Ready to Assign holds ₹…; hold that or less". Hold the figure
+  it names, or assign less elsewhere first. Lowering a hold is always allowed.
+- **A backdated loan prepayment from Ready to Assign** when any month from its
+  date to the current one holds less than it needs, naming that month ("Ready
+  to Assign in … has ₹…"). Assign the money in that month first, or pick an
+  envelope that holds it.
+- **Undoing the removal of a domestic-help pay entry** whose bank payment has
+  since been brought in again. The payment is already counted once; leave the
+  undo.
+- **`restore.js --from-json` while the database's `-wal` is not empty**, the
+  same check as the SQLite restore, since the app is most likely still running.
+  Stop the app first; `--force` overrides.
+- **The jewellery register, employer shares and Schedule FA for a view-only
+  member.** These pages opened to viewers without anybody deciding it; a
+  viewer still sees net worth, the portfolio and each holding.
+
+A REIT or InvIT unit entered earlier as an ETF or "other" keeps its old tax
+treatment, because an instrument's kind cannot be changed. Add it again under
+*REIT or InvIT unit* to have it taxed under 111A/112A; see
+[limitations.md](limitations.md).
+
 ### Upgrading to 5.0.0
 
 5.0.0 is a major release because some requests that 4.0.0 accepted are now
