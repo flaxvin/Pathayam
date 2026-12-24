@@ -29,6 +29,26 @@ import type {
   NetWorthStatement, NetWorthChange, NetWorthGroup, Snapshot,
 } from "../../domain/networth.ts";
 
+/**
+ * UI-70 · The sign a unit price is written with: an instrument's price is in
+ * its own currency, so a US share at $150 is not "₹150.00". The holding page,
+ * its lots and price history, and the sale preview wrote the rupee sign on
+ * every price; only the list on Portfolio chose by currency.
+ */
+function priceSign(currency: string): string {
+  return currency === "INR" ? "₹" : currency === "USD" ? "$" : `${currency} `;
+}
+
+/**
+ * UI-71 · A priced holding in another currency with no exchange rate on
+ * record: its value is its foreign price counted one for one (the owner,
+ * 06-12: keep counting it, and say so wherever it happens). An unpriced one
+ * is carried at its rupee cost and needs no rate.
+ */
+function countedAtOne(v: HoldingView): boolean {
+  return v.instrument.currency !== "INR" && v.quote !== null && v.fx === null;
+}
+
 export interface PortfolioRow {
   view: HoldingView;
   accountName: string;
@@ -610,11 +630,11 @@ function renderHoldingRow(row: PortfolioRow): SafeHtml {
         <!-- The price paid in the instrument's own currency, as a broker shows
              it. For a foreign holding the base-currency cost per unit would
              mean something different and read as wrong. -->
-        ${v.instrument.currency === "INR" ? "₹" : "$"}${formatPrice(v.averageUnitPrice)}
+        ${priceSign(v.instrument.currency)}${formatPrice(v.averageUnitPrice)}
       </td>
       <td class="num">
         ${v.quote
-          ? html`${v.instrument.currency === "INR" ? "₹" : "$"}${formatPrice(v.quote.price)}`
+          ? html`${priceSign(v.instrument.currency)}${formatPrice(v.quote.price)}`
           : html`<span class="faint">—</span>`}
         ${when(v.quote, () => html`
           <!-- R26.2: a value with no as-of date is a rumour, not a number. -->
@@ -624,7 +644,13 @@ function renderHoldingRow(row: PortfolioRow): SafeHtml {
           </div>
         `)}
       </td>
-      <td class="num amount">${formatPaise(v.marketValue)}</td>
+      <td class="num amount">
+        ${formatPaise(v.marketValue)}
+        ${when(countedAtOne(v), () => html`
+          <!-- UI-71 · Net worth and Allocation said so; this list did not. -->
+          <div><span class="chip chip-warning">no ${v.instrument.currency} rate stored · counted 1:1</span></div>
+        `)}
+      </td>
       <td class="num amount ${v.unrealisedGain < 0 ? "amount-negative" : "amount-positive"}">
         ${formatPaise(v.unrealisedGain)}
         <div class="faint">${v.absoluteReturn.toFixed(1)}%</div>
@@ -823,7 +849,7 @@ export function renderHoldingDetail(opts: {
 
       <p class="field-hint">
         ${v.quote
-          ? html`Priced at ₹${formatPrice(v.quote.price)} as of
+          ? html`Priced at ${priceSign(v.instrument.currency)}${formatPrice(v.quote.price)} as of
                  <strong>${formatDate(v.quote.asOf)}</strong> from ${v.quote.source}.
                  ${when(v.quote.stale, () => html`
                    That price is older than expected — the figures above still stand,
@@ -832,6 +858,16 @@ export function renderHoldingDetail(opts: {
           : html`No price recorded yet, so the value above uses average cost.
                  <a href="/portfolio/${v.holding.id}/price">Enter one</a>`}
       </p>
+
+      ${when(countedAtOne(v), () => html`
+        <!-- UI-71 · Counted one for one, and said so here as on Net worth. -->
+        <p class="notice notice-warning">
+          No ${v.instrument.currency} rate is stored yet, so the market value and gain above
+          count 1 ${v.instrument.currency} as ₹1. The cost is right: it uses the rate of each
+          purchase. A rate is fetched with the evening's prices, or by
+          <em>Refresh prices</em> on <a href="/portfolio">Portfolio</a>.
+        </p>
+      `)}
 
       ${when(isDigitalGold(v.instrument), () => digitalGoldNote())}
 
@@ -1041,7 +1077,7 @@ export function renderHoldingDetail(opts: {
                 <tr>
                   <td>${formatDate(lot.tradeDate)}</td>
                   <td class="num">${formatUnits(lot.units)}</td>
-                  <td class="num">₹${formatPrice(lot.price)}</td>
+                  <td class="num">${priceSign(v.instrument.currency)}${formatPrice(lot.price)}</td>
                   <td class="num amount">${formatPaise(lot.cost)}</td>
                   <td class="num faint">${daysLabel(lot.tradeDate, opts.today)}</td>
                 </tr>
@@ -1065,7 +1101,7 @@ export function renderHoldingDetail(opts: {
                 (h) => html`
                   <tr>
                     <td>${formatDate(h.asOf)}</td>
-                    <td class="num">₹${formatPrice(h.price)}</td>
+                    <td class="num">${priceSign(v.instrument.currency)}${formatPrice(h.price)}</td>
                     <td class="faint">${h.source}</td>
                   </tr>
                 `,
@@ -1168,7 +1204,7 @@ export function renderSalePreview(opts: {
                   <tr>
                     <td>${formatDate(c.tradeDate)}</td>
                     <td class="num">${formatUnits(c.units)}</td>
-                    <td class="num">₹${formatPrice(c.price)}</td>
+                    <td class="num">${priceSign(v.instrument.currency)}${formatPrice(c.price)}</td>
                     <td class="num amount">${formatPaise(c.cost)}</td>
                     <td class="num faint">${c.holdingPeriodDays}d</td>
                   </tr>
