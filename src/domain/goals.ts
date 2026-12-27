@@ -273,8 +273,18 @@ export function goalProgress(
           monthsRemaining = monthsLeft - 1;
           requiredMonthly = allocate(remaining, monthsRemaining)[0] ?? 0;
           monthlyFrom = addMonths(month, 1);
-        } else if (thisMonthShare === 0) {
-          // The month opened with the target held, and some has gone since.
+        } else if (thisMonthShare === 0 || putInThisMonth < 0) {
+          /*
+           * The month opened with the target held, and some has gone since.
+           *
+           * WEALTH-70 (23-12-2026) · Or it opened short and the envelope holds
+           * less now than it did then: money was spent or moved out of it this
+           * month. The share was worked out from the opening figure, so what
+           * left was in nobody's month: ₹1,20,000 due in six months with
+           * ₹60,000 held and ₹5,000 spent read "₹65,000 to go. Putting ₹10,000
+           * aside each month for the next 6 gets you there", which ends ₹5,000
+           * short. What is left now is spread over the months left instead.
+           */
           requiredMonthly = allocate(remaining, monthsLeft)[0] ?? 0;
           monthlyFrom = month;
           stillThisMonth = requiredMonthly;

@@ -99,3 +99,31 @@ test("more months: once covered, the rest is spread from next month", () => {
   assert.equal(p.requiredMonthly, rupees(40_000));
   assert.match(p.reading, /₹40,000 a month from December, for 2 months/);
 });
+
+test("WEALTH-70 (23-12-2026) · money taken out of the envelope this month is spread over the months left", () => {
+  // ₹1,20,000 due in 6 months, ₹60,000 held at the start, ₹5,000 spent since.
+  const p = only(rupees(55_000), rupees(60_000), rupees(1_20_000), 6);
+  assert.equal(p.remaining, rupees(65_000));
+  assert.equal(p.monthsRemaining, 6);
+  assert.equal(p.monthlyFrom, "2026-11");
+  // It read ₹10,000 a month for 6: ₹60,000 against ₹65,000 to go.
+  assert.ok(p.requiredMonthly! * p.monthsRemaining! >= p.remaining, "the months asked for cover what is left");
+  assert.equal(p.requiredMonthly, 10_833_34);
+  assert.equal(p.stillThisMonth, p.requiredMonthly);
+  assert.match(p.reading, /₹65,000 to go\. Putting ₹10,833\.34 aside each month for the next 6/);
+});
+
+test("WEALTH-70 (23-12-2026) · due this month and dipped into: what is still to go is all of it", () => {
+  // ₹1,20,000 due this month, ₹1,00,000 held at the start, ₹5,000 spent since.
+  const p = only(rupees(95_000), rupees(1_00_000), rupees(1_20_000), 1);
+  assert.equal(p.remaining, rupees(25_000));
+  assert.equal(p.stillThisMonth, rupees(25_000));
+  assert.equal(p.requiredMonthly, rupees(25_000));
+});
+
+test("WEALTH-70 (23-12-2026) · spending covered by what went in is unchanged: the share less the net", () => {
+  // ₹60,000 at the start, ₹10,000 assigned and ₹5,000 spent: ₹5,000 of the ₹10,000 share is in.
+  const p = only(rupees(65_000), rupees(60_000), rupees(1_20_000), 6);
+  assert.equal(p.requiredMonthly, rupees(10_000));
+  assert.equal(p.stillThisMonth, rupees(5_000));
+});

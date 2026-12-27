@@ -1333,8 +1333,13 @@ export function viewHolding(
   const fxAtPurchase = paidForeign > 0
     ? holding.lots.reduce((sum, lot) => sum + lot.units * lot.price * (lot.fxRate ?? rate), 0) / paidForeign
     : firstLot?.fxRate ?? rate;
+  /*
+   * UI-71 · Only with a rate on record. With none the units are counted one
+   * for one (the owner, 06-12), and splitting that figure said "100% of your
+   * gain came from the rupee weakening" of a loss the missing rate invented.
+   */
   const decomposition =
-    instrument.currency !== baseCurrency && firstLot && quote
+    instrument.currency !== baseCurrency && firstLot && quote && fx
       ? decomposeGain({
           quantity: totalUnits(holding),
           // The price paid in the instrument's own currency — averageCost is
@@ -1470,7 +1475,10 @@ export function previewHoldingSale(
   const holding = holdingOf(db, holdingId);
   const fx = tradeFxRate(db, instrumentOfHolding(db, holdingId), opts.saleDate ?? todayIST(), opts.fxRate);
   assertSaleInput(holding, quantity, unitPrice, { ...opts, fxRate: fx });
-  return previewSale(holding, quantity, unitPrice, { ...opts, fxRate: fx });
+  // UI-70 · The lots' prices are in the instrument's currency, and said so.
+  const currency = getInstrument(db, instrumentOfHolding(db, holdingId))?.currency ?? "INR";
+  const priceSign = currency === "INR" ? "₹" : currency === "USD" ? "$" : `${currency} `;
+  return previewSale(holding, quantity, unitPrice, { ...opts, fxRate: fx, priceSign });
 }
 
 function instrumentOfHolding(db: DB, holdingId: string): string {
@@ -2084,6 +2092,24 @@ registerUndoHandler("holding", (db, event) => {
       throw new UndoRefused(
         "Units from this purchase have since been sold, split or re-costed, so removing it would leave " +
         "those records pointing at units that were never bought. Undo the later change first, if it can be.",
+      );
+    }
+    /*
+     * WEALTH-72 (23-12-2026) · A bonus issue leaves the lots it was sized from
+     * as they were (it adds a lot of its own), so the check above did not see
+     * it. Undoing one of two 100-unit purchases after a 1:1 bonus left the 200
+     * bonus units standing on 100 bought: 300 units where 200 are held.
+     */
+    const bonus = queryOne<{ date: IsoDate }>(
+      db,
+      `SELECT date FROM holding_events WHERE holding_id = ? AND kind = 'bonus' AND date > ? ORDER BY date LIMIT 1`,
+      event.entityId!, lot.tradeDate,
+    );
+    if (bonus) {
+      throw new UndoRefused(
+        `A bonus issue on ${formatDate(bonus.date)} was sized from the units held then, these among them, ` +
+        "so removing this purchase would leave bonus units for shares that were never bought. " +
+        "A bonus cannot be undone from here.",
       );
     }
     execute(db, `DELETE FROM lots WHERE id = ?`, lot.id);

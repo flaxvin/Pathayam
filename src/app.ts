@@ -187,7 +187,7 @@ import {
 import {
   historyFor, queryEvents, getEvent, appendEvent, checkUndo, undoEvent, DEFAULT_UNDO_WINDOW_DAYS,
   undoByIdempotencyKey, checkUndoByIdempotencyKey,
-  type Actor,
+  type Actor, type LoggedEvent,
 } from "./core/events.ts";
 import {
   withForwardRecompute, setOverspendModel, type RecomputeResult,
@@ -1414,6 +1414,23 @@ export function buildApp(deps: AppDeps): {
    * outright. Undo is the most destructive write in the app — it removes rows —
    * so it answers exactly as it would for an id that never existed.
    */
+  /**
+   * WEB-70 (weekly 23-12) · The later changes an undo would discard, as the
+   * reader may see them. Activity filtered its rows and not this list under
+   * each row: pay brought in for the household's helper from a member's
+   * private account (PRIV-60) is logged under the helper, so "Undo — 1 later
+   * change" on a shared entry spelled out "Pay handed over ₹7,313 for Lakshmi,
+   * 23-12-2026" to everybody. A change the reader may not see is counted and
+   * not described.
+   */
+  function laterChangesFor(
+    later: LoggedEvent[], canSee: (event: LoggedEvent) => boolean,
+  ): { at: string; summary: string }[] {
+    return later.map((e) => canSee(e)
+      ? { at: e.at, summary: e.summary ?? `${e.action} ${e.entity}` }
+      : { at: e.at, summary: "A change private to another member" });
+  }
+
   function requireVisibleEvent(ctx: RequestContext, id: string): string {
     const event = getEvent(db, id);
     if (!event || !eventVisibility(db, viewer(ctx))(event)) {
@@ -2951,10 +2968,7 @@ export function buildApp(deps: AppDeps): {
             source: e.source,
             sourceDetail: e.sourceDetail,
             blockedReason: check.ok ? null : check.reason ?? "This cannot be undone.",
-            supersededBy: check.supersededBy.map((s) => ({
-              at: s.at,
-              summary: s.summary ?? `${s.action} ${s.entity}`,
-            })),
+            supersededBy: laterChangesFor(check.supersededBy, canSee),
             isUndo: Boolean(e.undoOfEventId),
             undone: Boolean(e.undoneByEventId),
           };
@@ -9884,7 +9898,10 @@ export function buildApp(deps: AppDeps): {
         ? {
           name: requiredField(ctx.body, "name"),
           targetAmount: amountField(field(ctx.body, "target_amount"), "Target"),
-          targetDate: targetDate?.trim() ? parseDate(targetDate) : null,
+          // WEALTH-73 (23-12-2026) · As on /goals/new: an unreadable date is
+          // refused. parseDate gave null, so the goal it rolled into was saved
+          // with no date and no monthly figure, and the page said "completed".
+          targetDate: targetDate?.trim() ? dateField(targetDate, "Target date") : null,
         }
         : undefined;
       const rolled = completeGoal(
@@ -14225,7 +14242,7 @@ export function buildApp(deps: AppDeps): {
     if (check.supersededBy.length > 0 && !force) {
       return render(ctx, "Connect an AI", renderAiUndoConfirm({
         connectionId, name: connection.name, count: check.events.length,
-        supersededBy: check.supersededBy.map((e) => ({ at: e.at, summary: e.summary ?? `${e.action} ${e.entity}` })),
+        supersededBy: laterChangesFor(check.supersededBy, eventVisibility(db, viewer(ctx))),
       }));
     }
     return mutate(ctx, (auth) => {

@@ -259,7 +259,8 @@ export function previewSale(
   holding: Holding,
   quantity: Milliunits,
   unitPrice: MicroRupees,
-  opts: { charges?: Paise; saleDate?: IsoDate; fxRate?: number | null } = {},
+  /** `priceSign` (UI-70): what the lots' own-currency prices are written with; "₹" unless given. */
+  opts: { charges?: Paise; saleDate?: IsoDate; fxRate?: number | null; priceSign?: string } = {},
 ): SalePreview {
   const held = totalUnits(holding);
   if (quantity > held) {
@@ -332,16 +333,16 @@ export function previewSale(
     realisedGain: proceeds - cost,
     unitsRemaining: held - quantity,
     remainingLots,
-    description: describeSale(consumed, proceeds - cost, opts.saleDate),
+    description: describeSale(consumed, proceeds - cost, opts.saleDate, opts.priceSign),
   };
 }
 
 function describeSale(
-  consumed: FifoConsumption[], gain: Paise, saleDate?: IsoDate,
+  consumed: FifoConsumption[], gain: Paise, saleDate?: IsoDate, priceSign = "₹",
 ): string {
   const parts = consumed.map(
     (c) =>
-      `${formatUnits(c.units)} units from ${c.tradeDate} at ₹${formatPrice(c.price)}`,
+      `${formatUnits(c.units)} units from ${c.tradeDate} at ${priceSign}${formatPrice(c.price)}`,
   );
   // The same calendar-month test the tax estimate uses. This was `>= 365`
   // days, which called a lot bought 2024-02-28 and sold 2025-02-28 "over 12
