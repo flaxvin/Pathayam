@@ -150,3 +150,24 @@ describe("CAS row descriptions that registrars write their own way", () => {
     assert.equal(row.nav, 100_000_000);
   });
 });
+
+describe("WEALTH-81 (30-12-2026) · a demat holding row that cannot be read", () => {
+  const statement = parseCasText([
+    "                       30-09-2026 HOLDING STATEMENT AS ON 30-09-2026",
+    "      ISIN              Security                    Setup  Free Bal    Value (`)",
+    "               BETA HOTELS LIMITED # EQUITY",
+    "INE000B01BB2                                    2.000      --     --        --    2.000  729.0000   1,458.00",
+    "               SHARES",
+    "               DELTA SUSPENDED LIMITED # EQUITY",
+    "INE000D01DD2                                   50.000      --     --        --   50.000        --         --",
+    "               SHARES",
+    "Portfolio Value ` 1,458.00 as on 30-09-2026",
+  ].join("\n"));
+
+  test("is listed among the lines that did not parse, not dropped", () => {
+    assert.deepEqual(statement.schemes.map((s) => s.isin), ["INE000B01BB2"]);
+    assert.equal(statement.unparsed.length, 1);
+    assert.match(statement.unparsed[0]!, /^INE000D01DD2\s+50\.000/);
+    assert.match(statement.unparsed[0]!, /DELTA SUSPENDED LIMITED/);
+  });
+});
