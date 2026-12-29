@@ -484,7 +484,7 @@ export function overviewData(
     cashflow,
     cashflowReading: describeCashflow(cashflow),
     unfundedCards,
-    insights: spendingInsights(db, todayIST(), 4, viewerMemberId),
+    insights: spendingInsights(db, todayIST(), 4, viewerMemberId, scope),
     monthSpend,
     cash: cash as Paise,
     runwayMonths,

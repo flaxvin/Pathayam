@@ -9252,7 +9252,7 @@ export function buildApp(deps: AppDeps): {
       ctx, "Reports",
       renderReports({
         tax: config.features.tax,
-        insights: spendingInsights(db, todayIST(), 6, viewer(ctx)),
+        insights: spendingInsights(db, todayIST(), 6, viewer(ctx), scope),
         gains: config.features.assets ? capitalGainsByYear(db, viewer(ctx)) : [],
         trend,
         currencyNote: money?.note() ?? undefined,
