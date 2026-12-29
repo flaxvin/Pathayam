@@ -542,6 +542,16 @@ export function updateTransaction(
       }
       const credited = conversionCreditPlan(db, [id]);
       if (credited) throw new Refusal(conversionCreditRefusal(credited, "changing"));
+      /*
+       * ENGINE-82 · And the charge a plan took over cannot shrink below what
+       * the plan took: deleting it is refused (EXTRA-4), an amount edit was
+       * not. A ₹60,000 purchase converted whole and edited to ₹6,000 left the
+       * card ₹54,000 in credit while the plan still owed ₹60,000. Raising it,
+       * or lowering it to no less than the converted part, is still an edit
+       * of the part left on the card.
+       */
+      const shrunk = convertedFloorRefusal(db, id, patch.amount);
+      if (shrunk) throw new Refusal(shrunk);
     }
 
     /*
@@ -1780,6 +1790,22 @@ function loadBearingDependant(db: DB, ids: string[]): string | null {
   return null;
 }
 
+/**
+ * ENGINE-82 · Why `amount` cannot be the charge `id`'s new amount, or null: a
+ * charge an EMI plan took over cannot be less than what the plan took.
+ */
+function convertedFloorRefusal(db: DB, id: string, amount: number): string | null {
+  const converted = queryOne<{ total: number; name: string | null }>(
+    db,
+    `SELECT COALESCE(SUM(sanctioned), 0) AS total, MIN(COALESCE(nickname, lender)) AS name
+       FROM loans WHERE converted_from_transaction_id = ?`,
+    id,
+  );
+  if (!converted || converted.total <= 0 || -amount >= converted.total) return null;
+  return `${formatPaise(converted.total as Paise)} of that charge was converted to the EMI plan ` +
+    `"${converted.name}", so it cannot be less than that. Undo the conversion first, then change it.`;
+}
+
 /** EXTRA-4 · The EMI plan the first of `ids` was converted to, by its name. */
 function convertedPlan(db: DB, ids: string[]): string | null {
   for (const id of ids) {
@@ -2166,6 +2192,12 @@ registerUndoHandler("transaction", (db, event) => {
       if (c in snapshot && !present.includes(c)) present.push(c);
     }
     linesBack = true;
+  }
+
+  // ENGINE-82 · An older amount cannot come back under an EMI plan's part of it.
+  if (present.includes("amount") && typeof snapshot.amount === "number") {
+    const shrunk = convertedFloorRefusal(db, id, snapshot.amount);
+    if (shrunk) throw new UndoRefused(shrunk);
   }
 
   /*

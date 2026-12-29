@@ -113,3 +113,55 @@ describe("ENGINE-71 · the card credit of an EMI conversion goes only with the c
     assert.deepEqual(identityProblems(db, MONTH), []);
   });
 });
+
+describe("ENGINE-82 · the charge a plan took over keeps at least the converted amount", () => {
+  test("edited below it: refused, and the card and the plan still owe the purchase once", () => {
+    const { db, card, plan } = converted();
+    const charge = queryOne<{ converted_from_transaction_id: string }>(
+      db, `SELECT converted_from_transaction_id FROM loans WHERE id = ?`, plan,
+    )!.converted_from_transaction_id;
+    assert.throws(
+      () => updateTransaction(db, actor, charge, { amount: -rupees(6_000) }),
+      (e: unknown) => e instanceof Refusal && /₹60,000(\.00)? of that charge was converted/.test(e.message),
+    );
+    assert.throws(() => updateTransaction(db, actor, charge, { amount: rupees(60_000) }), Refusal);
+    assert.equal(getTransaction(db, charge)!.amount, -rupees(60_000));
+    assert.equal(owed(db, card, plan), rupees(60_000));
+  });
+
+  test("raised, the extra is simply owed on the card", () => {
+    const { db, card, plan } = converted();
+    const charge = getLoan(db, plan)!.converted_from_transaction_id!;
+    updateTransaction(db, actor, charge, { amount: -rupees(61_000) });
+    assert.equal(owed(db, card, plan), rupees(61_000));
+  });
+
+  test("an older, smaller amount does not come back by undoing the edit that raised it", () => {
+    const db = openDatabase({ path: ":memory:", verbose: false });
+    ensureHousehold(db);
+    execute(db, `INSERT INTO members (id,email,name,created_at) VALUES (?,?,?,?)`,
+      "m-ravi", "ravi@example.com", "Ravi", nowIST());
+    const card = createAccount(db, actor, {
+      name: "ZZ Card", kind: "credit", subtype: "credit-card",
+      institution: "ZZ Bank", openingDate: todayIST(), statementDay: 18, dueDay: 5,
+    });
+    const g = createGroup(db, actor, "Spending");
+    const electronics = createCategory(db, actor, { groupId: g.id, name: "ZZ Electronics" });
+    setAssigned(db, actor, MONTH, electronics.id, rupees(60_000));
+    // Typed as ₹6,000, corrected to ₹60,000, then converted whole.
+    const charge = createTransaction(db, actor, {
+      accountId: card.id, amount: -rupees(6_000), date: todayIST(), categoryId: electronics.id,
+    });
+    updateTransaction(db, actor, charge.id, { amount: -rupees(60_000) });
+    const correction = queryOne<{ id: string }>(
+      db, `SELECT id FROM events WHERE entity = 'transaction' AND entity_id = ? AND action = 'update'`, charge.id,
+    )!.id;
+    const plan = convertToEmi(db, actor, { transactionId: charge.id, tenureMonths: 6, annualRatePct: 15 }).loan;
+    assert.throws(
+      () => undoEvent(db, correction, actor, { force: true }),
+      (e: unknown) => e instanceof UndoRefused && /converted to the EMI plan/.test(e.message),
+    );
+    assert.equal(owed(db, card.id, plan.id), rupees(60_000));
+  });
+});
+
