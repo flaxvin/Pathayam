@@ -14,6 +14,7 @@ or tests are not listed here and never change the version. See
 ## Unreleased
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
+- CAS import: a bank deposit row with no column headings whose amounts are printed in whole rupees is now listed under what could not be read. The one figure with a decimal point on it was taken for the balance even when it was the interest rate: a ₹1,03,512 fixed deposit printed "100000  7.10%  15-06-2028  103512" was offered as a ₹7.10 deposit.
 - Tax: /tax projects a full year's interest on a fixed deposit that pays its interest out, and keeps the last day of a deposit maturing or closed on 1 April. Each year was measured over 364 days: ₹10,00,000 at 7% read ₹69,808.22 a year, not ₹70,000, and the same deposit's years added up to ₹191.78 less than it pays for each 1 April it runs through.
 - Tax: a REIT or InvIT unit held abroad (priced in another currency, or marked international) is no longer taxed with Indian listed equity; no securities transaction tax is paid on a foreign exchange, so it is slab-rated up to 24 months and s112 after, as a foreign share is. A ₹16,00,000 gain on a US REIT held 15 months used to read as s112A, ₹1,84,375 after the ₹1.25 lakh exemption.
 - Goals: rolling a completed goal into a new one now refuses a target date it cannot read, as adding and editing a goal do. "31-31-2027" completed the old goal and saved the new one with no date, so it showed no monthly figure.
