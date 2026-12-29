@@ -9,7 +9,7 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { execute, queryOne, type DB } from "../db/db.ts";
-import { nowIST } from "../core/dates.ts";
+import { nowIST, todayIST, monthOf } from "../core/dates.ts";
 import type { Actor } from "../core/events.ts";
 import { Refusal } from "../core/refusal.ts";
 import { createAccount } from "../domain/accounts.ts";
@@ -79,4 +79,31 @@ describe("BUDGET-13 · a month beyond the engine's reach is refused, not shown a
       await app.close();
     }
   });
+
+  test("WEB-80 · one transaction typed a century back does not put the present out of reach", async () => {
+    const { db, rent } = since2000();
+    const bank = queryOne<{ id: string }>(db, `SELECT id FROM accounts WHERE name = 'Bank'`)!.id;
+    const today = todayIST();
+    const typo = `${Number(today.slice(0, 4)) - 100}${today.slice(4, 7)}-01`;
+    const app = await startTestApp(db, { memberId: RAVI });
+    try {
+      const added = await app.post("/add", { account_id: bank, amount: "5", direction: "in", date: typo });
+      assert.equal(added.status, 303);
+      const month = monthOf(today);
+      assert.equal(monthInReach(db, month), true);
+      for (const path of ["/", "/review", `/?month=${month}`]) {
+        const res = await app.get(path);
+        assert.equal(res.status, 200, `${path}: ${(await res.text()).match(/<p>[^<]*too far[^<]*/)?.[0]}`);
+      }
+      const assign = await app.post("/assign", { month, category_id: rent, amount: "600" });
+      assert.equal(assign.status, 303);
+      assert.equal(getAssigned(db, month, rent), 60_000);
+      // The far future is still refused, as before.
+      assert.equal((await app.get("/?month=2150-06")).status, 422);
+      assert.deepEqual(app.failures, []);
+    } finally {
+      await app.close();
+    }
+  });
 });
+
