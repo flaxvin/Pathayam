@@ -375,6 +375,29 @@ describe("AIW · undoing, and Activity", () => {
     } finally { await app.close(); }
   });
 
+  test("WEB-81 · another member cannot put their own change into this AI's day with an Idempotency-Key", async () => {
+    const w = world();
+    const writer = aiToken(w.db, PRIYA);
+    const app = await startTestApp(w.db, { memberId: PRIYA, config: STANDARD });
+    const ravi = await startTestApp(w.db, { memberId: RAVI, config: STANDARD });
+    try {
+      const month = monthOf(todayIST());
+      const before = getAssigned(w.db, month, w.ids.groceries);
+      // The connection's id is in the household export, so it can be known.
+      const res = await ravi.post("/assign", { month, category_id: w.ids.groceries, amount: "7777" }, {
+        headers: { "Idempotency-Key": aiIdempotencyKey(writer.token.id) },
+      });
+      assert.equal(res.status, 303);
+      assert.equal(getAssigned(w.db, month, w.ids.groceries), rupees(7_777));
+      assert.equal(queryOne<{ n: number }>(w.db,
+        `SELECT COUNT(*) AS n FROM events WHERE idempotency_key = ?`, aiIdempotencyKey(writer.token.id))!.n, 0);
+      const undo = await app.post("/tokens/ai/undo-today", { connection_id: writer.token.id });
+      assert.match(decodeURIComponent(undo.headers.get("location") ?? ""), /changed nothing today/);
+      assert.equal(getAssigned(w.db, month, w.ids.groceries), rupees(7_777), `not put back to ${before}`);
+      assert.deepEqual([...app.failures, ...ravi.failures], []);
+    } finally { await app.close(); await ravi.close(); }
+  });
+
   test("Activity filters to AI changes and names the app", async () => {
     const w = world();
     const writer = aiToken(w.db, PRIYA);
