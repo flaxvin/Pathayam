@@ -896,7 +896,17 @@ export function monthRange(db: DB, through: MonthKey): MonthKey[] {
  */
 export function monthInReach(db: DB, month: MonthKey, opts: { writing?: boolean } = {}): boolean {
   const { earliest, latestAssignment } = dataBounds(db);
-  const first = earliest && earliest < month ? earliest : month;
+  /*
+   * WEB-80 · A row older than the present's own window has already dropped
+   * itself out of every walk (WEBUX-3, monthRange), so it does not decide what
+   * is in reach. Counted from it, one transaction typed as 1926 instead of
+   * 2026 put the present month itself out of reach: the budget page and
+   * Review answered 422 "December 2026 is too far from the rest of this
+   * budget" for the whole household, and nothing could be assigned this month.
+   */
+  const floor = addMonths(monthOf(todayIST()), -(MONTH_SPAN - 1));
+  const counted = earliest && earliest < floor && month >= floor ? floor : earliest;
+  const first = counted && counted < month ? counted : month;
   if (monthsBetween(first, month) >= MONTH_SPAN) return false;
   /*
    * A write before the first month with data moves where the walk starts, so
