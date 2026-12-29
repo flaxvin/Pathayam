@@ -43,7 +43,7 @@ const MIN_ABSOLUTE: Paise = 100_000 as Paise; // ₹1,000
 interface Row { month: string; day: number; category_id: string; name: string; spent: number }
 
 function monthlySpendByCategory(
-  db: DB, fromMonth: MonthKey, viewerMemberId?: string | null,
+  db: DB, fromMonth: MonthKey, viewerMemberId?: string | null, budgetId?: string,
 ): Row[] {
   /*
    * 15 · Insights are sentences about envelopes — "Qwertyuiop Envelope is new
@@ -77,8 +77,9 @@ function monthlySpendByCategory(
       WHERE l.date >= ? AND c.deleted_at IS NULL
         AND c.payment_account_id IS NULL
         ${visible ? `AND (c.budget_id IS NULL OR c.budget_id IN (${visible.map(() => "?").join(",")}))` : ""}
+        ${budgetId ? "AND c.budget_id = ?" : ""}
       GROUP BY l.date, l.category_id`,
-    `${fromMonth}-01`, ...(visible ?? []),
+    `${fromMonth}-01`, ...(visible ?? []), ...(budgetId ? [budgetId] : []),
   );
 }
 
@@ -90,13 +91,19 @@ function monthlySpendByCategory(
  * 35% jump on rent. `limit` caps the list; 0 means all.
  */
 export function spendingInsights(
-  db: DB, today: IsoDate = todayIST(), limit = 6, viewerMemberId?: string | null,
+  db: DB, today: IsoDate = todayIST(), limit = 6, viewerMemberId?: string | null, budgetId?: string,
 ): Insight[] {
   const thisMonth = monthOf(today);
   const priorMonths = [1, 2, 3].map((n) => addMonths(thisMonth, -n));
   const fromMonth = priorMonths[2]!;
 
-  const rows = monthlySpendByCategory(db, fromMonth, viewerMemberId);
+  /*
+   * UI-81 · The budget being looked at, as "Spent this month" beside it on the
+   * Overview (and Out on Reports) already are. Looking at Ravi's own budget,
+   * the tile read ₹17,747.97 while "Worth noticing" under it said the
+   * household's Groceries were at ₹42,820.01 "so far this month".
+   */
+  const rows = monthlySpendByCategory(db, fromMonth, viewerMemberId, budgetId);
 
   /*
    * UI-7 · On the 3rd the month has three days in it. Set against whole

@@ -14,6 +14,7 @@ or tests are not listed here and never change the version. See
 ## Unreleased
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
+- Overview and Reports: "Worth noticing" now speaks about the budget being looked at, as "Spent this month" and Out beside it do. Looking at a member's own budget, the tile read ₹17,747.97 while "Worth noticing" said the household's Groceries were at ₹42,820.01 so far this month.
 - Portfolio: the sale preview's sentence writes the purchase date as DD-MM-YYYY and the realised gain with Indian grouping, as the table under it does. It read "FIFO takes 20.000 units from 2024-11-10 at ₹1500.00. Realised gain ₹5992.00." above a table showing 10-11-2024 and ₹5,992.
 - Tax: /tax projects a full year's interest on a fixed deposit that pays its interest out, and keeps the last day of a deposit maturing or closed on 1 April. Each year was measured over 364 days: ₹10,00,000 at 7% read ₹69,808.22 a year, not ₹70,000, and the same deposit's years added up to ₹191.78 less than it pays for each 1 April it runs through.
 - Tax: a REIT or InvIT unit held abroad (priced in another currency, or marked international) is no longer taxed with Indian listed equity; no securities transaction tax is paid on a foreign exchange, so it is slab-rated up to 24 months and s112 after, as a foreign share is. A ₹16,00,000 gain on a US REIT held 15 months used to read as s112A, ₹1,84,375 after the ₹1.25 lakh exemption.
