@@ -145,7 +145,13 @@ Progress is the sum of those envelope balances against the target. Completing a
 goal offers three endings: *spend it* leaves the money in the envelope; *back to
 Ready to Assign* un-assigns the envelope's balance in the current month; *roll
 into a new goal* creates the next goal on the same envelope, so what was saved
-counts toward it.
+counts toward it. A target date it cannot read ("31-31-2027") is refused, as on
+adding and editing a goal, and the old goal stays open.
+
+A dated goal's monthly figure is what is left to go spread over the months
+left. Money spent or moved out of the goal's envelope during the month, and not
+put back, is counted in what is left: ₹1,20,000 due in six months with ₹60,000
+held and ₹5,000 spent asks for ₹10,833.34 a month, not ₹10,000.
 
 ## Month close
 

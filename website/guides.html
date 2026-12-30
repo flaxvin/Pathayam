@@ -476,6 +476,10 @@ payment envelope was already holding against that charge <strong>moves across</s
 the new plan’s envelope, because the money you set aside to clear the purchase now
 pays its instalments. Nothing is left behind and nothing is asked for
 twice.</p>
+<p>The credit the plan puts on the card belongs to the plan. It cannot be deleted,
+changed or undone from Activity by itself, because the purchase would then be owed on
+the card and on the plan. To take a plan back, undo the conversion: the plan, the
+credit and the fee go together.</p>
 <h4>On a household commitment it means something else</h4>
 <p>The envelope you use to commit money to the household can go red too, and it is
 not an overspend: it means more of the household’s spending was paid out of your
@@ -1355,6 +1359,9 @@ the statement will show it, and the card balance rises by the instalment before 
 loan balance falls by the principal. Otherwise the money would be counted as leaving twice.
 The 18% GST on the instalment’s interest is posted with it as a separate card charge,
 because the issuer bills it separately.</p>
+<p>Typed the wrong amount? The money behind an instalment, prepayment or settlement
+keeps the payment’s amount, so it cannot be edited in the register. Undo the payment
+in Activity and record it again with the right figure.</p>
 <h4>Its envelope target is set for you</h4>
 <p>Every loan gets a payment envelope, and its monthly target is set to the EMI the
 moment the loan exists, so you don’t have to set one. A rate change or a
@@ -1708,11 +1715,15 @@ goal doesn’t clutter the screen you use every week.</p>
 means per month, shows progress as a ring, and tells you whether you are on track or
 what you would have to raise it to. The monthly figure starts from what was saved at
 the start of the month: once this month’s share is in, it says so and spreads the
-rest from next month, so the months left still add up to the target on time.</p>
+rest from next month, so the months left still add up to the target on time. If
+money is spent or moved out of the goal’s envelope during the month and not put
+back, the figure grows to cover it, so a goal never quietly ends short.</p>
 <p>When a goal is reached, completing it offers three endings: <strong>Spend it</strong>
 leaves the money in the envelope for the thing you saved for, <strong>Back to Ready to
 Assign</strong> returns the balance to be given another job, and <strong>Roll into a
-new goal</strong> starts the next one on the same envelope with what is already there.</p>
+new goal</strong> starts the next one on the same envelope with what is already there.
+A target date the app cannot read is refused there, as it is when you add a goal,
+and the old goal stays open until you correct it.</p>
 <div class="note">Each goal gets its own envelope, created and retired by the app.
 Money in it is really assigned: a goal shows money you have already
 set aside.</div>
@@ -1903,7 +1914,8 @@ true return figure possible.</p>
     rounded, not cut down. Record a split or bonus before the sales that follow it:
     one dated on or before a sale already recorded for the instrument is refused,
     naming the sale, because it would rescale only the units the sale left (see
-    <a href="#whats-new-3">What changed in 3.0.0</a>).</li>
+    <a href="#whats-new-3">What changed in 3.0.0</a>). Undoing a purchase that a later
+    bonus was sized from is refused, naming the bonus: undo the bonus first.</li>
   <li><strong>Mergers</strong> rescale only the lots bought on or before the merger’s
     date, and one dated before everything in the holding is refused: check the date.
     A merger kept under the holding’s own name restates its earlier prices per new

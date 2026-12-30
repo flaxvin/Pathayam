@@ -17,7 +17,9 @@ individual accounts.
 and `gifts` each carry `visibility` (`household` or `private`) and
 `holder_member_id`. A chit's months and a helper's entries are private with
 their parent; a helper's entry brought in from a payment in a private account
-is also private to whoever may see that payment. A piece of gold jewellery is private through the commodity
+is also private to whoever may see that payment. Activity's "Undo — later
+changes" list, and the same list on "Undo today's AI changes", counts such an
+entry as "A change private to another member" without its amount or date. A piece of gold jewellery is private through the commodity
 account it is held in. The predicate is identical everywhere:
 
 ```sql
