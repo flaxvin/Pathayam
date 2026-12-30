@@ -526,6 +526,9 @@ docker compose exec pathayam node dist/restore.js --list
 docker compose exec pathayam node dist/restore.js --latest
 ```
 
+On a machine whose data folder does not exist yet (a new host restoring from
+off-site copies), it makes the folder first.
+
 It keeps the database it replaced as `pathayam.sqlite.replaced-<timestamp>`,
 reads the restored copy back, and prints the control totals. After a crash the
 last writes live only in the `-wal`; with `--force` that journal moves with the

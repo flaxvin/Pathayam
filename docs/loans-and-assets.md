@@ -320,6 +320,16 @@ its creation undone, while the plan stands: the refusal names the plan. Undo
 the conversion first (it takes back the plan, the card credit and the fee),
 then the charge.
 
+The credit the conversion puts on the card is the plan's amount, so it too
+stays while the plan stands: deleting it, changing its amount or undoing it
+from Activity is refused with a sentence naming the plan. Undoing "Received
+₹60,000" on its own would leave the ₹60,000 purchase owed on the card and on
+the plan, ₹1,20,000 in all. Undo the conversion instead.
+
+The money behind an instalment, prepayment or settlement keeps the payment's
+amount the same way: editing it from the register is refused, as deleting it
+already was. Undo the payment in Activity and record it again.
+
 ## Family lending
 
 Money lent to or borrowed from a person, held in a tracking account of subtype
@@ -555,6 +565,10 @@ A split or bonus dated on or before a sale already recorded for the instrument
 sale took its units from the lots as they stood when it was recorded, so a
 split behind it would rescale only what the sale left, and a bonus would be
 sized from the units left rather than the units held on its record date.
+Undoing a purchase that a later bonus issue was sized from is refused, naming
+the bonus, even past the "changed since" warning: the bonus lot would keep the
+units the purchase gave it. Undo the bonus first, then the purchase.
+
 Record a split or bonus before the sales that follow it. A sale typed by hand
 cannot be undone, so where one is already in the way, date the split the day
 after the last sale if those sales were entered in the old unit count;
@@ -688,6 +702,13 @@ Hand-valued accounts (gold, retirement balances, property) carry dated entries i
 `asset_valuations` rather than a mutable number. A non-base-currency account's
 valuation is converted the same way a holding is; where no rate exists the value
 is carried at 1, marked stale, and the page names the currency as counted at 1.
+
+A holding priced in another currency shows its prices in that currency on its
+own page (the price, each lot, the price history) and in the sale preview, as
+the Portfolio list does: ten US shares bought at $150 read $150.00, beside
+their rupee cost. With no rate stored, Portfolio and the holding's page say
+"no USD rate stored · counted 1:1", and the page does not split the gain into
+price and rate.
 
 The accounts list and an asset's **Revalue**, **Add to** and **Sell** screens
 state such an asset's or deposit's value in its own currency, with the rupee
@@ -1049,7 +1070,9 @@ A compounding period is counted in calendar months from the day the money went
 in; the part of a period still running earns simple interest for its days,
 actual/365. Nothing accrues before the start or after maturity, and a month of
 a PPF or EPF still running has earned nothing yet. Interest paid out leaves the
-deposit worth its principal. For the kinds that read the register, the terms'
+deposit worth its principal. On the Tax page a deposit that pays its interest
+out is counted over every day of its year (₹10,00,000 at 7% is ₹70,000 a
+year), and a deposit maturing or closed on 1 April keeps that last day. For the kinds that read the register, the terms'
 principal stands in for the account's opening balance and every transaction
 dated on or after the start date is a contribution (negative is a withdrawal);
 an FD or RD ignores its register.

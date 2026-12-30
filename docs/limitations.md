@@ -84,7 +84,9 @@ how much of the balance was the subscriber's own contribution.
 **The deposits layout is a guess.** No depository had published how bank
 deposits will appear in the CAS when this was written. Anything the reader does
 not recognise is listed as not read rather than imported, so a different layout
-shows up as a list of unread lines, not as wrong figures.
+shows up as a list of unread lines, not as wrong figures. A deposit row whose
+amounts are printed in whole rupees ("100000", with no paise) is one of them:
+it is listed with the reason, never skipped without a word.
 
 **NPS: holdings only, and no cost.** A CAS gives units and NAV, so NPS schemes
 are a dated snapshot, not lots: there is no gain, XIRR or tax figure for them.
@@ -510,7 +512,10 @@ of units bought before 1 February 2018 follows the share rule and was not
 checked against the Act for business trusts. An instrument's kind cannot be
 changed once made, so a REIT entered earlier as an ETF or "other" keeps the
 s112 treatment until it is entered again under the new kind. The long-term
-harvesting hint does not suggest these units.
+harvesting hint does not suggest these units. A REIT or InvIT unit held abroad
+(priced in another currency, or marked international) pays no securities
+transaction tax, so it is taxed as a foreign share is: at the slab rate up to
+24 months and under s112 after.
 
 **FY 2024-25 is split at the sale date.** The Finance (No. 2) Act 2024 changed
 the rates part-way through the year, so a sale is taxed by the rules in force

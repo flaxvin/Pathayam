@@ -107,6 +107,14 @@ Rules enforced on write:
   transaction, a reconciliation adjustment, a family-loan write-off, and a card
   charge converted to an EMI plan (the refusal names the plan). Undo or delete
   that first.
+- The money a loan instalment, prepayment or settlement moved keeps that
+  payment's amount: editing its amount, on either side, is refused. Undo the
+  payment in Activity and record it again with the right amount. A ₹20,000
+  instalment's bank line edited to ₹2,000 would give the bank ₹18,000 back
+  while the loan still read ₹20,000 paid.
+- The credit an EMI conversion puts on a card cannot be deleted, changed, or
+  undone from Activity on its own; the refusal names the plan. Undo the
+  conversion, which takes the plan and the credit back together.
 
 Optional fields: `memo`, `tags`, `owner_member_id` (who spent it),
 `reimbursable`, `card_id` (which physical card on a multi-card account),
