@@ -215,7 +215,7 @@ import {
 } from "./web/pages/analysis.ts";
 import { renderOverview } from "./web/pages/overview.ts";
 import {
-  derivedWorth, foreignAssetValue, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope, forecastAdvanceTax,
+  derivedWorth, foreignAssetValue, foreignRegisterValue, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope, forecastAdvanceTax,
 } from "./web/screen-data.ts";
 import {
   queryTransactions, hiddenSourceRows, hiddenSourceSpending, hiddenSourceSentence, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
@@ -4331,6 +4331,7 @@ export function buildApp(deps: AppDeps): {
           budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
           balances,
           fx,
+          registerValue: foreignRegisterValue(db, account, balances.working),
           // FX2 · Whether its currency can still change, with the module on.
           currencyLock: config.features.multiCurrency
             ? { currency: account.currency, lock: accountCurrencyLock(db, account) }
@@ -7495,6 +7496,13 @@ export function buildApp(deps: AppDeps): {
       banks: BANKS.map((b) => ({ id: b.id, name: b.name, passwordHint: b.passwordHint })),
       error,
       pdf,
+      /*
+       * UI-92 · A PDF upload that is refused (wrong password, unreadable file)
+       * came back with "Which account?" on the first account in the list, not
+       * the one picked. The file has to be chosen again anyway, so the next
+       * try went to the wrong account unless the reader noticed.
+       */
+      pdfAccountId: ctx.url.pathname === "/import/pdf" ? field(ctx.body, "account_id") ?? null : null,
       rowLimit: importRowLimit(config),
     }));
   }
