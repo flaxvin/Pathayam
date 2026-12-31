@@ -15,6 +15,8 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Budget: one transaction dated more than a hundred years back (1926 typed for 2026) no longer puts next month out of reach. After the 7.0.0 fix the present month opened again, but next month's budget still answered 422 "January 2027 is too far from the rest of this budget for it to reach" and nothing could be assigned ahead, for the whole household, until the row was found and deleted.
+
 ## 7.0.0 · 31-12-2026
 
 [#79](https://github.com/flaxvin/Pathayam/pull/79), [#83](https://github.com/flaxvin/Pathayam/pull/83)
