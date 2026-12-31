@@ -674,8 +674,14 @@ describe("04 §4 · the strong tier is one event, not a standing instruction", (
 
   test("an alert and its statement line a few days apart still upgrade", () => {
     const { db, account, anyCategory } = setup();
-    importStatement(db, account.id, `Date,Narration,Chq./Ref.No.,Withdrawal Amt.,Deposit Amt.
-03-08-2026,UPI/P2M/431202847592/SWIGGY*ORDER,431202847592,450.00,`, "alert.csv");
+    // td 31-12 · As an alert, which is what it stands for: two statements
+    // dated apart are two payments (dedupe-same-source-twins.test.ts).
+    const alert = parseStatement(`Date,Narration,Chq./Ref.No.,Withdrawal Amt.,Deposit Amt.
+03-08-2026,UPI/P2M/431202847592/SWIGGY*ORDER,431202847592,450.00,`).result;
+    ingest(db, actor, {
+      accountId: account.id, source: "email", adapter: "email:zz",
+      records: alert.records, errors: alert.errors, rowsRead: alert.rowsRead,
+    });
     for (const row of listStaged(db)) approveStaged(db, actor, row.id, { categoryId: anyCategory });
     const later = importStatement(db, account.id, `Date,Narration,Chq./Ref.No.,Withdrawal Amt.,Deposit Amt.
 06-08-2026,UPI-SWIGGY-431202847592,431202847592,450.00,`, "statement.csv");

@@ -15,6 +15,8 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Import: two payments of the same amount to the same place a few days apart, whose descriptions share a number (a phone, FASTag, consumer or policy number), both reach Review, the second marked as a possible duplicate to keep or merge. A second ₹500 "FASTAG RECHARGE 9876543210" three days after the first was joined to it unasked and never appeared: ₹500 of spending missing from the budget. An alert and its statement line still join by themselves, as does the same row from two files.
+
 ## 7.0.0 · 31-12-2026
 
 [#79](https://github.com/flaxvin/Pathayam/pull/79), [#83](https://github.com/flaxvin/Pathayam/pull/83)

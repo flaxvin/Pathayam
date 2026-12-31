@@ -85,6 +85,11 @@ export function isStatementSource(source: string): boolean {
   return source === "csv" || source === "pdf";
 }
 
+/** td 31-12 · Both a bank's alerts, or both its statements. */
+function sameKindOfSource(a: string, b: string): boolean {
+  return (isAlertSource(a) && isAlertSource(b)) || (isStatementSource(a) && isStatementSource(b));
+}
+
 /** Words of a payee worth comparing: three letters or more, no channel names or numbers. */
 function payeeWords(payee: string): Set<string> {
   return new Set(
@@ -197,6 +202,27 @@ export function findDuplicate(incoming: Incoming, candidates: Candidate[]): Dupl
       (c) => sameReference(c.reference) === ref &&
         Math.abs(daysBetween(c.date, incoming.date)) <= STRONG_WINDOW_DAYS,
     );
+    /*
+     * td 31-12 · Two rows of the same kind of source date one event alike: a
+     * statement and another statement, an alert and the same alert fetched or
+     * forwarded again. Dated apart they are two events that share a number,
+     * and the "reference" (the longest digit run of a narration) is as often
+     * a phone, FASTag, consumer or policy number as the bank's own id: a
+     * second ₹500 "FASTAG RECHARGE 9876543210" three days after the first was
+     * folded into it and never reached Review. Only an alert and a statement
+     * line, which the bank does date days apart, are still joined unasked.
+     */
+    if (strong && strong.date !== incoming.date && sameKindOfSource(strong.source, incoming.source)) {
+      return {
+        tier: "strong",
+        existing: strong,
+        reason:
+          `Same amount and the same number in the description (${incoming.reference}), ` +
+          `${dayGap(strong.date, incoming.date)}: two payments to the same place, or one sent twice.`,
+        action: "ask",
+        suggested: "keep-both",
+      };
+    }
     if (strong) {
       return {
         tier: "strong",
