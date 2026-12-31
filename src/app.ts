@@ -11134,7 +11134,7 @@ export function buildApp(deps: AppDeps): {
       const amount = rupeesField(ctx, "amount", "Amount");
       if (!amount || amount <= 0) throw new Refusal("Enter the amount, above zero.");
       // ENGINE-90 · The prize is typed in the screen's currency, not the account's.
-      refuseFigureInOtherCurrency(db, account.id, displayCurrency(), "the prize");
+      refuseFigureInOtherCurrency(db, account.id, displayCurrency(), "the prize", "transfer-first");
       createTransaction(db, actorFor(a, "ui", idempotencyKey(ctx)), {
         accountId: account.id, amount: amount as Paise,
         date: dateField(field(ctx.body, "date"), "Date"),

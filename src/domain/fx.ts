@@ -67,6 +67,8 @@ export function isForeignAccount(db: DB, account: CurrencyAccount): boolean {
  */
 export function refuseFigureInOtherCurrency(
   db: DB, accountId: string | null | undefined, figureCurrency: string, what: string,
+  /** Where the form insists on an account, the money has to pass through one in the figure's currency. */
+  wayRound: "leave-out" | "transfer-first" = "leave-out",
 ): void {
   if (!accountId) return;
   const cash = queryOne<{ name: string; nickname: string | null; currency: string }>(
@@ -76,8 +78,10 @@ export function refuseFigureInOtherCurrency(
   const name = cash.nickname || cash.name;
   throw new Refusal(
     `${name} keeps ${cash.currency}, and ${what} is in ${figureCurrency}, so the amount would be read in the ` +
-    `wrong currency. Use an account in ${figureCurrency}, or leave the account out here and record what ` +
-    `reached or left ${name} as a transaction of its own.`,
+    `wrong currency. Use an account in ${figureCurrency}, or ` +
+    (wayRound === "leave-out"
+      ? `leave the account out here and record what reached or left ${name} as a transaction of its own.`
+      : `move the money through one first as a transfer.`),
   );
 }
 
