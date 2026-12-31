@@ -587,7 +587,23 @@ function readDeposits(lines: string[], start: number, out: CasDeposit[], notRead
        */
       const whole = parts.filter((c) => /^[₹`]?\d[\d,]*$/.test(c.text));
       const maskedCell = parts.some((c) => /[Xx*•]{2,}[-\s]?\d{3,6}\b/.test(c.text));
-      if (figures[0]!.text.endsWith("%") || (whole.length > 0 && (maskedCell || whole.length > 1))) {
+      /*
+       * WEALTH-90 (31-12-2026) · The whole-rupee amount is not always a cell
+       * of bare digits beside a masked number. "Other Bank Ltd  A/c
+       * 123456789012  Savings  3.50  52310" has its account number in a cell
+       * with a label, so the one whole cell passed as the account number and
+       * the row read as a Rs 3.50 deposit; "XXXXXX9876  Fixed Deposit  7.25
+       * Rs. 52310" and "52310/-" were not whole cells at all (Rs 7.25). So,
+       * with the account number and any date taken out, a whole number of
+       * three digits or more left anywhere on the row is an amount printed
+       * without paise.
+       */
+      const leftover = text
+        .replace(MASKED, " ")
+        .replace(/\b\d{1,2}[-/. ](?:\d{1,2}|[A-Za-z]{3,9})[-/., ]+\d{2,4}\b/g, " ");
+      const wholeAmount = leftover.split(/\s+/)
+        .some((t) => /^(?:₹|`|Rs\.?|INR)?\d[\d,]*(?:\/-)?$/i.test(t) && t.replace(/\D/g, "").length >= 3);
+      if (figures[0]!.text.endsWith("%") || wholeAmount || (whole.length > 0 && (maskedCell || whole.length > 1))) {
         notRead.push({
           section: "deposits", line: maskDigits(text),
           reason: "Amounts printed without paise and no column headings: which figure is the balance is not clear.",

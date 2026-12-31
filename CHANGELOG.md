@@ -15,6 +15,8 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- CAS import: a bank deposit row with no column headings is no longer read when a whole-rupee amount sits beside the one decimal figure in a form the last fix did not catch: the account number in a cell with a label ("A/c 123456789012", "ending 9876"), or the amount written "Rs. 52310" or "52310/-". "Other Bank Ltd  A/c 123456789012  Savings  3.50  52310" was offered as a ₹3.50 savings balance (₹52,310 on the statement); it is now listed under what could not be read.
+
 ## 7.0.0 · 31-12-2026
 
 [#79](https://github.com/flaxvin/Pathayam/pull/79), [#83](https://github.com/flaxvin/Pathayam/pull/83)
