@@ -15,6 +15,7 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Notices: the message a redirect carries after a save is cut at 400 characters. A notice often quotes what was typed, and a category group named with 50,000 characters was saved and then answered with a 150 KB Location header, which a reverse proxy turns into 502 Bad Gateway. What is saved is unchanged.
 - Tax: the tax forms (declaration, tax paid, losses brought forward, filing date, foreign income, forgetting an AIS, Form 121) now refuse a tax year that is not a year between 2000 and 9998, as the AIS upload already did. "Mark Form 121 for every deposit at this bank" posted with fy=275760 failed with a server error (Invalid time value), and on one deposit fy=1e21 was saved and logged in Activity as "Marked a Form 121 given for tax year 1e+21-NaN".
 - Budget: one transaction dated more than a hundred years back (1926 typed for 2026) no longer puts next month out of reach. After the 7.0.0 fix the present month opened again, but next month's budget still answered 422 "January 2027 is too far from the rest of this budget for it to reach" and nothing could be assigned ahead, for the whole household, until the row was found and deleted.
 

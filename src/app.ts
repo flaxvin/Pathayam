@@ -1826,8 +1826,20 @@ export function buildApp(deps: AppDeps): {
       : ask;
   }
 
-  function withNotice(path: string, message?: string): string {
-    if (!message) return path;
+  /**
+   * WEB-92 · The most of a notice a redirect carries. A notice often quotes
+   * what was typed ("Added the group …"), and it travels in the Location
+   * header: a group named with 50,000 characters was saved, and then answered
+   * with a 150 KB header that Node's own client refuses to read and a reverse
+   * proxy answers as 502. What was saved is whole; only the notice is cut.
+   */
+  const NOTICE_MAX = 400;
+
+  function withNotice(path: string, full?: string): string {
+    if (!full) return path;
+    // Not ending on half of a surrogate pair, which cannot be encoded.
+    const message = full.length > NOTICE_MAX
+      ? `${full.slice(0, NOTICE_MAX).replace(/[\uD800-\uDBFF]$/, "")}…` : full;
     // The query goes before any #fragment: after it, the browser never sends it.
     const hashAt = path.indexOf("#");
     const base = hashAt < 0 ? path : path.slice(0, hashAt);
