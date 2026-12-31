@@ -538,8 +538,22 @@ function readDeposits(lines: string[], start: number, out: CasDeposit[], notRead
 
     const figures = parts.filter((c) => readFigure(c.text) !== null);
     if (figures.length === 0) {
-      // Wording under the table, a wrapped bank name: nothing to read, and
-      // nothing that could be a balance lost.
+      /*
+       * WEALTH-71 (23-12-2026) · A row that carries an account number but no
+       * figure with a decimal point ("Fictional Bank  XXXX4321  Fixed Deposit
+       * 100000  7  15-06-2028  103512") is a deposit whose amounts are printed
+       * whole. It was skipped here with the wording, so the deposit was in
+       * neither the list nor "not read". A whole number is not taken for a
+       * balance (it could as well be a tenure or a reference), but the row is
+       * shown with the reason.
+       */
+      if (last4Of(text) !== null) {
+        notRead.push({
+          section: "deposits", line: maskDigits(text),
+          reason: "No amount with paise (a decimal point) is printed on this row, so its balance could not be read.",
+        });
+      }
+      // Otherwise wording under the table or a wrapped bank name: nothing to read.
       continue;
     }
 
@@ -559,6 +573,24 @@ function readDeposits(lines: string[], start: number, out: CasDeposit[], notRead
         notRead.push({
           section: "deposits", line: maskDigits(text),
           reason: "Several figures and no column headings: which is the balance is not clear.",
+        });
+        continue;
+      }
+      /*
+       * WEALTH-80 (30-12-2026) · The one figure with a decimal point is the
+       * balance only if nothing else on the row could be. "Fictional Bank
+       * XXXX4321  Fixed Deposit  100000  7.10%  15-06-2028  103512" printed
+       * its amounts whole, and the rate was taken for the balance: a ₹1,03,512
+       * deposit read as ₹7.10. A percentage is a rate, and a whole number
+       * beside a masked account number (or two of them) is an amount printed
+       * without paise, so which is the balance is not clear.
+       */
+      const whole = parts.filter((c) => /^[₹`]?\d[\d,]*$/.test(c.text));
+      const maskedCell = parts.some((c) => /[Xx*•]{2,}[-\s]?\d{3,6}\b/.test(c.text));
+      if (figures[0]!.text.endsWith("%") || (whole.length > 0 && (maskedCell || whole.length > 1))) {
+        notRead.push({
+          section: "deposits", line: maskDigits(text),
+          reason: "Amounts printed without paise and no column headings: which figure is the balance is not clear.",
         });
         continue;
       }

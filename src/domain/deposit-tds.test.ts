@@ -46,6 +46,45 @@ describe("interest accruing in the year", () => {
   });
 });
 
+/*
+ * RECENT-72 (weekly 23-12-2026) · The years of a deposit add up to all the
+ * interest it pays. A periodic-payout deposit was measured over 364 days of
+ * each year after its first (₹69,808.22 on ₹10,00,000 at 7%, not ₹70,000), and
+ * a deposit maturing on 1 April lost its last day in every year.
+ */
+describe("RECENT-72 · each year's interest adds up to the deposit's whole interest", () => {
+  const base = { kind: "fd", principal: rupees(10_00_000), instalment: null, rateBp: 700, compounding: "quarterly" } as const;
+  const years = (t: Parameters<typeof depositInterestInYear>[0], closedOn: string | null = null) =>
+    [2024, 2025, 2026, 2027, 2028, 2029].map((fy) => depositInterestInYear(t, fy, closedOn));
+  const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
+
+  test("a periodic-payout deposit earns a full year's interest in a full year", () => {
+    const t = { ...base, payout: "periodic", startDate: "2025-01-15", maturityDate: "2028-01-15" } as const;
+    const ys = years(t);
+    assert.equal(ys[1], rupees(70_000), "2025-26: 365 days at 7% on ₹10,00,000");
+    assert.equal(ys[2], rupees(70_000));
+    // 1,095 days in all: three years of ₹70,000.
+    assert.equal(sum(ys), rupees(2_10_000));
+  });
+
+  test("a deposit maturing on 1 April keeps its last day, in the year starting then", () => {
+    const periodic = { ...base, payout: "periodic", startDate: "2025-04-01", maturityDate: "2028-04-01" } as const;
+    // 1,096 days (29 February 2028): 10,00,000 × 7% × 1096/365.
+    assert.equal(sum(years(periodic)), 210_191_78);
+    const cumulative = { ...base, payout: "cumulative", startDate: "2025-04-01", maturityDate: "2028-04-01" } as const;
+    // 10,00,000 × 1.0175¹² − 10,00,000.
+    assert.equal(sum(years(cumulative)), 231_439_31);
+    assert.ok(depositInterestInYear(cumulative, 2028) > 0);
+  });
+
+  test("closed part-way, the years add up to the interest to that day", () => {
+    const t = { ...base, payout: "periodic", startDate: "2025-01-15", maturityDate: "2028-01-15" } as const;
+    // 15-01-2025 to 30-06-2026 is 531 days.
+    const whole = Math.round(rupees(10_00_000) * 0.07 * 531 / 365);
+    assert.ok(Math.abs(sum(years(t, "2026-06-30")) - whole) <= 2, "to the paisa each year is rounded to");
+  });
+});
+
 describe("TDS per bank, and Form 121", () => {
   test("deposits at one bank are added: two of ₹4,00,000 cross ₹50,000 together, and 10% is projected", () => {
     const db = freshHousehold();

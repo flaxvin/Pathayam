@@ -194,6 +194,36 @@ describe("B91 · restoring over a stale write-ahead log", () => {
     }
   });
 
+  test("WEB-71 · a backup restores onto a machine whose data folder does not exist yet", () => {
+    const dir = mkdtempSync(join(tmpdir(), "budget-restore-"));
+    try {
+      const old = household(join(dir, "old"));
+      createBackup(old.db, join(dir, "backups"));
+      const expected = controlTotals(old.db);
+      old.db.close();
+
+      // A new machine: the backups were copied across, and nothing else is there.
+      const live = join(dir, "data", "pathayam.sqlite");
+      const run = spawnSync(process.execPath, [
+        "--experimental-strip-types", "--no-warnings",
+        join(import.meta.dirname, "..", "restore.ts"), "--latest",
+      ], {
+        env: { ...process.env, DATA_DIR: join(dir, "data"), DATABASE_PATH: live, BACKUP_DIR: join(dir, "backups") },
+        encoding: "utf8",
+      });
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(!/ENOENT|at copyFileSync/.test(run.stderr), run.stderr);
+
+      const restored = openDatabase({ path: live, verbose: false });
+      const totals = controlTotals(restored);
+      restored.close();
+      assert.equal(totals.counts.transactions, expected.counts.transactions);
+      assert.equal(totals.transactionTotal, expected.transactionTotal);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   test("the restore script is shipped, since the runbook points at it", () => {
     // B51's lesson in miniature: a documented recovery step that does not exist
     // is worse than none, because it is only discovered during a recovery.

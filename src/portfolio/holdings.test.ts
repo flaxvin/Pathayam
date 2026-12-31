@@ -189,7 +189,7 @@ describe("R25 · FIFO", () => {
     });
     assert.equal(preview.consumed[0]!.holdingPeriodDays, 233);
     // J18's sentence, stated before the sale is confirmed.
-    assert.match(preview.description, /FIFO takes 312\.500 units from 2026-01-05/);
+    assert.match(preview.description, /FIFO takes 312\.500 units from 05-01-2026/);
     assert.match(preview.description, /All lots held 12 months or less/);
   });
 
@@ -198,6 +198,17 @@ describe("R25 · FIFO", () => {
       saleDate: "2027-06-01",
     });
     assert.match(preview.description, /All lots held over 12 months/);
+  });
+
+  test("UI-80 · the sentence writes its dates and its gain as the page does", () => {
+    // 50 shares at ₹1,500 on 10-11-2024; 20 sold at ₹1,800: gain ₹6,000.
+    const shares: Holding = {
+      lots: [makeLot({ id: "s1", tradeDate: "2024-11-10", amount: rupees(75_000), price: price(1500) })],
+    };
+    const preview = previewSale(shares, units(20), price(1800), { saleDate: "2026-12-29" });
+    assert.match(preview.description, /20\.000 units from 10-11-2024 at ₹1500\.00/);
+    assert.match(preview.description, /Realised gain ₹6,000\./);
+    assert.doesNotMatch(preview.description, /2024-11-10|₹6000/);
   });
 
   test("charges reduce the proceeds", () => {

@@ -521,6 +521,40 @@ export function updateTransaction(
     if (before.deleted_at) throw new Refusal(DELETED_TRANSACTION);
 
     /*
+     * ENGINE-70 · The money behind a loan repayment keeps the repayment's
+     * amount. Deleting it is refused (MONEY-CORE-8) because the bank would get
+     * its money back while the loan still showed it repaid; an edited amount
+     * did the same by another door. A ₹20,000 instalment's bank line edited to
+     * ₹2,000 gave the bank ₹18,000 back, and the loan still read ₹20,000 paid
+     * and ₹15,000 less owed; edited on the loan account's side, the account
+     * and the outstanding parted. ENGINE-71 · And the credit a card-EMI
+     * conversion put on the card is the plan's amount, for the same reason.
+     */
+    if (patch.amount !== undefined && patch.amount !== (before.native_amount ?? before.amount)) {
+      const repayment = loanRepaymentOn(db, [id]);
+      if (repayment) {
+        throw new Refusal(
+          `That transaction is recorded as ${repayment}, so changing its amount would leave the ` +
+          `loan showing a payment the money no longer matches. ` +
+          `Undo ${repayment.startsWith("a loan instalment's") ? "the loan instalment" : repayment.replace(/^a /, "the ")} ` +
+          `in Activity, then record it again with the right amount.`,
+        );
+      }
+      const credited = conversionCreditPlan(db, [id]);
+      if (credited) throw new Refusal(conversionCreditRefusal(credited, "changing"));
+      /*
+       * ENGINE-82 · And the charge a plan took over cannot shrink below what
+       * the plan took: deleting it is refused (EXTRA-4), an amount edit was
+       * not. A ₹60,000 purchase converted whole and edited to ₹6,000 left the
+       * card ₹54,000 in credit while the plan still owed ₹60,000. Raising it,
+       * or lowering it to no less than the converted part, is still an edit
+       * of the part left on the card.
+       */
+      const shrunk = convertedFloorRefusal(db, id, patch.amount);
+      if (shrunk) throw new Refusal(shrunk);
+    }
+
+    /*
      * FX · On a foreign account the posted amount and lines are the bank's
      * figures. They become the budget's here, at the frozen rate (or a new one
      * typed), and from here on the edit is in the budget's figures like any
@@ -797,6 +831,9 @@ export function deleteTransaction(db: DB, actor: Actor, id: string): void {
      */
     const plan = convertedPlan(db, ids);
     if (plan) throw new Refusal(convertedRefusal(plan, "deleting"));
+    // ENGINE-71 · …and so is the credit the conversion put on the card.
+    const credited = conversionCreditPlan(db, ids);
+    if (credited) throw new Refusal(conversionCreditRefusal(credited, "deleting"));
 
     const dependant = loadBearingDependant(db, ids);
     if (dependant) {
@@ -1753,6 +1790,22 @@ function loadBearingDependant(db: DB, ids: string[]): string | null {
   return null;
 }
 
+/**
+ * ENGINE-82 · Why `amount` cannot be the charge `id`'s new amount, or null: a
+ * charge an EMI plan took over cannot be less than what the plan took.
+ */
+function convertedFloorRefusal(db: DB, id: string, amount: number): string | null {
+  const converted = queryOne<{ total: number; name: string | null }>(
+    db,
+    `SELECT COALESCE(SUM(sanctioned), 0) AS total, MIN(COALESCE(nickname, lender)) AS name
+       FROM loans WHERE converted_from_transaction_id = ?`,
+    id,
+  );
+  if (!converted || converted.total <= 0 || -amount >= converted.total) return null;
+  return `${formatPaise(converted.total as Paise)} of that charge was converted to the EMI plan ` +
+    `"${converted.name}", so it cannot be less than that. Undo the conversion first, then change it.`;
+}
+
 /** EXTRA-4 · The EMI plan the first of `ids` was converted to, by its name. */
 function convertedPlan(db: DB, ids: string[]): string | null {
   for (const id of ids) {
@@ -1760,6 +1813,68 @@ function convertedPlan(db: DB, ids: string[]): string | null {
       db, `SELECT nickname, lender FROM loans WHERE converted_from_transaction_id = ? LIMIT 1`, id,
     );
     if (plan) return plan.nickname || plan.lender;
+  }
+  return null;
+}
+
+/**
+ * ENGINE-71 · The EMI plan whose credit on the card the first of `ids` is.
+ *
+ * A conversion pays the purchase off on the card with a credit and puts the
+ * same money on a plan. ENG-22/23 lets the money a loan brought in be deleted
+ * (unlinkBorrowed), which is right for a bank credit and wrong here: with the
+ * credit gone the card owes the ₹60,000 purchase again while the plan still
+ * owes it too, and net worth is ₹60,000 too low. Activity offered exactly
+ * that as "Undo" on "Received ₹60,000". The conversion's own undo takes the
+ * credit back with the plan (it removes the draw first, so it is not stopped).
+ */
+function conversionCreditPlan(db: DB, ids: string[]): string | null {
+  for (const id of ids) {
+    const plan = queryOne<{ nickname: string | null; lender: string }>(
+      db,
+      `SELECT l.nickname, l.lender FROM loan_disbursements d JOIN loans l ON l.id = d.loan_id
+        WHERE d.transaction_id = ? AND l.loan_type = 'credit-card-emi' LIMIT 1`,
+      id,
+    );
+    if (plan) return plan.nickname || plan.lender;
+  }
+  return null;
+}
+
+function conversionCreditRefusal(plan: string, doing: "deleting" | "removing" | "changing"): string {
+  return `That is the credit the EMI plan "${plan}" put on the card for the purchase it took over, so ` +
+    `${doing} it would leave the purchase owed on the card and on the plan, twice. ` +
+    `Undo the conversion instead.`;
+}
+
+/**
+ * ENGINE-70 · What a loan repayment the first of `ids` moved the money for is
+ * called, or null. Charges (a fee, the GST on a card EMI's interest) are left
+ * out: they repay nothing, so no outstanding hangs on their amount.
+ */
+function loanRepaymentOn(db: DB, ids: string[]): string | null {
+  for (const id of ids) {
+    /*
+     * ENGINE-81 · Except the one charge row with a loan-account leg: the
+     * moratorium interest a capitalised loan's first instalment adds to the
+     * principal (LOANS-1). Its leg is what the outstanding rose by, so it is
+     * held like any other loan-account leg. Edited from ₹1,04,713.07 to ₹1,
+     * the loan account read ₹9,79,206.94 owed against an outstanding of
+     * ₹10,83,919.01.
+     */
+    const row = queryOne<{ kind: string; capitalised: number }>(
+      db,
+      `SELECT kind, (kind = 'charge') AS capitalised FROM loan_payments
+        WHERE (transaction_id = ? OR loan_transaction_id = ?)
+          AND (kind <> 'charge' OR loan_transaction_id = ?) LIMIT 1`,
+      id, id, id,
+    );
+    if (row) {
+      return row.capitalised ? "a loan instalment's capitalised moratorium interest"
+        : row.kind === "prepayment" ? "a loan prepayment"
+        : row.kind === "foreclosure" ? "a loan settlement"
+        : "a loan instalment";
+    }
   }
   return null;
 }
@@ -1880,6 +1995,8 @@ registerUndoHandler("transaction", (db, event) => {
     // plan and failed on the plan's foreign key, a 500 instead of a sentence.
     const plan = convertedPlan(db, ids);
     if (plan) throw new UndoRefused(convertedRefusal(plan, "removing"));
+    const credited = conversionCreditPlan(db, ids);
+    if (credited) throw new UndoRefused(conversionCreditRefusal(credited, "removing"));
 
     const dependant = loadBearingDependant(db, ids);
     if (dependant) {
@@ -2075,6 +2192,12 @@ registerUndoHandler("transaction", (db, event) => {
       if (c in snapshot && !present.includes(c)) present.push(c);
     }
     linesBack = true;
+  }
+
+  // ENGINE-82 · An older amount cannot come back under an EMI plan's part of it.
+  if (present.includes("amount") && typeof snapshot.amount === "number") {
+    const shrunk = convertedFloorRefusal(db, id, snapshot.amount);
+    if (shrunk) throw new UndoRefused(shrunk);
   }
 
   /*

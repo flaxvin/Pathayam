@@ -580,9 +580,20 @@ export function actorFor(auth: AuthContext, source: Actor["source"] = "ui", idem
     memberId: auth.viewingAs.id,
     realMemberId: auth.impersonating ? auth.member.id : null,
     source,
-    idempotencyKey: idempotencyKey ?? null,
+    idempotencyKey: idempotencyKey && !RESERVED_KEY.test(idempotencyKey) ? idempotencyKey : null,
   };
 }
+
+/*
+ * WEB-81 · The keys the server gives an AI connection's changes (src/ai/writes.ts:
+ * "ai:<connection>:<day>", and "ai-suggestion:<id>"), which "Undo this AI's
+ * changes today" reverses as one group. Every route passes the request's
+ * Idempotency-Key header through here, so another member who sent one of
+ * those as the header put their own change into somebody else's AI group:
+ * their ₹7,777 assignment was then undone by "Undid 1 change Ravi AI made
+ * today". A request does not get to choose a key from that namespace.
+ */
+const RESERVED_KEY = /^ai(?:-suggestion)?:/;
 
 // ---------------------------------------------------------------------------
 // R38.16 · Rate limiting

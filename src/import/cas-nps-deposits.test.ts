@@ -165,6 +165,37 @@ describe("CAS-DEP · a bank deposits section (layout assumed)", () => {
     ]);
   });
 
+  test("WEALTH-71 (23-12-2026) · a deposit row printed in whole rupees is shown as not read, not dropped", () => {
+    const s = parseCasText([
+      "BANK DEPOSITS AS ON 31-01-2027",
+      "Bank                 Account No.        Type              Principal        Rate     Maturity       Balance",
+      "Fictional Bank       XXXXXXXX4321       Fixed Deposit     100000           7        15-06-2028     103512",
+      "Other Bank Ltd       XXXXXX9876         Savings                                                     52,310",
+      "Deposits are reported by your banks through an Account Aggregator.",
+    ].join("\n"));
+    assert.equal(s.deposits!.length, 0);
+    assert.equal(s.notRead!.length, 2, "both deposits are named; the wording under the table is not");
+    assert.match(s.notRead![0]!.line, /Fictional Bank/);
+    assert.match(s.notRead![0]!.reason, /balance could not be read/);
+    assert.match(s.notRead![1]!.line, /Other Bank Ltd/);
+  });
+
+  test("WEALTH-80 (30-12-2026) · with no headings, a rate is not taken for the balance of a row printed in whole rupees", () => {
+    const s = parseCasText([
+      "BANK DEPOSITS AS ON 31-01-2027",
+      "Fictional Bank       XXXXXXXX4321       Fixed Deposit     100000     7.10%     15-06-2028     103512",
+      "Other Bank Ltd       XXXXXX9876         Savings     7.25     52310",
+      "Third Bank           123456789012       Savings Account     52,310.00",
+    ].join("\n"));
+    assert.equal(s.deposits!.length, 1, "only the row whose one figure can be the balance is read");
+    assert.equal(s.deposits![0]!.bank, "Third Bank");
+    assert.equal(s.deposits![0]!.balance, 5231000);
+    assert.equal(s.notRead!.length, 2);
+    assert.match(s.notRead![0]!.line, /Fictional Bank/);
+    assert.match(s.notRead![1]!.line, /Other Bank Ltd/);
+    assert.match(s.notRead![0]!.reason, /which figure is the balance is not clear/);
+  });
+
   test("a fund with Deposit in its name is not a deposits heading", () => {
     const s = parseCasText("Fictional Banking and PSU Deposit Fund - Direct Growth\n");
     assert.equal(s.deposits!.length, 0);

@@ -33,8 +33,9 @@
  */
 
 import type { Paise } from "../core/money.ts";
+import { formatRupees } from "../core/money.ts";
 import type { IsoDate } from "../core/dates.ts";
-import { daysBetween, heldMoreThanMonths } from "../core/dates.ts";
+import { daysBetween, formatDate, heldMoreThanMonths } from "../core/dates.ts";
 
 /** Units, in thousandths. 936.043 units → 936043. */
 export type Milliunits = number;
@@ -259,7 +260,8 @@ export function previewSale(
   holding: Holding,
   quantity: Milliunits,
   unitPrice: MicroRupees,
-  opts: { charges?: Paise; saleDate?: IsoDate; fxRate?: number | null } = {},
+  /** `priceSign` (UI-70): what the lots' own-currency prices are written with; "₹" unless given. */
+  opts: { charges?: Paise; saleDate?: IsoDate; fxRate?: number | null; priceSign?: string } = {},
 ): SalePreview {
   const held = totalUnits(holding);
   if (quantity > held) {
@@ -332,16 +334,19 @@ export function previewSale(
     realisedGain: proceeds - cost,
     unitsRemaining: held - quantity,
     remainingLots,
-    description: describeSale(consumed, proceeds - cost, opts.saleDate),
+    description: describeSale(consumed, proceeds - cost, opts.saleDate, opts.priceSign),
   };
 }
 
 function describeSale(
-  consumed: FifoConsumption[], gain: Paise, saleDate?: IsoDate,
+  consumed: FifoConsumption[], gain: Paise, saleDate?: IsoDate, priceSign = "₹",
 ): string {
   const parts = consumed.map(
     (c) =>
-      `${formatUnits(c.units)} units from ${c.tradeDate} at ₹${formatPrice(c.price)}`,
+      // UI-80 · As every other date and rupee figure on the page: the sentence
+      // read "from 2024-11-10 ... Realised gain ₹5992.00" above a table that
+      // said 10-11-2024 and ₹5,992.
+      `${formatUnits(c.units)} units from ${formatDate(c.tradeDate)} at ${priceSign}${formatPrice(c.price)}`,
   );
   // The same calendar-month test the tax estimate uses. This was `>= 365`
   // days, which called a lot bought 2024-02-28 and sold 2025-02-28 "over 12
@@ -358,7 +363,7 @@ function describeSale(
 
   return (
     `FIFO takes ${parts.join(" and ")}. ` +
-    `Realised ${gain >= 0 ? "gain" : "loss"} ₹${Math.abs(gain / 100).toFixed(2)}.${holding}`
+    `Realised ${gain >= 0 ? "gain" : "loss"} ${formatRupees(Math.abs(gain) as Paise)}.${holding}`
   );
 }
 
