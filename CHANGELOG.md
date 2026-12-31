@@ -17,6 +17,7 @@ or tests are not listed here and never change the version. See
 
 - Accounts: a tracking account kept in another currency and worth what its register adds up to (a savings account abroad) is written in that currency on Accounts and on its own page, with the rupee figure net worth counts beside it. A balance of SGD 42,609.05 read "₹42,609.05" (spoken as rupees) and its interest rows "₹17.04", while net worth counted the account at ₹30,63,207.21.
 - Chit funds: a chit won part-way through, with instalments paid before the prize and more to pay after it, now shows what it costs or earns a year. A chit won in month 9 of 25 (₹2,57,440 paid, ₹4,44,000 received, ₹2,20,000 to come) read "Not enough dated payments to work out a rate" with fourteen dated payments; it costs about 25.9% a year. Only a win in the first months had a rate.
+- Import: a statement PDF that is refused (a wrong password, a file that cannot be read) brings the form back on the account that was picked, and the PDF form names an account by its nickname as the CSV form does. "Which account?" went back to the first account in the list, so the next try, with the file chosen again, went on the wrong account unless noticed.
 
 ## 7.0.0 · 31-12-2026
 

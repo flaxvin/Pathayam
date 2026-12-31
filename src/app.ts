@@ -7484,6 +7484,13 @@ export function buildApp(deps: AppDeps): {
       banks: BANKS.map((b) => ({ id: b.id, name: b.name, passwordHint: b.passwordHint })),
       error,
       pdf,
+      /*
+       * UI-92 · A PDF upload that is refused (wrong password, unreadable file)
+       * came back with "Which account?" on the first account in the list, not
+       * the one picked. The file has to be chosen again anyway, so the next
+       * try went to the wrong account unless the reader noticed.
+       */
+      pdfAccountId: ctx.url.pathname === "/import/pdf" ? field(ctx.body, "account_id") ?? null : null,
       rowLimit: importRowLimit(config),
     }));
   }
