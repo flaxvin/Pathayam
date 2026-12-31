@@ -1248,9 +1248,20 @@ export function setHeld(
  * envelopes out by that much in every month after. Refused instead, by name.
  */
 function refuseGoneEnvelope(db: DB, categoryId: string): void {
-  const gone = queryOne<{ name: string }>(
-    db, `SELECT name FROM categories WHERE id = ? AND deleted_at IS NOT NULL`, categoryId,
+  const row = queryOne<{ name: string; deleted_at: string | null }>(
+    db, `SELECT name, deleted_at FROM categories WHERE id = ?`, categoryId,
   );
+  /*
+   * ENGINE-94 · Or removed outright: undoing a card-EMI conversion (or a
+   * loan's creation) takes the plan's envelope with it, row and all. A move
+   * made by hand out of that envelope stayed in Activity, and its Undo wrote
+   * the old figure onto the missing envelope: FOREIGN KEY constraint failed,
+   * a server error, from either half of the move.
+   */
+  if (!row) {
+    throw new Refusal("One of the envelopes has been removed since, so there is nowhere to put this back.");
+  }
+  const gone = row.deleted_at ? row : null;
   if (gone) {
     throw new Refusal(
       `"${gone.name}" has been merged or deleted since, so there is nowhere to put this back. ` +

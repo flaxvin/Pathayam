@@ -2118,6 +2118,18 @@ registerUndoHandler("transaction", (db, event) => {
    * wrote NULL into account_id — a 500, on an undo the activity page kept
    * offering and that failed every time.
    */
+  /*
+   * ENGINE-95 · The row has to still be there. Undoing the entry that added a
+   * transaction removes the row itself, and an edit of it made before that
+   * stayed in Activity with an Undo: on an edit that had flattened a split it
+   * wrote the lines back under a transaction that no longer exists (FOREIGN
+   * KEY constraint failed, a server error), and on any other edit it answered
+   * "undone" having restored nothing.
+   */
+  if (!queryOne(db, `SELECT 1 FROM transactions WHERE id = ?`, id)) {
+    throw new UndoRefused("That transaction has been removed since, so there is nothing to put this back on.");
+  }
+
   if (event.action === "delete" || event.action === "restore") {
     // Put deleted_at back as it was, on the row and — for a transfer — its pair.
     const pairId = snapshot.transfer_pair_id ?? null;

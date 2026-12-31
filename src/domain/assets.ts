@@ -33,6 +33,7 @@ import { convertMinor, isCurrency } from "../core/currency.ts";
 import { SIMPLE_TRACKING_SUBTYPES, createAccount, getAccount } from "./accounts.ts";
 import { createTransaction, UndoRefused } from "./transactions.ts";
 import { dependantsOf } from "./dependants.ts";
+import { baseCurrency, refuseFigureInOtherCurrency } from "./fx.ts";
 import { parseIdentifier } from "../portfolio/bhavcopy.ts";
 import { computedDepositValue } from "./deposits.ts";
 import { undoHandbookDetails } from "./handbook-fields.ts";
@@ -998,6 +999,12 @@ export function recordPurchase(
     if (input.fromAccountId) {
       // FW4 in practice: the budget sees money leaving a category, never a
       // portfolio value arriving.
+      /*
+       * ENGINE-91 · What the lot cost is in the household's currency, and the
+       * account takes its amount in its own: 100 units at ₹100 paid from a
+       * dollar account left it as $10,000 (₹8,50,000 at 85).
+       */
+      refuseFigureInOtherCurrency(db, input.fromAccountId, baseCurrency(db), "what the units cost");
       const paid = createTransaction(db, actor, {
         accountId: input.fromAccountId,
         amount: -lot.cost,
@@ -1592,6 +1599,8 @@ export function recordSale(
     if (input.toAccountId) {
       // Uncategorised on purpose: that is what makes it reach Ready to Assign
       // as income needing assignment (FW5, derivation §3).
+      // ENGINE-91 · The proceeds are in the household's currency, not the account's.
+      refuseFigureInOtherCurrency(db, input.toAccountId, baseCurrency(db), "what the sale brought in");
       const received = createTransaction(db, actor, {
         accountId: input.toAccountId,
         amount: preview.proceeds,
@@ -1691,6 +1700,8 @@ export function recordDividend(
     let transactionId: string | null = null;
 
     if (!reinvested && input.toAccountId) {
+      // ENGINE-91 · The dividend is in the household's currency, not the account's.
+      refuseFigureInOtherCurrency(db, input.toAccountId, baseCurrency(db), "the dividend");
       const received = createTransaction(db, actor, {
         accountId: input.toAccountId,
         amount: input.amount,
