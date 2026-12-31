@@ -15,6 +15,7 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Shares from your employer: deleting a vest that a later bonus issue was sized from is refused, naming the bonus, as undoing a purchase already is. Two vests of 100 and a 1:1 bonus (200 bonus units), one vest deleted: 300 units where 200 are held, the extra 100 in net worth. A vest recorded after the bonus is deleted as before. **Breaking, small:** a delete that was accepted is now refused.
 - CAS import: a bank deposit row with no column headings is no longer read when a whole-rupee amount sits beside the one decimal figure in a form the last fix did not catch: the account number in a cell with a label ("A/c 123456789012", "ending 9876"), or the amount written "Rs. 52310" or "52310/-". "Other Bank Ltd  A/c 123456789012  Savings  3.50  52310" was offered as a ₹3.50 savings balance (₹52,310 on the statement); it is now listed under what could not be read.
 
 ## 7.0.0 · 31-12-2026
