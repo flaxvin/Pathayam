@@ -342,6 +342,37 @@ export interface ChitSummary {
 }
 
 /**
+ * UI-91 · The yearly rate of a chit's flows.
+ *
+ * A prize taken part-way is money paid in, then the prize, then money paid in
+ * again, and such flows are worth less than nothing at both a very low and a
+ * very high rate: `xirr` looks for one change of sign between -99.99% and
+ * 10,000%, found none, and gave no rate. So a chit won in month 9 of 25
+ * (₹2,57,440 paid, ₹4,44,000 received, ₹2,20,000 to come) read "Not enough
+ * dated payments to work out a rate" with fourteen dated payments; only a win
+ * in the first months had one. Where the whole span has no answer, the rate
+ * nearest nought is taken: about 26% a year there, not the 650% that also
+ * balances the same flows.
+ */
+const RATE_STEPS = [0, 0.02, 0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.75, 1, 1.5, 2, 3, 5, 10, 20, 50, 100];
+const RATE_STEPS_DOWN = [0, -0.02, -0.05, -0.1, -0.15, -0.2, -0.3, -0.4, -0.5, -0.7, -0.9, -0.9999];
+
+function chitRate(flows: CashFlow[]): number | null {
+  const whole = xirr(flows);
+  if (whole !== null) return whole;
+  for (let i = 1; i < Math.max(RATE_STEPS.length, RATE_STEPS_DOWN.length); i++) {
+    const up = i < RATE_STEPS.length
+      ? xirr(flows, { minRate: RATE_STEPS[i - 1]!, maxRate: RATE_STEPS[i]! }) : null;
+    const down = i < RATE_STEPS_DOWN.length
+      ? xirr(flows, { minRate: RATE_STEPS_DOWN[i]!, maxRate: RATE_STEPS_DOWN[i - 1]! }) : null;
+    if (up !== null && down !== null) return Math.abs(down) < Math.abs(up) ? down : up;
+    if (up !== null) return up;
+    if (down !== null) return down;
+  }
+  return null;
+}
+
+/**
  * Everything the chit page shows, as of a day. Payments and the prize count
  * only when dated by then, so a past net worth statement sees the past.
  */
@@ -376,7 +407,7 @@ export function chitSummary(db: DB, chit: Chit, asOf: IsoDate = todayIST()): Chi
     // due on each: the full instalment where no dividend is recorded yet. So
     // the cost is the most it can come to.
     for (const r of unpaid) flows.push({ date: firstDayOfMonth(r.month), amount: -r.due as Paise });
-    rate = xirr(flows);
+    rate = chitRate(flows);
     if (rate === null) rateNote = "Not enough dated payments to work out a rate.";
   }
   const totalOut = paid + stillToPay;
