@@ -1969,6 +1969,53 @@ export function recordMerger(
           `on that date has nothing to change. Check the date.`,
       );
     }
+    /*
+     * WEALTH-92 (31-12-2026) · A merger that changes the unit count has to be
+     * recorded before the sales and bonus issues that follow it, as a split
+     * does (WEALTH-3). A sale already recorded took its units from the lots as
+     * they stood then; a merger dated behind it re-counted only what the sale
+     * left. 100 bought at ₹100, 50 sold on 01-06-2024, then a 2-for-1 merger
+     * dated 01-06-2023: 100 units (₹5,000 at ₹50) where 150 are held (₹7,500),
+     * and the sale keeps the cost of 50 old units. A bonus lot dated after the
+     * merger was sized from the old count and is not reissued either: 100
+     * bought, a 1:1 bonus, then a 1-for-2 merger dated before it left 150
+     * units where 100 are held. A sale on the merger's own day was of the old
+     * scheme's units, as a lot bought that day is; a sale that took only units
+     * bought after the merger (a sell-to-cover of a later vest) is untouched
+     * by it; and at a ratio of 1 nothing is re-counted.
+     */
+    if (input.ratio !== 1 && before.lots.length > 0) {
+      for (const sale of queryAll<{ date: IsoDate; units: number | null; detail_json: string | null }>(
+        db,
+        `SELECT date, units, detail_json FROM holding_events
+          WHERE holding_id = ? AND kind = 'sale' AND date > ? ORDER BY date, created_at`,
+        input.holdingId, input.date,
+      )) {
+        const parcels = (() => {
+          try { return (JSON.parse(sale.detail_json ?? "{}").parcels ?? null) as { tradeDate: string }[] | null; }
+          catch { return null; }
+        })();
+        if (parcels && !parcels.some((p) => p.tradeDate <= input.date)) continue;
+        const sold = sale.units ? `A sale of ${formatUnits(sale.units)} units` : "A sale";
+        throw new Refusal(
+          `${sold} on ${formatDate(sale.date)} is already recorded on this holding. ` +
+            `A merger dated ${formatDate(input.date)} would re-count only the units left after that sale, ` +
+            `not the ones it sold, so it cannot be recorded behind it. Record a merger before the sales that follow it.`,
+        );
+      }
+      const laterBonus = queryOne<{ date: IsoDate }>(
+        db,
+        `SELECT date FROM holding_events WHERE holding_id = ? AND kind = 'bonus' AND date > ? ORDER BY date LIMIT 1`,
+        input.holdingId, input.date,
+      );
+      if (laterBonus) {
+        throw new Refusal(
+          `A bonus issue on ${formatDate(laterBonus.date)} is already recorded on this holding, sized from the units ` +
+            `as they were counted then. A merger dated ${formatDate(input.date)} would re-count the units it was sized ` +
+            `from and not the bonus units, so it cannot be recorded behind it.`,
+        );
+      }
+    }
     const after = applyMerger(before, input.ratio);
     assertLotUnits(after.lots, "merger");
     for (const lot of after.lots) {

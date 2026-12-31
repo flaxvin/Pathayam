@@ -1331,7 +1331,7 @@ export function renderNetWorth(opts: {
       <div class="rta-figure ${s.netWorth < 0 ? "amount-negative" : ""}">
         ${formatPaise(s.netWorth)}
       </div>
-      ${when(s.hasStaleInputs, () => html`
+      ${when(s.hasStaleInputs && s.worstInputDate !== null, () => html`
         <!-- R29.1: the figure carries the staleness of its worst input. -->
         <p class="faint">
           Some inputs haven't been updated recently — the oldest is from

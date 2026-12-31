@@ -196,6 +196,24 @@ describe("CAS-DEP · a bank deposits section (layout assumed)", () => {
     assert.match(s.notRead![0]!.reason, /which figure is the balance is not clear/);
   });
 
+  test("WEALTH-90 (31-12-2026) · a whole-rupee amount beside a labelled account number, or written Rs. 52310 or 52310/-, is not passed over for the rate", () => {
+    const s = parseCasText([
+      "BANK DEPOSITS AS ON 31-01-2027",
+      "Other Bank Ltd       A/c 123456789012       Savings     3.50     52310",
+      "Fictional Bank       XXXXXX9876       Fixed Deposit     7.25     Rs. 52310",
+      "Second Bank          ending 9876       Fixed Deposit     7.25     52310/-",
+      "Third Bank           A/c 123456789012       Savings Account     52,310.00",
+      "Fourth Bank          XXXXXX4321       Fixed Deposit     1,03,512.00     15 Jun 2028",
+    ].join("\n"));
+    assert.deepEqual(
+      s.deposits!.map((d) => [d.bank, d.balance]),
+      [["Third Bank", 5231000], ["Fourth Bank", 10351200]],
+      "only a row whose one figure can be the balance is read; a date is not an amount",
+    );
+    assert.equal(s.notRead!.length, 3);
+    for (const n of s.notRead!) assert.match(n.reason, /which figure is the balance is not clear/);
+  });
+
   test("a fund with Deposit in its name is not a deposits heading", () => {
     const s = parseCasText("Fictional Banking and PSU Deposit Fund - Direct Growth\n");
     assert.equal(s.deposits!.length, 0);
