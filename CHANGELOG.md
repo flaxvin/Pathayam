@@ -14,6 +14,13 @@ or tests are not listed here and never change the version. See
 ## Unreleased
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
+
+## 7.0.0 · 31-12-2026
+
+[#79](https://github.com/flaxvin/Pathayam/pull/79), [#83](https://github.com/flaxvin/Pathayam/pull/83)
+
+**Breaking.** Some requests accepted before are now refused: changing the amount of a transaction that a loan instalment, prepayment or settlement recorded, or of the moratorium interest a capitalised loan's first instalment adds; undoing, deleting or changing on its own the credit a card-EMI conversion puts on the card, and lowering a converted charge below its converted part; a loan's draw, instalment, prepayment or foreclosure charge, or a card EMI conversion, on an account kept in another currency; undoing a purchase that a later bonus issue was sized from; and rolling a completed goal into a new one with a target date that cannot be read. No migration is added.
+
 - Activity: undoing an envelope's target change after the envelope itself was removed (a card-EMI conversion or a new loan undone) now says the envelope is gone. It failed with a server error (FOREIGN KEY constraint failed) on the plan's "Set … EMI's target to ₹10,577.03 a month" entry, with or without Undo anyway.
 - Cards: a card charge converted to an EMI plan can no longer have its amount lowered below the converted part, by an edit or by undoing an older edit; undo the conversion first. Deleting it was already refused: a ₹60,000 purchase converted whole and edited to ₹6,000 left the card ₹54,000 in credit while the plan still owed ₹60,000.
 - Loans: the moratorium interest a capitalised loan's first instalment adds to the loan account can no longer have its amount changed from the register, as the instalment's own lines already could not; undo the instalment instead. Edited from ₹1,04,713.07 to ₹1, the loan account read ₹9,79,206.94 owed while the loan's outstanding was ₹10,83,919.01.
