@@ -17,6 +17,7 @@ import { queryOne, queryAll } from "../db/db.ts";
 import { daysBetween, todayIST, type IsoDate } from "../core/dates.ts";
 import { FX_STALE_DAYS, type FxQuote } from "./assets.ts";
 import { convertMinor } from "../core/currency.ts";
+import { Refusal } from "../core/refusal.ts";
 
 export function baseCurrency(db: DB): string {
   return queryOne<{ base_currency: string }>(db, `SELECT base_currency FROM household WHERE id = 1`)
@@ -50,6 +51,34 @@ export function ledgerCurrency(db: DB, account: CurrencyAccount): string {
 
 export function isForeignAccount(db: DB, account: CurrencyAccount): boolean {
   return account.currency !== ledgerCurrency(db, account);
+}
+
+/**
+ * ENGINE-90 · A figure worked out in one currency does not post to an account
+ * kept in another.
+ *
+ * A transaction takes its amount in its account's own currency, as the bank
+ * shows it. A chit's prize, what a holding cost or sold for and a dividend are
+ * figures in the household's currency, and each was handed over as it stood:
+ * a ₹3,98,500 prize recorded into a dollar account landed as $3,98,500
+ * (₹3,38,72,500 in the budget at 85). ENGINE-80's rule for a loan's money, for
+ * everything else that posts a figure of its own. Nothing here knows what the
+ * bank actually credited in its currency, so it is refused with the way round.
+ */
+export function refuseFigureInOtherCurrency(
+  db: DB, accountId: string | null | undefined, figureCurrency: string, what: string,
+): void {
+  if (!accountId) return;
+  const cash = queryOne<{ name: string; nickname: string | null; currency: string }>(
+    db, `SELECT name, nickname, currency FROM accounts WHERE id = ?`, accountId,
+  );
+  if (!cash || cash.currency === figureCurrency) return;
+  const name = cash.nickname || cash.name;
+  throw new Refusal(
+    `${name} keeps ${cash.currency}, and ${what} is in ${figureCurrency}, so the amount would be read in the ` +
+    `wrong currency. Use an account in ${figureCurrency}, or leave the account out here and record what ` +
+    `reached or left ${name} as a transaction of its own.`,
+  );
 }
 
 function stored(db: DB, base: string, quote: string, asOf: IsoDate) {

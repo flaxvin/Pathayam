@@ -142,7 +142,7 @@ import {
   personalBudgetFor, budgetCurrencyLock, setBudgetCurrency,
 } from "./domain/budgets.ts";
 import { isCurrency, parseRate, parseMajor, exponentOf, formatIn, rateInWords, convertMinor } from "./core/currency.ts";
-import { baseCurrency, budgetCurrency, nativeBalances, isForeignAccount, ledgerCurrency, rateOn } from "./domain/fx.ts";
+import { baseCurrency, budgetCurrency, nativeBalances, isForeignAccount, ledgerCurrency, rateOn, refuseFigureInOtherCurrency } from "./domain/fx.ts";
 import { ReportCurrency } from "./domain/report-currency.ts";
 import { withDisplayCurrency, displayCurrency } from "./core/money.ts";
 import { fxPosition, revalueAccount } from "./domain/revalue.ts";
@@ -11133,6 +11133,8 @@ export function buildApp(deps: AppDeps): {
       if (prizeRecorded(ctx, chit)) throw new Refusal("The prize is already recorded.");
       const amount = rupeesField(ctx, "amount", "Amount");
       if (!amount || amount <= 0) throw new Refusal("Enter the amount, above zero.");
+      // ENGINE-90 · The prize is typed in the screen's currency, not the account's.
+      refuseFigureInOtherCurrency(db, account.id, displayCurrency(), "the prize");
       createTransaction(db, actorFor(a, "ui", idempotencyKey(ctx)), {
         accountId: account.id, amount: amount as Paise,
         date: dateField(field(ctx.body, "date"), "Date"),

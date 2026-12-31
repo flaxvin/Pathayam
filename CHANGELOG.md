@@ -15,6 +15,8 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Chit funds: recording a chit's prize into an account kept in another currency (a dollar account in a rupee budget) is refused, naming the account and the way round. The prize was posted as that currency's: a ₹3,98,500 prize recorded into a dollar account landed as $3,98,500, ₹3,38,72,500 in the budget at 85.
+
 ## 7.0.0 · 31-12-2026
 
 [#79](https://github.com/flaxvin/Pathayam/pull/79), [#83](https://github.com/flaxvin/Pathayam/pull/83)
