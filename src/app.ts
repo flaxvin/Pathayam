@@ -1826,8 +1826,20 @@ export function buildApp(deps: AppDeps): {
       : ask;
   }
 
-  function withNotice(path: string, message?: string): string {
-    if (!message) return path;
+  /**
+   * WEB-92 · The most of a notice a redirect carries. A notice often quotes
+   * what was typed ("Added the group …"), and it travels in the Location
+   * header: a group named with 50,000 characters was saved, and then answered
+   * with a 150 KB header that Node's own client refuses to read and a reverse
+   * proxy answers as 502. What was saved is whole; only the notice is cut.
+   */
+  const NOTICE_MAX = 400;
+
+  function withNotice(path: string, full?: string): string {
+    if (!full) return path;
+    // Not ending on half of a surrogate pair, which cannot be encoded.
+    const message = full.length > NOTICE_MAX
+      ? `${full.slice(0, NOTICE_MAX).replace(/[\uD800-\uDBFF]$/, "")}…` : full;
     // The query goes before any #fragment: after it, the browser never sends it.
     const hashAt = path.indexOf("#");
     const base = hashAt < 0 ? path : path.slice(0, hashAt);
@@ -14321,6 +14333,20 @@ export function buildApp(deps: AppDeps): {
   // income tax in India is assessed on an individual — a household figure
   // would mix one member's salary into another's estimate.
   // -------------------------------------------------------------------------
+  /**
+   * WEB-91 · A tax year posted by a form: a whole number a date can be made
+   * of, as the AIS upload and the page itself already asked (FRESH-WEB-3).
+   * The other tax forms took any integer. 1e21 is one: "Mark Form 121 for
+   * every deposit at this bank" with fy=275760 failed with a server error
+   * (Invalid time value), and on one deposit fy=1e21 was saved and logged as
+   * "Marked a Form 121 given for tax year 1e+21-NaN".
+   */
+  function postedYear(ctx: RequestContext, name: string, ask: string): number {
+    const fy = Number(String(field(ctx.body, name) ?? "").trim() || NaN);
+    if (!Number.isInteger(fy) || fy < 2000 || fy > 9998) throw new Refusal(ask);
+    return fy;
+  }
+
   function taxPageProps(ctx: RequestContext, a: ReturnType<typeof auth>, fyOverride?: number) {
     const fyParam = fyOverride ?? Number(ctx.query.get("fy"));
     // FRESH-WEB-3 · 1e308 is an integer too; past year 9998 a date stops being one.
@@ -14360,8 +14386,7 @@ export function buildApp(deps: AppDeps): {
 
   router.post("/tax", (ctx) =>
     mutate(ctx, (a) => {
-      const fy = Number(field(ctx.body, "fy"));
-      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const fy = postedYear(ctx, "fy", "Pick a financial year.");
 
       const money = (name: string): Paise => {
         const raw = String(field(ctx.body, name) ?? "").trim();
@@ -14403,8 +14428,7 @@ export function buildApp(deps: AppDeps): {
   // RSU-1 · Whether this member's estimate adds the perquisite and foreign dividends.
   router.post("/tax/foreign-income", (ctx) =>
     mutate(ctx, (a) => {
-      const fy = Number(field(ctx.body, "fy"));
-      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const fy = postedYear(ctx, "fy", "Pick a financial year.");
       setForeignIncomeChoices(db, a.member.id, fy, {
         addPerquisite: field(ctx.body, "add_perquisite") === "1",
         addDividends: field(ctx.body, "add_dividends") === "1",
@@ -14423,8 +14447,7 @@ export function buildApp(deps: AppDeps): {
   router.post("/tax/ais", async (ctx) => {
     refuseInDemo(config, "Reading an Annual Information Statement");
     const a = auth(ctx);
-    const fy = Number(field(ctx.body, "fy"));
-    if (!Number.isInteger(fy) || fy < 2000 || fy > 9998) throw new Refusal("Pick a financial year.");
+    const fy = postedYear(ctx, "fy", "Pick a financial year.");
     const again = (error: string) => render(ctx, "Tax estimate", renderTax({
       ...taxPageProps(ctx, a, fy), aisError: error,
     }), { print: { caveat: TAX_PRINT_CAVEAT } });
@@ -14476,8 +14499,7 @@ export function buildApp(deps: AppDeps): {
 
   router.post("/tax/ais/delete", (ctx) =>
     mutate(ctx, (a) => {
-      const fy = Number(field(ctx.body, "fy"));
-      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const fy = postedYear(ctx, "fy", "Pick a financial year.");
       deleteAis(db, a.member.id, fy);
       return { redirect: `/tax?fy=${fy}`, message: "Forgotten. Figures you already saved below are unchanged." };
     }),
@@ -14546,8 +14568,7 @@ export function buildApp(deps: AppDeps): {
 
   router.post("/tax/payments", (ctx) =>
     mutate(ctx, (a) => {
-      const fy = Number(field(ctx.body, "fy"));
-      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const fy = postedYear(ctx, "fy", "Pick a financial year.");
       const kind = field(ctx.body, "kind") as TaxPaymentKind;
       addTaxPayment(db, a.member.id, {
         fy, kind,
@@ -14565,9 +14586,8 @@ export function buildApp(deps: AppDeps): {
    */
   router.post("/tax/losses", (ctx) =>
     mutate(ctx, (a) => {
-      const fy = Number(field(ctx.body, "fy"));
-      const origin = Number(field(ctx.body, "origin_fy"));
-      if (!Number.isInteger(fy) || !Number.isInteger(origin)) throw new Refusal("Pick a year.");
+      const fy = postedYear(ctx, "fy", "Pick a year.");
+      const origin = postedYear(ctx, "origin_fy", "Pick a year.");
       const money = (name: string, label: string): Paise => {
         const raw = String(field(ctx.body, name) ?? "").trim();
         return raw ? amountField(raw, label) : (0 as Paise);
@@ -14579,9 +14599,8 @@ export function buildApp(deps: AppDeps): {
 
   router.post("/tax/losses/delete", (ctx) =>
     mutate(ctx, (a) => {
-      const fy = Number(field(ctx.body, "fy"));
-      const origin = Number(field(ctx.body, "origin_fy"));
-      if (!Number.isInteger(fy) || !Number.isInteger(origin)) throw new Refusal("Pick a year.");
+      const fy = postedYear(ctx, "fy", "Pick a year.");
+      const origin = postedYear(ctx, "origin_fy", "Pick a year.");
       deleteLossEntry(db, a.member.id, fy, origin);
       return { redirect: `/tax?fy=${fy}#losses`, message: "Removed. The figure worked out here is used again, if there is one." };
     }),
@@ -14590,8 +14609,7 @@ export function buildApp(deps: AppDeps): {
   // TAX-5 · The day the return was or will be filed, for 234A and 234B.
   router.post("/tax/filing-date", (ctx) =>
     mutate(ctx, (a) => {
-      const fy = Number(field(ctx.body, "fy"));
-      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const fy = postedYear(ctx, "fy", "Pick a financial year.");
       const raw = String(field(ctx.body, "date") ?? "").trim();
       setFilingDate(db, a.member.id, fy, raw ? dateField(raw, "Filing date") : null);
       return { redirect: `/tax?fy=${fy}#interest`, message: raw ? "Saved. Interest is worked to that date." : "Cleared." };
@@ -14605,8 +14623,7 @@ export function buildApp(deps: AppDeps): {
    */
   router.post("/tax/form121", (ctx) =>
     mutate(ctx, (a) => {
-      const fy = Number(field(ctx.body, "fy"));
-      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const fy = postedYear(ctx, "fy", "Pick a financial year.");
       const filed = field(ctx.body, "filed") === "1";
       setForm121(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), String(field(ctx.body, "account_id") ?? ""), filed ? fy : null);
       return { redirect: `/tax?fy=${fy}#form121`, message: filed ? "Marked. Its TDS for the year is taken as nil." : "Unmarked." };
@@ -14615,8 +14632,7 @@ export function buildApp(deps: AppDeps): {
 
   router.post("/tax/form121/payer", (ctx) =>
     mutate(ctx, (a) => {
-      const fy = Number(field(ctx.body, "fy"));
-      if (!Number.isInteger(fy)) throw new Refusal("Pick a financial year.");
+      const fy = postedYear(ctx, "fy", "Pick a financial year.");
       const filed = field(ctx.body, "filed") === "1";
       const n = setForm121ForPayer(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), fy, String(field(ctx.body, "payer") ?? ""), filed);
       return { redirect: `/tax?fy=${fy}#form121`, message: `${filed ? "Marked" : "Unmarked"} ${n} ${n === 1 ? "deposit" : "deposits"}.` };

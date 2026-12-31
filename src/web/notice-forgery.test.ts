@@ -54,6 +54,19 @@ describe("the notice banner", () => {
     assert.match(html, /priya@example\.com can now sign in\./);
   });
 
+  test("WEB-92 · a notice quoting something very long is cut, so the redirect can be read", async () => {
+    const name = `Trips ${"😀".repeat(25_000)}`;
+    // Fetched by hand: a header this size is one Node's client refuses outright.
+    const res = await app.post("/groups/new", { name });
+    assert.equal(res.status, 303);
+    const location = res.headers.get("location")!;
+    assert.ok(location.length < 8_000, `Location is ${location.length} characters`);
+    const html = await (await app.get(location)).text();
+    assert.match(html, /Added the group Trips /, "the cut notice still verifies and shows");
+    // What was saved is whole.
+    assert.equal(app.db.prepare(`SELECT name FROM category_groups WHERE name LIKE 'Trips %'`).get()!.name, name);
+  });
+
   test("the CAS page shows only the error it knows", async () => {
     const html = await (await app.get(`/portfolio/cas?error=${encodeURIComponent(PHISH)}`)).text();
     assert.ok(!html.includes("call 1800"), "the CAS page echoed a link's error text");
