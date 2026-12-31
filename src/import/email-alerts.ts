@@ -114,6 +114,10 @@ function parseAlertAmount(raw: string): number | null {
   // "Rs. INR 26117.00" (Canara's loan alert) names the currency twice.
   const m = /(?:(?:Rs\.?\s*)?INR|Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)/i.exec(raw);
   if (!m) return null;
+  // td 31-12 · The figure has to end where the match does. "Rs. 1.5 lakh" read
+  // as ₹1.50, "INR 12.345" as ₹12.34 and "Rs 1.234,56" as ₹1.23: the start of
+  // a figure written another way, taken for the whole of it.
+  if (runsOn(raw.slice(m.index + m[0].length))) return null;
   // The same reader CSV uses, so "INR 1,23" is refused here as it is there
   // rather than stripped of its comma and read as ₹123.
   const strict = parseAmount(m[1]!, "statement");
@@ -127,6 +131,15 @@ function parseAlertAmount(raw: string): number | null {
     return parseAmount(m[1]!.replace(/,/g, ""), "statement");
   }
   return null;
+}
+
+/**
+ * td 31-12 · Whether the text straight after a matched amount is more of the
+ * same figure: another digit, a separator and a digit, an exponent, or a
+ * word that multiplies it ("lakh", "lac", "crore").
+ */
+function runsOn(after: string): boolean {
+  return /^(?:\d|[.,]\d|e\d|\s*(?:lakhs?|lacs?|crores?)\b)/i.test(after);
 }
 
 const DEBIT_WORDS = /\b(debited|spent|withdrawn|paid|purchase|deducted)\b/i;
@@ -1261,15 +1274,18 @@ export function genericAlert(subject: string, body: string): AlertRecord | null 
   // The amount the verb speaks of: the nearest one, before or after it.
   const verbAt = verb.index - start;
   let rawAmount: string | null = null;
+  let after = "";
   let best = Infinity;
   for (let m = money.exec(sentence); m; m = money.exec(sentence)) {
     // An available balance or limit is not the transaction's amount.
     const before = sentence.slice(Math.max(0, m.index - 30), m.index);
     if (/(bal(ance)?|limit|avl)\W*(is|:)?\s*$/i.test(before)) continue;
     const d = Math.abs(m.index - verbAt);
-    if (d < best) { best = d; rawAmount = m[0]; }
+    if (d < best) { best = d; rawAmount = m[0]; after = sentence.slice(m.index + m[0].length, m.index + m[0].length + 12); }
   }
   if (!rawAmount) return null;
+  // td 31-12 · "Rs. 1.5 lakh has been debited" is not ₹1.50 (see `runsOn`).
+  if (runsOn(after)) return null;
   const amount = parseAlertAmount(rawAmount);
   if (amount === null || amount === 0) return null;
 
