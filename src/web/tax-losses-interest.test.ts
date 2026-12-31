@@ -149,6 +149,37 @@ describe("FORM121-1 · Form 121 on the page", () => {
   });
 });
 
+describe("WEB-91 · a tax year no date can be made of is refused by every tax form", () => {
+  test("Form 121 for a bank with fy=275760 is a refusal, not a server error; fy=1e21 marks and logs nothing", async () => {
+    const { db, app } = await setup();
+    try {
+      const fd = createAccount(db, ravi, {
+        name: "Big FD", kind: "tracking", subtype: "fixed-deposit", openingDate: "2026-04-01", holderMemberId: "m",
+      }).id;
+      db.prepare(`UPDATE accounts SET institution = 'Fictional Bank' WHERE id = ?`).run(fd);
+      setDepositTerms(db, ravi, fd, {
+        kind: "fd", principal: rupees(10_00_000), rateBp: 700, compounding: "quarterly",
+        startDate: "2026-04-01", maturityDate: "2029-04-01",
+      }, "2026-04-01");
+      for (const fy of ["275760", "999999", "1e21", "9999", "1999", "", "2026.5"]) {
+        const payer = await app.post("/tax/form121/payer", { fy, payer: "Fictional Bank", filed: "1" });
+        assert.equal(payer.status, 422, `payer fy=${fy}`);
+        const one = await app.post("/tax/form121", { fy, account_id: fd, filed: "1" });
+        assert.equal(one.status, 422, `deposit fy=${fy}`);
+        assert.equal((await app.post("/tax/payments", { fy, kind: "advance", date: "2026-12-01", amount: "100" })).status, 422);
+        assert.equal((await app.post("/tax/filing-date", { fy, date: "2027-07-31" })).status, 422);
+      }
+      assert.deepEqual(queryEvents(db, { entity: "deposit-terms", entityId: fd, action: "form121" }), []);
+      assert.equal(db.prepare(`SELECT COUNT(*) AS n FROM tax_payments`).get()!.n, 0);
+      assert.deepEqual(app.failures, []);
+      // The year the page offers still works.
+      assert.equal((await app.post("/tax/form121/payer", { fy: "2026", payer: "Fictional Bank", filed: "1" })).status, 303);
+    } finally {
+      await app.close();
+    }
+  });
+});
+
 describe("TD6-P5a · an NRO deposit and a non-resident on the page", () => {
   test("NRO: 30% note, no Form 121 button on it; a non-resident sees no Form 121 column or hint", async () => {
     const { db, app } = await setup();
