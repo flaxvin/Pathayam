@@ -97,3 +97,32 @@ describe("ENGINE-70 · the amount of a loan repayment's money is not edited from
     );
   });
 });
+
+describe("ENGINE-81 · the moratorium interest a first instalment capitalised", () => {
+  test("its loan-account leg keeps its amount, so the account still reads what is owed", () => {
+    const db = openDatabase({ path: ":memory:", verbose: false });
+    ensureHousehold(db);
+    execute(db, `INSERT INTO members (id,email,name,created_at) VALUES (?,?,?,?)`,
+      "m-ravi", "ravi@example.com", "Ravi", nowIST());
+    const bank = createAccount(db, actor, {
+      name: "ZZ current", kind: "budget", subtype: "savings",
+      openingBalance: rupees(10_00_000), openingDate: "2025-01-01",
+    });
+    const loan = createLoan(db, actor, {
+      lender: "ZZ Bank", loanType: "education", sanctioned: rupees(10_00_000), sanctionDate: "2025-01-01",
+      interestModel: "moratorium-capitalised", moratoriumMonths: 12, annualRatePct: 10, tenureMonths: 60,
+      firstInstalmentDate: "2026-02-01", repaymentAccountId: bank.id, disbursementDestination: "third-party",
+    });
+    recordInstalment(db, actor, { loanId: loan.id, date: "2026-02-01", amount: rupees(30_000), fromAccountId: bank.id });
+    const capitalised = listPayments(db, loan.id).find((p) => p.kind === "charge" && p.loan_transaction_id)!;
+    const owed = () => -(accountBalances(db).get(loan.account_id)?.working ?? 0);
+    assert.equal(owed(), outstandingPrincipal(db, loan.id));
+    assert.throws(
+      () => updateTransaction(db, actor, capitalised.loan_transaction_id!, { amount: -rupees(1) }),
+      (e: unknown) => e instanceof Refusal && /moratorium interest/.test(e.message) && /Undo the loan instalment in Activity/.test(e.message),
+    );
+    assert.equal(owed(), outstandingPrincipal(db, loan.id));
+    // A memo still edits.
+    updateTransaction(db, actor, capitalised.loan_transaction_id!, { memo: "ZZ note" });
+  });
+});

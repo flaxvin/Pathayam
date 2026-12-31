@@ -631,6 +631,29 @@ function refuseIfClosed(loan: Pick<Loan, "closed_at" | "lender" | "nickname">): 
   }
 }
 
+/**
+ * ENGINE-80 · A loan's figures are in its own account's currency (its budget's),
+ * and a transaction on a foreign account takes its amount in that account's
+ * currency. So the loan's money posted to a dollar account was read as dollars:
+ * a ₹1,00,000 draw landed as $1,00,000 (₹85,00,000 in the budget at 85), and a
+ * ₹8,884 instalment left as $8,884 (₹7,55,140) while the loan fell by ₹7,884.
+ * Nothing converts between the two here, so the money has to move through an
+ * account in the loan's currency.
+ */
+function refuseOtherCurrency(
+  db: DB, loan: Pick<Loan, "account_id" | "lender" | "nickname">, accountId: string | null | undefined,
+): void {
+  if (!accountId) return;
+  const cash = getAccount(db, accountId);
+  const own = getAccount(db, loan.account_id);
+  if (!cash || !own || cash.currency === own.currency) return;
+  throw new Refusal(
+    `${cash.nickname || cash.name} keeps ${cash.currency}, and ${loan.nickname || loan.lender} is in ` +
+    `${own.currency}, so the amount would be read in the wrong currency. Use an account in ` +
+    `${own.currency}, or move the money into one first as a transfer.`,
+  );
+}
+
 export function getLoan(db: DB, id: string): Loan | null {
   return queryOne<Loan>(db, `SELECT * FROM loans WHERE id = ?`, id);
 }
@@ -769,6 +792,8 @@ export function recordDisbursement(
     const loan = getLoan(db, input.loanId);
     if (!loan) throw new Missing("That loan does not exist.");
     refuseIfClosed(loan);
+
+    if (input.destination === "budget-account") refuseOtherCurrency(db, loan, input.destinationAccountId);
 
     const disbursed = totalDisbursed(db, input.loanId);
     if (disbursed + input.amount > loan.sanctioned) {
@@ -1336,6 +1361,7 @@ export function recordInstalment(
     const loan = getLoan(db, input.loanId);
     if (!loan) throw new Missing("That loan does not exist.");
     refuseIfClosed(loan);
+    refuseOtherCurrency(db, loan, input.fromAccountId);
 
     let principal = input.principal ?? null;
     let interest = input.interest ?? null;
@@ -2182,6 +2208,7 @@ export function closeLoan(
           "account behind it is a figure nobody paid.",
         );
       }
+      refuseOtherCurrency(db, projection.loan, input.chargeAccountId);
       const chargeTx = createTransaction(db, actor, {
         accountId: input.chargeAccountId,
         amount: -input.foreclosureCharge as Paise,

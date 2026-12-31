@@ -1643,6 +1643,16 @@ registerUndoHandler("target", (db, event) => {
     execute(db, `DELETE FROM targets WHERE category_id = ?`, event.entityId!);
     return `Removed the target that was set`;
   }
+  /*
+   * ENGINE-83 · The envelope has to still be there. Undoing a card-EMI
+   * conversion (or a loan's creation) removes the plan's envelope, and the
+   * "Set … EMI's target to ₹10,577.03 a month" entry it logged stayed in
+   * Activity with an Undo that wrote the old target onto the missing envelope:
+   * a FOREIGN KEY failure, a server error, Undo anyway or not.
+   */
+  if (!queryOne(db, `SELECT 1 FROM categories WHERE id = ?`, before.category_id)) {
+    throw new Refusal("That envelope has been removed since, so there is no target to put back.");
+  }
   execute(
     db,
     `INSERT INTO targets (category_id,type,amount,target_date,created_at,updated_at)

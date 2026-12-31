@@ -576,6 +576,24 @@ function readDeposits(lines: string[], start: number, out: CasDeposit[], notRead
         });
         continue;
       }
+      /*
+       * WEALTH-80 (30-12-2026) · The one figure with a decimal point is the
+       * balance only if nothing else on the row could be. "Fictional Bank
+       * XXXX4321  Fixed Deposit  100000  7.10%  15-06-2028  103512" printed
+       * its amounts whole, and the rate was taken for the balance: a ₹1,03,512
+       * deposit read as ₹7.10. A percentage is a rate, and a whole number
+       * beside a masked account number (or two of them) is an amount printed
+       * without paise, so which is the balance is not clear.
+       */
+      const whole = parts.filter((c) => /^[₹`]?\d[\d,]*$/.test(c.text));
+      const maskedCell = parts.some((c) => /[Xx*•]{2,}[-\s]?\d{3,6}\b/.test(c.text));
+      if (figures[0]!.text.endsWith("%") || (whole.length > 0 && (maskedCell || whole.length > 1))) {
+        notRead.push({
+          section: "deposits", line: maskDigits(text),
+          reason: "Amounts printed without paise and no column headings: which figure is the balance is not clear.",
+        });
+        continue;
+      }
       draft.balance = figures[0]!.text;
       draft.account = text;
       draft.type = text;

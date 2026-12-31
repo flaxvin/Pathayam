@@ -228,10 +228,10 @@ export function parseCasPdf(bytes: Uint8Array, password: string): CasStatement {
 export function parseCasText(text: string): CasStatement {
   // NPS and deposits first: an NPS table shares the demat table's heading.
   const sections = takeCasSections(text.split("\n").map((l) => l.trimEnd()));
-  const { schemes: demat, rest } = takeDematHoldings(sections.rest);
+  const { schemes: demat, rest, unparsed: dematUnparsed } = takeDematHoldings(sections.rest);
   const lines = rest;
   const schemes: CasScheme[] = [...demat];
-  const unparsed: string[] = [];
+  const unparsed: string[] = [...dematUnparsed];
 
   let period: CasStatement["period"] = null;
   let amc = "";
@@ -524,9 +524,10 @@ const HEADING_WORDS = /^(?:bal|value|face|market|price|pledge|setup|free|frozen|
  * ties to the one above. Lines outside these tables are handed back for the
  * folio parser untouched.
  */
-function takeDematHoldings(lines: string[]): { schemes: CasScheme[]; rest: string[] } {
+function takeDematHoldings(lines: string[]): { schemes: CasScheme[]; rest: string[]; unparsed: string[] } {
   const schemes: CasScheme[] = [];
   const rest: string[] = [];
+  const unparsed: string[] = [];
 
   for (let i = 0; i < lines.length; i++) {
     if (!/holding\s+statement\s+as\s+on/i.test(lines[i]!)) { rest.push(lines[i]!); continue; }
@@ -534,15 +535,15 @@ function takeDematHoldings(lines: string[]): { schemes: CasScheme[]; rest: strin
     let end = i + 1;
     while (end < lines.length && !/portfolio\s+value/i.test(lines[end]!)) end++;
     const block = lines.slice(i + 1, end).map((l) => l.replace(/[^\x20-\x7E₹]+/g, " ").trimEnd());
-    schemes.push(...readHoldingBlock(block));
+    schemes.push(...readHoldingBlock(block, unparsed));
     i = end; // the Portfolio Value line is the table's own total
   }
 
-  return { schemes, rest };
+  return { schemes, rest, unparsed };
 }
 
-function readHoldingBlock(block: string[]): CasScheme[] {
-  const rows: { isin: string; figures: string[]; inline: string }[] = [];
+function readHoldingBlock(block: string[], unparsed: string[]): CasScheme[] {
+  const rows: { isin: string; figures: string[]; inline: string; line: string }[] = [];
   // gaps[k] is the name fragments between row k-1 and row k; the last gap
   // runs from the final row to the end of the table.
   const gaps: string[][] = [[]];
@@ -557,7 +558,7 @@ function readHoldingBlock(block: string[]): CasScheme[] {
       while (tokens.length > 0 && /^(?:--|\d[\d,.]*\.\d+)$/.test(tokens[tokens.length - 1]!)) {
         figures.unshift(tokens.pop()!);
       }
-      rows.push({ isin: row[1]!, figures, inline: tokens.join(" ") });
+      rows.push({ isin: row[1]!, figures, inline: tokens.join(" "), line: line.trim().replace(/\s{2,}/g, "  ") });
       gaps.push([]);
       continue;
     }
@@ -592,9 +593,17 @@ function readHoldingBlock(block: string[]): CasScheme[] {
   const out: CasScheme[] = [];
   rows.forEach((r, k) => {
     const held = holdingFigures(r.figures);
-    if (!held) return;
+    /*
+     * WEALTH-81 (30-12-2026) · A row whose balance, price and value could not
+     * be read (a suspended share printed with "--" for its price and value, or
+     * a value that does not agree with units x price) was dropped without a
+     * word: the holding was in neither the schemes nor "Lines that did not
+     * parse", so 50 shares on the statement were simply not there. IL3: it is
+     * shown, and nothing is guessed from it.
+     */
     const full = [...names[k]!.above, names[k]!.inline, ...names[k]!.below]
       .filter((t) => t !== "").join(" ").replace(/\s+/g, " ").trim();
+    if (!held) { unparsed.push(full ? `${r.line}  (${full})` : r.line); return; }
     // "HDFC AMC LTD# HDFC MF - HDFC GOLD ETF …": the issuer, then the security.
     // For a share it is "ITC HOTELS LIMITED # EQUITY SHARES": both halves
     // are the name.

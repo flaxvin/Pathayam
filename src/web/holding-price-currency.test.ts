@@ -43,7 +43,7 @@ describe("UI-70 · the sign on a unit price follows the instrument's currency", 
       assert.match(page, /₹1,24,500/, "the cost stays in rupees");
 
       const sell = await (await app.get(`/portfolio/${usHolding.id}/sell?units=4&price=200&fx_rate=85`)).text();
-      assert.match(sell, /4\.000 units from 2024-02-01 at \$150\.00/);
+      assert.match(sell, /4\.000 units from 01-02-2024 at \$150\.00/);
       assert.doesNotMatch(sell, /₹150\.00/);
       assert.match(sell, /₹68,000/, "proceeds in rupees: 4 x $200 x 85");
 

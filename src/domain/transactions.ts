@@ -535,12 +535,23 @@ export function updateTransaction(
       if (repayment) {
         throw new Refusal(
           `That transaction is recorded as ${repayment}, so changing its amount would leave the ` +
-          `loan showing a payment the money no longer matches. Undo ${repayment.replace(/^a /, "the ")} ` +
+          `loan showing a payment the money no longer matches. ` +
+          `Undo ${repayment.startsWith("a loan instalment's") ? "the loan instalment" : repayment.replace(/^a /, "the ")} ` +
           `in Activity, then record it again with the right amount.`,
         );
       }
       const credited = conversionCreditPlan(db, [id]);
       if (credited) throw new Refusal(conversionCreditRefusal(credited, "changing"));
+      /*
+       * ENGINE-82 · And the charge a plan took over cannot shrink below what
+       * the plan took: deleting it is refused (EXTRA-4), an amount edit was
+       * not. A ₹60,000 purchase converted whole and edited to ₹6,000 left the
+       * card ₹54,000 in credit while the plan still owed ₹60,000. Raising it,
+       * or lowering it to no less than the converted part, is still an edit
+       * of the part left on the card.
+       */
+      const shrunk = convertedFloorRefusal(db, id, patch.amount);
+      if (shrunk) throw new Refusal(shrunk);
     }
 
     /*
@@ -1779,6 +1790,22 @@ function loadBearingDependant(db: DB, ids: string[]): string | null {
   return null;
 }
 
+/**
+ * ENGINE-82 · Why `amount` cannot be the charge `id`'s new amount, or null: a
+ * charge an EMI plan took over cannot be less than what the plan took.
+ */
+function convertedFloorRefusal(db: DB, id: string, amount: number): string | null {
+  const converted = queryOne<{ total: number; name: string | null }>(
+    db,
+    `SELECT COALESCE(SUM(sanctioned), 0) AS total, MIN(COALESCE(nickname, lender)) AS name
+       FROM loans WHERE converted_from_transaction_id = ?`,
+    id,
+  );
+  if (!converted || converted.total <= 0 || -amount >= converted.total) return null;
+  return `${formatPaise(converted.total as Paise)} of that charge was converted to the EMI plan ` +
+    `"${converted.name}", so it cannot be less than that. Undo the conversion first, then change it.`;
+}
+
 /** EXTRA-4 · The EMI plan the first of `ids` was converted to, by its name. */
 function convertedPlan(db: DB, ids: string[]): string | null {
   for (const id of ids) {
@@ -1827,14 +1854,24 @@ function conversionCreditRefusal(plan: string, doing: "deleting" | "removing" | 
  */
 function loanRepaymentOn(db: DB, ids: string[]): string | null {
   for (const id of ids) {
-    const row = queryOne<{ kind: string }>(
+    /*
+     * ENGINE-81 · Except the one charge row with a loan-account leg: the
+     * moratorium interest a capitalised loan's first instalment adds to the
+     * principal (LOANS-1). Its leg is what the outstanding rose by, so it is
+     * held like any other loan-account leg. Edited from ₹1,04,713.07 to ₹1,
+     * the loan account read ₹9,79,206.94 owed against an outstanding of
+     * ₹10,83,919.01.
+     */
+    const row = queryOne<{ kind: string; capitalised: number }>(
       db,
-      `SELECT kind FROM loan_payments
-        WHERE (transaction_id = ? OR loan_transaction_id = ?) AND kind <> 'charge' LIMIT 1`,
-      id, id,
+      `SELECT kind, (kind = 'charge') AS capitalised FROM loan_payments
+        WHERE (transaction_id = ? OR loan_transaction_id = ?)
+          AND (kind <> 'charge' OR loan_transaction_id = ?) LIMIT 1`,
+      id, id, id,
     );
     if (row) {
-      return row.kind === "prepayment" ? "a loan prepayment"
+      return row.capitalised ? "a loan instalment's capitalised moratorium interest"
+        : row.kind === "prepayment" ? "a loan prepayment"
         : row.kind === "foreclosure" ? "a loan settlement"
         : "a loan instalment";
     }
@@ -2155,6 +2192,12 @@ registerUndoHandler("transaction", (db, event) => {
       if (c in snapshot && !present.includes(c)) present.push(c);
     }
     linesBack = true;
+  }
+
+  // ENGINE-82 · An older amount cannot come back under an EMI plan's part of it.
+  if (present.includes("amount") && typeof snapshot.amount === "number") {
+    const shrunk = convertedFloorRefusal(db, id, snapshot.amount);
+    if (shrunk) throw new UndoRefused(shrunk);
   }
 
   /*
