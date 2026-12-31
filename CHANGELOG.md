@@ -15,6 +15,7 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Activity: undoing an edit of a transaction after the transaction itself was removed (its "Spent …" entry undone) now says the transaction is gone. An edit that had turned a ₹60 + ₹40 split into one envelope failed with a server error (FOREIGN KEY constraint failed); any other edit answered as undone while putting nothing back.
 - Activity: undoing a move of money between envelopes after one of them was removed (a card-EMI plan's envelope, once the conversion is undone) now says the envelope is gone. It failed with a server error (FOREIGN KEY constraint failed) on "Moved ₹5,000 from … EMI to …", from either half of the move, with or without Undo anyway.
 - Family lending: money lent from, or repaid into, an account kept in another currency is refused, naming the account; move it through a rupee account first. The one rupee figure was used for both sides: ₹50,000 lent from a dollar account took $50,000 off its dollar balance while the budget was charged ₹50,000, and ₹10,000 repaid into it added $10,000.
 - Portfolio: a hand-valued asset (a plot, gold, a retirement balance) bought, added to or sold with a cash account kept in another currency is refused, naming the account; nothing is made or closed. What was typed in rupees was posted as that currency's: a ₹10,00,000 plot paid from a dollar account left it as $10,00,000 (₹8.5 crore in the budget at 85), and ₹12,00,000 of proceeds arrived as $12,00,000.
