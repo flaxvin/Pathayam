@@ -13409,6 +13409,17 @@ export function buildApp(deps: AppDeps): {
       const holder = privateHolder(a, guardedField(ctx, "holder_member_id", requireMember), visibility);
       // WEB-4 · WEB-1's rule at creation: private only to whoever adds it.
       refuseForeignPrivate(a, null, holder, visibility, "asset");
+      /*
+       * ENGINE-92 · What was paid is typed in the screen's currency and the
+       * account takes its amount in its own: a ₹10,00,000 plot paid from a
+       * dollar account left it as $10,00,000 (₹8.5 crore at 85). Asked before
+       * the asset is made, so a refusal leaves nothing behind.
+       */
+      if (valueRaw?.trim() && field(ctx.body, "paid_from")) {
+        refuseFigureInOtherCurrency(
+          db, requireVisibleAccount(ctx, field(ctx.body, "paid_from")!)!.id, displayCurrency(), "what you paid",
+        );
+      }
       const account = createAssetAccount(db, actorFor(a), {
         holderMemberId: holderOrSoleMember(holder),
         visibility,
@@ -13600,6 +13611,8 @@ export function buildApp(deps: AppDeps): {
       let note = "";
       if (paidFrom) {
         const from = requireVisibleAccount(ctx, paidFrom)!.id;
+        // ENGINE-92 · Typed in the screen's currency, not the account's.
+        refuseFigureInOtherCurrency(db, from, displayCurrency(), "what you paid");
         const categoryId = field(ctx.body, "paid_category");
         createTransaction(db, actor, {
           accountId: from,
@@ -13684,6 +13697,8 @@ export function buildApp(deps: AppDeps): {
       let proceedsTransactionId: string | null = null;
       if (into && proceeds > 0) {
         const target = requireVisibleAccount(ctx, into)!.id;
+        // ENGINE-92 · Typed in the screen's currency, not the account's.
+        refuseFigureInOtherCurrency(db, target, displayCurrency(), "what it sold for");
         // ENG-23 · Kept, so income figures know this is the asset coming back.
         proceedsTransactionId = createTransaction(db, actor, {
           accountId: target,
