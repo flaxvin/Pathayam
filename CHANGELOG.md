@@ -15,6 +15,8 @@ or tests are not listed here and never change the version. See
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
 
+- Accounts: a tracking account kept in another currency and worth what its register adds up to (a savings account abroad) is written in that currency on Accounts and on its own page, with the rupee figure net worth counts beside it. A balance of SGD 42,609.05 read "₹42,609.05" (spoken as rupees) and its interest rows "₹17.04", while net worth counted the account at ₹30,63,207.21.
+
 ## 7.0.0 · 31-12-2026
 
 [#79](https://github.com/flaxvin/Pathayam/pull/79), [#83](https://github.com/flaxvin/Pathayam/pull/83)

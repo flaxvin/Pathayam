@@ -25,7 +25,7 @@ import {
   todayIST, fiscalYearOf, addDays, addMonths, monthOf, lastDayOfMonth, daysBetween, statementPeriodOf,
   type MonthKey, type IsoDate,
 } from "../core/dates.ts";
-import { exponentOf, isCurrency, type CurrencyCode } from "../core/currency.ts";
+import { convertMinor, exponentOf, isCurrency, type CurrencyCode } from "../core/currency.ts";
 import { listMembers } from "../auth/sessions.ts";
 import {
   listAccounts, paymentCategoryFor, lastCardStatement, creditedSinceStatement, nextDueByDay, hiddenAccountIds,
@@ -63,6 +63,7 @@ import { taxInterest, taxYearDeadlines } from "../domain/tax-interest.ts";
 import { projectedDepositTds, form121Hint, jointDepositsLeftOut } from "../domain/deposit-tds.ts";
 import { accountBalances, creditOutstanding } from "../engine/repository.ts";
 import { fxPosition } from "../domain/revalue.ts";
+import { rateOn } from "../domain/fx.ts";
 import { cardFunding } from "../engine/engine.ts";
 import { xirr, heldSince, oldEnoughForXirr } from "../portfolio/holdings.ts";
 import { buildBudgetView } from "./viewmodel.ts";
@@ -162,6 +163,30 @@ export function foreignAssetValue(
 }
 
 /**
+ * UI-90 · A tracking account kept in another currency and worth what its
+ * register adds up to (a savings account abroad): that balance in its own
+ * currency, and in rupees at today's rate, as net worth counts it. It has no
+ * valuation, so `foreignAssetValue` gave it nothing and its balance was printed
+ * with the rupee sign: SGD 42,609.05 read "₹42,609.05" on Accounts and on its
+ * own page while net worth counted ₹30,63,207.21.
+ */
+export function foreignRegisterValue(
+  db: DB, account: { id: string; kind: string; subtype: string; currency: string }, balance: number,
+  baseCurrency: string = "INR",
+): ForeignAssetValue | null {
+  if (account.kind !== "tracking" || DERIVED_VALUE_SUBTYPES.has(account.subtype)) return null;
+  if (account.currency === baseCurrency || !isCurrency(account.currency) || !isCurrency(baseCurrency)) return null;
+  if (standingValuation(db, account.id)) return null;
+  const today = todayIST();
+  const quote = rateOn(db, account.currency, baseCurrency, today);
+  return {
+    currency: account.currency, native: balance, baseCurrency,
+    base: quote ? convertMinor(balance, account.currency, baseCurrency, quote.rate) as Paise : null,
+    asOf: today,
+  };
+}
+
+/**
  * S2 · The rows of the accounts list: the accounts of one budget, plus the
  * tracking accounts, which fund no budget and so belong to the household's
  * picture whichever one is selected (FW1).
@@ -199,7 +224,7 @@ export function accountRows(
           || (DERIVED_VALUE_SUBTYPES.has(account.subtype)
             && !["loan", "emi", "family-loan", "investment"].includes(account.subtype)))
           ? foreignAssetValue(db, account)
-          : null,
+          : foreignRegisterValue(db, account, balances.get(account.id)?.working ?? 0),
         // DEPOSITS · A deposit with terms is worth what they say, as on net worth.
         deposit: getDepositTerms(db, account.id)
           ? (() => {

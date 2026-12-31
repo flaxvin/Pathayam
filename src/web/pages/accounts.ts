@@ -345,6 +345,12 @@ export function renderAccountDetail(opts: {
    */
   fx?: FxPosition | null;
   /**
+   * UI-90 · A tracking account kept in another currency and worth its register:
+   * the balance in that currency and in rupees. Its balances and register rows
+   * are in that currency, and are written in it.
+   */
+  registerValue?: { currency: string; native: number; baseCurrency: string; base: number | null } | null;
+  /**
    * FX2 · With multi-currency on: the account's currency and why it can no
    * longer change (null while it is empty and still can). Omitted with the
    * module off, and nothing is shown.
@@ -356,7 +362,8 @@ export function renderAccountDetail(opts: {
   residenceTag?: { tag: ResidenceTag | null } | null;
 }): SafeHtml {
   const { account, balances, rows, cards, funding } = opts;
-  const money = (v: Paise): string => opts.fx ? formatIn(v, opts.fx.currency) : formatPaise(v);
+  const ownCurrency = opts.fx?.currency ?? opts.registerValue?.currency ?? null;
+  const money = (v: Paise): string => ownCurrency ? formatIn(v, ownCurrency) : formatPaise(v);
 
   return html`
     <div class="row-between" style="margin-bottom:1rem">
@@ -411,6 +418,13 @@ export function renderAccountDetail(opts: {
         ${balanceFigure("Uncleared", balances.uncleared, money)}
         ${balanceFigure("Working", balances.working, money)}
       </div>
+      ${when(opts.registerValue, () => html`
+        <p class="faint" style="margin:.6rem 0 0" data-testid="register-value">
+          Kept in ${opts.registerValue!.currency}. ${opts.registerValue!.base === null
+            ? html`No ${opts.registerValue!.currency} to ${opts.registerValue!.baseCurrency} rate is stored for it.`
+            : html`Net worth counts it as ${formatIn(opts.registerValue!.base, opts.registerValue!.baseCurrency)}, at today's rate.`}
+        </p>
+      `)}
     </div>
     ${when(opts.fx, () => renderFxPanel(account.id, opts.fx!, account.nickname || account.name, offers(opts.features, `/accounts/${account.id}/revalue`)))}
 

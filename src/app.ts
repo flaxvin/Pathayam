@@ -215,7 +215,7 @@ import {
 } from "./web/pages/analysis.ts";
 import { renderOverview } from "./web/pages/overview.ts";
 import {
-  derivedWorth, foreignAssetValue, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope, forecastAdvanceTax,
+  derivedWorth, foreignAssetValue, foreignRegisterValue, accountRows, cardsDue, overviewData, portfolioData, taxPageModel, scheduleInScope, forecastAdvanceTax,
 } from "./web/screen-data.ts";
 import {
   queryTransactions, hiddenSourceRows, hiddenSourceSpending, hiddenSourceSentence, groupTotals, periodPresets, periodFor, incomeVsExpense, incomeAndSpending,
@@ -4319,6 +4319,7 @@ export function buildApp(deps: AppDeps): {
           budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
           balances,
           fx,
+          registerValue: foreignRegisterValue(db, account, balances.working),
           // FX2 · Whether its currency can still change, with the module on.
           currencyLock: config.features.multiCurrency
             ? { currency: account.currency, lock: accountCurrencyLock(db, account) }
