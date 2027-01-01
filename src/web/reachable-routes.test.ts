@@ -47,6 +47,7 @@ const NOT_FROM_A_FORM: Record<string, string> = {
   "/accounts/:id/deposit/epf-ids/:mid/transferred": "epf-nri-panels.ts — two parameters, which the prefix match cannot follow.",
   "/accounts/:id/deposit/epf-ids/:mid/delete": "epf-nri-panels.ts — two parameters, the same.",
   "/ledgers/help/:id/entry/:entry/delete": "ledgers.ts renderHelper, each ledger line's Remove — two parameters.",
+  "/loans/:id/payments/:paymentId/remove": "loans.ts, each payment row's Remove on the loan's page — two parameters.",
 };
 
 function pageSources(): string {

@@ -55,7 +55,7 @@ describe("ENGINE-70 · the amount of a loan repayment's money is not edited from
     const { db, bank, loan, payment, balance } = loanWithInstalment();
     assert.throws(
       () => updateTransaction(db, actor, payment.transaction_id!, { amount: -rupees(2_000) }),
-      (e: unknown) => e instanceof Refusal && /loan instalment/.test(e.message) && /Undo the loan instalment/.test(e.message),
+      (e: unknown) => e instanceof Refusal && /loan instalment/.test(e.message) && /Remove the loan instalment on the loan's page/.test(e.message),
     );
     assert.equal(balance(bank), rupees(4_80_000));
     assert.equal(getTransaction(db, payment.transaction_id!)!.amount, -rupees(20_000));
@@ -119,7 +119,7 @@ describe("ENGINE-81 · the moratorium interest a first instalment capitalised", 
     assert.equal(owed(), outstandingPrincipal(db, loan.id));
     assert.throws(
       () => updateTransaction(db, actor, capitalised.loan_transaction_id!, { amount: -rupees(1) }),
-      (e: unknown) => e instanceof Refusal && /moratorium interest/.test(e.message) && /Undo the loan instalment in Activity/.test(e.message),
+      (e: unknown) => e instanceof Refusal && /moratorium interest/.test(e.message) && /Remove the loan instalment on the loan's page/.test(e.message),
     );
     assert.equal(owed(), outstandingPrincipal(db, loan.id));
     // A memo still edits.

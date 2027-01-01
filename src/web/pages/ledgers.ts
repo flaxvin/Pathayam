@@ -149,7 +149,8 @@ export function renderChit(opts: {
   chit: Chit; summary: ChitSummary; members: Named[]; today: IsoDate;
   /** PRIV-63 · Accounts the prize can be recorded into, and whether it already is. */
   prizeAccounts?: Named[];
-  prizeRecorded?: { account: string; date: IsoDate } | null;
+  /** DEC-T31-15 · With its bank row, so the page can link to it (also after the win is cleared). */
+  prizeRecorded?: { account: string; date: IsoDate; transactionId?: string } | null;
 }): SafeHtml {
   const c = opts.chit;
   const s = opts.summary;
@@ -231,7 +232,8 @@ export function renderChit(opts: {
       <section class="card no-print">
         <h2>Record the prize</h2>
         ${opts.prizeRecorded
-          ? html`<p>The prize is recorded in ${opts.prizeRecorded.account} on ${formatDate(opts.prizeRecorded.date)}.</p>`
+          ? html`<p>The prize is recorded in ${opts.prizeRecorded.account} on ${formatDate(opts.prizeRecorded.date)}.
+              ${when(opts.prizeRecorded.transactionId, () => html`<a href="/transaction/${opts.prizeRecorded!.transactionId!}">Open that row</a>`)}</p>`
           : html`
             <p class="faint">The win above is the chit's side. Until the ${formatPaise(s.received)} is also recorded in the account it reached, net worth counts what is still to pay but not the money you received.</p>
             ${(opts.prizeAccounts ?? []).length === 0
@@ -251,6 +253,17 @@ export function renderChit(opts: {
 
     <section class="card no-print">
       <h2>${c.won_month ? "Your win" : "When you win"}</h2>
+      ${when(c.won_month === null && opts.prizeRecorded, () => html`
+        <!-- DEC-T31-15 · The win was cleared after its prize was recorded. -->
+        <p class="notice notice-warning" data-prize-left>
+          A prize for this chit is still recorded in ${opts.prizeRecorded!.account} on
+          ${formatDate(opts.prizeRecorded!.date)}. Clearing the win does not remove it.
+          ${when(opts.prizeRecorded!.transactionId, () => html`
+            <a href="/transaction/${opts.prizeRecorded!.transactionId!}">Open that row</a> and delete it if the
+            prize was not received; or save the win again below.
+          `)}
+        </p>
+      `)}
       <form method="post" action="/ledgers/chits/${c.id}/win" class="grid-2">
         <div class="field"><label for="win-month">Month number</label>
           <input id="win-month" name="month_no" inputmode="numeric" required value="${c.won_month ?? ""}"></div>

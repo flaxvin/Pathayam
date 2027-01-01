@@ -1632,6 +1632,17 @@ export function recordInstalment(
           : "") +
         (gst > 0 ? `, plus ${formatPaise(gst)} GST on the interest` : ""),
     });
+    /*
+     * DEC-W23-10 · A card EMI's envelope pays the instalment and the GST on
+     * its interest, and that GST falls every month. The target was set at
+     * conversion and never again, so it kept asking for the first month's
+     * figure: ₹5,550.50 when ₹5,540.00 was due next (₹60,000, 12 months, 15%),
+     * about ₹134 a month too much by the end. Ordinary loans keep today's
+     * rule, where a part payment does not move the target.
+     */
+    if (loan.loan_type === "credit-card-emi" && (input.kind ?? "instalment") === "instalment") {
+      syncLoanPaymentTarget(db, actor, input.loanId);
+    }
     return payment;
   });
 }
@@ -1705,6 +1716,35 @@ export function listPayments(db: DB, loanId: string): LoanPayment[] {
   return queryAll<LoanPayment>(
     db, `SELECT * FROM loan_payments WHERE loan_id = ? ORDER BY date, created_at`, loanId,
   );
+}
+
+/**
+ * DEC-T31-3 · The Activity entry that recorded each payment of a loan, by the
+ * payment's id: what the loan page's "Remove" takes back.
+ *
+ * A recorded instalment's money cannot be edited or deleted from the register
+ * (ENGINE-70, MONEY-CORE-8); both say to undo the instalment, and Activity
+ * stops offering that after thirty days. An instalment typed wrong and noticed
+ * at the year's interest certificate then had no way forward at all. The
+ * loan page removes one at any age, through the same undo (so the same
+ * refusals: a closed loan, a re-anchor since a capitalising instalment).
+ * A fee or GST line goes with the payment it belongs to and has no entry here.
+ */
+export function paymentRemovals(db: DB, loanId: string): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const row of queryAll<{ id: string; after_json: string | null }>(
+    db,
+    `SELECT id, after_json FROM events
+      WHERE entity = 'loan' AND entity_id = ? AND action = 'instalment'
+        AND undone_by_event_id IS NULL AND undo_of_event_id IS NULL`,
+    loanId,
+  )) {
+    try {
+      const paymentId = (JSON.parse(row.after_json ?? "{}") as { id?: unknown }).id;
+      if (typeof paymentId === "string") found.set(paymentId, row.id);
+    } catch { /* an entry that cannot be read offers nothing */ }
+  }
+  return found;
 }
 
 /** Disbursed less every principal portion recorded against the loan. */
@@ -2645,10 +2685,21 @@ registerUndoHandler("loan", (db, event, actor) => {
     eraseTransaction(db, after.feeTransactionId as string | null);
     const moved = after.moved as { month: MonthKey; fromCategoryId: string; toCategoryId: string; amount: Paise } | null;
     if (moved) {
-      moveMoney(db, actor, {
-        month: moved.month, fromCategoryId: moved.toCategoryId, toCategoryId: moved.fromCategoryId,
-        amount: moved.amount,
-      });
+      /*
+       * DEC-W23-12 · Only what the plan's envelope still holds of it. When the
+       * envelope move had been undone on its own, moving the whole amount back
+       * again took the plan's envelope below nil and the conversion was then
+       * refused as "already has money assigned to its envelope", with nothing
+       * assigned and no way to undo it short of redoing the move by hand.
+       */
+      const held = Math.max(0, getAssigned(db, moved.month, moved.toCategoryId));
+      const back = Math.min(moved.amount, held) as Paise;
+      if (back > 0) {
+        moveMoney(db, actor, {
+          month: moved.month, fromCategoryId: moved.toCategoryId, toCategoryId: moved.fromCategoryId,
+          amount: back,
+        });
+      }
     }
     removeLoan(db, id, loan);
     return `Took back the conversion to EMI: the plan, the card credit and the fee`;

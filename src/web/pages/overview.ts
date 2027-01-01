@@ -41,7 +41,8 @@ export function renderOverview(opts: {
   cash: Paise;
   runwayMonths: number | null;
   /** Schedules, and (INSURANCE-1) policy premiums — `policy` set — which post nothing when paid. */
-  dueSoon: { id: string; name: string; amount: Paise; nextDue: IsoDate; policy?: boolean }[];
+  /** DEC-W30-5 · `overdueCard`: an unpaid card statement past its due date (id is the card's account). */
+  dueSoon: { id: string; name: string; amount: Paise; nextDue: IsoDate; policy?: boolean; overdueCard?: boolean }[];
   /** DEPOSITS · Deposits maturing inside the same two weeks. Nothing to mark paid. */
   maturing?: { accountId: string; name: string; amount: Paise; date: IsoDate; currency?: string }[];
   /** PLAN-1 · Omitted is everything on. */
@@ -149,9 +150,13 @@ export function renderOverview(opts: {
                 ${opts.dueSoon.map((s) => html`
                   <li>
                     <span class="overview-date">${formatDate(s.nextDue).slice(0, 5)}</span>
-                    <span class="overview-items">${s.name}</span>
+                    <span class="overview-items">${s.overdueCard
+                      ? html`${s.name} statement <span class="chip chip-danger">overdue since ${formatDate(s.nextDue)}</span>`
+                      : s.name}</span>
                     <span class="amount amount-negative">${formatCompact(s.amount)}</span>
-                    ${s.policy
+                    ${s.overdueCard
+                      ? html`<a class="button button-small" href="/cards">Pay it</a>`
+                      : s.policy
                       ? html`
                           <form method="post" action="/insurance/${s.id}/paid" style="display:inline">
                             <input type="hidden" name="back" value="/overview">

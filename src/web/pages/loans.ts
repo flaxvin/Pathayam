@@ -407,9 +407,13 @@ export function renderLoanDetail(opts: {
   isPrivate?: boolean;
   /** Where a foreclosure charge can be budgeted from (R19.5). */
   categories?: { id: string; name: string }[];
+  /** DEC-T31-3 · The payments the page can remove (paymentRemovals), by id. */
+  removable?: Map<string, string>;
 }): SafeHtml {
   const p = opts.projection;
   const loan = p.loan;
+  const removable = opts.removable ?? new Map<string, string>();
+  const cardEmi = loan.loan_type === "credit-card-emi";
   /*
    * UI-9 · A loan sanctioned ₹8 lakh in 2025 and added today owing ₹6.3 lakh
    * read "0.0% of the principal is repaid", "Interest paid ₹0" — lifetime
@@ -558,12 +562,27 @@ export function renderLoanDetail(opts: {
             <div class="field">
               <label for="settle-amount">Settlement amount</label>
               <input id="settle-amount" name="settlement" class="amount-input" type="text"
-                     inputmode="decimal" value="${(p.outstanding / 100).toFixed(2)}">
+                     inputmode="decimal" value="${(p.outstanding / 100).toFixed(2)}"
+                     ${raw(cardEmi ? 'aria-describedby="settle-amount-hint"' : "")}>
+              ${when(cardEmi, () => html`
+                <!-- DEC-W23-13 · Which figure carries GST was not said on either box. -->
+                <p class="field-hint" id="settle-amount-hint">
+                  The principal and interest, before GST. Anything above the
+                  ${formatPaise(p.outstanding)} outstanding is recorded as interest, and ${GST_PCT}% GST on
+                  that interest is added as a line of its own on the card.
+                </p>
+              `)}
             </div>
             <div class="field">
-              <label for="settle-charge">Foreclosure charge</label>
+              <label for="settle-charge">${cardEmi ? "Foreclosure fee, including GST" : "Foreclosure charge"}</label>
               <input id="settle-charge" name="charge" class="amount-input" type="text"
-                     inputmode="decimal" placeholder="0.00">
+                     inputmode="decimal" placeholder="0.00"
+                     ${raw(cardEmi ? 'aria-describedby="settle-charge-hint"' : "")}>
+              ${when(cardEmi, () => html`
+                <p class="field-hint" id="settle-charge-hint">
+                  As the statement shows it, with its GST: nothing is added to this figure.
+                </p>
+              `)}
             </div>
           </div>
           <div class="grid-2">
@@ -781,7 +800,7 @@ export function renderLoanDetail(opts: {
       </section>
     `)}
 
-    <section class="card">
+    <section class="card" id="payments">
       <h2>Payments</h2>
       ${opts.payments.length === 0
         ? html`<p class="faint">Nothing recorded yet.</p>`
@@ -795,6 +814,7 @@ export function renderLoanDetail(opts: {
                     <th scope="col" class="num">Principal</th>
                     <th scope="col" class="num">Interest</th>
                     <th scope="col">Kind</th>
+                    ${when(removable.size > 0, () => html`<th scope="col"><span class="sr-only">Remove</span></th>`)}
                   </tr>
                 </thead>
                 <tbody>
@@ -812,12 +832,30 @@ export function renderLoanDetail(opts: {
                         </td>
                         <td class="num amount">${formatPaise(payment.interest)}</td>
                         <td>${isMoratoriumCapitalisation(payment) ? "moratorium interest added" : payment.kind}</td>
+                        ${when(removable.size > 0, () => html`
+                          <td>
+                            ${when(removable.has(payment.id), () => html`
+                              <!-- DEC-T31-3: at any age; Activity's undo ends after thirty days. -->
+                              <form method="post" action="/loans/${loan.id}/payments/${payment.id}/remove">
+                                <button type="submit" class="button-small"
+                                  aria-label="Remove the ${formatPaise(payment.amount)} ${payment.kind} of ${formatDate(payment.date)}">Remove</button>
+                              </form>
+                            `)}
+                          </td>
+                        `)}
                       </tr>
                     `,
                   )}
                 </tbody>
               </table>
             </div>
+            ${when(removable.size > 0, () => html`
+              <p class="faint">
+                Remove takes a payment back with the money it moved in the bank or on the card (and any
+                GST line recorded with it), so you can record it again correctly. It works however old
+                the payment is.
+              </p>
+            `)}
           `}
     </section>
 
@@ -897,6 +935,12 @@ export function renderPrepaymentComparison(opts: {
   loan?: Loan | null;
   amount: Paise;
   atMonth: number;
+  /**
+   * DEC-W30-13 · On a loan's own page: the date the prepayment will be
+   * recorded on, which is the date the figures are worked out at. The
+   * calculator keeps "at instalment number".
+   */
+  recordedOn?: IsoDate;
   action: string;
   /**
    * UI-PASS-12 · The calculator's own loan, as shown in the table. The three
@@ -928,11 +972,16 @@ export function renderPrepaymentComparison(opts: {
             <input id="amount" name="amount" class="amount-input" type="text" inputmode="decimal"
                    value="${opts.typed?.amount ?? (opts.amount / 100).toFixed(2)}">
           </div>
-          <div class="field">
-            <label for="at_month">At instalment number</label>
-            <input id="at_month" name="at_month" type="number" min="1"
-                   value="${opts.typed?.at_month ?? String(opts.atMonth)}">
-          </div>
+          ${opts.recordedOn
+            ? html`<p class="field-hint" style="align-self:end">
+                Worked out as paid on ${formatDate(opts.recordedOn)}, the date it will be recorded on,
+                before the next instalment.
+              </p>`
+            : html`<div class="field">
+                <label for="at_month">At instalment number</label>
+                <input id="at_month" name="at_month" type="number" min="1"
+                       value="${opts.typed?.at_month ?? String(opts.atMonth)}">
+              </div>`}
         </div>
         ${when(!opts.loan, () => html`
           <div class="grid-2">
@@ -1028,7 +1077,6 @@ function comparisonBody(
     ${when(opts.loan, () => html`
       <form method="post" action="${opts.action}" class="card" id="prepay-record">
         <input type="hidden" name="amount" value="${(opts.amount / 100).toFixed(2)}">
-        <input type="hidden" name="at_month" value="${opts.atMonth}">
 
         <!--
           B115 · The choice is made in the table above, against the column that
