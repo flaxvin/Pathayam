@@ -186,7 +186,7 @@ import {
 } from "./engine/engine.ts";
 import {
   historyFor, queryEvents, getEvent, appendEvent, checkUndo, undoEvent, DEFAULT_UNDO_WINDOW_DAYS,
-  undoByIdempotencyKey, checkUndoByIdempotencyKey,
+  undoByIdempotencyKey, checkUndoByIdempotencyKey, laterChangesTo,
   type Actor, type LoggedEvent,
 } from "./core/events.ts";
 import {
@@ -1429,6 +1429,20 @@ export function buildApp(deps: AppDeps): {
     return later.map((e) => canSee(e)
       ? { at: e.at, summary: e.summary ?? `${e.action} ${e.entity}` }
       : { at: e.at, summary: "A change private to another member" });
+  }
+
+  /**
+   * A later change the reader may not see stands on the record: undoing over it
+   * is refused, forced or not. "Undo anyway" puts a record back as it was
+   * before every later change, so a member could force the undo of "Added Asha
+   * to domestic help" and take another member's private pay record off that
+   * member's own screens, a change they were only told exists (WEB-70).
+   */
+  const PRIVATE_LATER_CHANGE =
+    "A later change to this is private to another member, so it cannot be undone here. " +
+    "Ask them to undo theirs first.";
+  function hasPrivateLaterChange(event: LoggedEvent, canSee: (event: LoggedEvent) => boolean): boolean {
+    return laterChangesTo(db, event).some((e) => !canSee(e));
   }
 
   function requireVisibleEvent(ctx: RequestContext, id: string): string {
@@ -2979,7 +2993,9 @@ export function buildApp(deps: AppDeps): {
               : null,
             source: e.source,
             sourceDetail: e.sourceDetail,
-            blockedReason: check.ok ? null : check.reason ?? "This cannot be undone.",
+            blockedReason: !check.ok
+              ? check.reason ?? "This cannot be undone."
+              : hasPrivateLaterChange(e, canSee) ? PRIVATE_LATER_CHANGE : null,
             supersededBy: laterChangesFor(check.supersededBy, canSee),
             isUndo: Boolean(e.undoOfEventId),
             undone: Boolean(e.undoneByEventId),
@@ -2992,6 +3008,10 @@ export function buildApp(deps: AppDeps): {
   router.post("/activity/:id/undo", (ctx) => {
     const force = field(ctx.body, "force") === "1";
     const eventId = requireVisibleEvent(ctx, ctx.params.id!);
+    if (checkUndo(db, eventId).ok
+      && hasPrivateLaterChange(getEvent(db, eventId)!, eventVisibility(db, viewer(ctx)))) {
+      throw new HttpError(422, PRIVATE_LATER_CHANGE);
+    }
 
     /*
      * MONEY-CORE-23 · An undo is a change like any other, and one that reaches a
@@ -14275,6 +14295,14 @@ export function buildApp(deps: AppDeps): {
     const check = checkUndoByIdempotencyKey(db, key);
     if (check.events.length === 0) {
       return { redirect: withNotice("/tokens/ai", `${connection.name} has changed nothing today that is still in place.`) };
+    }
+    const canSee = eventVisibility(db, viewer(ctx));
+    if (check.events.some((e) => checkUndo(db, e.id).ok && hasPrivateLaterChange(e, canSee))) {
+      throw new HttpError(
+        422,
+        "A later change to one of those records is private to another member, so they cannot be undone " +
+        "together here. Undo this AI's changes one at a time in Activity.",
+      );
     }
     if (check.supersededBy.length > 0 && !force) {
       return render(ctx, "Connect an AI", renderAiUndoConfirm({

@@ -174,6 +174,9 @@ today** per connection; Activity undoes them one by one. Undo keeps its rules:
   later changes first and asks again. **Undo anyway** puts each record back
   exactly as it was before the AI touched it, so the later changes are lost
   too. To keep them, undo the AI's changes one at a time in Activity instead.
+- When one of those later changes is private to another member, the group is
+  refused, forced or not; undo the AI's changes one at a time in Activity,
+  where that one record says to ask the other member first.
 - An AI's own later change to the same record is not "a later change": the
   group is undone newest first.
 - Approved suggestions are not in the group: a member decided them. Undo them

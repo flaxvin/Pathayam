@@ -15,6 +15,7 @@ import { createTransaction } from "../domain/transactions.ts";
 import { createHelper, helperBalance, helperEntries, getHelper } from "../domain/helpers.ts";
 import { freshHousehold, RAVI, PRIYA } from "../engine/identity.test-data.ts";
 import { startTestApp } from "./harness.test-data.ts";
+import { queryOne } from "../db/db.ts";
 
 const priya: Actor = { memberId: PRIYA, source: "ui" };
 
@@ -100,8 +101,41 @@ describe("PRIV-60 · help pay brought in from a private account", () => {
       assert.ok(text.includes("1,111"), "and so is the pay from the joint account");
       assert.ok(!text.includes("8,123"), "the private payment's amount is listed under Undo as a later change");
       assert.ok(!text.includes("07-11-2026"), "and so is its date");
-      assert.ok(text.includes("A change private to another member"), "it is counted, and not described");
+      assert.ok(text.includes("private to another member"), "it is said to exist, and not described");
       assert.deepEqual(asRavi.failures, []);
     } finally { await asRavi.close(); }
+  });
+
+  test("an undo that would discard it is refused to the other member, forced or not", async () => {
+    const { db, helper, paid } = household();
+    const added = queryOne<{ id: string }>(
+      db, `SELECT id FROM events WHERE entity = 'helper' AND entity_id = ? ORDER BY seq ASC LIMIT 1`, helper,
+    )!.id;
+    const asPriya = await startTestApp(db, { memberId: PRIYA });
+    try {
+      assert.equal((await asPriya.post(`/ledgers/help/${helper}/bring-in`, { transaction_id: paid })).status, 303);
+    } finally { await asPriya.close(); }
+    const before = helperEntries(db, helper, PRIYA).length;
+    assert.ok(before > 0);
+
+    const asRavi = await startTestApp(db, { memberId: RAVI });
+    try {
+      const page = await (await asRavi.get("/activity")).text();
+      assert.ok(!page.includes(`action="/activity/${added}/undo"`), "Activity offers no Undo it would refuse");
+      assert.ok(page.includes("Ask them to undo theirs first"));
+      for (const body of [{ force: "1" }, {}] as Record<string, string>[]) {
+        const res = await asRavi.post(`/activity/${added}/undo`, body);
+        assert.equal(res.status, 422);
+        assert.match(await res.text(), /private to another member/);
+      }
+    } finally { await asRavi.close(); }
+    assert.ok(getHelper(db, helper), "the helper is still there");
+    assert.equal(helperEntries(db, helper, PRIYA).length, before, "and so is her pay record");
+
+    // The member whose change it is sees it, and may still undo over it.
+    const again = await startTestApp(db, { memberId: PRIYA });
+    try {
+      assert.equal((await again.post(`/activity/${added}/undo`, { force: "1" })).status, 303);
+    } finally { await again.close(); }
   });
 });
