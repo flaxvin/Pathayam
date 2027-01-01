@@ -7795,7 +7795,11 @@ export function buildApp(deps: AppDeps): {
       }
       return importPage(ctx,
         error instanceof StatementWrongPassword
-          ? (identity
+          // One was typed and it was wrong: "needs a password" sent the reader
+          // looking for a box they had already filled.
+          ? typed !== ""
+            ? "That password did not open the statement. The hints below say what each bank uses."
+            : (identity
               ? (missing
                   ? `${missing} Or type the password below.`
                   : "None of the passwords worked out from your saved details opened this. " +
