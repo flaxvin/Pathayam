@@ -105,6 +105,21 @@ export function convertToEmi(db: DB, actor: Actor, input: ConvertToEmiInput): Co
     if (source?.transfer_pair_id) {
       throw new Refusal("That is one side of a transfer, not a purchase, so there is nothing to convert.");
     }
+    /*
+     * DEC-T31-13 · Nor does a reconciliation adjustment: it is the gap between
+     * the app and the statement, not a purchase the issuer could put on a
+     * plan. Converted, undoing the reconciliation then removed the "charge"
+     * from under the plan (that undo is not guarded as deleting the charge
+     * is): the card was left ₹60,000 in credit and the plan owing ₹60,000.
+     */
+    if (source && queryOne<{ n: number }>(
+      db, `SELECT COUNT(*) AS n FROM reconciliations WHERE adjustment_transaction_id = ?`, source.id,
+    )!.n > 0) {
+      throw new Refusal(
+        "That is a reconciliation adjustment, not a purchase, so there is nothing to convert. " +
+        "Record the purchase itself on the card, then convert that.",
+      );
+    }
     const alreadyConverted = source ? convertedFrom(db, source.id) : 0;
 
     const accountId = source?.account_id ?? input.accountId;
