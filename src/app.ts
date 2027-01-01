@@ -11205,17 +11205,18 @@ export function buildApp(deps: AppDeps): {
   function prizeRecorded(
     ctx: RequestContext, chit: Chit,
   ): { account: string; accountId: string; date: IsoDate; transactionId: string } | null {
-    if (chit.won_month === null) return null;
     const hidden = hiddenTransactionSql("t", viewer(ctx));
+    // DEC-T31-15 · With the win cleared, a row carrying the chit's reference is still its prize.
+    const won = chit.won_month !== null;
     return queryOne<{ account: string; accountId: string; date: IsoDate; transactionId: string }>(
       db,
       `SELECT a.name AS account, a.id AS accountId, t.date, t.id AS transactionId
          FROM transactions t JOIN accounts a ON a.id = t.account_id
         WHERE t.amount > 0 AND t.deleted_at IS NULL AND NOT ${hidden.sql}
-          AND (t.memo LIKE ? OR (t.memo = ? AND (? = 0 OR t.owner_member_id IS ?)))
+          AND (t.memo LIKE ? OR (? = 1 AND t.memo = ? AND (? = 0 OR t.owner_member_id IS ?)))
         ORDER BY t.created_at DESC LIMIT 1`,
       ...hidden.params,
-      `%${chitPrizeRef(chit)}`, oldChitPrizeMemo(chit),
+      `%${chitPrizeRef(chit)}`, won ? 1 : 0, oldChitPrizeMemo(chit),
       chit.visibility === "private" ? 1 : 0, chit.holder_member_id,
     );
   }
@@ -11282,8 +11283,21 @@ export function buildApp(deps: AppDeps): {
       const chit = requireVisibleChit(ctx);
       const actor = actorFor(a, "ui", idempotencyKey(ctx));
       if (field(ctx.body, "clear") === "1") {
+        /*
+         * DEC-T31-15 · Clearing the win is the chit's side only. A prize
+         * already recorded in the bank stayed there with nothing said, so net
+         * worth kept the money of a win the chit no longer had. Said here, and
+         * the chit's page links to the row until it is dealt with.
+         */
+        const prize = prizeRecorded(ctx, chit);
         recordChitWin(db, actor, chit.id, null);
-        return { redirect: `/ledgers/chits/${chit.id}`, message: "Cleared." };
+        return {
+          redirect: `/ledgers/chits/${chit.id}`,
+          message: prize
+            ? `Cleared. The prize recorded in ${prize.account} on ${formatDate(prize.date)} stays in that account: ` +
+              `delete it there if it was not received. This page links to it.`
+            : "Cleared.",
+        };
       }
       recordChitWin(db, actor, chit.id, {
         monthNo: wholeField(ctx, "month_no") ?? 0,

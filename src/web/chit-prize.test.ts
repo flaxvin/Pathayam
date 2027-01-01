@@ -157,6 +157,48 @@ describe("PRIV-63 · recording a chit's prize", () => {
   });
 
   /*
+   * DEC-T31-15 (top-down 31-12-2026) · Clearing a win after its prize was
+   * recorded left the bank row with nothing said.
+   */
+  test("DEC-T31-15 · clearing the win says the prize row stays, and the page links to it", async () => {
+    const db = freshHousehold();
+    const bank = createAccount(db, priya, {
+      name: "Joint Bank", kind: "budget", subtype: "savings", openingDate: "2026-01-01", openingBalance: rupees(1_00_000),
+    });
+    const chit = createChit(db, priya, {
+      name: "Sree Valli 14", chitValue: rupees(5_00_000) as Paise, membersCount: 25, startMonth: "2026-01", commissionBp: 500,
+    });
+    const app = await startTestApp(db, { memberId: PRIYA });
+    try {
+      await app.post(`/ledgers/chits/${chit.id}/win`, { month_no: "7", bid_discount: "1,01,500", prize_date: "2026-07-06" });
+      await app.post(`/ledgers/chits/${chit.id}/prize`, { account_id: bank.id, amount: "3,98,500", date: "2026-07-06" });
+      const row = queryAll<{ id: string }>(db, `SELECT id FROM transactions WHERE account_id = ? AND memo LIKE 'Chit prize%'`, bank.id)[0]!;
+
+      const cleared = await app.post(
+        `/ledgers/chits/${chit.id}/win`, { clear: "1" }, { headers: { accept: "application/json" } },
+      );
+      const answer = await cleared.json() as { message?: string };
+      assert.match(answer.message ?? "", /The prize recorded in Joint Bank on 06-07-2026 stays in that account/);
+      assert.equal(queryAll(db, `SELECT id FROM transactions WHERE id = ? AND deleted_at IS NULL`, row.id).length, 1, "the row stays");
+
+      const page = await (await app.get(`/ledgers/chits/${chit.id}`)).text();
+      assert.ok(page.includes("data-prize-left"));
+      assert.ok(page.includes(`href="/transaction/${row.id}"`), "with a link to the bank row");
+      assert.equal((await app.get(`/transaction/${row.id}`)).status, 200);
+
+      // A win cleared with no prize recorded says only that.
+      const other = createChit(db, priya, {
+        name: "Other Kuri", chitValue: rupees(1_00_000) as Paise, membersCount: 20, startMonth: "2026-01",
+      });
+      await app.post(`/ledgers/chits/${other.id}/win`, { month_no: "2", bid_discount: "18000" });
+      const plain = await app.post(`/ledgers/chits/${other.id}/win`, { clear: "1" }, { headers: { accept: "application/json" } });
+      assert.equal(((await plain.json()) as { message?: string }).message, "Cleared.");
+      assert.ok(!(await (await app.get(`/ledgers/chits/${other.id}`)).text()).includes("data-prize-left"));
+      assert.deepEqual(app.failures, []);
+    } finally { await app.close(); }
+  });
+
+  /*
    * ENGINE-90 (top-down 31-12-2026) · The prize is a figure in the household's
    * currency, and a transaction takes its amount in its account's. Recorded
    * into a dollar account the ₹3,98,500 prize landed as $3,98,500, which the
