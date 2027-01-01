@@ -134,10 +134,11 @@ export async function startTestApp(
         : err instanceof Refusal ? err.status
         : 500;
       const message = deliberate ? (err as Error).message : "Something went wrong on the server.";
+      const link = err instanceof Refusal ? err.link : null;
       if ((ctx.req.headers.accept ?? "").includes("application/json")) {
-        return { status, json: { error: message } };
+        return { status, json: { error: message, ...(link ? { link } : {}) } };
       }
-      return { status, body: renderErrorPage(status, message) };
+      return { status, body: renderErrorPage(status, message, "system", link) };
     },
   });
 

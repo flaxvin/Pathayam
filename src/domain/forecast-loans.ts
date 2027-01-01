@@ -18,10 +18,11 @@
  */
 
 import type { DB } from "../db/db.ts";
+import { queryOne } from "../db/db.ts";
 import type { IsoDate } from "../core/dates.ts";
 import type { Paise } from "../core/money.ts";
-import { emiFor, toPaise } from "../loans/amortisation.ts";
-import { listRatePeriods, type Loan, type LoanProjection } from "./loans.ts";
+import { emiFor, toPaise, shiftMonths } from "../loans/amortisation.ts";
+import { listRatePeriods, gstOnInterest, type Loan, type LoanProjection } from "./loans.ts";
 
 export interface LoanPrepaymentPlan {
   date: IsoDate;
@@ -101,6 +102,47 @@ export function loanFlowsAhead(
     if (due > to && p >= prepayments.length) break;
   }
   return flows.sort(byDate);
+}
+
+/**
+ * DEC-W23-1 · A card-EMI plan's instalments ahead, each with the GST on its
+ * interest, on the day the card's bill that carries it is paid.
+ *
+ * A plan has no first instalment date (it is dated from the charge it
+ * replaced), so its schedule rows are undated and `loanFlowsAhead` keeps only
+ * dated ones: converting a ₹60,000 charge to twelve instalments at 15% took
+ * the ₹60,000 "card due" out of "Will you make it?" and the forecast and put
+ * nothing back, ₹65,883.44 of instalments and GST in all. The issuer charges
+ * one instalment to the card a month, starting a month after the plan's date;
+ * `paidOn` says when a charge made on a day leaves the bank (the card's
+ * statement cycle and due day). One already charged but not yet recorded is
+ * owed now.
+ */
+export function cardEmiFlowsAhead(
+  db: DB, loan: Loan, projection: LoanProjection, from: IsoDate, to: IsoDate,
+  paidOn: (charged: IsoDate) => IsoDate,
+): LoanFlow[] {
+  const recorded = queryOne<{ n: number }>(
+    db, `SELECT COUNT(*) AS n FROM loan_payments WHERE loan_id = ? AND kind = 'instalment' AND principal > 0`, loan.id,
+  )?.n ?? 0;
+  const flows: LoanFlow[] = [];
+  projection.schedule.instalments.forEach((row, k) => {
+    const leaves = paidOn(shiftMonths(loan.sanction_date, recorded + k + 1));
+    const date = leaves < from ? from : leaves;
+    if (date > to) return;
+    flows.push({ date, amount: (row.payment + gstOnInterest(row.interest)) as Paise, kind: "instalment" });
+  });
+  return flows;
+}
+
+/** The card a card-EMI plan's instalments are charged to: the one its conversion credited. */
+export function cardOfEmiPlan(db: DB, loanId: string): string | null {
+  return queryOne<{ id: string | null }>(
+    db,
+    `SELECT destination_account_id AS id FROM loan_disbursements
+      WHERE loan_id = ? AND destination_account_id IS NOT NULL ORDER BY date, created_at LIMIT 1`,
+    loanId,
+  )?.id ?? null;
 }
 
 function byDate(a: { date: IsoDate }, b: { date: IsoDate }): number {

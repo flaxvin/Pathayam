@@ -689,6 +689,17 @@ export const CLIENT_SCRIPT = String.raw`
             .then(function (payload) {
               if (!response.ok) {
                 finish(payload.error || "That could not be saved.", "error");
+                // A refusal that names the page with the way forward links to it.
+                if (payload.link && typeof payload.link.href === "string" && payload.link.href.charAt(0) === "/") {
+                  var statusEl = form.querySelector("[data-status]");
+                  if (statusEl) {
+                    var way = document.createElement("a");
+                    way.href = payload.link.href;
+                    way.textContent = payload.link.label || "Open it";
+                    statusEl.appendChild(document.createTextNode(" "));
+                    statusEl.appendChild(way);
+                  }
+                }
                 return;
               }
               form.dataset.idempotencyKey = "";
@@ -1261,6 +1272,24 @@ export const CLIENT_SCRIPT = String.raw`
    * knowing: it draws down what you have committed to the household. Saying so
    * here beats saying it in a refusal afterwards.
    */
+  // DEC-T31-11 · The Add form says which currency the amount is typed in,
+  // for the account picked.
+  (function sayAmountCurrency() {
+    var account = document.getElementById("account_id");
+    var note = document.querySelector("[data-amount-currency]");
+    if (!account || !note) return;
+    function update() {
+      var option = account.options[account.selectedIndex];
+      var code = option ? option.getAttribute("data-currency") || "" : "";
+      note.hidden = !code;
+      note.textContent = code
+        ? "This account is kept in " + code + ": type the amount in " + code + ", as the bank shows it."
+        : "";
+    }
+    account.addEventListener("change", update);
+    update();
+  })();
+
   (function explainCrossBudgetFiling() {
     var account = document.getElementById("account_id");
     var category = document.getElementById("category_id") || document.getElementById("split_category_0");

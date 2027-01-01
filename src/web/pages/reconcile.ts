@@ -29,6 +29,8 @@ export function renderReconcileStart(opts: {
   today: IsoDate;
   clearedBalance: number;
   error?: string | null;
+  /** DEC-T31-11 · The account's currency when it is not the rupee figures' around it. */
+  currency?: string | null;
 }): SafeHtml {
   const { account, status } = opts;
   const owed = isOwedAccount(account);
@@ -58,7 +60,7 @@ export function renderReconcileStart(opts: {
       <div class="grid-2">
         ${owed
           ? html`<div class="field">
-              <label for="bank_balance">How much does the statement say you owe?</label>
+              <label for="bank_balance">How much does the statement say you owe${opts.currency ? `, in ${opts.currency}` : ""}?</label>
               <input id="bank_balance" name="bank_balance" class="amount-input"
                      type="text" inputmode="decimal" required autofocus placeholder="0.00"
                      aria-describedby="bank_balance_hint">
@@ -69,7 +71,7 @@ export function renderReconcileStart(opts: {
               </label>
             </div>`
           : html`<div class="field">
-              <label for="bank_balance">What does the bank say?</label>
+              <label for="bank_balance">What does the bank say${opts.currency ? `, in ${opts.currency}` : ""}?</label>
               <input id="bank_balance" name="bank_balance" class="amount-input"
                      type="text" inputmode="decimal" required autofocus placeholder="0.00">
             </div>`}

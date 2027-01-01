@@ -63,6 +63,13 @@ export interface MonthOutcome {
    * went out" from the money net worth says was saved.
    */
   paidFromOutside: Paise;
+  /**
+   * DEC-W30-15 · Loan prepayments made in the month: money that paid a debt
+   * down ahead of schedule. Left out of `spending` and the envelopes under
+   * "Where it went", and shown on a line of its own: a ₹50,000 prepayment
+   * read as ₹50,000 more "Went out", under "Car loan".
+   */
+  paidDownDebt: Paise;
 }
 
 export interface NextMonthReadiness {
@@ -146,7 +153,18 @@ export function monthCloseView(
    * Without it the close a member read differed from the one on record, and
    * from their own Overview: "Went out ₹3,000" where both said ₹3,700.
    */
-  const rows = [...seen, ...hiddenSourceRows(db, { from, to, budgetId: budget, viewerMemberId })];
+  const everyRow = [...seen, ...hiddenSourceRows(db, { from, to, budgetId: budget, viewerMemberId })];
+  // DEC-W30-15 · A prepayment is a debt paid down, not the month's spending.
+  const prepaid = new Set(queryAll<{ id: string }>(
+    db,
+    `SELECT transaction_id AS id FROM loan_payments
+      WHERE kind = 'prepayment' AND transaction_id IS NOT NULL AND date >= ? AND date <= ?`,
+    from, to,
+  ).map((r) => r.id));
+  const isPrepayment = (r: { id: string; isTransfer: number; amount: number }) =>
+    prepaid.has(r.id) && !r.isTransfer && r.amount < 0;
+  const paidDownDebt = everyRow.filter(isPrepayment).reduce((sum, r) => sum - r.amount, 0);
+  const rows = everyRow.filter((r) => !isPrepayment(r));
 
   /*
    * ENG-22/23, REV-21, ENGINE-3 · Came in and spent on the basis Reports and
@@ -183,6 +201,7 @@ export function monthCloseView(
     transactionCount: seen.filter((r) => !r.isTransfer).length,
     savingsRate: income > 0 ? (income - spending) / income : null,
     paidFromOutside: Math.max(0, spending - ownSpending) as Paise,
+    paidDownDebt: paidDownDebt as Paise,
   };
 
   const following = addMonths(month, 1);

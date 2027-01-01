@@ -67,6 +67,8 @@ export interface TaxPageProps {
   fromPolicies?: PolicyTaxSuggestion;
   /** Whether the figures below were filled in from them (not yet saved). */
   applyPolicies?: boolean;
+  /** DEC-W30-16 · The 80D senior box is ticked from the member's date of birth, not from a saved tick. */
+  s80dSeniorFromDob?: boolean;
   /** TAX-1 · Home loan interest the ledger accrued in the year, loan by loan. */
   homeLoan: HomeLoanInterest;
   /** The person's own 24(b) figure, or null to use the ledger's. */
@@ -90,6 +92,8 @@ export interface TaxPageProps {
   depositTdsOffer?: Paise | null;
   /** TAX-61 · Whether the TDS box below was raised to that figure (not yet saved). */
   applyDepositTds?: boolean;
+  /** DEC-W23-8 · The projected bank TDS the "salary TDS only" tick box adds on saving; null when it is not offered. */
+  depositTdsOnTop?: Paise | null;
   /** What the form's gross and TDS boxes show: the saved figures, or the AIS's when applied. */
   formGross?: Paise;
   formTds?: Paise;
@@ -215,6 +219,12 @@ function regimeCard(fy: number, e: RegimeEstimate, isBetter: boolean): SafeHtml 
         ? html`<p class="field-hint" data-testid="loss-set-off-note">Capital gains here are after
             ${formatPaise(e.lossSetOff.lines.reduce((t, l) => t + l.amount, 0) as Paise)} of capital losses set off;
             the working is under <a href="#losses">Capital losses</a>.</p>`
+        : html``}
+      ${e.homeLoanInterestAgainstGains > 0
+        ? html`<p class="field-hint" data-testid="house-loss-against-gains">The home loan interest is more than
+            the other income can take, so ${formatPaise(e.homeLoanInterestAgainstGains)} of it is set against
+            capital gains before they are taxed (a house-property loss goes against any other income, up to
+            ₹2,00,000 a year, s${fy >= 2026 ? "109" : "71"}).</p>`
         : html``}
       ${e.regime === "old" ? ageBandNote(e) : html``}
       ${e.regime === "new" && (e.chapterViA === 0)
@@ -444,6 +454,10 @@ export function renderTax(p: TaxPageProps): SafeHtml {
         <p class="field-hint">
           Health insurance premiums. ₹25,000, or ₹50,000 where one of them is a senior
           citizen (whose medical bills count, if they are not insured).
+          ${p.s80dSeniorFromDob
+            ? html`<span data-testid="s80d-senior-from-dob">Ticked because the date of birth saved in
+                <a href="/settings#statements">Settings</a> makes you 60 or over this year.</span>`
+            : html``}
         </p>
       </div>
 
@@ -511,6 +525,18 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                 holds the banks' TDS, leave it.
               </p>`
             : html``}
+        ${p.depositTdsOnTop && p.features?.deposits !== false
+          ? html`
+            <label class="row no-print" style="gap:.5rem;margin-top:.5rem" data-testid="tds-salary-only">
+              <input type="checkbox" name="tds_salary_only" value="1">
+              This figure is salary TDS only: add the ${formatPaise(p.depositTdsOnTop)} my banks are projected
+              to deduct from deposit interest
+            </label>
+            <p class="field-hint no-print">
+              Saving with it ticked stores the two added together, so tick it once: afterwards the box holds
+              both, and ticking again would add the banks' TDS a second time.
+            </p>`
+          : html``}
         <p class="field-hint">
           The total from your ${formLabel(p.fy, "16")}, or from ${formLabel(p.fy, "26AS")} where more than one employer
           or bank deducted — or read from your Annual Information Statement,
@@ -624,8 +650,9 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                         <li>${r.instrument} — ${formatPaise(r.gain)}: ${r.reason}</li>
                       `)}
                     </ul>
-                    ${when(offers(p.features, "/portfolio"), () => html`Setting the asset class on the
-                    <a href="/portfolio">portfolio</a> resolves most of these.`)}
+                    ${when(offers(p.features, "/portfolio"), () => html`Setting the fund's type on
+                    <a href="/portfolio/allocation#unclassified">Allocation</a> resolves most of these;
+                    a fund already sold is listed there too.`)}
                   </div>
                 `
               : html``}
@@ -744,7 +771,6 @@ export function renderTax(p: TaxPageProps): SafeHtml {
         what it ignores is one that gets trusted too far.
       </p>
       <ul class="checks">
-        <li><strong>Marginal relief on surcharge where gains alone cross the line.</strong> Relief just over ₹50 lakh, ₹1 crore, ₹2 crore or ₹5 crore is worked out and shown as its own line, as is relief just over the new regime's ₹12 lakh rebate limit (the old regime has none: its ₹5 lakh limit is a cliff). When capital gains alone take income over one of those lines, no relief is worked out, so that figure can be overstated.</li>
         <li><strong>Losses under other heads</strong>, and clubbing. Capital losses are set off and carried forward; a let-out house's loss, and its rent, are not here at all.</li>
         <li><strong>Home loan interest beyond the plain case.</strong> Interest before a house is finished (claimed in five parts afterwards), the ₹30,000 limit on a loan taken before April 1999 or for repairs, and a joint loan's split between borrowers — each needs the figure entered by hand.</li>
         <li><strong>TDS line by line.</strong> It is one figure, as entered or offered from your AIS; nothing is read from ${formLabel(p.fy, "16")} or ${formLabel(p.fy, "26AS")}, and the AIS's TCS, its tax payments and its demands and refunds are not read.</li>
@@ -1005,7 +1031,7 @@ export function harvestCard(h: HarvestHint): SafeHtml {
               short-term lot, and takes a long-term lot at a loss in its turn.
             </p>
           `
-        : html`<p class="muted">You hold no listed shares or equity funds of your own that this can work out.</p>`}
+        : html`<p class="muted">You hold no listed shares, equity funds or REIT/InvIT units of your own that this can work out.</p>`}
       ${when(h.excluded.length > 0, () => html`
         <h3>Left out</h3>
         <ul>
@@ -1139,6 +1165,16 @@ function renderAisSummary(p: TaxPageProps, s: AisSummary): SafeHtml {
         </tbody>
       </table>
     </div>
+    ${s.companyDepositInterest.length > 0
+      ? html`<p class="field-hint" data-testid="ais-company-interest">
+          ${formatPaise(s.companyDepositInterest.reduce((t, x) => t + x.amount, 0) as Paise)} of deposit interest
+          (${s.companyDepositInterest.map((x) => x.source).join(", ")}) is counted under "Interest, other":
+          ${s.companyDepositInterest.some((x) => x.why === "marked") ? "you marked a deposit there as with a company" : ""}${s.companyDepositInterest.some((x) => x.why === "marked") && s.companyDepositInterest.some((x) => x.why === "tds-only") ? ", or " : ""}${s.companyDepositInterest.some((x) => x.why === "tds-only") ? "the payer deducted tax but sent no bank interest statement and is not named as a bank or post office" : ""}.
+          The ${sec(p.fy, "80TTB")} deduction is for deposits with a bank, a co-operative bank or a post
+          office, so none is taken on it. If it is a bank, the estimate is a little high; an NBFC that does
+          send an interest statement is caught only once its deposit is marked as with a company.
+        </p>`
+      : html``}
     <p class="field-hint">
       Where a bank or company reported the same income twice — once with its TDS
       and once in its SFT return — the higher of the two is counted, as the
@@ -1221,7 +1257,10 @@ function lossesSection(p: TaxPageProps): SafeHtml {
         ${8} tax years on the same terms (${sec(p.fy, "74")}). The Act does not say which gain a loss
         comes off first, so the estimate tries each order and keeps the one with the least tax:
         a loss goes against gains taxed at 20% or your slab rate before 12.5%, and against
-        long-term listed equity last, because of its ₹1,25,000 exemption.
+        long-term listed equity last, because of its ₹1,25,000 exemption. Nor does it ask that a
+        loss finish one gain before starting another, so a short-term loss is also tried split:
+        against slab-rated gains only down to where a lower slab rate starts, the rest against the
+        other gains.
       </p>
       ${current && (current.stcl > 0 || current.ltcl > 0)
         ? html`<p>This year's own losses: ${formatPaise(current.stcl)} short-term and ${formatPaise(current.ltcl)} long-term.</p>`
@@ -1240,7 +1279,13 @@ function lossesSection(p: TaxPageProps): SafeHtml {
                 </tr>`)}
             </tbody>
           </table>
-        </div>` : html``}
+        </div>
+        ${w.splitAtSlabIncome != null
+          ? html`<p class="field-hint" data-testid="loss-split">The short-term loss is split: it comes off the
+              slab-rated gains until slab income is down to ${formatPaise(w.splitAtSlabIncome)}, where a lower
+              slab rate starts, and the rest comes off the other gains. That is less tax than setting all of it
+              against either; your return may split it the same way.</p>`
+          : html``}` : html``}
       ${w && w.carryForward.length > 0 ? html`
         <h3>Carried into ${formatTaxYear(p.fy + 1)}</h3>
         <div class="table-scroll">
@@ -1376,6 +1421,7 @@ function form121Section(p: TaxPageProps): SafeHtml {
   // TD6-P5a · Form 121 is a resident's: no column, and no button on an NRO deposit.
   const newAct = p.fy >= 2026 && !t.nonResident;
   const anyNro = t.payers.some((b) => b.nro);
+  const companies = t.payers.filter((b) => b.company);
   return html`
     <section class="card" id="form121">
       <h2>TDS on deposit interest</h2>
@@ -1386,6 +1432,14 @@ function form121Section(p: TaxPageProps): SafeHtml {
         counting all your deposits there together.
         ${newAct ? html`A Form 121 given to the bank for the year stops it (section ${sec(p.fy, "197A")}).` : html``}
       </p>
+      ${when(companies.length > 0, () => html`
+        <p data-testid="company-tds-note">
+          A company (an NBFC, a housing finance company) deducts once the year's interest passes
+          ${formatPaise(companies[0]!.threshold)}, whatever your age, and its interest does not count for
+          the ${sec(p.fy, "80TTA")} or ${sec(p.fy, "80TTB")} deduction, which is for banks, co-operative
+          banks and post offices. Who a deposit is with is set in its terms, on the account's page.
+        </p>
+      `)}
       ${when(anyNro, () => html`
         <p data-testid="nro-tds-note">
           From interest on an NRO deposit a bank deducts 30%, plus surcharge and 4% cess, from the first
@@ -1401,7 +1455,7 @@ function form121Section(p: TaxPageProps): SafeHtml {
               <tr>
                 <td><strong>${b.payer}</strong>${b.nro
                   ? html` <span class="chip">NRO</span>`
-                  : b.crosses ? html` <span class="chip chip-warning">over the line</span>` : html``}</td>
+                  : html`${b.company ? html` <span class="chip">company</span>` : html``}${b.crosses ? html` <span class="chip chip-warning">over the line</span>` : html``}`}</td>
                 <td class="amount"><strong>${formatPaise(b.interest)}</strong></td>
                 <td class="amount"><strong>${formatPaise(b.tds)}</strong></td>
                 ${newAct && b.nro ? html`<td class="faint">not for NRO</td>` : html``}

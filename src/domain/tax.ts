@@ -29,12 +29,11 @@
  *
  * ## What is deliberately not modelled
  *
- * Marginal relief on surcharge where capital gains alone take income over a
- * surcharge threshold, clubbing, losses under heads other than capital gains (capital losses are set
- * off and carried forward, LOSSES-1),
- * presumptive income, foreign income and relief under a treaty. (Marginal
- * relief on the new regime's 87A cliff is modelled — TAX-4 — and on the
- * surcharge otherwise — ENGINE-2, below.) Each of those changes the answer and none of them is
+ * Clubbing, losses under heads other than capital gains and a lived-in
+ * house's interest (capital losses are set off and carried forward,
+ * LOSSES-1), presumptive income, foreign income and relief under a treaty.
+ * (Marginal relief on the new regime's 87A cliff is modelled — TAX-4 — and
+ * on the surcharge — ENGINE-2 and DEC-T31-4, below.) Each of those changes the answer and none of them is
  * here. The screen lists them, because an estimate that hides what it ignores
  * is the kind that gets trusted too far.
  */
@@ -504,6 +503,12 @@ export interface RegimeEstimate {
   hraExempt: Paise;
   /** TAX-1 · Section 24(b), after the cap; zero where the regime allows none. */
   homeLoanInterest: Paise;
+  /**
+   * DEC-W30-1 · The part of `homeLoanInterest` that slab income could not
+   * absorb and was set against special-rate gains (111A, then 112, then
+   * 112A). Zero where slab income took it all.
+   */
+  homeLoanInterestAgainstGains: Paise;
   chapterViA: Paise;
   /** ENG-7 · Employer NPS, s80CCD(2), after the cap. Allowed under both regimes. */
   employerNps: Paise;
@@ -586,6 +591,12 @@ export interface LossWorking {
   lines: SetOffLine[];
   /** Into the next tax year, by the year each loss arose; expired ones dropped. */
   carryForward: LossPool[];
+  /**
+   * DEC-T31-5 · Where a short-term loss was split: the slab income (a slab
+   * boundary) at which the loss stopped coming off slab-rated gains and went
+   * against the other gains. Null or absent where a whole order was kept.
+   */
+  splitAtSlabIncome?: Paise | null;
 }
 
 export interface SpecialRateGains {
@@ -654,7 +665,7 @@ export function estimateUnder(
    * and that includes them.
    */
   const grossWithGains = (gross + (gains?.addToSlabIncome ?? 0)) as Paise;
-  const sp = gains?.special ?? null;
+  const spIn = gains?.special ?? null;
 
   /*
    * WEALTH-8 · The standard deduction (s16(ia)) is a deduction from salary, up
@@ -696,6 +707,44 @@ export function estimateUnder(
       if (interestDeduction > 0) interestSection = "80TTA";
     }
   }
+
+  /*
+   * DEC-W30-1 · The 24(b) interest is a loss under "Income from house
+   * property", set off against income under any other head, capital gains
+   * included, up to ₹2,00,000 (the cap above): s71(2) and (3A) of the 1961
+   * Act for 2025-26, s109(1)(b) of the Income-tax Act, 2025 for 2026-27
+   * [verified 01-01-2027, incometaxindia.gov.in/w/section-71-64 and
+   * /w/section-109-98]. It was taken from slab income alone and what slab
+   * income could not absorb was lost: with no other income, ₹1,50,000 of
+   * interest and a ₹10,00,000 111A gain showed ₹1,56,000, the same as with
+   * no home loan, against ₹1,24,800.
+   *
+   * The Act fixes no order among the heads. Slab income takes it first, then
+   * the gain with the highest rate (111A, then 112, then 112A, whose
+   * exemption applies to what is left). Where Chapter VI-A deductions are
+   * then left with no slab income to come off, another order could be
+   * lower, so this can only overstate. A loss beyond every income is carried
+   * forward against house-property income only (s71B, s110), which this does
+   * not model. Capital losses are set off within their own head first
+   * (estimateWithLosses), so this sees the gains they leave.
+   */
+  const beforeHouseProperty = Math.max(0, grossWithGains - standardDeduction - hraExempt);
+  let houseLossLeft = spIn ? Math.max(0, homeLoanInterest - beforeHouseProperty) : 0;
+  const houseLossTakes = (gain: number): number => {
+    const used = Math.min(houseLossLeft, Math.max(0, gain));
+    houseLossLeft -= used;
+    return used;
+  };
+  const house111a = spIn ? houseLossTakes(spIn.s111a) : 0;
+  const house112 = spIn ? houseLossTakes(spIn.s112) : 0;
+  const house112a = spIn ? houseLossTakes(spIn.s112a) : 0;
+  const homeLoanInterestAgainstGains = (house111a + house112 + house112a) as Paise;
+  const sp = spIn && homeLoanInterestAgainstGains > 0
+    ? {
+      ...spIn, s111a: (spIn.s111a - house111a) as Paise, s112: (spIn.s112 - house112) as Paise,
+      s112a: (spIn.s112a - house112a) as Paise,
+    }
+    : spIn;
 
   const slabIncome = Math.max(
     0, grossWithGains - standardDeduction - hraExempt - homeLoanInterest - chapterViA - employerNps
@@ -867,12 +916,14 @@ export function estimateUnder(
   const dividendPart = Math.min(Math.max(0, deductions.dividends ?? 0), taxable);
   const band = rules.surcharge.find((b) =>
     (b.rateBp > GAINS_SURCHARGE_CAP_BP ? taxable - dividendPart : totalIncome) > b.above);
-  const surchargeAt = (b: { rateBp: number } | undefined, slabTax: number, slabBase: number): number => {
+  const surchargeAt = (
+    b: { rateBp: number } | undefined, slabTax: number, slabBase: number, specialTax: number = specialAfter,
+  ): number => {
     if (!b) return 0;
     const capped = Math.min(b.rateBp, GAINS_SURCHARGE_CAP_BP);
     const gainsBp = sp ? capped : b.rateBp;
     const onDividends = slabBase > 0 ? Math.round((slabTax * Math.min(dividendPart, slabBase)) / slabBase) : 0;
-    return Math.round(((slabTax - onDividends) * b.rateBp + onDividends * capped + specialAfter * gainsBp) / 10_000);
+    return Math.round(((slabTax - onDividends) * b.rateBp + onDividends * capped + specialTax * gainsBp) / 10_000);
   };
   const fullSurcharge = surchargeAt(band, afterRebate, taxable);
 
@@ -888,32 +939,66 @@ export function estimateUnder(
    * The income above the threshold is measured as the band measures it, and
    * taken off slab income: the tax at the threshold is the slab tax on what
    * is left, special-rate tax as it is, and the surcharge of the band below.
-   * Where that would leave less slab income than the nil slab (the threshold
-   * crossed by gains alone), no relief is worked out, which can only
-   * overstate.
+   *
+   * DEC-T31-4 · Where slab income above the nil slab cannot take all of the
+   * income above the threshold (the line is crossed by gains, in whole or in
+   * part), the rest is taken off the gains, lowest-taxed first: 112A, then
+   * 112, then 111A, each taxed again as it would be at that size (the unused
+   * basic exemption and the 112A exemption included). The Schedule's formula
+   * makes no exception for gains [verified 31-12-2026, Finance Act 2026,
+   * First Schedule, incometaxindia.gov.in/w/first-schedule-104] but does not
+   * say which income "exceeds" the threshold; taking off the lowest-taxed
+   * gain leaves the highest tax at the threshold and so the least relief of
+   * any reading. No relief was worked out at all: a 111A gain of ₹50,01,000
+   * and nothing else showed ₹10,52,710 under the new regime, ₹95,910 more
+   * than at ₹50,00,000; it is ₹9,57,840.
    */
   let surchargeRelief = 0;
   if (band) {
     const basis = band.rateBp > GAINS_SURCHARGE_CAP_BP ? taxable - dividendPart : totalIncome;
     const excess = basis - band.above;
     const slabAtThreshold = taxable - excess;
+    const below = rules.surcharge.find((b) => band.above > b.above);
+    const actual = afterRebate + specialAfter + fullSurcharge;
     if (excess > 0 && slabAtThreshold >= basicExemption) {
-      const below = rules.surcharge.find((b) => band.above > b.above);
       const slabTaxAtThreshold = taxOnSlabs(slabAtThreshold as Paise, slabs);
       const atThreshold = slabTaxAtThreshold + specialAfter + surchargeAt(below, slabTaxAtThreshold, slabAtThreshold);
-      const actual = afterRebate + specialAfter + fullSurcharge;
+      surchargeRelief = Math.min(fullSurcharge, Math.max(0, actual - (atThreshold + excess)));
+    } else if (excess > 0 && sp) {
+      // Over ₹50 lakh no rebate is left, so the special-rate tax is the tax of each part as it stands.
+      const slabAt = Math.min(taxable, basicExemption);
+      let rest = excess - (taxable - slabAt);
+      const takeOff = (gain: number): number => {
+        const used = Math.min(rest, gain);
+        rest -= used;
+        return gain - used;
+      };
+      const at112a = takeOff(Math.max(0, sp.s112a));
+      const at112 = takeOff(Math.max(0, sp.s112));
+      const at111a = takeOff(Math.max(0, sp.s111a));
+      let shortfallAt = nonResident ? 0 : Math.max(0, basicExemption - slabAt);
+      const exempt = (gain: number): number => {
+        const used = Math.min(shortfallAt, gain);
+        shortfallAt -= used;
+        return gain - used;
+      };
+      const specialAt = Math.round((exempt(at111a) * sp.s111aBp) / 10_000)
+        + Math.round((exempt(at112) * sp.s112Bp) / 10_000)
+        + Math.round((Math.max(0, exempt(at112a) - sp.s112aExemption) * sp.s112aBp) / 10_000);
+      const slabTaxAt = taxOnSlabs(slabAt as Paise, slabs);
+      const atThreshold = slabTaxAt + specialAt + surchargeAt(below, slabTaxAt, slabAt, specialAt);
       surchargeRelief = Math.min(fullSurcharge, Math.max(0, actual - (atThreshold + excess)));
     }
   }
   const surcharge = (fullSurcharge - surchargeRelief) as Paise;
   const cess = Math.round(((taxBeforeSurcharge + surcharge) * CESS_BP) / 10_000) as Paise;
   const total = roundPayable((taxBeforeSurcharge + surcharge + cess) as Paise);
-  const incomeTaxed = grossWithGains + gainsIncome;
+  const incomeTaxed = grossWithGains + gainsIncome + homeLoanInterestAgainstGains;
 
   return {
     regime, gross: grossWithGains,
     standardDeduction,
-    hraExempt, homeLoanInterest, chapterViA, employerNps,
+    hraExempt, homeLoanInterest, homeLoanInterestAgainstGains, chapterViA, employerNps,
     interestDeduction: interestDeduction as Paise, interestSection, ageBand, taxable,
     taxBeforeRebate, rebate, marginalRelief, specialRateTax, surcharge,
     surchargeRelief: surchargeRelief as Paise, cess, total,
@@ -971,11 +1056,35 @@ export function estimateWithLosses(
   const broughtForward = inTime(fy, gains.broughtForward ?? []);
   const leftOf = (pools: readonly LossPool[]): number => pools.reduce((t, p) => t + p.stcl + p.ltcl, 0);
 
+  /*
+   * DEC-T31-5 · A short-term loss may be split between a slab-rated gain and
+   * the others (tax-losses.ts). The splits tried: the loss against slab-rated
+   * gains stopped where slab income, coming down from its figure with no
+   * loss, reaches each slab boundary. Whole orders only showed ₹2,65,200 for
+   * a ₹20,00,000 slab-rated gain, a ₹20,00,000 112 gain and a ₹15,00,000
+   * short-term loss under the new regime (all of it against the slab-rated
+   * gain); ₹8,00,000 there and ₹7,00,000 against the 112 gain is ₹2,31,400.
+   */
+  const caps: (number | null)[] = [null];
+  let slabIncomeUntouched = 0;
+  if (sp && before.slab > 0 && before.s111a + before.s112 + before.s112a > 0) {
+    const rules = RULES[fy]?.[regime];
+    const untouched = estimateUnder(fy, regime, gross, deductions, gains);
+    slabIncomeUntouched = untouched.taxable;
+    const band = rules?.ageSlabs && untouched.ageBand;
+    const slabs = band === "very-senior" ? rules!.ageSlabs!.verySenior
+      : band === "senior" ? rules!.ageSlabs!.senior : rules?.slabs ?? [];
+    for (const slab of slabs) {
+      const cap = untouched.taxable - slab.from;
+      if (slab.from > 0 && cap > 0 && cap < before.slab) caps.push(cap);
+    }
+  }
+
   let best: { e: RegimeEstimate; working: LossWorking; left: number } | null = null;
   const tried = new Set<string>();
   // Without special-rate gains (a caller with only a figure) only slab-rated gains can take a loss.
-  for (const order of sp ? ALL_ORDERS : ALL_ORDERS.slice(0, 1)) {
-    const r = setOff(fy, sp ? before : { ...before, s111a: 0, s112: 0, s112a: 0 }, current, broughtForward, order);
+  for (const cap of caps) for (const order of sp ? ALL_ORDERS : ALL_ORDERS.slice(0, 1)) {
+    const r = setOff(fy, sp ? before : { ...before, s111a: 0, s112: 0, s112a: 0 }, current, broughtForward, order, cap);
     const key = JSON.stringify(r.lines);
     if (tried.has(key)) continue;
     tried.add(key);
@@ -989,7 +1098,11 @@ export function estimateWithLosses(
     if (!best || e.total < best.e.total || (e.total === best.e.total && left > best.left)) {
       best = {
         e, left,
-        working: { before, after: r.gains, lines: r.lines, carryForward: carriedInto(fy + 1, r.left) },
+        working: {
+          before, after: r.gains, lines: r.lines, carryForward: carriedInto(fy + 1, r.left),
+          // Only where the cap is what stopped the loss: a split no whole order gives.
+          splitAtSlabIncome: cap !== null && before.slab - r.gains.slab === cap ? (slabIncomeUntouched - cap) as Paise : null,
+        },
       };
     }
   }

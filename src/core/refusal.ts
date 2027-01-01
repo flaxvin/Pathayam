@@ -12,13 +12,21 @@
  * the domain must not depend on it. This is the same idea, in core, and the
  * error hook in `main.ts` maps it to a 422 with its message intact.
  */
+export interface RefusalLink { href: string; label: string }
+
 export class Refusal extends Error {
   /** Unprocessable: the request was understood and is being declined. */
   readonly status: number = 422;
+  /**
+   * Where the way forward is, when there is one page for it: shown as a link
+   * under the sentence (and as `link` beside `error` in a JSON answer).
+   */
+  readonly link: RefusalLink | null;
 
-  constructor(message: string) {
+  constructor(message: string, link: RefusalLink | null = null) {
     super(message);
     this.name = "Refusal";
+    this.link = link;
   }
 }
 

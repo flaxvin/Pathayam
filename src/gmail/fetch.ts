@@ -29,7 +29,7 @@ import { accountsByLast4For, cardsByLast4For, accountsByDigitsFor, accountsNamed
 import { hiddenAccountSql } from "../domain/member-scope.ts";
 import { ALERT_PROFILES, GENERIC_SENDERS, genericBankFor, parseAlert, looksLikeUnreadAlert } from "../import/email-alerts.ts";
 import {
-  senderFor, STATEMENT_SENDERS, bankForInstitution, SAFEGOLD_DISTRIBUTOR_BALANCE,
+  senderFor, STATEMENT_SENDERS, bankForInstitution, SAFEGOLD_DISTRIBUTOR_BALANCE, CUT_SHORT_NOTE,
 } from "../import/pdf-statements.ts";
 import { passwordCandidates, missingDetailFor, cardDigitsNeeded } from "../import/statement-passwords.ts";
 import { readStatementPdf } from "../import/pdf-read.ts";
@@ -510,6 +510,8 @@ async function handleStatement(
     });
     result.statements.staged += outcome.staged;
     result.autoApproved += outcome.autoApproved;
+    // 01-01-2027 · An attachment that stops early: its rows are in, and so is the warning.
+    if (parsed.cutShort) result.notes.push(`${pdf.filename}: ${CUT_SHORT_NOTE}`);
   }
 }
 

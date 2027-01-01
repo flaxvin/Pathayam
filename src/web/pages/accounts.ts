@@ -19,6 +19,7 @@ import {
 } from "../../deposits/accrual.ts";
 import { quarterOn, ratesKnownNote } from "../../deposits/rate-lookup.ts";
 import { SCHEME_LABELS } from "../../deposits/government-rates.ts";
+import { DEPOSIT_PAYER_TYPES, DEPOSIT_PAYER_LABELS, type DepositPayerType } from "../../domain/deposits.ts";
 import type { AccountKind } from "../../domain/accounts.ts";
 
 /** What each kind means, said once, where the choice is made. */
@@ -336,7 +337,7 @@ export function renderAccountDetail(opts: {
     /** FORM121-1 · This tax year's interest and likely TDS, shown to the deposit's holder only. */
     tds?: {
       fy: number; payer: string; payerInterest: Paise; crosses: boolean; threshold: Paise;
-      interest: Paise; tds: Paise; form121: boolean; form121Applies: boolean; nro?: boolean;
+      interest: Paise; tds: Paise; form121: boolean; form121Applies: boolean; nro?: boolean; company?: boolean;
     } | null;
   } | null;
   /**
@@ -707,7 +708,9 @@ export function renderAccountDetail(opts: {
  * the new-account form. `prefix` keeps the ids apart; the names are the same
  * everywhere, because one route reads them.
  */
-export function depositTermsFields(prefix: string, terms: DepositTerms | null, opts: { optional?: boolean } = {}): SafeHtml {
+export function depositTermsFields(
+  prefix: string, terms: (DepositTerms & { payerType?: DepositPayerType }) | null, opts: { optional?: boolean } = {},
+): SafeHtml {
   // RATES-1 · A PPF or EPF following the government shows an empty rate: that is how it is chosen.
   const rate = terms && terms.rateSource !== "government" ? (terms.rateBp / 100).toString() : "";
   const amount = (p: number | null | undefined) => (p ? (p / 100).toFixed(2) : "");
@@ -776,6 +779,18 @@ export function depositTermsFields(prefix: string, terms: DepositTerms | null, o
           <option value="periodic" ${raw(terms?.payout === "periodic" ? "selected" : "")}>Paid out as it is earned</option>
         </select>
       </div>
+    </div>
+    <div class="field">
+      <label for="${prefix}-payer">Who it is with <span class="faint">(an FD or RD)</span></label>
+      <select id="${prefix}-payer" name="deposit_payer" aria-describedby="${prefix}-payer-hint">
+        ${DEPOSIT_PAYER_TYPES.map((t) => html`
+          <option value="${t}" ${raw((terms?.payerType ?? "bank") === t ? "selected" : "")}>${DEPOSIT_PAYER_LABELS[t]}</option>
+        `)}
+      </select>
+      <p class="field-hint" id="${prefix}-payer-hint">
+        For the tax estimate: a company's interest gets no 80TTA or 80TTB deduction, and it deducts
+        tax once the year's interest passes ₹10,000, where a bank's line is ₹50,000 (₹1,00,000 at 60 or over).
+      </p>
     </div>
   `;
 }
@@ -878,7 +893,7 @@ function renderDepositPanel(
                   deducted, unless you give it a lower treaty rate. A Form 121 does not stop it.` : html`
                   About ${formatPaise(t.interest)} of interest this tax year;
                   ${formatPaise(t.payerInterest)} from ${t.payer} in all, which is
-                  ${t.crosses ? html`over` : html`within`} the ${formatPaise(t.threshold)} at which a bank deducts tax.
+                  ${t.crosses ? html`over` : html`within`} the ${formatPaise(t.threshold)} at which a ${t.company ? "company" : "bank"} deducts tax.
                   ${t.form121
                     ? html`A Form 121 is marked as given, so no TDS is expected on it.`
                     : t.crosses

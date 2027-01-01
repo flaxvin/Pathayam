@@ -88,11 +88,17 @@ one-hour lifetime, so nothing about tokens needed a second set of rules. The new
   the redirect URI and a PKCE `S256` challenge (compared in constant time). A
   code is spent by the exchange that proves the redirect URI and the PKCE
   verifier; an attempt that fails either leaves it for the app it was issued
-  to, so somebody who saw only the code cannot use it up. A code used twice
-  revokes what its first use issued.
+  to, so somebody who saw only the code cannot use it up. A code used twice,
+  with the right verifier the second time too, revokes what its first use
+  issued; a used code offered without the verifier is refused and revokes
+  nothing, because whoever holds only the code was never given a token.
 - *Refresh tokens* are hashed, rotate on every use and last 90 days. An old one
   presented again revokes the whole connection, on the assumption that either
-  holder may be the thief. Removing a member, or revoking the connection or its
+  holder may be the thief. The one exception is a retry: within 30 seconds of
+  a refresh, while neither token that refresh issued has been used, the token
+  it replaced is answered once more with a fresh pair, and the pair nobody used
+  stops working. The replaced refresh token counts as rotated, so if it is
+  ever presented afterwards the connection ends as for any old token. Removing a member, or revoking the connection or its
   access token in Settings, ends the refresh token with it.
 - *Scope is `read` unless three things agree.* The deployment sets `AI_WRITE`
   to `standard` or `full`; only then is `budget:write` advertised and an "allow

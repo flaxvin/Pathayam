@@ -346,7 +346,11 @@ export function fireProjection(
    * whichever is earlier: an account open since last September with a quiet
    * spring has a year of history, and its quiet months are real. Only rows in
    * those accounts: a loan's disbursement, written to its tracking account on
-   * a sanction date years back, is not spending history.
+   * a sanction date years back, is not spending history. Nor is a row dated
+   * before its own account's opening date: a share bought on 10-11-2024 and
+   * recorded today as "paid from" a bank account opened in the app this month
+   * made a month-old household read "2 years 1 month of history", and its one
+   * month of spending was annualised as a year's (a target about 12x low).
    */
   const earliest = queryAll<{ d: string | null }>(
     db,
@@ -354,6 +358,7 @@ export function fireProjection(
        SELECT MIN(t.date) AS d FROM transactions t
          JOIN accounts a ON a.id = t.account_id
         WHERE t.deleted_at IS NULL AND a.kind IN ('budget','credit')
+          AND t.date >= a.opening_date
        UNION ALL
        SELECT MIN(opening_date) FROM accounts WHERE kind IN ('budget','credit')
      )`,

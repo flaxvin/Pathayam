@@ -53,6 +53,14 @@ an hour and renews itself; a token made on the page expires after 30, 90 or
 365 days. Either is ended from the page with **Disconnect**. A view-only
 member cannot connect one, and making a member view only disconnects theirs.
 
+Each renewal replaces the app's refresh token, and an old one presented again
+ends the connection (Activity says why), because it may have been copied. An
+app that renewed but never received the answer is not cut off for it: for 30
+seconds after a renewal the token it replaced is accepted one more time, as
+long as nothing was done with the new one, and the app gets a fresh pair. After
+30 seconds, or once the new token was used, an old token ends the connection
+and the member connects the app again.
+
 ## Tools
 
 Money is rupees as decimal numbers, dates are `YYYY-MM-DD` in IST, and a
@@ -81,7 +89,7 @@ are not all in rupees. A rupee-only household sees none of these.
 | `loans`, `loan_schedule` | Outstanding, rate, EMI, tenure; one loan's instalments. |
 | `portfolio`, `realised_gains` | Holdings, value, gain, XIRR, allocation; gains by financial year. |
 | `net_worth` | The statement and its history. |
-| `tax_estimate` | Both regimes for a financial year, as on the Tax screen. For the year in progress, `ltcg_harvest` adds the s112A exemption still unused and, per holding of the member's own, the units that could be sold oldest-first without crossing it. A year without rates is refused. `fy_label` names the year as the law of the year does ("Tax year 2026-27" from then on, "FY 2025-26 (AY 2026-27)" before); `section_labels` gives the sections as the page labels them, with the 2025 Act's number beside the old from TY 2026-27; `itr_form_hint` is the page's one-line return-form hint, or null. |
+| `tax_estimate` | Both regimes for a financial year, as on the Tax screen. For the year in progress, `ltcg_harvest` adds the s112A exemption still unused and, per holding of the member's own, the units that could be sold oldest-first without crossing it. A year without rates is refused. In `deposit_tds.banks`, `company` marks a payer that is a company (NBFC) and `threshold` is the interest above which that payer deducts. Each regime's `home_loan_interest_set_against_gains` is the part of `home_loan_interest` that slab income could not absorb and was set against capital gains. `fy_label` names the year as the law of the year does ("Tax year 2026-27" from then on, "FY 2025-26 (AY 2026-27)" before); `section_labels` gives the sections as the page labels them, with the 2025 Act's number beside the old from TY 2026-27; `itr_form_hint` is the page's one-line return-form hint, or null. |
 | `cashflow` | Schedules, card dues and maturities in the coming days (30 by default). |
 | `forecast` | The Forecast screen for 3, 6 or 12 months: each account's lowest point and its day, the first day below zero or below `floor`, the balance at the end, what is not tied to one account, and the member's saved what-ifs. `scenario_id` compares one with the baseline. It cannot save or change a what-if. |
 | `insurance`, `goals`, `financial_independence` | The registers and estimates behind those screens. A policy's nominee is given as initials only, as in `family_handbook`. |
@@ -159,13 +167,18 @@ at most 50 suggestions waiting per connection. Past either the tool answers
 **Undo.** Everything one connection changed today shares one idempotency key
 (`ai:<connection>:<date>`; the connection is the OAuth grant, so an app's hourly
 token refresh does not split it). Connect an AI offers **Undo this AI's changes
-today** per connection; Activity undoes them one by one. Undo keeps its rules:
+today** per connection, and keeps offering it under **Disconnected today** for
+a connection ended that day, until midnight IST or until nothing it changed is
+left in place; Activity undoes them one by one. Undo keeps its rules:
 
 - It works for 30 days (Activity), like every undo; "today" means the IST day.
 - When somebody has changed one of those records since, the undo lists those
   later changes first and asks again. **Undo anyway** puts each record back
   exactly as it was before the AI touched it, so the later changes are lost
   too. To keep them, undo the AI's changes one at a time in Activity instead.
+- When one of those later changes is private to another member, the group is
+  refused, forced or not; undo the AI's changes one at a time in Activity,
+  where that one record says to ask the other member first.
 - An AI's own later change to the same record is not "a later change": the
   group is undone newest first.
 - Approved suggestions are not in the group: a member decided them. Undo them

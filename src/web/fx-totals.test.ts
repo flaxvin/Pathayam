@@ -20,7 +20,8 @@ import { aiSpending, aiCashflow } from "../ai/analysis.ts";
 const actor = { memberId: "m-ravi", source: "ui" as const };
 const flat = (s: string) => s.replace(/\s+/g, " ");
 const today = todayIST();
-const day = addDays(today, -1);
+// Yesterday, except on the 1st, when yesterday is last month and "Spent this month" would miss it.
+const day = today.endsWith("-01") ? today : addDays(today, -1);
 
 function household(opts: { usdRate?: number | null; rateDate?: string } = {}) {
   const db = freshDb();

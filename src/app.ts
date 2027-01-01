@@ -81,7 +81,7 @@ import {
   type WeekdayOrdinal, lastDayOfMonth,
   isIsoDate,
 } from "./core/dates.ts";
-import { buildBudgetView, isSetupComplete, reviewCount } from "./web/viewmodel.ts";
+import { buildBudgetView, isSetupComplete, reviewCount, farBackDates } from "./web/viewmodel.ts";
 import { cardPaymentsSinceOpening } from "./domain/card-shortfall.ts";
 import { renderBudget } from "./web/pages/budget.ts";
 import {
@@ -95,7 +95,7 @@ import {
 } from "./web/pages/actions.ts";
 import { renderReview, renderImport, renderMapping, renderBudgetAppMapping } from "./web/pages/review.ts";
 import {
-  BANKS, bankForInstitution, SAFEGOLD_DISTRIBUTOR_BALANCE,
+  BANKS, bankForInstitution, SAFEGOLD_DISTRIBUTOR_BALANCE, CUT_SHORT_NOTE,
   WrongPassword as StatementWrongPassword,
 } from "./import/pdf-statements.ts";
 import {
@@ -153,6 +153,7 @@ import {
 import { buildHouseholdView } from "./domain/household-view.ts";
 import { eventVisibility } from "./domain/event-visibility.ts";
 import { memberScope, hiddenTransactionSql, hiddenAccountSql, fullMemberCount } from "./domain/member-scope.ts";
+import { foreignFigureRows, FOREIGN_FIGURE_LABELS } from "./domain/foreign-figure-rows.ts";
 import { exportForMember, exportTransactionsCsvForMember } from "./ops/member-export.ts";
 import { aiSnapshot, SNAPSHOT_MAX_MONTHS } from "./ai/analysis.ts";
 import { callItEven } from "./domain/squaring-up.ts";
@@ -186,14 +187,14 @@ import {
 } from "./engine/engine.ts";
 import {
   historyFor, queryEvents, getEvent, appendEvent, checkUndo, undoEvent, DEFAULT_UNDO_WINDOW_DAYS,
-  undoByIdempotencyKey, checkUndoByIdempotencyKey,
+  undoByIdempotencyKey, checkUndoByIdempotencyKey, laterChangesTo,
   type Actor, type LoggedEvent,
 } from "./core/events.ts";
 import {
   withForwardRecompute, setOverspendModel, type RecomputeResult,
 } from "./engine/recompute.ts";
 import {
-  renderHealth, overallState, type HealthGroup,
+  renderHealth, overallState, type HealthGroup, type Check,
 } from "./web/pages/health.ts";
 import {
   createBackup, pruneForRetention, manualBackupTooSoon, verifyRestore, listBackups, lastJobRun, recordJobRun,
@@ -204,7 +205,7 @@ import {
   renderPrepaymentComparison, renderLoanStatementForm, renderRateReset,
 } from "./web/pages/loans.ts";
 import {
-  createLoan, setLoanVisibility, listLoans, getLoan, projectLoan, recordInstalment, listPayments, closeLoan,
+  createLoan, setLoanVisibility, listLoans, getLoan, projectLoan, recordInstalment, listPayments, paymentRemovals, closeLoan,
   recordDisbursement, recordLoanStatement, recordRateChange, recordPrepayment, canSeeLoan, checkAnnualRate, loanPaymentBudgetId,
   setLoanPropertyUse, gstOnInterest,
   listDisbursements, listRatePeriods, debtOverview, type LoanType,
@@ -395,7 +396,7 @@ import {
   renderStatementIdentity, renderGmailConnection, renderCardDigitAsks,
 } from "./web/pages/month-close.ts";
 import {
-  renderPortfolio, renderHoldingDetail, renderSalePreview, renderNetWorth, renderAllocation,
+  renderPortfolio, renderHoldingDetail, renderSalePreview, renderTradeOrderConfirmation, renderNetWorth, renderAllocation,
   renderAddHolding, renderCasUpload, renderCasReview, renderNewAssetForm, renderRevalueAsset,
   renderManualPrice, renderSplitForm, renderMergerForm, renderValuations, type CasReviewScheme,
 } from "./web/pages/portfolio.ts";
@@ -414,7 +415,7 @@ import {
 } from "./import/cas-plan.ts";
 import {
   createAssetAccount, listAssetAccounts, listValuableAccounts, findOrCreateInstrument,
-  setInstrumentListed, setGrandfatheredPrice, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, latestPrice, recordSplit, recordMerger,
+  setInstrumentListed, setGrandfatheredPrice, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, describeSaleRate, exchangeTraded, assertTradeOrder, TradeOrderUnconfirmed, recordPrice, latestPrice, recordSplit, recordMerger,
   recordValuation, latestValuation, fxRate, listHoldings, viewHolding, priceHistory, previewHoldingSale,
   getInstrument, findManualInstrument, listInstruments, classifyInstrument, ASSET_CLASSES,
   ASSET_CLASS_LABELS, exportHoldingsCsv, exportLotsCsv, exportPriceHistoryCsv, exportNetWorthCsv,
@@ -1431,6 +1432,20 @@ export function buildApp(deps: AppDeps): {
       : { at: e.at, summary: "A change private to another member" });
   }
 
+  /**
+   * A later change the reader may not see stands on the record: undoing over it
+   * is refused, forced or not. "Undo anyway" puts a record back as it was
+   * before every later change, so a member could force the undo of "Added Asha
+   * to domestic help" and take another member's private pay record off that
+   * member's own screens, a change they were only told exists (WEB-70).
+   */
+  const PRIVATE_LATER_CHANGE =
+    "A later change to this is private to another member, so it cannot be undone here. " +
+    "Ask them to undo theirs first.";
+  function hasPrivateLaterChange(event: LoggedEvent, canSee: (event: LoggedEvent) => boolean): boolean {
+    return laterChangesTo(db, event).some((e) => !canSee(e));
+  }
+
   function requireVisibleEvent(ctx: RequestContext, id: string): string {
     const event = getEvent(db, id);
     if (!event || !eventVisibility(db, viewer(ctx))(event)) {
@@ -1513,6 +1528,62 @@ export function buildApp(deps: AppDeps): {
   function visibleAccountField(ctx: RequestContext, name: string): string | null {
     const id = field(ctx.body, name);
     return id ? requireVisibleAccount(ctx, id).id : null;
+  }
+
+  /**
+   * A purchase "paid from" an account, dated before that account's opening
+   * date, is asked about before anything is written: the opening balance typed
+   * for the account is what it held on its opening date, so it already reflects
+   * money that left before then. Recorded as a payment, a share bought on
+   * 10-11-2024 took ₹75,020 off a bank balance whose opening figure was typed
+   * this month (₹2,28,555 where the bank said ₹3,03,575), and Ready to Assign
+   * with it, without a word. The default answer records no payment.
+   *
+   * Returns the question page, or null when there is nothing to ask: no paying
+   * account, a date on or after its opening date, or the question answered.
+   * A date or account the form will refuse anyway is left for it to refuse.
+   */
+  function askPaidBeforeOpening(ctx: RequestContext, action: string, cancelHref: string): Response | null {
+    const fromId = field(ctx.body, "from_account_id");
+    if (!fromId || field(ctx.body, "paid_before_opening") === "record") return null;
+    const typed = field(ctx.body, "trade_date");
+    const date = typed === undefined || typed.trim() === "" ? todayIST() : parseDate(typed);
+    const from = listAccounts(db, { viewerMemberId: viewer(ctx), includeClosed: true }).find((acc) => acc.id === fromId);
+    if (!from || date === null || date >= from.opening_date) return null;
+    const fields: Record<string, string> = {};
+    for (const [key, value] of Object.entries(ctx.body)) {
+      if (key !== "paid_before_opening") fields[key] = Array.isArray(value) ? value[0]! : value;
+    }
+    const hidden = (over: Record<string, string>) => Object.entries({ ...fields, ...over }).map(
+      ([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`,
+    );
+    const name = from.nickname || from.name;
+    return render(ctx, "Already in the opening balance?", html`
+      <h1>Already in ${name}'s opening balance?</h1>
+      <div class="card" data-paid-before-opening>
+        <p>
+          This purchase is dated <strong>${formatDate(date)}</strong>, and ${name} starts here on
+          <strong>${formatDate(from.opening_date)}</strong> with the opening balance you gave it.
+          If that balance is what the account held on ${formatDate(from.opening_date)}, the money
+          for this purchase had already left it.
+        </p>
+        <p class="muted">
+          Recording a payment as well would take the amount off ${name} a second time, from
+          today's balance and from Ready to Assign.
+        </p>
+        <div class="row" style="flex-wrap:wrap">
+          <form method="post" action="${action}">
+            ${hidden({ from_account_id: "", category_id: "" })}
+            <button class="button-primary" type="submit">Don't record a payment</button>
+          </form>
+          <form method="post" action="${action}">
+            ${hidden({ paid_before_opening: "record" })}
+            <button class="button" type="submit">Record the payment from ${name}</button>
+          </form>
+          <a class="button button-quiet" href="${cancelHref}">Cancel</a>
+        </div>
+      </div>
+    `);
   }
 
   /** A group belongs to a budget, the same as the categories inside it. */
@@ -2064,6 +2135,8 @@ export function buildApp(deps: AppDeps): {
       startDate: dateField(field(body, "deposit_start_date"), "Started on"),
       maturityDate: maturityRaw?.trim() ? dateField(maturityRaw, "Matures on") : null,
       payout: field(body, "deposit_payout") || null,
+      // DEC-W30-2 · Not sent (an older client), a deposit keeps who it was with.
+      payerType: field(body, "deposit_payer") || null,
     };
   }
 
@@ -2979,7 +3052,9 @@ export function buildApp(deps: AppDeps): {
               : null,
             source: e.source,
             sourceDetail: e.sourceDetail,
-            blockedReason: check.ok ? null : check.reason ?? "This cannot be undone.",
+            blockedReason: !check.ok
+              ? check.reason ?? "This cannot be undone."
+              : hasPrivateLaterChange(e, canSee) ? PRIVATE_LATER_CHANGE : null,
             supersededBy: laterChangesFor(check.supersededBy, canSee),
             isUndo: Boolean(e.undoOfEventId),
             undone: Boolean(e.undoneByEventId),
@@ -2992,6 +3067,22 @@ export function buildApp(deps: AppDeps): {
   router.post("/activity/:id/undo", (ctx) => {
     const force = field(ctx.body, "force") === "1";
     const eventId = requireVisibleEvent(ctx, ctx.params.id!);
+    return undoFromRoute(ctx, eventId, { force, action: `/activity/${eventId}/undo`, back: "/activity" });
+  });
+
+  /**
+   * An undo asked for from a page: Activity's, or (DEC-T31-3) the loan page
+   * removing one recorded payment, which is the same undo with no age limit.
+   */
+  function undoFromRoute(
+    ctx: RequestContext, eventId: string,
+    opts: { force: boolean; action: string; back: string; windowDays?: number },
+  ): Response {
+    const { force, windowDays } = opts;
+    if (checkUndo(db, eventId, windowDays).ok
+      && hasPrivateLaterChange(getEvent(db, eventId)!, eventVisibility(db, viewer(ctx)))) {
+      throw new HttpError(422, PRIVATE_LATER_CHANGE);
+    }
 
     /*
      * MONEY-CORE-23 · An undo is a change like any other, and one that reaches a
@@ -3005,7 +3096,7 @@ export function buildApp(deps: AppDeps): {
      * the ones asked about.
      */
     if (field(ctx.body, "confirm_checkpoint") !== "1") {
-      const moved = checkpointsAnUndoWouldMove(auth(ctx), eventId, force);
+      const moved = checkpointsAnUndoWouldMove(auth(ctx), eventId, force, windowDays);
       if (moved.length > 0) {
         const fields: Record<string, string> = {};
         for (const [key, value] of Object.entries(ctx.body)) {
@@ -3021,9 +3112,9 @@ export function buildApp(deps: AppDeps): {
           renderCheckpointConfirmation({
             accountName: names.join(" and "),
             checkpoints: moved,
-            action: `/activity/${eventId}/undo`,
+            action: opts.action,
             hiddenFields: fields,
-            cancelHref: "/activity",
+            cancelHref: opts.back,
           }),
         );
       }
@@ -3034,7 +3125,7 @@ export function buildApp(deps: AppDeps): {
       const intact = intactCheckpointBalances(db);
       let result;
       try {
-        result = undoEvent(db, eventId, actor, { force });
+        result = undoEvent(db, eventId, actor, { force, windowDays });
       } catch (err) {
         // B65 · A handler refuses when the record is load-bearing for something
         // derived. That is an answer, not a fault — 422, so the client shows it
@@ -3055,18 +3146,20 @@ export function buildApp(deps: AppDeps): {
         "an undo changed a transaction dated on or before it",
       );
       return {
-        redirect: "/activity",
+        redirect: opts.back,
         message: result.undoEvent?.summary ?? "Undone.",
       };
     });
-  });
+  }
 
   /**
    * MONEY-CORE-23 · The intact checkpoints undoing `eventId` would move, found by
    * undoing it inside a transaction that is always rolled back. An undo that
    * would be refused moves nothing; the real attempt says why.
    */
-  function checkpointsAnUndoWouldMove(a: AuthContext, eventId: string, force: boolean): Checkpoint[] {
+  function checkpointsAnUndoWouldMove(
+    a: AuthContext, eventId: string, force: boolean, windowDays?: number,
+  ): Checkpoint[] {
     class DryRun extends Error {
       readonly moved: Checkpoint[];
       constructor(moved: Checkpoint[]) { super("dry run"); this.moved = moved; }
@@ -3074,7 +3167,7 @@ export function buildApp(deps: AppDeps): {
     try {
       transact(db, () => {
         const intact = intactCheckpointBalances(db);
-        const result = undoEvent(db, eventId, actorFor(a), { force });
+        const result = undoEvent(db, eventId, actorFor(a), { force, windowDays });
         throw new DryRun(result.ok ? checkpointsMovedSince(db, intact) : []);
       });
     } catch (err) {
@@ -4386,7 +4479,8 @@ export function buildApp(deps: AppDeps): {
                     const line = payer?.deposits.find((d) => d.accountId === account.id);
                     return payer && line
                       ? { fy, payer: payer.payer, payerInterest: payer.interest, crosses: payer.crosses,
-                          threshold: proj.threshold, interest: line.interest, tds: line.tds, form121: line.form121,
+                          threshold: payer.nro ? proj.threshold : payer.threshold, company: payer.company,
+                          interest: line.interest, tds: line.tds, form121: line.form121,
                           form121Applies: fy >= FORM121_FROM_FY && !proj.nonResident && !payer.nro, nro: payer.nro }
                       : null;
                   })(),
@@ -4471,6 +4565,10 @@ export function buildApp(deps: AppDeps): {
           ? Object.fromEntries(accounts.filter((x) => isForeignAccount(db, x))
             .map((x) => [x.id, { currency: x.currency, ledger: ledgerCurrency(db, x) }]))
           : undefined,
+        // DEC-T31-11 · Whatever the module says: a tracking account abroad is typed in its own currency.
+        accountCurrencies: Object.fromEntries(
+          accounts.filter((x) => ownCurrencyOf(x)).map((x) => [x.id, x.currency]),
+        ),
         budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
         members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
         defaultSpenderId: viewer(ctx),
@@ -5383,6 +5481,18 @@ export function buildApp(deps: AppDeps): {
               </form>
             `,
           )}
+        </section>
+
+        <section class="card" data-settings-export>
+          <h2>Export</h2>
+          <p class="faint">
+            Your data in open formats. The CSV is one row per transaction (a split is one row per
+            envelope), amounts in rupees, with each account's opening balance first.
+          </p>
+          <div class="row" style="flex-wrap:wrap">
+            <a class="button" href="/export.csv">Export transactions (CSV)</a>
+            <a class="button" href="/export.json">Export everything (JSON)</a>
+          </div>
         </section>
 
         ${renderDevicesCard(a)}
@@ -6639,13 +6749,15 @@ export function buildApp(deps: AppDeps): {
     return render(
       ctx,
       `Reconcile ${account.name}`,
-      renderReconcileStart({
+      // DEC-T31-11 · A foreign account is reconciled, and shown, in its own currency.
+      inAccountCurrency(account, () => renderReconcileStart({
         account,
         status: reconciliationStatus(db, account.id, today),
         checkpoints: listCheckpoints(db, account.id),
         today,
         clearedBalance: clearedBalanceAsOf(db, account.id, today),
-      }),
+        currency: ownCurrencyOf(account),
+      })),
     );
   });
 
@@ -6700,21 +6812,38 @@ export function buildApp(deps: AppDeps): {
       return render(
         ctx,
         `Reconcile ${account.name}`,
-        renderReconcileDifference({
+        inAccountCurrency(account, () => renderReconcileDifference({
           account, preview: previewReconciliation(db, account.id, bankBalance, asOf),
           canSee: ((seen) => (id: string) => seen.has(id))(
             new Set(listAccounts(db, { viewerMemberId: viewer(ctx), includeClosed: true }).map((x) => x.id)),
           ),
-        }),
+        })),
       );
     }
 
     return render(
       ctx,
       "Reconciled",
-      renderReconcileDone({ account, checkpoint, adjustment: outcome.adjustment }),
+      inAccountCurrency(account, () => renderReconcileDone({ account, checkpoint, adjustment: outcome.adjustment })),
     );
   });
+
+  /** DEC-T31-11 · A page about one account kept in another currency writes its figures in it. */
+  function inAccountCurrency<T>(account: Account, fn: () => T): T {
+    const own = ownCurrencyOf(account);
+    return own ? withDisplayCurrency(own, fn) : fn();
+  }
+
+  /**
+   * The currency an account's own figures are typed and shown in, when that is
+   * not the currency of the figures around it: an account in another currency
+   * than its budget, or a tracking account (which keeps its register in its
+   * own currency) in another than the household's.
+   */
+  function ownCurrencyOf(account: Account): string | null {
+    if (isForeignAccount(db, account)) return account.currency;
+    return account.kind === "tracking" && account.currency !== baseCurrency(db) ? account.currency : null;
+  }
 
   // B51: manage the cards on an account, including add-on cards (F2.9). The
   // "Manage cards" button linked here, but no route existed.
@@ -6986,6 +7115,7 @@ export function buildApp(deps: AppDeps): {
         ),
         bufferReading: view.buffer.reading,
         month,
+        farBackDates: farBackDates(db, viewer(ctx)),
         // AIW · Only the reader's own connections' (see pendingSuggestions).
         waitingImports: (() => {
           const names = new Map(listAccounts(db, { viewerMemberId: viewer(ctx) }).map((acc) => [acc.id, acc.nickname || acc.name]));
@@ -7795,7 +7925,11 @@ export function buildApp(deps: AppDeps): {
       }
       return importPage(ctx,
         error instanceof StatementWrongPassword
-          ? (identity
+          // One was typed and it was wrong: "needs a password" sent the reader
+          // looking for a box they had already filled.
+          ? typed !== ""
+            ? "That password did not open the statement. The hints below say what each bank uses."
+            : (identity
               ? (missing
                   ? `${missing} Or type the password below.`
                   : "None of the passwords worked out from your saved details opened this. " +
@@ -7839,6 +7973,10 @@ export function buildApp(deps: AppDeps): {
       // none, and the mapping screen would offer "Column 1" for every field
       // above a table of nothing. Say what is actually wrong instead.
       if (!looksMappable(loose)) {
+        // 01-01-2027 · A file that stops early is not a scan.
+        if (parsed.cutShort) {
+          return importPage(ctx, `There is no text in that PDF to read. ${CUT_SHORT_NOTE}`);
+        }
         return importPage(ctx,
           "There is no text in that PDF to read — it is almost certainly a scan " +
           "or an image rather than a statement with selectable text. Ask the bank " +
@@ -7878,7 +8016,10 @@ export function buildApp(deps: AppDeps): {
         redirect: startPreview(a, {
           accountId, source: "pdf", adapter: parsed.bank?.id ?? "pdf", fileName: upload.filename,
           records: parsed.records, errors: parsed.errors, rowsRead: parsed.rowsRead, decimals: parsed.decimals,
-          extras: { note: `${opened}${savedDigits}${reconciles}`.trim() || null },
+          extras: {
+            note: `${opened}${savedDigits}${reconciles}`.trim() || null,
+            cutShortNote: parsed.cutShort ? CUT_SHORT_NOTE : null,
+          },
         }),
       };
     }
@@ -7923,7 +8064,7 @@ export function buildApp(deps: AppDeps): {
       redirect: withNotice(
         toReview > 0 ? "/review" : "/import",
         `Read ${parsed.bank ? `your ${parsed.bank.name} statement` : "the statement"} — ` +
-          `${parts.join(", ")}.${opened}${savedDigits}${reconciled}`,
+          `${parts.join(", ")}.${opened}${savedDigits}${reconciled}${parsed.cutShort ? ` ${CUT_SHORT_NOTE}` : ""}`,
       ),
     };
   }));
@@ -8151,6 +8292,7 @@ export function buildApp(deps: AppDeps): {
       fileName: preview.fileName,
       summary: summarise(preview.records, preview.errors, preview.rowsRead, result),
       encodingNote: preview.extras.encodingNote ?? null,
+      cutShortNote: preview.extras.cutShortNote ?? null,
     }));
   });
 
@@ -8180,7 +8322,8 @@ export function buildApp(deps: AppDeps): {
         message: `Imported ${outcome.batch.rows_read} rows — ${parts.join(", ")}.` +
           (extras.profile ? " These columns are remembered for next time." : "") +
           (extras.note ? ` ${extras.note}` : "") +
-          (extras.encodingNote ? ` ${extras.encodingNote}` : ""),
+          (extras.encodingNote ? ` ${extras.encodingNote}` : "") +
+          (extras.cutShortNote ? ` ${extras.cutShortNote}` : ""),
       };
     }),
   );
@@ -8460,6 +8603,7 @@ export function buildApp(deps: AppDeps): {
       renderLoanDetail({
         projection,
         payments: listPayments(db, projection.loan.id),
+        removable: paymentRemovals(db, projection.loan.id),
         disbursements: listDisbursements(db, projection.loan.id),
         rates: listRatePeriods(db, projection.loan.id),
         budgetAccounts: listAccounts(db, { viewerMemberId: viewer(ctx) })
@@ -8504,6 +8648,29 @@ export function buildApp(deps: AppDeps): {
    * prepayment decision is taken against a saving bigger than the one actually
    * on offer.
    */
+  /*
+   * DEC-T31-3 · One recorded payment removed from the loan's page, at any age.
+   * It is the payment's own undo (its money, its GST line, its capitalised
+   * interest go with it) without Activity's thirty days, so every refusal an
+   * undo gives still holds, and a reconciled period is asked about first.
+   */
+  router.post("/loans/:id/payments/:paymentId/remove", (ctx) => {
+    requireLoans();
+    const loanId = requireLoanVisible(ctx);
+    const eventId = paymentRemovals(db, loanId).get(ctx.params.paymentId!);
+    if (!eventId) {
+      throw new HttpError(
+        422,
+        "That payment cannot be removed on its own: it is a fee or GST line that goes with its " +
+        "payment, was already removed, or was recorded before the app kept what a removal needs.",
+      );
+    }
+    return undoFromRoute(ctx, eventId, {
+      force: true, windowDays: 365 * 200,
+      action: `/loans/${loanId}/payments/${ctx.params.paymentId!}/remove`, back: `/loans/${loanId}`,
+    });
+  });
+
   router.post("/loans/:id/settle", (ctx) =>
     mutate(ctx, (a) => {
       requireLoanVisible(ctx);
@@ -8901,7 +9068,9 @@ export function buildApp(deps: AppDeps): {
     const amount = ctx.query.get("amount")
       ? rupeesFromQuery(ctx, "amount", 1_00_000)
       : Math.min(1_00_000 * 100, Math.floor(leftAfterNext / 2)) as Paise;
-    const atMonth = Number(ctx.query.get("at_month") ?? 1);
+    // DEC-W30-13 · Worked out at the date it will be recorded on: today, before
+    // the next instalment. It was previewed after instalment 1.
+    const atMonth = 0;
     // MONEY-CORE-18 · Only the envelopes of the budget the loan is paid from —
     // recordPrepayment refuses any other.
     const view = buildBudgetView(
@@ -8917,6 +9086,7 @@ export function buildApp(deps: AppDeps): {
           months: Math.max(1, projection.schedule.months),
           prepayment: amount,
           atMonth,
+          allowNow: true,
           // UI-51 · The instalment it is paying, on a reducing-balance loan past
           // any moratorium (a flat loan's runs to its own schedule).
           ...(projection.loan.interest_model !== "flat" && !projection.moratorium && projection.preEmi === null
@@ -8926,6 +9096,7 @@ export function buildApp(deps: AppDeps): {
         loan: projection.loan,
         amount,
         atMonth,
+        recordedOn: todayIST(),
         action: `/loans/${projection.loan.id}/prepay`,
         // R19.4: the funding source must be explicit.
         fundingSources: [...view.categories.values()]
@@ -8945,11 +9116,10 @@ export function buildApp(deps: AppDeps): {
     if (!projection) throw new NotFound("That loan does not exist.");
 
     const amount = amountField(field(ctx.body, "amount"), "Prepayment");
-    const atMonth = Number(field(ctx.body, "at_month") ?? 1);
 
     // The preview button recalculates rather than committing.
     if (field(ctx.body, "preview") === "1") {
-      return { redirect: `/loans/${loanId}/prepay?amount=${amount}&at_month=${atMonth}` };
+      return { redirect: `/loans/${loanId}/prepay?amount=${amount}` };
     }
 
     /*
@@ -9340,6 +9510,12 @@ export function buildApp(deps: AppDeps): {
           .map((c) => ({ id: c.id, name: c.name })),
         accounts: listAccounts(db, { viewerMemberId: viewer(ctx) })
           .map((acc) => ({ id: acc.id, name: acc.nickname || acc.name })),
+        // DEC-T31-2 · A schedule's amount is in its account's currency.
+        foreignAccounts: new Map(
+          listAccounts(db, { viewerMemberId: viewer(ctx) })
+            .filter((acc) => acc.currency !== budgetCurrency(db, scope))
+            .map((acc) => [acc.id, acc.currency]),
+        ),
       }),
     );
   });
@@ -11115,20 +11291,39 @@ export function buildApp(deps: AppDeps): {
    * an account. A private chit's name stays out of the memo, since the account
    * may be the household's.
    */
-  const chitPrizeMemo = (chit: Chit) =>
+  /*
+   * DEC-W23-2 · The prize is found by a short reference to the chit kept in
+   * the memo (the first six characters of its id, which names nothing), not
+   * by the memo's words. A private chit's memo was "Chit prize, month N" for
+   * every private chit: one member's recorded prize made another member's
+   * private chit, won in the same month number, read as recorded, with no
+   * form to record its own. Rows written before the reference are still
+   * read: a household chit's by its full memo (it carries the name), a
+   * private chit's only when the chit's own holder recorded it.
+   */
+  const chitPrizeRef = (chit: Chit) => `(ref ${chit.id.slice(0, 6)})`;
+  const oldChitPrizeMemo = (chit: Chit) =>
     chit.visibility === "private" ? `Chit prize, month ${chit.won_month}` : `Chit prize: ${chit.name}, month ${chit.won_month}`;
+  const chitPrizeMemo = (chit: Chit) => `${oldChitPrizeMemo(chit)} ${chitPrizeRef(chit)}`;
   const prizeAccountsFor = (ctx: RequestContext) =>
     listAccounts(db, { viewerMemberId: viewer(ctx) })
       .filter((x) => !DERIVED_VALUE_SUBTYPES.has(x.subtype) && x.kind !== "credit");
-  function prizeRecorded(ctx: RequestContext, chit: Chit): { account: string; date: IsoDate } | null {
-    if (chit.won_month === null) return null;
+  function prizeRecorded(
+    ctx: RequestContext, chit: Chit,
+  ): { account: string; accountId: string; date: IsoDate; transactionId: string } | null {
     const hidden = hiddenTransactionSql("t", viewer(ctx));
-    return queryOne<{ account: string; date: IsoDate }>(
+    // DEC-T31-15 · With the win cleared, a row carrying the chit's reference is still its prize.
+    const won = chit.won_month !== null;
+    return queryOne<{ account: string; accountId: string; date: IsoDate; transactionId: string }>(
       db,
-      `SELECT a.name AS account, t.date FROM transactions t JOIN accounts a ON a.id = t.account_id
-        WHERE t.memo = ? AND t.amount > 0 AND t.deleted_at IS NULL AND NOT ${hidden.sql}
+      `SELECT a.name AS account, a.id AS accountId, t.date, t.id AS transactionId
+         FROM transactions t JOIN accounts a ON a.id = t.account_id
+        WHERE t.amount > 0 AND t.deleted_at IS NULL AND NOT ${hidden.sql}
+          AND (t.memo LIKE ? OR (? = 1 AND t.memo = ? AND (? = 0 OR t.owner_member_id IS ?)))
         ORDER BY t.created_at DESC LIMIT 1`,
-      chitPrizeMemo(chit), ...hidden.params,
+      ...hidden.params,
+      `%${chitPrizeRef(chit)}`, won ? 1 : 0, oldChitPrizeMemo(chit),
+      chit.visibility === "private" ? 1 : 0, chit.holder_member_id,
     );
   }
 
@@ -11194,8 +11389,21 @@ export function buildApp(deps: AppDeps): {
       const chit = requireVisibleChit(ctx);
       const actor = actorFor(a, "ui", idempotencyKey(ctx));
       if (field(ctx.body, "clear") === "1") {
+        /*
+         * DEC-T31-15 · Clearing the win is the chit's side only. A prize
+         * already recorded in the bank stayed there with nothing said, so net
+         * worth kept the money of a win the chit no longer had. Said here, and
+         * the chit's page links to the row until it is dealt with.
+         */
+        const prize = prizeRecorded(ctx, chit);
         recordChitWin(db, actor, chit.id, null);
-        return { redirect: `/ledgers/chits/${chit.id}`, message: "Cleared." };
+        return {
+          redirect: `/ledgers/chits/${chit.id}`,
+          message: prize
+            ? `Cleared. The prize recorded in ${prize.account} on ${formatDate(prize.date)} stays in that account: ` +
+              `delete it there if it was not received. This page links to it.`
+            : "Cleared.",
+        };
       }
       recordChitWin(db, actor, chit.id, {
         monthNo: wholeField(ctx, "month_no") ?? 0,
@@ -12555,7 +12763,7 @@ export function buildApp(deps: AppDeps): {
           query,
           today: todayIST(),
           chosen: chosen
-            ? { id: chosen.id, name: chosen.name, kind: chosen.kind, currency: chosen.currency }
+            ? { id: chosen.id, name: chosen.name, kind: chosen.kind, currency: chosen.currency, assetClass: chosen.asset_class }
             : null,
           accountId: ctx.query.get("account"),
         }),
@@ -12567,6 +12775,11 @@ export function buildApp(deps: AppDeps): {
     // Signed in before anything is asked of MFAPI on anyone's behalf.
     auth(ctx);
     requireAssets();
+    if (field(ctx.body, "step") !== "details") {
+      const ask = askPaidBeforeOpening(ctx, "/portfolio/add", "/portfolio/add");
+      if (ask) return ask;
+    }
+
     /*
      * UI-7 · A fund chosen from the search started with no class, so Tax's
      * harvest table left it out ("no asset class is set") until somebody
@@ -12578,7 +12791,7 @@ export function buildApp(deps: AppDeps): {
     const lookup = schemeCodeRaw && !field(ctx.body, "instrument_id") && field(ctx.body, "step") === "details"
       ? fetchSchemeCategory(schemeCodeRaw, { fetchImpl: deps.fetchImpl }).catch(() => null)
       : Promise.resolve(null);
-    return lookup.then((category) => mutate(ctx, (a) => {
+    return lookup.then((category) => askTradeOrder(ctx, "/portfolio/add", "/portfolio", () => mutate(ctx, (a) => {
       requireAssets();
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
 
@@ -12650,17 +12863,58 @@ export function buildApp(deps: AppDeps): {
         };
       }
 
-      const amountRaw = field(ctx.body, "amount");
+      /*
+       * W23-5 · The fund type asked on the form. A mutual fund typed by hand
+       * had no class until somebody found Allocation, and its first sale's
+       * gain sat in Tax's "could not be placed". It settles a fund with no
+       * class, and an ETF not held yet (which starts as equity by its kind),
+       * never a class the household has already set.
+       */
+      const fundType = field(ctx.body, "fund_type");
+      if (
+        fundType && ["equity", "debt", "hybrid", "gold"].includes(fundType)
+        && (instrument.kind === "mutual-fund" || instrument.kind === "etf")
+        && fundType !== instrument.asset_class
+        && (instrument.asset_class === null || (instrument.kind === "etf"
+          && !queryOne(db, `SELECT 1 FROM holdings WHERE instrument_id = ?`, instrument.id)))
+      ) {
+        classifyInstrument(db, actor, instrument.id, { assetClass: fundType as (typeof ASSET_CLASSES)[number] });
+      }
+
+      let amountRaw = field(ctx.body, "amount");
       const unitPrice = unitPriceField(field(ctx.body, "unit_price"));
+      /*
+       * W30-14 · A share, an ETF unit or a REIT or InvIT unit is bought as a
+       * count at a price. The form asked only for an amount, and units were
+       * worked out from it as a fund's are: ₹50 at ₹1,500 was recorded as
+       * 0.033 units. So the units are asked for, and used when given.
+       */
+      if (exchangeTraded(instrument.kind)) {
+        const unitsTyped = field(ctx.body, "units")?.trim() ?? "";
+        if (!unitsTyped) {
+          throw new Refusal(
+            `Say how many units of ${instrument.name} were bought. A share, an ETF unit or a REIT or InvIT ` +
+            `unit is bought as a number of units at a price, so the units are not worked out from an amount.`,
+          );
+        }
+        amountRaw = undefined;
+      }
 
       const feesRaw = field(ctx.body, "fees");
       // R33 · Blank means "use the stored rate for the trade date" — the domain
       // looks it up and refuses when there is none, rather than booking at 1.
       const fxRaw = field(ctx.body, "fx_rate")?.trim();
+      const heldIn = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id;
+      const tradeDate = dateField(field(ctx.body, "trade_date"), "Trade date");
+      // W23-3 · Dated on or before a sale already recorded: asked first.
+      assertTradeOrder(
+        db, { kind: "purchase", accountId: heldIn, instrumentId: instrument.id, date: tradeDate },
+        field(ctx.body, "confirm_trade_order") === "1",
+      );
       const lot = recordPurchase(db, actor, {
-        accountId: requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id,
+        accountId: heldIn,
         instrumentId: instrument.id,
-        tradeDate: dateField(field(ctx.body, "trade_date"), "Trade date"),
+        tradeDate,
         price: unitPrice,
         amount: amountRaw?.trim() ? amountField(amountRaw) : undefined,
         units: amountRaw?.trim() ? undefined : toUnits(Number(field(ctx.body, "units") ?? 0)),
@@ -12681,16 +12935,18 @@ export function buildApp(deps: AppDeps): {
        */
       if (latestPrice(db, instrument.id, lot.tradeDate)?.asOf !== lot.tradeDate) {
         recordPrice(db, {
-          instrumentId: instrument.id, price: lot.price,
+          // W30-3 · In today's units, as the history before a later split or bonus is.
+          instrumentId: instrument.id, price: lot.historyPrice,
           asOf: lot.tradeDate, source: "purchase",
         });
       }
 
       return {
         redirect: "/portfolio",
-        message: `Added ${formatUnits(lot.units)} units of ${instrument.name}.`,
+        message: `Added ${formatUnits(lot.typedUnits)} units of ${instrument.name}.` +
+          (lot.heldNote ? ` ${lot.heldNote}` : ""),
       };
-    }));
+    })));
   });
 
   router.get("/portfolio/allocation", (ctx) => {
@@ -13259,19 +13515,42 @@ export function buildApp(deps: AppDeps): {
     );
   });
 
+  /**
+   * W23-3 · A trade dated behind a recorded sale is refused until confirmed:
+   * a page that says what it will not change and re-posts what was typed, or
+   * for a JSON caller the refusal itself (confirm_trade_order=1 records it).
+   */
+  function askTradeOrder(ctx: RequestContext, action: string, cancelHref: string, run: () => Response): Response {
+    try {
+      return run();
+    } catch (err) {
+      if (!(err instanceof TradeOrderUnconfirmed) || wantsJson(ctx)) throw err;
+      const fields: Record<string, string> = {};
+      for (const [key, value] of Object.entries(ctx.body)) {
+        fields[key] = Array.isArray(value) ? value[0]! : value;
+      }
+      return render(ctx, "Dated before a sale", renderTradeOrderConfirmation({
+        message: err.message, action, hiddenFields: fields, cancelHref,
+      }));
+    }
+  }
+
   router.post("/portfolio/:id/sell", (ctx) =>
-    mutate(ctx, (a) => {
+    askTradeOrder(ctx, `/portfolio/${ctx.params.id!}/sell`, `/portfolio/${ctx.params.id!}`, () => mutate(ctx, (a) => {
       requireAssets();
       const holdingId = requireVisibleHolding(ctx, ctx.params.id!);
       const chargesRaw = field(ctx.body, "charges");
       const fxRaw = field(ctx.body, "fx_rate")?.trim();
+      const saleDate = dateField(field(ctx.body, "date"), "Date of sale");
+      // W23-3 · Dated before a sale already recorded: asked first.
+      assertTradeOrder(db, { kind: "sale", holdingId, date: saleDate }, field(ctx.body, "confirm_trade_order") === "1");
       const preview = recordSale(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         holdingId,
         units: toUnits(Number(requiredField(ctx.body, "units"))),
         price: unitPriceField(field(ctx.body, "price")),
         // R27 · Realised gains are reported by financial year, so a sale
         // recorded late under today's date lands in the wrong year's figure.
-        date: dateField(field(ctx.body, "date"), "Date of sale"),
+        date: saleDate,
         charges: chargesRaw?.trim()
           ? (Math.abs(amountField(chargesRaw, "Charges")) as Paise)
           : undefined,
@@ -13287,9 +13566,13 @@ export function buildApp(deps: AppDeps): {
         message:
           `Sold for ${formatPaise(preview.proceeds)} — realised ` +
           `${preview.realisedGain >= 0 ? "gain" : "loss"} ` +
-          `${formatPaise(Math.abs(preview.realisedGain))}.`,
+          `${formatPaise(Math.abs(preview.realisedGain))}.` +
+          // W23-7 · Which rate a foreign sale was converted at.
+          (preview.rateUsed
+            ? ` Converted at ${describeSaleRate(preview.rateUsed, viewHolding(db, holdingId)?.instrument.currency ?? "")}.`
+            : ""),
       };
-    }),
+    })),
   );
 
   /**
@@ -13985,7 +14268,44 @@ export function buildApp(deps: AppDeps): {
           },
         ],
       },
+      { name: "Figures to check", checks: [foreignFigureCheck(viewerMemberId)] },
     ];
+  }
+
+  /**
+   * T31-18 / W30-7 · Rows that loan money, a chit prize, a portfolio trade, a
+   * hand-valued asset or family lending wrote onto an account kept in another
+   * currency, before those screens refused it. Listed, never changed: what the
+   * bank really moved in its own currency is not known here.
+   */
+  function foreignFigureCheck(viewerMemberId: string | null): Check {
+    const name = "Amounts written to an account in another currency";
+    const { rows, edited } = foreignFigureRows(db, viewerMemberId);
+    const editedNote = edited > 0
+      ? ` ${edited} more ${edited === 1 ? "was" : "were"} edited since and ${edited === 1 ? "is" : "are"} taken as corrected.`
+      : "";
+    if (rows.length === 0) {
+      return { name, state: "healthy", reason: `None.${editedNote}` };
+    }
+    const SHOWN = 20;
+    const line = (r: (typeof rows)[number]) =>
+      `${formatDate(r.date)}, ${r.accountName}: ` +
+      `${withDisplayCurrency(r.currency, () => formatPaise(r.native as Paise))} ` +
+      `(${FOREIGN_FIGURE_LABELS[r.kind]}${r.memo ? `, "${r.memo}"` : ""})`;
+    return {
+      name,
+      state: "degraded",
+      reason:
+        `${rows.length} ${rows.length === 1 ? "row was" : "rows were"} written before this was refused, with a figure ` +
+        `worked out in another currency read as the account's own: ` +
+        rows.slice(0, SHOWN).map(line).join("; ") +
+        (rows.length > SHOWN ? `; and ${rows.length - SHOWN} more` : "") +
+        `. Each is almost certainly the wrong amount for its account (a ₹1,00,000 loan draw reads as $1,00,000). ` +
+        `Nothing is changed for you. Open each and enter what the bank really moved in the account's currency, ` +
+        `and it leaves this list. A loan's draw or instalment cannot be edited: undo it from Activity or the ` +
+        `loan's page and record it again through an account in the loan's currency.${editedNote}`,
+      action: { label: "Open the first", href: `/transaction/${rows[0]!.transactionId}`, method: "get" },
+    };
   }
 
   router.get("/health", (ctx) => render(ctx, "Health", renderHealth(healthGroups(viewer(ctx)), { aiEnabled })));
@@ -14202,11 +14522,7 @@ export function buildApp(deps: AppDeps): {
       `SELECT COUNT(*) AS n FROM events WHERE idempotency_key = ? AND undo_of_event_id IS NULL AND undone_by_event_id IS NULL`,
       aiIdempotencyKey(connectionId),
     )!.n;
-    return {
-      mcpUrl: `${config.baseUrl}/mcp`,
-      snapshotUrl: "/export/analysis.json",
-      writes: aiWriteOn ? config.aiWrite as "standard" | "full" : null,
-      connections: [
+    const connections = [
         ...oauth.listConnections(db, memberId).map((c) => ({
           id: c.id, name: c.clientName, how: `Signed in from ${c.redirectHost}`, redact: c.redact,
           canWrite: aiWriteOn && c.canWrite, changedToday: changedToday(c.id),
@@ -14217,7 +14533,34 @@ export function buildApp(deps: AppDeps): {
           canWrite: aiWriteOn && t.scope === "read-write", changedToday: changedToday(t.id),
           created_at: t.created_at, last_used_at: t.last_used_at, revoke_url: `/tokens/${t.id}/revoke`,
         })),
-      ],
+    ];
+    /*
+     * A connection disconnected today keeps its undo for the rest of the day:
+     * the moment that button is wanted most is just after cutting off an AI
+     * that misbehaved, and it went with the connection. Found by this member's
+     * own AI changes of today that are still in place and whose connection is
+     * no longer listed above; the key's namespace is the server's (WEB-81), so
+     * nobody else's change can be among them.
+     */
+    const today = todayIST();
+    const live = new Set(connections.map((c) => c.id));
+    const disconnectedToday = queryAll<{ idempotency_key: string; name: string | null; n: number }>(
+      db,
+      `SELECT idempotency_key, MAX(source_detail) AS name, COUNT(*) AS n FROM events
+        WHERE actor_member_id = ? AND source = 'ai' AND idempotency_key LIKE 'ai:%'
+          AND substr(idempotency_key, -11) = ?
+          AND undo_of_event_id IS NULL AND undone_by_event_id IS NULL
+        GROUP BY idempotency_key ORDER BY MIN(seq)`,
+      memberId, `:${today}`,
+    )
+      .map((r) => ({ id: r.idempotency_key.slice(3, -11), name: r.name ?? "An AI app", changedToday: r.n }))
+      .filter((c) => !live.has(c.id));
+    return {
+      mcpUrl: `${config.baseUrl}/mcp`,
+      snapshotUrl: "/export/analysis.json",
+      writes: aiWriteOn ? config.aiWrite as "standard" | "full" : null,
+      connections,
+      disconnectedToday,
       log: listAiAccess(db, memberId),
     };
   }
@@ -14267,7 +14610,8 @@ export function buildApp(deps: AppDeps): {
     if (a.impersonating) throw new HttpError(403, "Not while viewing as another member.");
     const connectionId = requiredField(ctx.body, "connection_id");
     const props = connectAiProps(a.member.id);
-    const connection = props.connections.find((c) => c.id === connectionId);
+    const connection = props.connections.find((c) => c.id === connectionId)
+      ?? props.disconnectedToday.find((c) => c.id === connectionId);
     // Only one's own connections, and not saying whether the id exists.
     if (!connection) throw new NotFound("That connection does not exist.");
     const key = aiIdempotencyKey(connectionId);
@@ -14275,6 +14619,14 @@ export function buildApp(deps: AppDeps): {
     const check = checkUndoByIdempotencyKey(db, key);
     if (check.events.length === 0) {
       return { redirect: withNotice("/tokens/ai", `${connection.name} has changed nothing today that is still in place.`) };
+    }
+    const canSee = eventVisibility(db, viewer(ctx));
+    if (check.events.some((e) => checkUndo(db, e.id).ok && hasPrivateLaterChange(e, canSee))) {
+      throw new HttpError(
+        422,
+        "A later change to one of those records is private to another member, so they cannot be undone " +
+        "together here. Undo this AI's changes one at a time in Activity.",
+      );
     }
     if (check.supersededBy.length > 0 && !force) {
       return render(ctx, "Connect an AI", renderAiUndoConfirm({
@@ -14404,6 +14756,15 @@ export function buildApp(deps: AppDeps): {
       const received = money("hra_received");
       const rentPaid = money("hra_rent");
       const basic = money("hra_basic");
+      /*
+       * DEC-W23-8 · "This figure is salary TDS only": the TDS the member's
+       * banks are projected to deduct from deposit interest is added to what
+       * was typed, worked out here and not taken from the form. Not with an
+       * AIS for the year (its TDS is the one offered) nor without the module.
+       */
+      const bankTdsOnTop = field(ctx.body, "tds_salary_only") === "1" && config.features.deposits
+        ? (taxPageModel(db, a.member.id, fy, false, false, config.features.assets).depositTdsOnTop ?? 0) as Paise
+        : 0 as Paise;
 
       saveDeclaration(db, a.member.id, fy, {
         gross: money("gross"),
@@ -14424,12 +14785,18 @@ export function buildApp(deps: AppDeps): {
           : null,
         // TAX-1 · Blank uses what the ledger accrued; a figure, even 0, is theirs.
         s24bOverride: String(field(ctx.body, "s24b") ?? "").trim() ? money("s24b") : null,
-        tds: money("tds"),
+        tds: (money("tds") + bankTdsOnTop) as Paise,
         // TAX-40 · Blank uses what the deposits' terms project; a figure, even 0, is theirs.
         depositInterest: String(field(ctx.body, "deposit_interest") ?? "").trim() ? money("deposit_interest") : null,
       });
 
-      return { redirect: `/tax?fy=${fy}`, message: "Saved. The estimate is recalculated." };
+      return {
+        redirect: `/tax?fy=${fy}`,
+        message: bankTdsOnTop > 0
+          ? `Saved. TDS is ${formatPaise((money("tds") + bankTdsOnTop) as Paise)}: your ${formatPaise(money("tds"))} and ` +
+            `${formatPaise(bankTdsOnTop)} projected on your deposits. The estimate is recalculated.`
+          : "Saved. The estimate is recalculated.",
+      };
     }),
   );
 
@@ -14748,7 +15115,11 @@ function numberOrNull(value: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export function renderErrorPage(status: number, message: string, theme: Theme = "system"): string {
+export function renderErrorPage(
+  status: number, message: string, theme: Theme = "system",
+  /** Where the way forward is, when the refusal names one page for it. */
+  link: { href: string; label: string } | null = null,
+): string {
   /*
    * UI-52 · A view-only member opening a page outside her reach (an old link,
    * a bookmark) was told "Something went wrong" — a fault, which it is not —
@@ -14775,6 +15146,7 @@ export function renderErrorPage(status: number, message: string, theme: Theme = 
             <!-- The page's own title, so it is the page's heading. -->
             <h1>Something went wrong</h1>
             <p>${message}</p>
+            ${link ? html`<p><a class="button button-primary" href="${link.href}">${link.label}</a></p>` : raw("")}
             <p><a class="button" href="/">Back to the budget</a></p>
           </div>
         `,

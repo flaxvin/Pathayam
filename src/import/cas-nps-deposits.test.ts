@@ -223,3 +223,39 @@ describe("CAS-DEP · a bank deposits section (layout assumed)", () => {
     assert.equal(maskDigits("A/c 001122334455 PRAN 110099887766"), "A/c ••••4455 PRAN ••••7766");
   });
 });
+
+describe("W23-15 · an NPS row with two figures under headings that name a value", () => {
+  const section = (headings: string) => [
+    "NPS-SP : PROT                PRAN ID : 110099887766",
+    "                          HOLDING STATEMENT AS ON 31-10-2026",
+    headings,
+    "NPS TRUST- A/C ALPHA PENSION FUND MANAGEMENT LIMITED SCHEME E - TIER I   ALPHA PENSION FUND MANAGEMENT LIMITED     100.0000      2,000.00",
+    "Portfolio Value ` 2,000.00 as on 31-10-2026",
+  ].join("\n");
+
+  test("Units and Value headings: the row is not read as units x NAV (Rs 2,00,000), and is listed with the reason", () => {
+    const s = parseCasText(section("      Scheme Name                               Fund Manager                     Units           Value"));
+    assert.deepEqual(s.nps![0]!.schemes, []);
+    const row = s.notRead!.find((n) => /value and no NAV/.test(n.reason));
+    assert.ok(row, "listed under not read");
+    assert.match(row!.line, /SCHEME E - TIER I/);
+  });
+
+  test("Units and NAV headings, and no headings at all: two figures are units and NAV, as before", () => {
+    for (const headings of ["      Scheme Name                               Fund Manager                     Units           NAV", ""]) {
+      const s = parseCasText(section(headings));
+      assert.deepEqual(s.nps![0]!.schemes.map((x) => x.value), [2_00_000_00]);
+    }
+  });
+
+  test("Units, NAV and Value headings with all three figures still read", () => {
+    const s = parseCasText([
+      "NPS-SP : PROT                PRAN ID : 110099887766",
+      "                          HOLDING STATEMENT AS ON 31-10-2026",
+      "      Scheme Name                               Fund Manager                     Units     NAV     Value",
+      "NPS TRUST- A/C ALPHA PENSION FUND MANAGEMENT LIMITED SCHEME E - TIER I   ALPHA PENSION FUND MANAGEMENT LIMITED     100.0000   20.0000   2,000.00",
+      "Portfolio Value ` 2,000.00 as on 31-10-2026",
+    ].join("\n"));
+    assert.deepEqual(s.nps![0]!.schemes.map((x) => x.value), [2_000_00]);
+  });
+});

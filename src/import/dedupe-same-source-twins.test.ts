@@ -19,7 +19,7 @@ import { createAccount } from "../domain/accounts.ts";
 import { createGroup, createCategory } from "../domain/budget.ts";
 import { queryOne } from "../db/db.ts";
 import { parseStatement } from "./csv.ts";
-import { ingest, listStaged, approveStaged } from "./pipeline.ts";
+import { ingest, listStaged, approveStaged, undoBatch } from "./pipeline.ts";
 import { freshHousehold, RAVI } from "../engine/identity.test-data.ts";
 
 const actor: Actor = { memberId: RAVI, source: "ui" };
@@ -93,5 +93,81 @@ describe("td 31-12 · two payments that share a number", () => {
     approveAll();
     assert.equal(imp("Date,Narration,Amount\n28-12-2026,FASTAG RECHARGE/9876543210/NETC,-500.00", "pdf").staged, 0);
     assert.equal(inLedger(), 1);
+  });
+
+  test("the same two payments from a CSV and then a PDF of one statement are still two, unasked", () => {
+    const { imp, approveAll, inLedger } = household();
+    imp(FIRST + "\n29-12-2026,FASTAG RECHARGE 9876543210,-500.00");
+    approveAll();
+    assert.equal(inLedger(), 2);
+    // Each line joins the row of its own day, not the first one that shares the number.
+    const again = imp(
+      "Date,Narration,Amount\n26-12-2026,FASTAG RECHARGE/9876543210/NETC,-500.00\n29-12-2026,FASTAG RECHARGE/9876543210/NETC,-500.00",
+      "pdf",
+    );
+    assert.equal(again.staged, 0);
+    assert.equal(inLedger(), 2);
+  });
+});
+
+/**
+ * 01-01-2027 · An alert joins one statement line, not every one after it.
+ *
+ * An alert and its statement line are dated days apart, so that pair is still
+ * joined unasked. But an alert of 26-12 whose line had already been imported
+ * took a second ₹500 line of 29-12 from the next statement as well: staged 0,
+ * one ₹500 in the ledger for two on the bank's books.
+ */
+describe("01-01-2027 · an alert that has already met its statement line", () => {
+  const LINE = "Date,Narration,Amount\n26-12-2026,FASTAG RECHARGE/9876543210/NETC,-500.00";
+  const LATER = "Date,Narration,Amount\n29-12-2026,FASTAG RECHARGE/9876543210/NETC,-500.00";
+
+  test("a later statement's line of another day waits in Review", () => {
+    const { db, imp, approveAll, inLedger } = household();
+    imp(FIRST, "email");
+    approveAll();
+    assert.equal(imp(LINE).staged, 0, "the alert's own line joins it unasked");
+    const next = imp(LATER);
+    assert.equal(next.staged, 1, "the second payment is staged, not folded into the alert");
+    const row = listStaged(db)[0]!;
+    assert.equal(row.date, "2026-12-29");
+    assert.equal(row.duplicate_tier, "strong");
+    assert.match(row.duplicate_reason ?? "", /a statement line dated 26-12-2026 was already matched/);
+    assert.equal(inLedger(), 1);
+  });
+
+  test("the alert's own line again, from a PDF of the same statement, still joins", () => {
+    const { imp, approveAll, inLedger } = household();
+    imp(FIRST, "email");
+    approveAll();
+    imp(LINE);
+    assert.equal(imp("Date,Narration,Amount\n26-12-2026,NETC FASTAG RECHARGE 9876543210,-500.00", "pdf").staged, 0);
+    assert.equal(inLedger(), 1);
+  });
+
+  test("a line dated after the alert, the first to reach it, joins as before", () => {
+    const { imp, approveAll, inLedger } = household();
+    imp(FIRST, "email");
+    approveAll();
+    assert.equal(imp(LATER).staged, 0);
+    assert.equal(inLedger(), 1);
+  });
+
+  test("once the first statement is undone the alert has met none", () => {
+    const { db, imp, approveAll } = household();
+    imp(FIRST, "email");
+    approveAll();
+    const first = imp(LINE);
+    undoBatch(db, actor, first.batch.id);
+    assert.equal(imp(LATER).staged, 0);
+  });
+
+  test("a second alert of another day, after the first alert met its line, is asked about", () => {
+    const { db, imp, approveAll } = household();
+    imp(FIRST, "email");
+    approveAll();
+    imp(LINE);
+    assert.equal(imp("Date,Narration,Amount\n28-12-2026,FASTAG RECHARGE 9876543210,-500.00", "email").staged, 1);
+    assert.equal(listStaged(db)[0]!.duplicate_tier, "strong");
   });
 });

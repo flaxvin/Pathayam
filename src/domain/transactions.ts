@@ -533,15 +533,19 @@ export function updateTransaction(
     if (patch.amount !== undefined && patch.amount !== (before.native_amount ?? before.amount)) {
       const repayment = loanRepaymentOn(db, [id]);
       if (repayment) {
+        // DEC-T31-3 · Activity's undo ends after thirty days; the loan page's does not.
         throw new Refusal(
           `That transaction is recorded as ${repayment}, so changing its amount would leave the ` +
           `loan showing a payment the money no longer matches. ` +
-          `Undo ${repayment.startsWith("a loan instalment's") ? "the loan instalment" : repayment.replace(/^a /, "the ")} ` +
-          `in Activity, then record it again with the right amount.`,
+          `Remove ${repayment.startsWith("a loan instalment's") ? "the loan instalment" : repayment.replace(/^a /, "the ")} ` +
+          `on the loan's page (Payments, however old it is), then record it again with the right amount.`,
+          loanPageLink(db, [id]),
         );
       }
       const credited = conversionCreditPlan(db, [id]);
       if (credited) throw new Refusal(conversionCreditRefusal(credited, "changing"));
+      const drawn = drawLegLoan(db, [id]);
+      if (drawn) throw new Refusal(drawLegRefusal(drawn.name, "changing"), drawn.link);
       /*
        * ENGINE-82 · And the charge a plan took over cannot shrink below what
        * the plan took: deleting it is refused (EXTRA-4), an amount edit was
@@ -834,12 +838,21 @@ export function deleteTransaction(db: DB, actor: Actor, id: string): void {
     // ENGINE-71 · …and so is the credit the conversion put on the card.
     const credited = conversionCreditPlan(db, ids);
     if (credited) throw new Refusal(conversionCreditRefusal(credited, "deleting"));
+    // DEC-W23-11 · …and the loan account's side of a draw.
+    const drawn = drawLegLoan(db, ids);
+    if (drawn) throw new Refusal(drawLegRefusal(drawn.name, "deleting"), drawn.link);
 
     const dependant = loadBearingDependant(db, ids);
     if (dependant) {
+      // DEC-T31-3 · A loan payment is removed on the loan's page, at any age.
+      const loanPage = loanPageLink(db, ids);
       throw new Refusal(
         `That transaction is recorded as ${dependant}, so deleting it would ` +
-        `leave that wrong. Undo or delete ${dependant} first.`,
+        `leave that wrong. ` +
+        (loanPage
+          ? `Remove the payment on the loan's page (Payments, however old it is); its money goes with it.`
+          : `Undo or delete ${dependant} first.`),
+        loanPage,
       );
     }
 
@@ -1841,6 +1854,53 @@ function conversionCreditPlan(db: DB, ids: string[]): string | null {
   return null;
 }
 
+/**
+ * DEC-W23-11 · The loan whose draw put the first of `ids` on the loan's own
+ * account, or null.
+ *
+ * A draw writes two rows: the money into the bank (or onto the card, for a
+ * conversion) and the same amount owed on the loan's account. The bank side
+ * may be deleted (ENG-22/23); the loan account's side is what that account
+ * reads as owed. Deleted, undone or edited alone, the account read nil (or
+ * any figure) against an outstanding of the full draw. Nothing points at the
+ * row but the draw's own entry in the log, which lists its legs; only rows on
+ * a loan's account are looked up there. The draw's undo, and a conversion's,
+ * remove the row directly and are not stopped.
+ */
+function drawLegLoan(
+  db: DB, ids: string[],
+): { name: string; link: { href: string; label: string } } | null {
+  for (const id of ids) {
+    const loan = queryOne<{ id: string; nickname: string | null; lender: string }>(
+      db,
+      `SELECT l.id, l.nickname, l.lender FROM transactions t JOIN loans l ON l.account_id = t.account_id
+        WHERE t.id = ? AND t.amount < 0`,
+      id,
+    );
+    if (!loan) continue;
+    const draw = queryOne<{ n: number }>(
+      db,
+      `SELECT COUNT(*) AS n FROM events
+        WHERE entity = 'loan' AND entity_id = ? AND action = 'disburse'
+          AND undone_by_event_id IS NULL AND undo_of_event_id IS NULL AND after_json LIKE ?`,
+      loan.id, `%"${id}"%`,
+    )!.n;
+    if (draw > 0) {
+      return {
+        name: loan.nickname || loan.lender,
+        link: { href: `/loans/${loan.id}`, label: "Open the loan" },
+      };
+    }
+  }
+  return null;
+}
+
+function drawLegRefusal(loan: string, doing: "deleting" | "removing" | "changing"): string {
+  return `That is the loan account's side of a draw on "${loan}", so ${doing} it on its own would ` +
+    `leave that account reading something other than what is owed. ` +
+    `Undo the draw itself in Activity (or the conversion, for an EMI plan); both sides go together.`;
+}
+
 function conversionCreditRefusal(plan: string, doing: "deleting" | "removing" | "changing"): string {
   return `That is the credit the EMI plan "${plan}" put on the card for the purchase it took over, so ` +
     `${doing} it would leave the purchase owed on the card and on the plan, twice. ` +
@@ -1875,6 +1935,17 @@ function loanRepaymentOn(db: DB, ids: string[]): string | null {
         : row.kind === "foreclosure" ? "a loan settlement"
         : "a loan instalment";
     }
+  }
+  return null;
+}
+
+/** DEC-T31-3 · The page of the loan a payment on the first of `ids` belongs to. */
+function loanPageLink(db: DB, ids: string[]): { href: string; label: string } | null {
+  for (const id of ids) {
+    const row = queryOne<{ loan_id: string }>(
+      db, `SELECT loan_id FROM loan_payments WHERE transaction_id = ? OR loan_transaction_id = ? LIMIT 1`, id, id,
+    );
+    if (row) return { href: `/loans/${row.loan_id}#payments`, label: "Open the loan's payments" };
   }
   return null;
 }
@@ -1997,6 +2068,8 @@ registerUndoHandler("transaction", (db, event) => {
     if (plan) throw new UndoRefused(convertedRefusal(plan, "removing"));
     const credited = conversionCreditPlan(db, ids);
     if (credited) throw new UndoRefused(conversionCreditRefusal(credited, "removing"));
+    const drawn = drawLegLoan(db, ids);
+    if (drawn) throw new UndoRefused(drawLegRefusal(drawn.name, "removing"));
 
     const dependant = loadBearingDependant(db, ids);
     if (dependant) {

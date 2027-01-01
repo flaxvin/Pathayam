@@ -109,6 +109,14 @@ export function renderMonthClose(view: MonthCloseView): SafeHtml {
           <div class="faint">Went out</div>
           <div class="figure">${formatPaise(outcome.spending)}</div>
         </div>
+        ${when(outcome.paidDownDebt > 0, () => html`
+          <!-- DEC-W30-15 · A loan prepayment: not the month's spending. -->
+          <div data-paid-down>
+            <div class="faint">Paid down debt</div>
+            <div class="figure">${formatPaise(outcome.paidDownDebt)}</div>
+            <div class="faint">Prepaid on a loan, ahead of its instalments. Not counted in what went out.</div>
+          </div>
+        `)}
       </div>
 
       <p style="margin-top:.75rem">
@@ -753,7 +761,9 @@ export function reconcileSaved(view: MonthCloseView): SafeHtml {
   if (gap === 0) return html``;
   const outside = view.outcome.paidFromOutside;
   const cards = change.cardsRepaid;
-  const rest = gap - outside + cards;
+  // DEC-W30-15 · A prepayment left the cash and is not in "went out".
+  const paidDown = view.outcome.paidDownDebt ?? 0;
+  const rest = gap - outside + cards + paidDown;
   const money = (p: number) => formatPaise(Math.abs(p) as Paise);
   const reasons: SafeHtml[] = [];
   if (outside !== 0) {
@@ -764,6 +774,9 @@ export function reconcileSaved(view: MonthCloseView): SafeHtml {
     reasons.push(cards > 0
       ? html`${money(cards)} went to paying card balances down, which counts above as debt repaid`
       : html`card balances grew by ${money(cards)}: spent, but not yet paid from the bank`);
+  }
+  if (paidDown !== 0) {
+    reasons.push(html`${money(paidDown)} prepaid a loan, which counts above as debt repaid`);
   }
   if (rest !== 0) {
     reasons.push(rest > 0

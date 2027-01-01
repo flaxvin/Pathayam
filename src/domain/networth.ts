@@ -242,6 +242,8 @@ export function netWorthStatement(
             if (view.quote.stale) stale = true;
             // WEALTH-93 · As below: the rate is only used with a price.
             if (view.fx?.stale) stale = true;
+            // T31-17 · As below: the rate's own date counts too.
+            if (view.fx && view.fx.source !== "identity" && (!oldest || view.fx.asOf < oldest)) oldest = view.fx.asOf;
           }
         }
         investmentLines.push({
@@ -275,6 +277,13 @@ export function netWorthStatement(
            * oldest is from" had no date to print and /net-worth answered 500.
            */
           if (view.fx?.stale) stale = true;
+          /*
+           * T31-17 · The line is as of the older of its price and the rate
+           * that price was converted at. With a price of 03-06-2024 and a rate
+           * last stored on 01-01-2024, "the oldest is from" named 03-06-2024,
+           * the input that was not the old one.
+           */
+          if (view.fx && view.fx.source !== "identity" && (!oldest || view.fx.asOf < oldest)) oldest = view.fx.asOf;
         }
       }
 
@@ -299,7 +308,12 @@ export function netWorthStatement(
       stale: valuation.stale,
       href: `/portfolio/asset/${account.id}/revalue`,
     });
-    noteDate(valuation.asOf, valuation.stale);
+    // T31-17 · A foreign asset's rate may be the older input.
+    noteDate(
+      valuation.fx && valuation.fx.source !== "identity" && valuation.fx.asOf < valuation.asOf
+        ? valuation.fx.asOf : valuation.asOf,
+      valuation.stale,
+    );
   }
 
   // --- Liabilities ----------------------------------------------------------
@@ -999,6 +1013,16 @@ export function assetAllocation(
   for (const holding of listHoldings(db)) {
     if (hidden.has(holding.account_id)) continue;
     const view = viewHolding(db, holding.id, asOf, baseCurrency);
+    /*
+     * W23-5 · A fund with no class that has been sold out is still listed, at
+     * nil, so it can be classified here: its realised gain sits in Tax's
+     * "could not be placed" until it is, and that line links to this page.
+     */
+    if (view && view.marketValue <= 0 && !view.instrument.asset_class
+      && !unclassifiedHoldings.some((h) => h.instrumentId === view.instrument.id)
+      && queryOne(db, `SELECT 1 FROM holding_events WHERE holding_id = ? AND kind = 'sale'`, holding.id)) {
+      unclassifiedHoldings.push({ instrumentId: view.instrument.id, name: view.instrument.name, value: 0 as Paise });
+    }
     if (!view || view.marketValue <= 0) continue;
     if (view.quote && view.fx === null) atOne.add(view.instrument.currency);
 

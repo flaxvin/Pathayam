@@ -267,3 +267,35 @@ describe("RATES-1 · a PPF that follows the government's rate", () => {
     }
   });
 });
+
+/*
+ * DEC-W30-2 (01-01-2027) · The terms form asks who the deposit is with, a
+ * bank (or co-operative bank or post office) or a company, for the tax
+ * estimate; a form that does not send it leaves it as it was.
+ */
+describe("DEC-W30-2 · who the deposit is with, on the terms form", () => {
+  test("offered with the bank chosen, saved as a company, shown chosen afterwards, kept by a form without it", async () => {
+    const { db, fd } = household();
+    const app = await startTestApp(db, { memberId: RAVI });
+    try {
+      const page = await (await app.get(`/accounts/${fd}`)).text();
+      assert.match(page, /<select id="dep-new-payer" name="deposit_payer"/);
+      assert.match(page, /<option value="bank" selected>A bank, co-operative bank or post office<\/option>/);
+
+      assert.equal((await app.post(`/accounts/${fd}/deposit`, { ...terms, deposit_payer: "company" })).status, 303);
+      assert.equal(getDepositTerms(db, fd)!.payerType, "company");
+      const after = await (await app.get(`/accounts/${fd}`)).text();
+      assert.match(after, /<option value="company" selected>A company \(an NBFC or housing finance company\)<\/option>/);
+
+      assert.equal((await app.post(`/accounts/${fd}/deposit`, { ...terms, deposit_rate: "7.5" })).status, 303);
+      assert.equal(getDepositTerms(db, fd)!.payerType, "company");
+      assert.equal(getDepositTerms(db, fd)!.rateBp, 750);
+
+      const bad = await app.post(`/accounts/${fd}/deposit`, { ...terms, deposit_payer: "nbfc" });
+      assert.ok(bad.status === 422 || bad.status === 303);
+      assert.equal(getDepositTerms(db, fd)!.payerType, "company", "an unknown value changes nothing");
+    } finally {
+      await app.close();
+    }
+  });
+});

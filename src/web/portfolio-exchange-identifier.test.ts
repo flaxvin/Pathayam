@@ -26,7 +26,7 @@ async function setup() {
 }
 
 const buy = (demat: string, extra: Record<string, string>) => ({
-  step: "create", account_id: demat, amount: "10000", unit_price: "100", trade_date: "2025-09-01", ...extra,
+  step: "create", account_id: demat, units: "100", unit_price: "100", trade_date: "2025-09-01", ...extra,
 });
 
 const idsOf = (db: ReturnType<typeof freshDb>, name: string) =>

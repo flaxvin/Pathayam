@@ -7,6 +7,9 @@
  * "Rs 1.234,56" ₹1.23. Reached through the two readers that take an amount
  * out of free text: Axis's label/value layout and the generic reader. Such an
  * alert is now left unread, which the fetch reports.
+ *
+ * 01-01-2027 · The same for digits grouped with spaces: "INR 1 00 000" staged
+ * ₹1 for a ₹1,00,000 debit.
  */
 
 import { test, describe } from "node:test";
@@ -27,6 +30,22 @@ describe("td 31-12 · an amount that runs on past what was read", () => {
       assert.equal(parseAlert("alerts@axis.bank.in", "Alert", axis(amount), "2026-12-31"), null);
     });
   }
+
+  for (const amount of ["INR 1 00 000", "Rs. 1 00 000.00", "Rs 12 345", "INR 1 000 000", "₹ 2\u00a0500"]) {
+    test(`space-grouped "${amount}" is left unread, not read as its first group`, () => {
+      const body = generic(amount);
+      assert.equal(parseAlert("alerts@sbi.co.in", "Alert", body, "2026-12-31"), null);
+      assert.equal(looksLikeUnreadAlert("alerts@sbi.co.in", body), true, "and the fetch says so");
+      assert.equal(parseAlert("alerts@axis.bank.in", "Alert", axis(amount), "2026-12-31"), null);
+    });
+  }
+
+  test("a date or a count after the figure is not a group of it", () => {
+    for (const tail of ["30-12-26 towards UPI", "30 Dec 2026 towards UPI", "12 times", "2026-12-30 at ZZ SHOP", "30/12/2026"]) {
+      const body = `Dear Customer, Your A/c XX1234 has been debited by Rs 500 ${tail}. Avl Bal Rs.10,000.00`;
+      assert.equal(parseAlert("alerts@sbi.co.in", "Alert", body, "2026-12-31")?.record.amount, -50_000, tail);
+    }
+  });
 
   test("a whole figure is read as before", () => {
     for (const [amount, paise] of [

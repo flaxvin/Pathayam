@@ -42,8 +42,21 @@ import { canFollowGovernment, governmentRateFor, staleTableNote, tableCoverage }
 /** The account subtypes a deposit's terms can be attached to. */
 export const DEPOSIT_SUBTYPES: ReadonlySet<string> = new Set(["fixed-deposit", "recurring-deposit", "asset"]);
 
+/**
+ * DEC-W30-2 · Who the deposit is with: a bank, co-operative bank or post
+ * office, or a company (an NBFC, a housing finance company, a corporate
+ * deposit). Decides 80TTA/80TTB and the line at which tax is deducted.
+ */
+export type DepositPayerType = "bank" | "company";
+export const DEPOSIT_PAYER_TYPES: readonly DepositPayerType[] = ["bank", "company"];
+export const DEPOSIT_PAYER_LABELS: Record<DepositPayerType, string> = {
+  bank: "A bank, co-operative bank or post office",
+  company: "A company (an NBFC or housing finance company)",
+};
+
 export interface StoredTerms extends DepositTerms {
   accountId: string;
+  payerType: DepositPayerType;
   /** The day the terms were last saved. */
   basisDate: IsoDate;
 }
@@ -56,6 +69,8 @@ interface TermsRow {
   rate_source?: string;
   /** FORM121-1 · Absent in an event recorded before migration 0087. */
   form121_fy?: number | null;
+  /** DEC-W30-2 · Absent in an event recorded before migration 0098. */
+  payer_type?: string;
 }
 
 function hydrate(row: TermsRow): StoredTerms {
@@ -70,6 +85,7 @@ function hydrate(row: TermsRow): StoredTerms {
     maturityDate: row.maturity_date,
     payout: row.payout as Payout,
     rateSource: row.rate_source === "government" ? "government" : "own",
+    payerType: row.payer_type === "company" ? "company" : "bank",
     basisDate: row.basis_date,
   };
 }
@@ -114,7 +130,8 @@ export function describeTerms(terms: DepositTerms): string {
   return `${what} at ${rate} ${COMPOUNDING_LABELS[terms.compounding]}` +
     ` from ${formatDate(terms.startDate)}` +
     (terms.maturityDate ? `, maturing ${formatDate(terms.maturityDate)}` : "") +
-    (terms.payout === "periodic" ? ", interest paid out" : "");
+    (terms.payout === "periodic" ? ", interest paid out" : "") +
+    ((terms as { payerType?: DepositPayerType }).payerType === "company" ? ", with a company" : "");
 }
 
 export interface DepositTermsInput {
@@ -128,6 +145,13 @@ export interface DepositTermsInput {
   payout?: string | null;
   /** RATES-1 · 'own' (the default) or 'government', for a PPF or EPF. */
   rateSource?: string | null;
+  /**
+   * DEC-W30-2 · 'bank' or 'company'. Left out (a caller that does not ask:
+   * the CAS importer, an older API client), a deposit keeps what it had, and
+   * a new one is with a bank. Only a fixed or recurring deposit can be with
+   * a company; any other kind is stored as 'bank'.
+   */
+  payerType?: string | null;
 }
 
 /** Refuses an account that cannot carry terms. */
@@ -146,34 +170,41 @@ export function setDepositTerms(
   db: DB, actor: Actor, accountId: string, input: DepositTermsInput, today = todayIST(),
 ): StoredTerms {
   const terms = checkTerms(input);
+  const payerPosted = input.payerType?.trim() || null;
+  if (payerPosted !== null && !(DEPOSIT_PAYER_TYPES as readonly string[]).includes(payerPosted)) {
+    throw new Refusal("Say who the deposit is with: a bank, co-operative bank or post office, or a company.");
+  }
   return transact(db, () => {
     const account = getAccount(db, accountId);
     if (!account) throw new Missing("That account does not exist.");
     refuseIneligible(account);
     const before = rowFor(db, accountId);
     const now = nowIST();
+    const payerType = terms.kind === "fd" || terms.kind === "rd"
+      ? payerPosted ?? (before?.payer_type === "company" ? "company" : "bank")
+      : "bank";
     execute(
       db,
       `INSERT INTO deposit_terms
          (account_id,kind,principal,instalment,rate_bp,compounding,start_date,maturity_date,payout,
-          basis_date,created_at,created_by,updated_at,rate_source)
-       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+          basis_date,created_at,created_by,updated_at,rate_source,payer_type)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
        ON CONFLICT(account_id) DO UPDATE SET
          kind = excluded.kind, principal = excluded.principal, instalment = excluded.instalment,
          rate_bp = excluded.rate_bp, compounding = excluded.compounding,
          start_date = excluded.start_date, maturity_date = excluded.maturity_date,
          payout = excluded.payout, basis_date = excluded.basis_date, updated_at = excluded.updated_at,
-         rate_source = excluded.rate_source`,
+         rate_source = excluded.rate_source, payer_type = excluded.payer_type`,
       accountId, terms.kind, terms.principal, terms.instalment, terms.rateBp, terms.compounding,
       terms.startDate, terms.maturityDate, terms.payout, today, now, actor.memberId, now,
-      terms.rateSource ?? "own",
+      terms.rateSource ?? "own", payerType,
     );
     const after = rowFor(db, accountId)!;
     appendEvent(db, actor, {
       entity: "deposit-terms", entityId: accountId, action: "set",
       before: before ?? undefined,
       after,
-      summary: `${before ? "Changed" : "Set"} the terms of ${account.name}: ${describeTerms(terms)}`,
+      summary: `${before ? "Changed" : "Set"} the terms of ${account.name}: ${describeTerms(hydrate(after))}`,
     });
     return hydrate(after);
   });
@@ -201,11 +232,11 @@ function restoreRow(db: DB, row: TermsRow): void {
     db,
     `INSERT INTO deposit_terms
        (account_id,kind,principal,instalment,rate_bp,compounding,start_date,maturity_date,payout,
-        basis_date,created_at,created_by,updated_at,rate_source,form121_fy)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+        basis_date,created_at,created_by,updated_at,rate_source,form121_fy,payer_type)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
     row.account_id, row.kind, row.principal, row.instalment, row.rate_bp, row.compounding,
     row.start_date, row.maturity_date, row.payout, row.basis_date, row.created_at, row.created_by,
-    row.updated_at, row.rate_source ?? "own", row.form121_fy ?? null,
+    row.updated_at, row.rate_source ?? "own", row.form121_fy ?? null, row.payer_type === "company" ? "company" : "bank",
   );
 }
 
