@@ -167,7 +167,9 @@ at most 50 suggestions waiting per connection. Past either the tool answers
 **Undo.** Everything one connection changed today shares one idempotency key
 (`ai:<connection>:<date>`; the connection is the OAuth grant, so an app's hourly
 token refresh does not split it). Connect an AI offers **Undo this AI's changes
-today** per connection; Activity undoes them one by one. Undo keeps its rules:
+today** per connection, and keeps offering it under **Disconnected today** for
+a connection ended that day, until midnight IST or until nothing it changed is
+left in place; Activity undoes them one by one. Undo keeps its rules:
 
 - It works for 30 days (Activity), like every undo; "today" means the IST day.
 - When somebody has changed one of those records since, the undo lists those

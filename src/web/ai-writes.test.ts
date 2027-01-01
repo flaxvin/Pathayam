@@ -375,6 +375,36 @@ describe("AIW · undoing, and Activity", () => {
     } finally { await app.close(); }
   });
 
+  test("undo today stays for a connection disconnected today, for its member only", async () => {
+    const w = world();
+    const writer = aiToken(w.db, PRIYA);
+    const app = await startTestApp(w.db, { memberId: PRIYA, config: STANDARD });
+    try {
+      await call(app, writer.secret, "set_memo", { transaction_id: w.txn, memo: "by Claude" });
+      assert.equal((await app.post(`/tokens/${writer.token.id}/revoke`, { back: "/tokens/ai" })).status, 303);
+      assert.equal((await call(app, writer.secret, "set_memo", { transaction_id: w.txn, memo: "again" }).catch(() => ({ isError: true }))).isError, true);
+
+      const page = await (await app.get("/tokens/ai")).text();
+      assert.match(page, /Disconnected today/);
+      assert.match(page, /Claude Code/);
+      assert.match(page, /Undo this AI's changes today \(1\)/);
+
+      const ravi = await startTestApp(w.db, { memberId: RAVI, config: STANDARD });
+      try {
+        assert.doesNotMatch(await (await ravi.get("/tokens/ai")).text(), /Disconnected today/);
+        assert.equal((await ravi.post("/tokens/ai/undo-today", { connection_id: writer.token.id })).status, 404);
+      } finally { await ravi.close(); }
+
+      const undo = await app.post("/tokens/ai/undo-today", { connection_id: writer.token.id });
+      assert.equal(undo.status, 303);
+      assert.equal(getTransaction(w.db, w.txn)!.memo, null);
+      // Nothing of its day is left in place, so it is no longer listed.
+      assert.doesNotMatch(await (await app.get("/tokens/ai")).text(), /Disconnected today/);
+      assert.equal((await app.post("/tokens/ai/undo-today", { connection_id: writer.token.id })).status, 404);
+      assert.deepEqual(app.failures, []);
+    } finally { await app.close(); }
+  });
+
   test("WEB-81 · another member cannot put their own change into this AI's day with an Idempotency-Key", async () => {
     const w = world();
     const writer = aiToken(w.db, PRIYA);

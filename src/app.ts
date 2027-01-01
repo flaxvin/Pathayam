@@ -14222,11 +14222,7 @@ export function buildApp(deps: AppDeps): {
       `SELECT COUNT(*) AS n FROM events WHERE idempotency_key = ? AND undo_of_event_id IS NULL AND undone_by_event_id IS NULL`,
       aiIdempotencyKey(connectionId),
     )!.n;
-    return {
-      mcpUrl: `${config.baseUrl}/mcp`,
-      snapshotUrl: "/export/analysis.json",
-      writes: aiWriteOn ? config.aiWrite as "standard" | "full" : null,
-      connections: [
+    const connections = [
         ...oauth.listConnections(db, memberId).map((c) => ({
           id: c.id, name: c.clientName, how: `Signed in from ${c.redirectHost}`, redact: c.redact,
           canWrite: aiWriteOn && c.canWrite, changedToday: changedToday(c.id),
@@ -14237,7 +14233,34 @@ export function buildApp(deps: AppDeps): {
           canWrite: aiWriteOn && t.scope === "read-write", changedToday: changedToday(t.id),
           created_at: t.created_at, last_used_at: t.last_used_at, revoke_url: `/tokens/${t.id}/revoke`,
         })),
-      ],
+    ];
+    /*
+     * A connection disconnected today keeps its undo for the rest of the day:
+     * the moment that button is wanted most is just after cutting off an AI
+     * that misbehaved, and it went with the connection. Found by this member's
+     * own AI changes of today that are still in place and whose connection is
+     * no longer listed above; the key's namespace is the server's (WEB-81), so
+     * nobody else's change can be among them.
+     */
+    const today = todayIST();
+    const live = new Set(connections.map((c) => c.id));
+    const disconnectedToday = queryAll<{ idempotency_key: string; name: string | null; n: number }>(
+      db,
+      `SELECT idempotency_key, MAX(source_detail) AS name, COUNT(*) AS n FROM events
+        WHERE actor_member_id = ? AND source = 'ai' AND idempotency_key LIKE 'ai:%'
+          AND substr(idempotency_key, -11) = ?
+          AND undo_of_event_id IS NULL AND undone_by_event_id IS NULL
+        GROUP BY idempotency_key ORDER BY MIN(seq)`,
+      memberId, `:${today}`,
+    )
+      .map((r) => ({ id: r.idempotency_key.slice(3, -11), name: r.name ?? "An AI app", changedToday: r.n }))
+      .filter((c) => !live.has(c.id));
+    return {
+      mcpUrl: `${config.baseUrl}/mcp`,
+      snapshotUrl: "/export/analysis.json",
+      writes: aiWriteOn ? config.aiWrite as "standard" | "full" : null,
+      connections,
+      disconnectedToday,
       log: listAiAccess(db, memberId),
     };
   }
@@ -14287,7 +14310,8 @@ export function buildApp(deps: AppDeps): {
     if (a.impersonating) throw new HttpError(403, "Not while viewing as another member.");
     const connectionId = requiredField(ctx.body, "connection_id");
     const props = connectAiProps(a.member.id);
-    const connection = props.connections.find((c) => c.id === connectionId);
+    const connection = props.connections.find((c) => c.id === connectionId)
+      ?? props.disconnectedToday.find((c) => c.id === connectionId);
     // Only one's own connections, and not saying whether the id exists.
     if (!connection) throw new NotFound("That connection does not exist.");
     const key = aiIdempotencyKey(connectionId);
