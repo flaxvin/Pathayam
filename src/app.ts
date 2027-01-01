@@ -9378,6 +9378,12 @@ export function buildApp(deps: AppDeps): {
           .map((c) => ({ id: c.id, name: c.name })),
         accounts: listAccounts(db, { viewerMemberId: viewer(ctx) })
           .map((acc) => ({ id: acc.id, name: acc.nickname || acc.name })),
+        // DEC-T31-2 · A schedule's amount is in its account's currency.
+        foreignAccounts: new Map(
+          listAccounts(db, { viewerMemberId: viewer(ctx) })
+            .filter((acc) => acc.currency !== budgetCurrency(db, scope))
+            .map((acc) => [acc.id, acc.currency]),
+        ),
       }),
     );
   });

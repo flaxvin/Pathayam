@@ -25,6 +25,8 @@ import { listMaturities, listInterestPayouts } from "./deposits.ts";
 import { loanFlowsAhead } from "./forecast-loans.ts";
 import { nextDueByDay, cycleChangesFor, lastCardStatement, creditedSinceStatement } from "./accounts.ts";
 import { Refusal, Missing } from "../core/refusal.ts";
+import { baseCurrency, budgetCurrency, rateOn } from "./fx.ts";
+import { convertMinor, type CurrencyCode } from "../core/currency.ts";
 import { createTransaction, refusePaymentCategories, UndoRefused } from "./transactions.ts";
 
 export type Recurrence =
@@ -921,11 +923,20 @@ export function detectSchedules(
   const hidden = viewerMemberId === undefined ? null : memberScope(db, viewerMemberId).transactions;
   const rows = queryAll<{
     id: string; payee_id: string; payee: string; account_id: string; category_id: string | null;
-    date: string; amount: number;
+    date: string; amount: number; currency: string;
   }>(
     db,
-    `SELECT t.id, t.payee_id, p.name AS payee, t.account_id, t.category_id, t.date, t.amount
+    /*
+     * DEC-T31-2 · The account's own figure. A schedule's amount is in its
+     * account's currency (ENGINE-FX-1) and Mark paid posts it as such, but the
+     * suggestion carried the budget's figure: five $15.99 charges on a dollar
+     * account at 85 were offered as 1,359.15 and, once confirmed and marked
+     * paid, posted as $1,359.15 (₹1,15,527.75 in the budget).
+     */
+    `SELECT t.id, t.payee_id, p.name AS payee, t.account_id, t.category_id, t.date,
+            COALESCE(t.native_amount, t.amount) AS amount, a.currency
        FROM transactions t JOIN payees p ON p.id = t.payee_id
+       JOIN accounts a ON a.id = t.account_id
       WHERE t.deleted_at IS NULL AND t.transfer_pair_id IS NULL
         AND t.payee_id IS NOT NULL AND t.date >= ?
       ORDER BY t.payee_id, t.date`,
@@ -955,7 +966,9 @@ export function detectSchedules(
 
   const detected: DetectedSchedule[] = [];
 
-  for (const [payeeId, seen] of byPayee) {
+  for (const [payeeId, everywhere] of byPayee) {
+    // DEC-T31-2 · One rhythm is in one currency: that of the latest payment.
+    const seen = everywhere.filter((o) => o.currency === everywhere.at(-1)!.currency);
     if (seen.length < 3 || existing.has(payeeId)) continue;
 
     /*
@@ -1195,9 +1208,19 @@ export function cashflowItems(db: DB, opts: CashflowScope = {}): CashflowInputs 
       .map((card) => [card.id, { ...card, changes: cycleChangesFor(db, card.id) }]),
   );
 
+  /*
+   * DEC-T31-2 · A schedule's amount is in its account's currency; the
+   * projection is in the budget's. A $1,000 monthly bill on a dollar account
+   * was projected as ₹1,000 where paying it costs ₹85,000 at 85, ₹84,000 too
+   * little each time. Converted at the latest stored rate.
+   */
+  const projectedIn = budgetCurrency(db, opts.budgetId);
   // Confirmed and detected schedules, distinguished (F7.8).
-  for (const schedule of listSchedules(db, { viewerMemberId: opts.viewerMemberId })) {
-    if (!schedule.next_due || schedule.amount === null) continue;
+  for (const listed of listSchedules(db, { viewerMemberId: opts.viewerMemberId })) {
+    if (!listed.next_due || listed.amount === null) continue;
+    const schedule = {
+      ...listed, next_due: listed.next_due, amount: scheduleAmountIn(db, listed, projectedIn, today)!,
+    };
     /*
      * S5 · Which schedules move this cash, the same rule in every scope. A
      * schedule on a card was taken out of cash on its own date in the combined
@@ -1489,10 +1512,35 @@ export function cycleSplit(
 export function subscriptions(
   db: DB, viewerMemberId?: string | null,
 ): { schedule: Schedule; annualised: Paise }[] {
+  // DEC-T31-2 · One total, so one currency: the household's, at the latest stored rate.
+  const base = baseCurrency(db);
   return listSchedules(db, { viewerMemberId })
     .filter((s) => s.is_subscription === 1 && s.amount !== null)
-    .map((s) => ({ schedule: s, annualised: annualise(s.amount!, s.recurrence) }))
+    .map((s) => ({ schedule: s, annualised: annualise(scheduleAmountIn(db, s, base)!, s.recurrence) }))
     .sort((a, b) => b.annualised - a.annualised);
+}
+
+/** The currency a schedule's amount is in: its account's, or the household's with none. */
+export function scheduleCurrency(db: DB, schedule: Pick<Schedule, "account_id">): string {
+  if (!schedule.account_id) return baseCurrency(db);
+  return queryOne<{ currency: string }>(db, `SELECT currency FROM accounts WHERE id = ?`, schedule.account_id)
+    ?.currency ?? baseCurrency(db);
+}
+
+/**
+ * DEC-T31-2 · A schedule's amount in `currency`, at the latest rate stored on
+ * or before `asOf`. With no rate stored it is left as it is, which is how a
+ * balance with no rate is counted too.
+ */
+export function scheduleAmountIn(
+  db: DB, schedule: Pick<Schedule, "account_id" | "amount">, currency: string, asOf: IsoDate = todayIST(),
+): Paise | null {
+  if (schedule.amount === null) return null;
+  const own = scheduleCurrency(db, schedule);
+  if (own === currency) return schedule.amount;
+  const quote = rateOn(db, own, currency, asOf);
+  if (!quote) return schedule.amount;
+  return convertMinor(schedule.amount, own as CurrencyCode, currency as CurrencyCode, quote.rate) as Paise;
 }
 
 function annualise(amount: Paise, recurrence: Recurrence): Paise {
