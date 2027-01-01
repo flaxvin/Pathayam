@@ -40,7 +40,7 @@ import {
 } from "../domain/assets.ts";
 import { getDepositTerms, listMaturities } from "../domain/deposits.ts";
 import { netWorthStatement, netWorthHistory } from "../domain/networth.ts";
-import { listSchedules, projectCashflow, describeCashflow, cycleSplit } from "../domain/schedules.ts";
+import { listSchedules, projectCashflow, describeCashflow, cycleSplit, overdueCardStatements } from "../domain/schedules.ts";
 // MONEY-62 · cycleSplit lives with the cashflow projection, which now uses it too.
 export { cycleSplit };
 import { policiesDueBy, policyTaxSuggestion, applyPolicySuggestion } from "../domain/insurance.ts";
@@ -487,6 +487,9 @@ export function overviewData(
       .map((p) => ({ ...p, policy: true })))
     .sort((x, y) => x.nextDue.localeCompare(y.nextDue))
     .slice(0, 6);
+  // DEC-W30-5 · An unpaid card statement past its due date comes first.
+  const overdueCards = overdueCardStatements(db, { budgetId: scope, viewerMemberId })
+    .map((c) => ({ id: c.accountId, name: c.name, amount: c.amount, nextDue: c.due, overdueCard: true }));
 
   return {
     month,
@@ -513,7 +516,7 @@ export function overviewData(
     monthSpend,
     cash: cash as Paise,
     runwayMonths,
-    dueSoon,
+    dueSoon: [...overdueCards, ...dueSoon],
     // DEPOSITS · Maturities in the same fortnight, from accounts this
     // member can see. Shown, never posted.
     maturing: (opts.deposits === false ? [] : listMaturities(db, { from: todayIST(), to: soon, viewerMemberId }))

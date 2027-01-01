@@ -1352,16 +1352,19 @@ export function cashflowItems(db: DB, opts: CashflowScope = {}): CashflowInputs 
   for (const card of cards.values()) {
     const owed = Math.max(0, -(balances.get(card.id)?.working ?? 0));
     if (owed === 0) continue;
-    const parts: { date: IsoDate; amount: number; label: string }[] = [];
+    const parts: { date: IsoDate; amount: number; label: string; overdueSince?: IsoDate }[] = [];
     let rest = owed;
     const statement = lastCardStatement(db, card.id);
     if (statement) {
       const unpaid = statement.amount - creditedSinceStatement(db, card.id, statement.statement_date);
       const part = Math.min(rest, Math.max(0, unpaid));
       if (part > 0) {
+        // DEC-W30-5 · Past its due date it is owed now, and said to be overdue.
+        const overdue = statement.due_date < today;
         parts.push({
           date: statement.due_date > today ? statement.due_date : today,
           amount: part, label: `${card.name} statement due`,
+          ...(overdue ? { overdueSince: statement.due_date } : {}),
         });
         rest -= part;
       }
@@ -1382,6 +1385,7 @@ export function cashflowItems(db: DB, opts: CashflowScope = {}): CashflowInputs 
       items.push({
         date: part.date, amount: -part.amount as Paise, label: part.label, confirmed: true,
         accountId: null, source: { kind: "card", id: card.id },
+        ...(part.overdueSince ? { overdueSince: part.overdueSince } : {}),
       });
     }
   }
@@ -1473,6 +1477,26 @@ export function projectCashflow(
   }
 
   return { days, openingBalance: opening, floor, firstShortfall, lowestBalance: lowest, lowestOn };
+}
+
+/**
+ * DEC-W30-5 · Card statements past their due date with some of the bill still
+ * unpaid, oldest first: what the cash projection pays "now".
+ *
+ * Overview's "Due soon" listed schedules and premiums only, so with a ₹18,000
+ * statement five days overdue it read "Nothing due in the next two weeks"
+ * while Cards and the budget both warned.
+ */
+export function overdueCardStatements(
+  db: DB, opts: { budgetId?: string; viewerMemberId?: string | null; today?: IsoDate } = {},
+): { accountId: string; name: string; amount: Paise; due: IsoDate }[] {
+  return cashflowItems(db, { ...opts, days: 0 }).items
+    .filter((i) => i.source.kind === "card" && i.overdueSince)
+    .map((i) => ({
+      accountId: i.source.id, name: i.label.replace(/ statement due$/, ""),
+      amount: -i.amount as Paise, due: i.overdueSince!,
+    }))
+    .sort((a, b) => a.due.localeCompare(b.due));
 }
 
 /**
