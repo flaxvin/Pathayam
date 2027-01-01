@@ -888,6 +888,16 @@ export function taxPageModel(
    */
   const depositTdsOffer = !fromAis && depositTds.tds > paid.tds ? depositTds.tds : null;
   const depositTdsApplied = applyDepositTds && depositTdsOffer !== null;
+  /*
+   * DEC-W23-8 · That offer only shows while the projection is more than the
+   * whole saved figure, and replaces it: with ₹50,000 of salary TDS saved and
+   * ₹7,000 projected at the banks it never appeared, and the balance due
+   * stayed ₹7,000 too high. The form now has a tick box, "this figure is
+   * salary TDS only", which adds the projected bank TDS on top when saving.
+   * This is what it would add; null with an AIS (its TDS is the one offered)
+   * or with nothing projected.
+   */
+  const depositTdsOnTop = !fromAis && depositTds.tds > 0 ? depositTds.tds : null;
 
   return {
     fy, gross, ledgerIncome, ledgerIncomeAccounts, foreignIncome, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
@@ -900,7 +910,7 @@ export function taxPageModel(
     aisSplit: aisSplit ? { salary: aisSplit.salary, other: aisSplit.other, senior } : null,
     formGross: offered?.gross ?? gross,
     formTds: offered?.tds ?? (depositTdsApplied ? depositTdsOffer! : paid.tds),
-    depositTdsOffer, applyDepositTds: depositTdsApplied,
+    depositTdsOffer, applyDepositTds: depositTdsApplied, depositTdsOnTop,
     deductions: apply ? applyPolicySuggestion(stored, fromPolicies) : stored,
     s80dSeniorFromDob,
     homeLoan, s24bOverride: stored.s24bOverride ?? null, payments, paid, settlement,

@@ -92,6 +92,8 @@ export interface TaxPageProps {
   depositTdsOffer?: Paise | null;
   /** TAX-61 · Whether the TDS box below was raised to that figure (not yet saved). */
   applyDepositTds?: boolean;
+  /** DEC-W23-8 · The projected bank TDS the "salary TDS only" tick box adds on saving; null when it is not offered. */
+  depositTdsOnTop?: Paise | null;
   /** What the form's gross and TDS boxes show: the saved figures, or the AIS's when applied. */
   formGross?: Paise;
   formTds?: Paise;
@@ -523,6 +525,18 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                 holds the banks' TDS, leave it.
               </p>`
             : html``}
+        ${p.depositTdsOnTop && p.features?.deposits !== false
+          ? html`
+            <label class="row no-print" style="gap:.5rem;margin-top:.5rem" data-testid="tds-salary-only">
+              <input type="checkbox" name="tds_salary_only" value="1">
+              This figure is salary TDS only: add the ${formatPaise(p.depositTdsOnTop)} my banks are projected
+              to deduct from deposit interest
+            </label>
+            <p class="field-hint no-print">
+              Saving with it ticked stores the two added together, so tick it once: afterwards the box holds
+              both, and ticking again would add the banks' TDS a second time.
+            </p>`
+          : html``}
         <p class="field-hint">
           The total from your ${formLabel(p.fy, "16")}, or from ${formLabel(p.fy, "26AS")} where more than one employer
           or bank deducted — or read from your Annual Information Statement,

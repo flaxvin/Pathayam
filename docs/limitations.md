@@ -281,7 +281,11 @@ a resident's (s393(6)). A treaty rate is not modelled, and the same rate is
 used for years before 2026-27. When the year's residence is non-resident, no
 Form 121 is offered or hinted at. With no AIS for the year, when the projected
 TDS is more than the TDS saved, the TDS box offers it (TAX-61): raise-only,
-like the AIS's figure, and counted only once saved.
+like the AIS's figure, and counted only once saved. Under a saved figure that
+is already larger (an employer's TDS, say) that offer never shows, so the box
+also has a tick, *This figure is salary TDS only*, that saves the typed figure
+plus the projected bank TDS; it is applied once, on that save, and ticking it on
+a figure that already includes the banks' TDS counts it twice.
 
 **Deposit interest in gross income (TAX-40).** The same projected interest
 is added to gross income as *Deposit interest projected from terms*, income

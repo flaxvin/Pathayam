@@ -1245,7 +1245,9 @@ the year before and after, and can be undone there by the deposit's holder
 and cess from the first rupee, with no Form 121, and a member whose year is
 non-resident is not offered one. With no AIS for the year, the projected TDS
 is offered into the tax page's TDS box when it is more than the figure there
-(TAX-61); it counts as paid once saved. Form 121 is stored on the terms
+(TAX-61); it counts as paid once saved. When the figure there is an employer's
+TDS alone, ticking *This figure is salary TDS only* saves it with the projected
+bank TDS added on top (`tds_salary_only=1`). Form 121 is stored on the terms
 (`deposit_terms.form121_fy`, migration 0087). The limits are in
 [limitations.md](limitations.md#tax).
 The same projected interest is a line of gross income in the estimate,
