@@ -1,0 +1,75 @@
+/**
+ * Decisions built on 01-01-2027 in the estimate: a house-property loss set
+ * against capital gains, surcharge marginal relief where gains alone cross a
+ * line, and a short-term loss split between slab-rated and special-rate gains.
+ * Every figure is worked in the comment beside it.
+ */
+
+import { test, describe } from "node:test";
+import assert from "node:assert/strict";
+import { rupees, type Paise } from "../core/money.ts";
+import { estimateUnder, estimateWithLosses, type Deductions, type GainsContribution, type SpecialRateGains } from "./tax.ts";
+
+const none: Deductions = { s80c: 0 as Paise, s80d: 0 as Paise, s80dSenior: false, other: 0 as Paise, hra: null };
+const special = (s111a: number, s112: number, s112a: number): SpecialRateGains => ({
+  s111a: rupees(s111a), s111aBp: 2000, s112: rupees(s112), s112Bp: 1250,
+  s112a: rupees(s112a), s112aBp: 1250, s112aExemption: rupees(1_25_000),
+});
+const gainsOf = (sp: SpecialRateGains, slab = 0): GainsContribution => ({
+  addToSlabIncome: rupees(slab), slabRatedGain: rupees(slab), specialRateTax: 0 as Paise, special: sp,
+});
+
+describe("DEC-W30-1 · home loan interest beyond slab income is set against capital gains", () => {
+  for (const fy of [2025, 2026]) {
+    test(`${fy}: no other income, ₹1,50,000 of interest, a ₹10,00,000 111A gain`, () => {
+      // 10,00,000 − 1,50,000 = 8,50,000; the unused ₹2,50,000 exemption leaves 6,00,000 at 20% = 1,20,000; + 4% = ₹1,24,800.
+      const e = estimateUnder(fy, "old", 0 as Paise, { ...none, s24b: rupees(1_50_000) }, gainsOf(special(10_00_000, 0, 0)));
+      assert.equal(e.total, rupees(1_24_800));
+      assert.equal(e.homeLoanInterestAgainstGains, rupees(1_50_000));
+      // It read ₹1,56,000, the figure with no home loan at all: (10,00,000 − 2,50,000) × 20% × 1.04.
+      assert.equal(estimateUnder(fy, "old", 0 as Paise, none, gainsOf(special(10_00_000, 0, 0))).total, rupees(1_56_000));
+    });
+  }
+
+  test("slab income takes it first, then 112 before 112A", () => {
+    // ₹1,00,000 of interest income, ₹2,00,000 of home loan interest: slab income takes 1,00,000 and the other
+    // 1,00,000 comes off the 112 gain (5,00,000 → 4,00,000). Unused exemption 2,50,000 → 1,50,000 at 12.5% = 18,750.
+    // 112A: 3,00,000 − 1,25,000 = 1,75,000 at 12.5% = 21,875. 40,625 + 4% = ₹42,250 (it read ₹55,250).
+    const e = estimateUnder(2026, "old", rupees(1_00_000), { ...none, salary: 0 as Paise, s24b: rupees(2_00_000) },
+      gainsOf(special(0, 5_00_000, 3_00_000)));
+    assert.equal(e.homeLoanInterestAgainstGains, rupees(1_00_000));
+    assert.equal(e.taxable, 0);
+    assert.equal(e.total, rupees(42_250));
+    assert.equal(e.totalIncome, rupees(7_00_000));
+  });
+
+  test("interest over ₹2,00,000 stops at the cap, across slab income and gains together", () => {
+    // ₹3,00,000 typed, ₹2,00,000 allowed; no other income: 111A 10,00,000 − 2,00,000 = 8,00,000; − 2,50,000 = 5,50,000 × 20% × 1.04 = ₹1,14,400.
+    const e = estimateUnder(2026, "old", 0 as Paise, { ...none, s24b: rupees(3_00_000) }, gainsOf(special(10_00_000, 0, 0)));
+    assert.equal(e.homeLoanInterest, rupees(2_00_000));
+    assert.equal(e.homeLoanInterestAgainstGains, rupees(2_00_000));
+    assert.equal(e.total, rupees(1_14_400));
+  });
+
+  test("slab income that covers the interest leaves the gains alone, and the new regime takes none", () => {
+    const g = gainsOf(special(10_00_000, 0, 0));
+    const d = { ...none, s24b: rupees(1_50_000) };
+    const old = estimateUnder(2026, "old", rupees(10_00_000), d, g);
+    assert.equal(old.homeLoanInterestAgainstGains, 0);
+    // 10,00,000 − 50,000 − 1,50,000 = 8,00,000: 12,500 + 60,000 = 72,500; + 2,00,000 on the gain; × 1.04 = ₹2,83,400.
+    assert.equal(old.total, rupees(2_83_400));
+    const nw = estimateUnder(2026, "new", 0 as Paise, d, g);
+    assert.equal(nw.homeLoanInterestAgainstGains, 0);
+    // (10,00,000 − 4,00,000) × 20% × 1.04 = ₹1,24,800, the new regime's own figure with or without the loan.
+    assert.equal(nw.total, estimateUnder(2026, "new", 0 as Paise, none, g).total);
+  });
+
+  test("a capital loss is set off inside its own head first; the interest meets what is left", () => {
+    // 111A 10,00,000 less a ₹9,00,000 short-term loss = 1,00,000; the ₹1,50,000 of interest takes that, the rest is lost.
+    const e = estimateWithLosses(2026, "old", 0 as Paise, { ...none, s24b: rupees(1_50_000) }, {
+      ...gainsOf(special(10_00_000, 0, 0)), currentLosses: { stcl: rupees(9_00_000), ltcl: 0 as Paise },
+    });
+    assert.equal(e.homeLoanInterestAgainstGains, rupees(1_00_000));
+    assert.equal(e.total, 0);
+  });
+});

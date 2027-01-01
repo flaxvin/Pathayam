@@ -1111,7 +1111,10 @@ export function aiTaxEstimate(
     if (refusal && !p.estimate) return { ...base, refused: refusal };
     const regime = (r: NonNullable<typeof p.estimate>["old"]) => ({
       gross_income: inr(r.gross), standard_deduction: inr(r.standardDeduction), hra_exempt: inr(r.hraExempt),
-      home_loan_interest: inr(r.homeLoanInterest), chapter_via_deductions: inr(r.chapterViA),
+      home_loan_interest: inr(r.homeLoanInterest),
+      // DEC-W30-1 · The part of it set against special-rate capital gains, which taxable_income does not show.
+      home_loan_interest_set_against_gains: inr(r.homeLoanInterestAgainstGains),
+      chapter_via_deductions: inr(r.chapterViA),
       // WEB-1 (25-11) · Both are taken off taxable income, as the Tax page's
       // card lists them; without them the lines above did not add up to it.
       employer_nps_80ccd2: inr(r.employerNps),

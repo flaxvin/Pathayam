@@ -261,7 +261,8 @@ SELECT lp.loan_id, l.lender, lp.date, lp.amount
 A loan can be marked as for a house that is lived in or let out (TAX-1), on its
 own page. A lived-in house's interest goes into its holder's tax estimate as
 a section 24(b) line, old regime only, capped at ₹2,00,000 across every such
-house; a let-out house's is shown and not deducted, because the rent it is
+house (what the other income cannot absorb is set against capital gains, and
+the card says how much); a let-out house's is shown and not deducted, because the rent it is
 set against is not modelled. The figure is **interest accrued** in the
 financial year, not interest paid in it: each instalment's interest is spread
 evenly over the days it pays for (from the previous instalment, or a month

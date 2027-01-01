@@ -348,7 +348,12 @@ the financial year (each instalment's interest spread over the days it pays
 for, with instalments not yet recorded taken from the projected schedule) to
 its holder's estimate, old regime only (s115BAC allows none under the new),
 capped at ₹2,00,000 across every such house. The cap is keyed by year with the
-slabs. A let-out house's interest is shown and not deducted. Not modelled:
+slabs. Interest that the other income cannot absorb is set against capital
+gains taxed at their own rates (111A, then 112, then 112A), as a
+house-property loss may be (s71; s109 of the 2025 Act), slab income first;
+the Act fixes no order, and where Chapter VI-A deductions are left unused
+another order could be lower. A loss beyond every income is not carried
+forward. A let-out house's interest is shown and not deducted. Not modelled:
 interest before construction is finished (claimed in five parts from the year
 it is; a loan typed "under construction" is not carried), the ₹30,000 limit on
 a loan taken before April 1999 or for repairs, and a joint loan's split between

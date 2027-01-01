@@ -504,6 +504,12 @@ export interface RegimeEstimate {
   hraExempt: Paise;
   /** TAX-1 · Section 24(b), after the cap; zero where the regime allows none. */
   homeLoanInterest: Paise;
+  /**
+   * DEC-W30-1 · The part of `homeLoanInterest` that slab income could not
+   * absorb and was set against special-rate gains (111A, then 112, then
+   * 112A). Zero where slab income took it all.
+   */
+  homeLoanInterestAgainstGains: Paise;
   chapterViA: Paise;
   /** ENG-7 · Employer NPS, s80CCD(2), after the cap. Allowed under both regimes. */
   employerNps: Paise;
@@ -654,7 +660,7 @@ export function estimateUnder(
    * and that includes them.
    */
   const grossWithGains = (gross + (gains?.addToSlabIncome ?? 0)) as Paise;
-  const sp = gains?.special ?? null;
+  const spIn = gains?.special ?? null;
 
   /*
    * WEALTH-8 · The standard deduction (s16(ia)) is a deduction from salary, up
@@ -696,6 +702,44 @@ export function estimateUnder(
       if (interestDeduction > 0) interestSection = "80TTA";
     }
   }
+
+  /*
+   * DEC-W30-1 · The 24(b) interest is a loss under "Income from house
+   * property", set off against income under any other head, capital gains
+   * included, up to ₹2,00,000 (the cap above): s71(2) and (3A) of the 1961
+   * Act for 2025-26, s109(1)(b) of the Income-tax Act, 2025 for 2026-27
+   * [verified 01-01-2027, incometaxindia.gov.in/w/section-71-64 and
+   * /w/section-109-98]. It was taken from slab income alone and what slab
+   * income could not absorb was lost: with no other income, ₹1,50,000 of
+   * interest and a ₹10,00,000 111A gain showed ₹1,56,000, the same as with
+   * no home loan, against ₹1,24,800.
+   *
+   * The Act fixes no order among the heads. Slab income takes it first, then
+   * the gain with the highest rate (111A, then 112, then 112A, whose
+   * exemption applies to what is left). Where Chapter VI-A deductions are
+   * then left with no slab income to come off, another order could be
+   * lower, so this can only overstate. A loss beyond every income is carried
+   * forward against house-property income only (s71B, s110), which this does
+   * not model. Capital losses are set off within their own head first
+   * (estimateWithLosses), so this sees the gains they leave.
+   */
+  const beforeHouseProperty = Math.max(0, grossWithGains - standardDeduction - hraExempt);
+  let houseLossLeft = spIn ? Math.max(0, homeLoanInterest - beforeHouseProperty) : 0;
+  const houseLossTakes = (gain: number): number => {
+    const used = Math.min(houseLossLeft, Math.max(0, gain));
+    houseLossLeft -= used;
+    return used;
+  };
+  const house111a = spIn ? houseLossTakes(spIn.s111a) : 0;
+  const house112 = spIn ? houseLossTakes(spIn.s112) : 0;
+  const house112a = spIn ? houseLossTakes(spIn.s112a) : 0;
+  const homeLoanInterestAgainstGains = (house111a + house112 + house112a) as Paise;
+  const sp = spIn && homeLoanInterestAgainstGains > 0
+    ? {
+      ...spIn, s111a: (spIn.s111a - house111a) as Paise, s112: (spIn.s112 - house112) as Paise,
+      s112a: (spIn.s112a - house112a) as Paise,
+    }
+    : spIn;
 
   const slabIncome = Math.max(
     0, grossWithGains - standardDeduction - hraExempt - homeLoanInterest - chapterViA - employerNps
@@ -908,12 +952,12 @@ export function estimateUnder(
   const surcharge = (fullSurcharge - surchargeRelief) as Paise;
   const cess = Math.round(((taxBeforeSurcharge + surcharge) * CESS_BP) / 10_000) as Paise;
   const total = roundPayable((taxBeforeSurcharge + surcharge + cess) as Paise);
-  const incomeTaxed = grossWithGains + gainsIncome;
+  const incomeTaxed = grossWithGains + gainsIncome + homeLoanInterestAgainstGains;
 
   return {
     regime, gross: grossWithGains,
     standardDeduction,
-    hraExempt, homeLoanInterest, chapterViA, employerNps,
+    hraExempt, homeLoanInterest, homeLoanInterestAgainstGains, chapterViA, employerNps,
     interestDeduction: interestDeduction as Paise, interestSection, ageBand, taxable,
     taxBeforeRebate, rebate, marginalRelief, specialRateTax, surcharge,
     surchargeRelief: surchargeRelief as Paise, cess, total,

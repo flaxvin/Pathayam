@@ -216,6 +216,12 @@ function regimeCard(fy: number, e: RegimeEstimate, isBetter: boolean): SafeHtml 
             ${formatPaise(e.lossSetOff.lines.reduce((t, l) => t + l.amount, 0) as Paise)} of capital losses set off;
             the working is under <a href="#losses">Capital losses</a>.</p>`
         : html``}
+      ${e.homeLoanInterestAgainstGains > 0
+        ? html`<p class="field-hint" data-testid="house-loss-against-gains">The home loan interest is more than
+            the other income can take, so ${formatPaise(e.homeLoanInterestAgainstGains)} of it is set against
+            capital gains before they are taxed (a house-property loss goes against any other income, up to
+            ₹2,00,000 a year, s${fy >= 2026 ? "109" : "71"}).</p>`
+        : html``}
       ${e.regime === "old" ? ageBandNote(e) : html``}
       ${e.regime === "new" && (e.chapterViA === 0)
         ? html`<p class="field-hint">The new regime allows no 80C, 80D, HRA or interest on a home you live in. Anything entered for those is ignored here, by design; employer NPS is not.</p>`
