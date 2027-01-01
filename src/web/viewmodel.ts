@@ -237,7 +237,16 @@ function buildBudgetViewNow(
      * left in it for the EMI. What this month's prepayments (and their charges)
      * took out is left out of what the target counts as assigned.
      */
-    const prepaid = t ? prepaidThisMonth().get(meta.id) ?? 0 : 0;
+    /*
+     * DEC-W23-14 · Only what was assigned (or moved in) this month for the
+     * prepayment. One paid from what the loan's own envelope had saved in
+     * earlier months took nothing from this month's assigned, yet the whole
+     * of it was taken off: the instalment assigned, ₹1,00,000 saved last
+     * month and prepaid, and the target read unfunded. What the envelope
+     * carried in pays the prepayment first; the rest came from this month.
+     */
+    const prepaidInMonth = t ? prepaidThisMonth().get(meta.id) ?? 0 : 0;
+    const prepaid = Math.min(state.assigned, Math.max(0, prepaidInMonth - Math.max(0, state.opening)));
     const forTarget = prepaid > 0
       ? { ...state, assigned: Math.max(0, state.assigned - prepaid) as Paise }
       : state;
