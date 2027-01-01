@@ -227,3 +227,36 @@ describe("W30-11 · a demat holding table with no Portfolio Value line", () => {
     assert.deepEqual(statement.schemes.map((s) => s.isin), ["INE000B01BB2", "INE000G01GG2"]);
   });
 });
+
+describe("W30-17 · a folio line with labels after the number", () => {
+  const folioOf = (line: string, before: string[] = []) => parseCasText([
+    ...before,
+    line,
+    "Zeta Flexi Cap Fund - Direct Plan - Growth",
+    "ISIN: INF000Z01ZZ9",
+    "05-Apr-2026  Purchase  10,000.00  100.000  100.0000  100.000",
+  ].join("\n")).schemes.at(-1)!.folio;
+
+  test("the folio is cut at the next label, after a wide gap or a single space", () => {
+    assert.equal(folioOf("Folio No: 1111/22   KYC : OK  PAN : OK"), "1111/22");
+    assert.equal(folioOf("FOLIO : 9999888877   CAN :"), "9999888877");
+    assert.equal(folioOf("Folio No: 1111/22 KYC : OK"), "1111/22");
+    assert.equal(folioOf("Folio No: 1111/22   PAN: OK   KYC: OK"), "1111/22");
+  });
+
+  test("it is not left as the folio before it", () => {
+    const earlier = [
+      "Folio No: 7777/01",
+      "Eta Liquid Fund - Direct Plan - Growth",
+      "ISIN: INF000E01EE9",
+      "04-Apr-2026  Purchase  5,000.00  50.000  100.0000  50.000",
+    ];
+    assert.equal(folioOf("Folio No: 1111/22   KYC : OK  PAN : OK", earlier), "1111/22");
+  });
+
+  test("a plain folio, and one with spaces round its slash, read as before", () => {
+    assert.equal(folioOf("Folio No: 1234/56"), "1234/56");
+    assert.equal(folioOf("Folio No: 12345678 / 90"), "12345678 / 90");
+    assert.equal(folioOf("Folio Number : 99887766"), "99887766");
+  });
+});

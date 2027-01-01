@@ -273,7 +273,20 @@ export function parseCasText(text: string): CasStatement {
     }
 
     // A folio number has a digit in it: CAMS also prints "FOLIO DETAILS".
-    const folioMatch = /folio\s*(?:no\.?|number)?\s*:?\s*([\w/\- ]*\d[\w/\- ]*?)\s*$/i.exec(text);
+    /*
+     * W30-17 · The folio's value stops at a wide gap or at the next "Label :".
+     * "Folio No: 1111/22   KYC : OK  PAN : OK" and KFintech's
+     * "FOLIO : 9999888877   CAN :" did not match to the end of the line, so
+     * the scheme was given no folio, or the one before it.
+     */
+    const folioLabel = /folio\s*(?:no\.?|number)?\s*:?\s*/i.exec(text);
+    const folioLine = folioLabel
+      ? text.slice(0, folioLabel.index + folioLabel[0].length) +
+        text.slice(folioLabel.index + folioLabel[0].length)
+          .split(/\s{2,}/)[0]!
+          .replace(/\s+[A-Za-z][A-Za-z.]*(?:\s+[A-Za-z][A-Za-z.]*)?\s*:.*$/, "")
+      : text;
+    const folioMatch = /folio\s*(?:no\.?|number)?\s*:?\s*([\w/\- ]*\d[\w/\- ]*?)\s*$/i.exec(folioLine);
     if (folioMatch) {
       // CAMS repeats the folio line at the top of every page; the same folio
       // again is a page break inside the scheme, not the end of it.
