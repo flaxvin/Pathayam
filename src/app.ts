@@ -12555,7 +12555,7 @@ export function buildApp(deps: AppDeps): {
           query,
           today: todayIST(),
           chosen: chosen
-            ? { id: chosen.id, name: chosen.name, kind: chosen.kind, currency: chosen.currency }
+            ? { id: chosen.id, name: chosen.name, kind: chosen.kind, currency: chosen.currency, assetClass: chosen.asset_class }
             : null,
           accountId: ctx.query.get("account"),
         }),
@@ -12648,6 +12648,24 @@ export function buildApp(deps: AppDeps): {
           redirect: `/portfolio/add?instrument=${encodeURIComponent(instrument.id)}`,
           message: `${instrument.name} is ready — enter the purchase below.`,
         };
+      }
+
+      /*
+       * W23-5 · The fund type asked on the form. A mutual fund typed by hand
+       * had no class until somebody found Allocation, and its first sale's
+       * gain sat in Tax's "could not be placed". It settles a fund with no
+       * class, and an ETF not held yet (which starts as equity by its kind),
+       * never a class the household has already set.
+       */
+      const fundType = field(ctx.body, "fund_type");
+      if (
+        fundType && ["equity", "debt", "hybrid", "gold"].includes(fundType)
+        && (instrument.kind === "mutual-fund" || instrument.kind === "etf")
+        && fundType !== instrument.asset_class
+        && (instrument.asset_class === null || (instrument.kind === "etf"
+          && !queryOne(db, `SELECT 1 FROM holdings WHERE instrument_id = ?`, instrument.id)))
+      ) {
+        classifyInstrument(db, actor, instrument.id, { assetClass: fundType as (typeof ASSET_CLASSES)[number] });
       }
 
       let amountRaw = field(ctx.body, "amount");

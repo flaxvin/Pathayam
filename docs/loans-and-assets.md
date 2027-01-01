@@ -515,6 +515,15 @@ instrument the member can see: one held only in another member's private
 account is never matched (a new instrument is made), and giving an
 instrument an ISIN another already has is refused without naming it.
 
+The add form asks a mutual fund's or ETF's **fund type** (equity, debt, hybrid,
+gold; `fund_type`) and sets the instrument's `asset_class` from it when none is
+set (for an ETF, which starts as equity by its kind, only before anything is
+held in it). Left at "Not sure yet", a mutual fund has no class until it is set
+on Allocation, and a gain on it sits in Tax's "could not be placed" line, which
+links there. Allocation lists an unclassified fund that has been sold out too.
+The shares bought on the add form are entered as units; a fund by amount or
+units.
+
 A bond carries a **listed** flag (`instruments.listed`, migration 0065), set
 from its holding page. It decides the tax on a sale: a listed bond held more
 than 12 months is taxed at 12.5% under 112; an unlisted bond, or one whose

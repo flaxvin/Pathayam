@@ -1554,7 +1554,7 @@ export function renderAddHolding(opts: {
    * WEALTH-12 · An instrument already chosen — a scheme picked from the
    * search — which the purchase goes to instead of a new one typed by hand.
    */
-  chosen?: { id: string; name: string; kind: string; currency: string } | null;
+  chosen?: { id: string; name: string; kind: string; currency: string; assetClass?: string | null } | null;
   /** The account to offer first — the holding's own, from its "Buy more". */
   accountId?: string | null;
 }): SafeHtml {
@@ -1689,6 +1689,26 @@ export function renderAddHolding(opts: {
                   at your slab rate before that.
                 </p>
               </div>`}
+
+        ${when(!chosen || ((chosen.kind === "mutual-fund" || chosen.kind === "etf") && !chosen.assetClass), () => html`
+          <!-- W23-5 · A fund typed by hand was never asked its type, so its
+               first sale landed in Tax's "could not be placed". -->
+          <div class="field">
+            <label for="fund_type">Fund type <span class="faint">(mutual funds and ETFs)</span></label>
+            <select id="fund_type" name="fund_type">
+              <option value="">Not sure yet</option>
+              <option value="equity">Equity: mostly Indian shares</option>
+              <option value="debt">Debt: bonds, liquid, gilt, money market</option>
+              <option value="hybrid">Hybrid: a mix of shares and debt</option>
+              <option value="gold">Gold or silver</option>
+            </select>
+            <p class="field-hint">
+              What the fund invests in decides how a gain on it is taxed and where
+              it sits in Allocation; the app cannot read it from the name. Left at
+              "Not sure yet", an ETF counts as equity and a mutual fund waits to be
+              classified on Allocation.
+            </p>
+          </div>`)}
 
         <div class="grid-2">
           <div class="field">
@@ -2318,14 +2338,14 @@ export function renderAllocation(opts: {
     ${when((opts.fxRates ?? []).length > 0, () => html`
       <div class="card">${renderRateNotes(opts.fxRates!, { lead: `Balances in other currencies are counted in ${opts.fxRates![0]!.base} at today's rates:` })}</div>`)}
 
-    ${when(opts.total === 0 && opts.unclassified.value === 0, () => html`
+    ${when(opts.total === 0 && opts.unclassified.holdings.length === 0, () => html`
       <div class="card empty-state">
         <p>Nothing to allocate yet. Add a holding and it appears here.</p>
       </div>
     `)}
 
-    ${when(opts.unclassified.value > 0, () => html`
-      <section class="card">
+    ${when(opts.unclassified.holdings.length > 0, () => html`
+      <section class="card" id="unclassified">
         <h2>Not yet classified <span class="chip chip-warning">${formatPaise(opts.unclassified.value)}</span></h2>
         <p class="faint" style="margin-top:-.25rem">
           A mutual fund's type is not something the app can read from its name,
@@ -2336,7 +2356,7 @@ export function renderAllocation(opts: {
           (h) => html`
             <form method="post" action="/portfolio/instrument/${h.instrumentId}/classify"
                   class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border);gap:.6rem;flex-wrap:wrap">
-              <span><strong>${h.name}</strong> <span class="faint">${formatPaise(h.value)}</span></span>
+              <span><strong>${h.name}</strong> <span class="faint">${h.value > 0 ? formatPaise(h.value) : "sold; its gain waits on this for Tax"}</span></span>
               <span class="row" style="gap:.4rem">
                 <label class="sr-only" for="class-${h.instrumentId}">
                   What kind of thing is ${h.name}?

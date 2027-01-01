@@ -999,6 +999,16 @@ export function assetAllocation(
   for (const holding of listHoldings(db)) {
     if (hidden.has(holding.account_id)) continue;
     const view = viewHolding(db, holding.id, asOf, baseCurrency);
+    /*
+     * W23-5 · A fund with no class that has been sold out is still listed, at
+     * nil, so it can be classified here: its realised gain sits in Tax's
+     * "could not be placed" until it is, and that line links to this page.
+     */
+    if (view && view.marketValue <= 0 && !view.instrument.asset_class
+      && !unclassifiedHoldings.some((h) => h.instrumentId === view.instrument.id)
+      && queryOne(db, `SELECT 1 FROM holding_events WHERE holding_id = ? AND kind = 'sale'`, holding.id)) {
+      unclassifiedHoldings.push({ instrumentId: view.instrument.id, name: view.instrument.name, value: 0 as Paise });
+    }
     if (!view || view.marketValue <= 0) continue;
     if (view.quote && view.fx === null) atOne.add(view.instrument.currency);
 
