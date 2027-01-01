@@ -37,6 +37,8 @@ function setup() {
 describe("UI-71 · counted one for one, and said so", () => {
   test("with no USD rate stored, both pages name it and no rupee-weakening split is claimed", async () => {
     const { db, holdingId } = setup();
+    // W23-6 keeps the rate typed on the purchase; this is the state with none.
+    db.exec(`DELETE FROM fx_rates`);
     const app = await startTestApp(db, { memberId: "m" });
     try {
       const list = await (await app.get("/portfolio")).text();

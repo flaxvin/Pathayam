@@ -752,6 +752,12 @@ rate given on the form, else the stored rate on or before the trade date. With
 neither, the purchase or sale is refused rather than booked at 1: a $1,000
 purchase is never ₹1,000.
 
+A rate typed on a purchase or sale is also kept in `fx_rates` for the trade
+date (source `trade`) when no rate for the currency is stored within five days
+either side of it, so the holding is valued at it instead of 1:1 until a rate
+is fetched. It never replaces a stored rate, is not kept when it is more than
+50% from the nearest stored one, and a fetched rate is not checked against it.
+
 ### Shares from an employer (RSU-1)
 
 Portfolio → **Employer shares** (`/portfolio/equity`) keeps RSU, stock option

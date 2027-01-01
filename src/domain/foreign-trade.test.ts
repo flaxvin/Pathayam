@@ -102,6 +102,9 @@ describe("WEALTH-1 · foreign trades", () => {
         accountId: demat, instrumentId: inst.id, tradeDate: "2025-06-02",
         price: price(100), units: units(10), fxRate: 83,
       });
+      // W23-6 keeps the typed rate for the day; this is the state with none
+      // (shares that vested, or a rate since removed).
+      db.exec(`DELETE FROM fx_rates`);
       const h = listHoldings(db, demat)[0]!;
       const r = await app.get(`/portfolio/${h.id}/sell?units=1&price=100`);
       assert.equal(r.status, 200);

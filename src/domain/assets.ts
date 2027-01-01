@@ -27,7 +27,7 @@ import type { DB } from "../db/db.ts";
 import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
 import { Refusal, Missing } from "../core/refusal.ts";
 import { appendEvent, registerUndoHandler, type Actor, type LoggedEvent } from "../core/events.ts";
-import { nowIST, todayIST, formatDate, daysBetween, type IsoDate } from "../core/dates.ts";
+import { nowIST, todayIST, formatDate, daysBetween, addDays, type IsoDate } from "../core/dates.ts";
 import { allocateByWeight, formatPaise, type Paise } from "../core/money.ts";
 import { convertMinor, isCurrency } from "../core/currency.ts";
 import { SIMPLE_TRACKING_SUBTYPES, createAccount, getAccount } from "./accounts.ts";
@@ -921,6 +921,39 @@ export function tradeFxRate(
 }
 
 /**
+ * W23-6 · The rate typed on a foreign purchase or sale is kept as that day's
+ * rate when none is stored within a few days of it.
+ *
+ * The typed rate was frozen into the lot and nowhere else. With no rate stored
+ * for the currency (the first foreign share, before any fetch, or a currency
+ * the daily job does not carry) the holding was then valued 1:1: 10 shares at
+ * $100 bought at ₹83 cost ₹83,000 and read ₹1,000 in net worth until a rate
+ * arrived. A rate the person was charged on the day is a fair rate for the
+ * day, so it is stored, marked as from a trade. Never over a stored rate, and
+ * not when it is more than half as far again from the nearest stored one (a
+ * slipped digit).
+ */
+function keepTypedRate(db: DB, instrumentId: string, date: IsoDate, given: number | null | undefined): void {
+  if (given === undefined || given === null || !(Number.isFinite(given) && given > 0)) return;
+  const currency = getInstrument(db, instrumentId)?.currency;
+  if (!currency || currency === "INR") return;
+  const near = queryOne(
+    db,
+    `SELECT 1 FROM fx_rates WHERE base = ? AND quote = 'INR' AND as_of BETWEEN ? AND ?`,
+    currency, addDays(date, -FX_STALE_DAYS), addDays(date, FX_STALE_DAYS),
+  );
+  if (near) return;
+  const nearest = queryOne<{ rate: number }>(
+    db,
+    `SELECT rate FROM fx_rates WHERE base = ? AND quote = 'INR'
+      ORDER BY ABS(julianday(as_of) - julianday(?)) LIMIT 1`,
+    currency, date,
+  );
+  if (nearest && nearest.rate > 0 && Math.abs(given / nearest.rate - 1) > 0.5) return;
+  recordFxRate(db, { base: currency, quote: "INR", rate: given, asOf: date, source: "trade" });
+}
+
+/**
  * FW4 · Buying an investment is money **leaving the budget**: a transfer from
  * a Budget account, consuming a savings/investment category, so envelope
  * arithmetic stays whole and reports do not count it as consumption.
@@ -1027,6 +1060,7 @@ export function recordPurchase(
   }
   return transact(db, () => {
     const fx = tradeFxRate(db, input.instrumentId, input.tradeDate, input.fxRate);
+    keepTypedRate(db, input.instrumentId, input.tradeDate, input.fxRate);
     const holding = findOrCreateHolding(db, actor, input.accountId, input.instrumentId);
     const lot = makeLot({
       id: newId(),
@@ -1273,7 +1307,8 @@ export function implausibleFxRate(
 ): string | null {
   const last = queryOne<{ rate: number; as_of: string }>(
     db,
-    `SELECT rate, as_of FROM fx_rates WHERE base = ? AND quote = ? AND as_of <= ?
+    // W23-6 · A rate typed on a trade is not the yardstick a feed is held to.
+    `SELECT rate, as_of FROM fx_rates WHERE base = ? AND quote = ? AND as_of <= ? AND source <> 'trade'
       ORDER BY as_of DESC LIMIT 1`,
     input.base, input.quote, input.asOf,
   );
@@ -1721,6 +1756,7 @@ export function recordSale(
     assertSaleInput(holding, input.units, input.price, {
       charges: input.charges, saleDate: input.date, fxRate: fx,
     });
+    keepTypedRate(db, instrumentOfHolding(db, input.holdingId), input.date, input.fxRate);
     const preview = previewSale(holding, input.units, input.price, {
       charges: input.charges,
       saleDate: input.date,
