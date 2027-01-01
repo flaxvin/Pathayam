@@ -925,6 +925,50 @@ export function tradeFxRate(
  * a Budget account, consuming a savings/investment category, so envelope
  * arithmetic stays whole and reports do not count it as consumption.
  */
+/**
+ * W30-3 · What a purchase dated before a split or bonus already recorded on its
+ * instrument is held as today.
+ *
+ * recordSplit rescales the lots that exist when the split is entered, and a
+ * bonus is sized from the units held then. A purchase entered afterwards but
+ * dated before it was stored as typed: 10 bought, a 2-for-1 split recorded,
+ * then a forgotten 10 dated before the split read 20 + 10 = 30 units where 40
+ * are held (₹15,000 in net worth at ₹500 where ₹20,000 is held). So the later
+ * actions are walked in date order: a split multiplies the lot's units and
+ * divides its price (the cost stays, as WEALTH-5 treats every lot held before
+ * a split), and a bonus adds this lot's bonus units as a lot of its own at nil
+ * cost dated the bonus, as `bonusLot` does for the units held then.
+ */
+interface LaterAction { date: IsoDate; kind: "split" | "bonus"; ratio: number }
+
+function actionsAfter(db: DB, instrumentId: string, date: IsoDate): LaterAction[] {
+  return queryAll<LaterAction>(
+    db,
+    `SELECT e.date AS date, e.kind AS kind, MAX(e.ratio) AS ratio
+       FROM holding_events e JOIN holdings h ON h.id = e.holding_id
+      WHERE h.instrument_id = ? AND e.kind IN ('split','bonus') AND e.date > ? AND e.ratio > 0
+      GROUP BY e.kind, e.date ORDER BY e.date, e.kind DESC`,
+    instrumentId, date,
+  );
+}
+
+/** A lot as recordPurchase stored it, with what it was typed as when that differs. */
+export interface PurchasedLot extends Lot {
+  /** Units and price as typed, before any later split already recorded. */
+  typedUnits: Milliunits;
+  typedPrice: MicroRupees;
+  /**
+   * The price to seed the price history with on the trade date: the typed
+   * price over every later split and bonus ratio, as the history before them
+   * was divided when they were recorded.
+   */
+  historyPrice: MicroRupees;
+  /** Bonus units added for this lot, one lot per bonus already recorded after its date. */
+  bonusLots: { id: string; date: IsoDate; units: Milliunits }[];
+  /** A sentence for the person when the lot is held as something other than typed. */
+  heldNote: string | null;
+}
+
 export function recordPurchase(
   db: DB, actor: Actor,
   input: {
@@ -947,7 +991,7 @@ export function recordPurchase(
      */
     sourceRef?: string | null;
   },
-): Lot {
+): PurchasedLot {
   /*
    * A purchase of nothing, or of less than nothing, is refused here rather
    * than reaching makeLot: 0 units made an empty lot, and −5 units a lot that
@@ -994,6 +1038,34 @@ export function recordPurchase(
       capitaliseFees: input.capitaliseFees,
       fxRate: fx,
     });
+    const typed = { units: lot.units, price: lot.price };
+
+    // W30-3 · Splits and bonuses already recorded after the trade date.
+    const bonusLots: PurchasedLot["bonusLots"] = [];
+    const notes: string[] = [];
+    let historyPrice: number = lot.price;
+    for (const action of actionsAfter(db, input.instrumentId, lot.tradeDate)) {
+      historyPrice = Math.max(1, Math.round(historyPrice / action.ratio));
+      if (action.kind === "split") {
+        const before = lot.units;
+        lot.units = Math.round(lot.units * action.ratio);
+        lot.price = Math.max(1, Math.round(lot.price / action.ratio));
+        for (const b of bonusLots) b.units = Math.round(b.units * action.ratio);
+        notes.push(
+          `${formatUnits(before)} units bought before the ${action.ratio}-for-1 split of ` +
+          `${formatDate(action.date)} are held as ${formatUnits(lot.units)}`,
+        );
+      } else if (action.ratio > 1) {
+        const units = Math.round(lot.units * (action.ratio - 1));
+        if (units > 0) {
+          bonusLots.push({ id: newId(), date: action.date, units });
+          notes.push(
+            `the ${action.ratio}-for-1 bonus of ${formatDate(action.date)} adds ${formatUnits(units)} units at no cost`,
+          );
+        }
+      }
+    }
+    assertLotUnits([lot, ...bonusLots], "purchase");
 
     let transactionId: string | null = null;
     if (input.fromAccountId) {
@@ -1010,7 +1082,7 @@ export function recordPurchase(
         amount: -lot.cost,
         date: input.tradeDate,
         categoryId: input.categoryId ?? null,
-        memo: `Bought ${formatUnits(lot.units)} units`,
+        memo: `Bought ${formatUnits(typed.units)} units`,
         cleared: true,
       });
       transactionId = paid.id;
@@ -1023,16 +1095,31 @@ export function recordPurchase(
       lot.id, holding.id, lot.tradeDate, lot.units, lot.price, lot.fees, lot.cost,
       lot.fxRate, transactionId, input.sourceRef ?? null, nowIST(),
     );
+    for (const b of bonusLots) {
+      execute(
+        db,
+        `INSERT INTO lots (id,holding_id,trade_date,units,price,fees,cost,fx_rate,created_at)
+         VALUES (?,?,?,?,0,0,0,?,?)`,
+        b.id, holding.id, b.date, b.units, lot.fxRate, nowIST(),
+      );
+    }
 
+    const heldNote = notes.length > 0
+      ? `${notes.join("; ").replace(/^./, (c) => c.toUpperCase())}.`
+      : null;
+    const purchased: PurchasedLot = {
+      ...lot, typedUnits: typed.units, typedPrice: typed.price, historyPrice, bonusLots, heldNote,
+    };
     const instrument = getInstrument(db, input.instrumentId);
     appendEvent(db, actor, {
-      entity: "holding", entityId: holding.id, action: "purchase", after: lot,
+      entity: "holding", entityId: holding.id, action: "purchase", after: purchased,
       summary:
-        `Bought ${formatUnits(lot.units)} units of ${instrument?.name ?? "an instrument"} ` +
-        `for ${formatPaise(lot.cost)} on ${formatDate(lot.tradeDate)}`,
+        `Bought ${formatUnits(typed.units)} units of ${instrument?.name ?? "an instrument"} ` +
+        `for ${formatPaise(lot.cost)} on ${formatDate(lot.tradeDate)}` +
+        (heldNote ? `. ${heldNote.replace(/\.$/, "")}` : ""),
     });
 
-    return lot;
+    return purchased;
   });
 }
 
@@ -2129,7 +2216,7 @@ registerUndoHandler("holding", (db, event) => {
     return `Put back whether the holding is a Sovereign Gold Bond`;
   }
   if (event.action === "purchase") {
-    const lot = event.after as Lot;
+    const lot = event.after as Lot & Partial<Pick<PurchasedLot, "bonusLots">>;
     /*
      * WEALTH-3 · The purchase goes with the money that paid for it, and only
      * while its lot is still the lot it bought.
@@ -2158,11 +2245,31 @@ registerUndoHandler("holding", (db, event) => {
      * it. Undoing one of two 100-unit purchases after a 1:1 bonus left the 200
      * bonus units standing on 100 bought: 300 units where 200 are held.
      */
-    const bonus = queryOne<{ date: IsoDate }>(
+    /*
+     * W30-3 · Unless the bonus was already recorded when this purchase was
+     * entered: then it was not sized from these units, the purchase added its
+     * own bonus units, and they go with it. The refusal said "these among
+     * them" of a lot the bonus never saw.
+     */
+    const own = lot.bonusLots ?? [];
+    const bonus = queryAll<{ date: IsoDate }>(
       db,
-      `SELECT date FROM holding_events WHERE holding_id = ? AND kind = 'bonus' AND date > ? ORDER BY date LIMIT 1`,
+      `SELECT date FROM holding_events WHERE holding_id = ? AND kind = 'bonus' AND date > ? ORDER BY date`,
       event.entityId!, lot.tradeDate,
-    );
+    ).find((b) => !own.some((o) => o.date === b.date));
+    const ownRows = own.map((o) => ({
+      ...o,
+      row: queryOne<{ units: number; closed_at: string | null }>(
+        db, `SELECT units, closed_at FROM lots WHERE id = ?`, o.id,
+      ),
+    }));
+    // A bonus lot already gone went with its bonus being undone (T31-12).
+    if (ownRows.some((o) => o.row && (o.row.closed_at !== null || o.row.units !== o.units))) {
+      throw new UndoRefused(
+        "Bonus units that came with this purchase have since been sold or split, so removing it would leave " +
+        "those records pointing at units that were never held. Undo the later change first, if it can be.",
+      );
+    }
     if (bonus) {
       throw new UndoRefused(
         `A bonus issue on ${formatDate(bonus.date)} was sized from the units held then, these among them, ` +
@@ -2171,6 +2278,7 @@ registerUndoHandler("holding", (db, event) => {
       );
     }
     execute(db, `DELETE FROM lots WHERE id = ?`, lot.id);
+    for (const o of ownRows) execute(db, `DELETE FROM lots WHERE id = ?`, o.id);
     if (row.transaction_id) {
       // Soft, like a delete: it can be restored from the transaction for 30 days.
       execute(

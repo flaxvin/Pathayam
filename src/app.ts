@@ -12681,14 +12681,16 @@ export function buildApp(deps: AppDeps): {
        */
       if (latestPrice(db, instrument.id, lot.tradeDate)?.asOf !== lot.tradeDate) {
         recordPrice(db, {
-          instrumentId: instrument.id, price: lot.price,
+          // W30-3 · In today's units, as the history before a later split or bonus is.
+          instrumentId: instrument.id, price: lot.historyPrice,
           asOf: lot.tradeDate, source: "purchase",
         });
       }
 
       return {
         redirect: "/portfolio",
-        message: `Added ${formatUnits(lot.units)} units of ${instrument.name}.`,
+        message: `Added ${formatUnits(lot.typedUnits)} units of ${instrument.name}.` +
+          (lot.heldNote ? ` ${lot.heldNote}` : ""),
       };
     }));
   });

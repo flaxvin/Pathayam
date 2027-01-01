@@ -569,6 +569,12 @@ Undoing a purchase that a later bonus issue was sized from is refused, naming
 the bonus, even past the "changed since" warning: the bonus lot would keep the
 units the purchase gave it. Undo the bonus first, then the purchase.
 
+A purchase entered after a split or bonus was recorded, but dated before it, is
+stored in today's units: its units are multiplied and its price divided by each
+later split (its cost and date stay), and each later bonus adds that lot's
+bonus units as a nil-cost lot dated the bonus. The Activity entry says what it
+is held as. Undoing such a purchase removes its bonus units with it.
+
 Record a split or bonus before the sales that follow it. A sale typed by hand
 cannot be undone, so where one is already in the way, date the split the day
 after the last sale if those sales were entered in the old unit count;
