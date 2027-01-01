@@ -9,6 +9,7 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { rupees, type Paise } from "../core/money.ts";
 import { estimateUnder, estimateWithLosses, type Deductions, type GainsContribution, type SpecialRateGains } from "./tax.ts";
+import { setOff } from "./tax-losses.ts";
 
 const none: Deductions = { s80c: 0 as Paise, s80d: 0 as Paise, s80dSenior: false, other: 0 as Paise, hra: null };
 const special = (s111a: number, s112: number, s112a: number): SpecialRateGains => ({
@@ -121,5 +122,59 @@ describe("DEC-T31-4 · surcharge marginal relief where gains take income over a 
 
   test("far above the line none is due", () => {
     assert.equal(only(2026, "new", special(80_00_000, 0, 0)).surchargeRelief, 0);
+  });
+});
+
+describe("DEC-T31-5 · a short-term loss split between slab-rated and special-rate gains", () => {
+  const input = (): GainsContribution => ({
+    ...gainsOf(special(0, 20_00_000, 0), 20_00_000), currentLosses: { stcl: rupees(15_00_000), ltcl: 0 as Paise },
+  });
+
+  for (const fy of [2025, 2026]) {
+    test(`${fy}, new regime: ₹8,00,000 against the slab-rated gain and ₹7,00,000 against the 112 gain`, () => {
+      const e = estimateWithLosses(fy, "new", 0 as Paise, none, input());
+      // Slab income 20,00,000 − 8,00,000 = 12,00,000: 20,000 + 40,000 = 60,000. 112: 13,00,000 × 12.5% = 1,62,500.
+      // 2,22,500 × 1.04 = ₹2,31,400. (Total income is ₹25,00,000, so no rebate.)
+      assert.equal(e.total, rupees(2_31_400));
+      const w = e.lossSetOff!;
+      assert.deepEqual(w.lines.map((l) => [l.kind, l.against, l.amount]), [
+        ["stcl", "slab", rupees(8_00_000)], ["stcl", "s112", rupees(7_00_000)],
+      ]);
+      assert.equal(w.splitAtSlabIncome, rupees(12_00_000));
+      assert.deepEqual(w.after, { slab: rupees(12_00_000), s111a: 0, s112: rupees(13_00_000), s112a: 0 });
+      assert.deepEqual(w.carryForward, []);
+      // Whole orders gave, at best, all of it against the slab-rated gain: slab 5,00,000 → 5,000; 112 2,50,000; × 1.04 = ₹2,65,200.
+      assert.equal(estimateUnder(fy, "new", 0 as Paise, none, gainsOf(special(0, 20_00_000, 0), 5_00_000)).total, rupees(2_65_200));
+    });
+  }
+
+  test("old regime: the whole loss against the slab-rated gain is already the least, and no split is named", () => {
+    const e = estimateWithLosses(2026, "old", 0 as Paise, none, input());
+    // Slab 5,00,000 → 12,500; 112 20,00,000 × 12.5% = 2,50,000; 2,62,500 × 1.04 = ₹2,73,000.
+    assert.equal(e.total, rupees(2_73_000));
+    assert.equal(e.lossSetOff!.splitAtSlabIncome, null);
+    assert.deepEqual(e.lossSetOff!.after, { slab: rupees(5_00_000), s111a: 0, s112: rupees(20_00_000), s112a: 0 });
+  });
+
+  test("a split never leaves a loss unused while a gain remains, and never changes what is carried forward", () => {
+    // Slab-rated ₹10,00,000, 112 ₹2,00,000, loss ₹8,00,000 stopped at ₹3,00,000 against the slab-rated gain:
+    // 3,00,000 there, 2,00,000 against 112, and the other 3,00,000 has nowhere else to go.
+    const r = setOff(2026, { slab: 10_00_000, s111a: 0, s112: 2_00_000, s112a: 0 }, { stcl: 8_00_000, ltcl: 0 }, [],
+      { st: ["slab", "s112", "s111a", "s112a"], lt: ["s112", "s112a"] }, 3_00_000);
+    assert.deepEqual(r.gains, { slab: 4_00_000, s111a: 0, s112: 0, s112a: 0 });
+    assert.deepEqual(r.lines.map((l) => [l.against, l.amount]), [["slab", 6_00_000], ["s112", 2_00_000]]);
+    assert.equal(r.left[0]!.stcl, 0);
+    // This year's loss and a brought-forward one share the one limit.
+    const two = setOff(2026, { slab: 10_00_000, s111a: 0, s112: 20_00_000, s112a: 0 }, { stcl: 2_00_000, ltcl: 0 },
+      [{ originFy: 2024, stcl: 5_00_000, ltcl: 0 }], { st: ["slab", "s112", "s111a", "s112a"], lt: ["s112", "s112a"] }, 3_00_000);
+    assert.deepEqual(two.gains, { slab: 7_00_000, s111a: 0, s112: 16_00_000, s112a: 0 });
+  });
+
+  test("losses larger than every gain: the split changes nothing and the carry-forward is the same", () => {
+    const g: GainsContribution = { ...gainsOf(special(0, 5_00_000, 0), 20_00_000), currentLosses: { stcl: rupees(40_00_000), ltcl: 0 as Paise } };
+    const e = estimateWithLosses(2026, "new", 0 as Paise, none, g);
+    assert.equal(e.total, 0);
+    assert.deepEqual(e.lossSetOff!.carryForward, [{ originFy: 2026, stcl: rupees(15_00_000), ltcl: 0 }]);
+    assert.equal(e.lossSetOff!.splitAtSlabIncome, null);
   });
 });

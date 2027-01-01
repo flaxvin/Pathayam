@@ -591,6 +591,12 @@ export interface LossWorking {
   lines: SetOffLine[];
   /** Into the next tax year, by the year each loss arose; expired ones dropped. */
   carryForward: LossPool[];
+  /**
+   * DEC-T31-5 · Where a short-term loss was split: the slab income (a slab
+   * boundary) at which the loss stopped coming off slab-rated gains and went
+   * against the other gains. Null or absent where a whole order was kept.
+   */
+  splitAtSlabIncome?: Paise | null;
 }
 
 export interface SpecialRateGains {
@@ -1050,11 +1056,35 @@ export function estimateWithLosses(
   const broughtForward = inTime(fy, gains.broughtForward ?? []);
   const leftOf = (pools: readonly LossPool[]): number => pools.reduce((t, p) => t + p.stcl + p.ltcl, 0);
 
+  /*
+   * DEC-T31-5 · A short-term loss may be split between a slab-rated gain and
+   * the others (tax-losses.ts). The splits tried: the loss against slab-rated
+   * gains stopped where slab income, coming down from its figure with no
+   * loss, reaches each slab boundary. Whole orders only showed ₹2,65,200 for
+   * a ₹20,00,000 slab-rated gain, a ₹20,00,000 112 gain and a ₹15,00,000
+   * short-term loss under the new regime (all of it against the slab-rated
+   * gain); ₹8,00,000 there and ₹7,00,000 against the 112 gain is ₹2,31,400.
+   */
+  const caps: (number | null)[] = [null];
+  let slabIncomeUntouched = 0;
+  if (sp && before.slab > 0 && before.s111a + before.s112 + before.s112a > 0) {
+    const rules = RULES[fy]?.[regime];
+    const untouched = estimateUnder(fy, regime, gross, deductions, gains);
+    slabIncomeUntouched = untouched.taxable;
+    const band = rules?.ageSlabs && untouched.ageBand;
+    const slabs = band === "very-senior" ? rules!.ageSlabs!.verySenior
+      : band === "senior" ? rules!.ageSlabs!.senior : rules?.slabs ?? [];
+    for (const slab of slabs) {
+      const cap = untouched.taxable - slab.from;
+      if (slab.from > 0 && cap > 0 && cap < before.slab) caps.push(cap);
+    }
+  }
+
   let best: { e: RegimeEstimate; working: LossWorking; left: number } | null = null;
   const tried = new Set<string>();
   // Without special-rate gains (a caller with only a figure) only slab-rated gains can take a loss.
-  for (const order of sp ? ALL_ORDERS : ALL_ORDERS.slice(0, 1)) {
-    const r = setOff(fy, sp ? before : { ...before, s111a: 0, s112: 0, s112a: 0 }, current, broughtForward, order);
+  for (const cap of caps) for (const order of sp ? ALL_ORDERS : ALL_ORDERS.slice(0, 1)) {
+    const r = setOff(fy, sp ? before : { ...before, s111a: 0, s112: 0, s112a: 0 }, current, broughtForward, order, cap);
     const key = JSON.stringify(r.lines);
     if (tried.has(key)) continue;
     tried.add(key);
@@ -1068,7 +1098,11 @@ export function estimateWithLosses(
     if (!best || e.total < best.e.total || (e.total === best.e.total && left > best.left)) {
       best = {
         e, left,
-        working: { before, after: r.gains, lines: r.lines, carryForward: carriedInto(fy + 1, r.left) },
+        working: {
+          before, after: r.gains, lines: r.lines, carryForward: carriedInto(fy + 1, r.left),
+          // Only where the cap is what stopped the loss: a split no whole order gives.
+          splitAtSlabIncome: cap !== null && before.slab - r.gains.slab === cap ? (slabIncomeUntouched - cap) as Paise : null,
+        },
       };
     }
   }

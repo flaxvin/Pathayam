@@ -1226,7 +1226,10 @@ function lossesSection(p: TaxPageProps): SafeHtml {
         ${8} tax years on the same terms (${sec(p.fy, "74")}). The Act does not say which gain a loss
         comes off first, so the estimate tries each order and keeps the one with the least tax:
         a loss goes against gains taxed at 20% or your slab rate before 12.5%, and against
-        long-term listed equity last, because of its ₹1,25,000 exemption.
+        long-term listed equity last, because of its ₹1,25,000 exemption. Nor does it ask that a
+        loss finish one gain before starting another, so a short-term loss is also tried split:
+        against slab-rated gains only down to where a lower slab rate starts, the rest against the
+        other gains.
       </p>
       ${current && (current.stcl > 0 || current.ltcl > 0)
         ? html`<p>This year's own losses: ${formatPaise(current.stcl)} short-term and ${formatPaise(current.ltcl)} long-term.</p>`
@@ -1245,7 +1248,13 @@ function lossesSection(p: TaxPageProps): SafeHtml {
                 </tr>`)}
             </tbody>
           </table>
-        </div>` : html``}
+        </div>
+        ${w.splitAtSlabIncome != null
+          ? html`<p class="field-hint" data-testid="loss-split">The short-term loss is split: it comes off the
+              slab-rated gains until slab income is down to ${formatPaise(w.splitAtSlabIncome)}, where a lower
+              slab rate starts, and the rest comes off the other gains. That is less tax than setting all of it
+              against either; your return may split it the same way.</p>`
+          : html``}` : html``}
       ${w && w.carryForward.length > 0 ? html`
         <h3>Carried into ${formatTaxYear(p.fy + 1)}</h3>
         <div class="table-scroll">

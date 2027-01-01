@@ -199,7 +199,13 @@ Both read on incometaxindia.gov.in on 03-12-2026. The Act fixes no order, so
 the estimate tries every one, under each regime, and keeps the least tax (of
 equal tax, the most left to carry): a loss goes against a slab-rated or 20%
 gain before a 12.5% one, and against long-term listed equity last, because of
-its ₹1,25,000 exemption. This year's losses go before brought-forward ones,
+its ₹1,25,000 exemption. A short-term loss may also be split: besides each
+whole order, the estimate tries stopping the loss against slab-rated gains at
+each slab boundary and sending the rest to the other gains, since a slab rate
+below 12.5% or 20% is worth less to cancel; the page names the boundary when a
+split is kept. Splits at other points (the 112A exemption, the rebate's and
+the surcharge's marginal relief) are not searched, so a slightly lower figure
+can exist. This year's losses go before brought-forward ones,
 and those oldest first. The working and what carries into next year are on
 the page. Limits of this:
 

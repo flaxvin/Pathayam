@@ -34,6 +34,19 @@
  * there is, so how much is used never depends on the order, only which gains
  * it comes off.
  *
+ * DEC-T31-5 (01-01-2027) · Nor does the Act ask that a loss finish one gain
+ * before it starts another: s70(2) and s108(2)(a) say only "against the
+ * income ... in respect of any other capital asset" [verified 01-01-2027,
+ * incometaxindia.gov.in/w/section-70-64 and /w/section-108-103]. Slab rates
+ * step, so a short-term loss is sometimes best split: enough against a
+ * slab-rated gain to bring slab income down to where a lower rate starts,
+ * the rest against a gain taxed at 20% or 12.5%. Besides each whole order,
+ * the estimate tries each order with the loss against slab-rated gains
+ * stopped at each slab boundary (`slabCap`). The tax is a straight line
+ * between boundaries, but for the rebate's and the surcharge's marginal
+ * relief and the rounding, so the least tax found is the least there is to
+ * within those.
+ *
  * Pure arithmetic; the estimate (`tax.ts`) calls it and storage is in
  * `tax-losses-store.ts`.
  */
@@ -109,7 +122,7 @@ export const DEFAULT_ORDER: SetOffOrder = { st: ["slab", "s111a", "s112", "s112a
  */
 export function setOff(
   fy: number, gains: HeadGains, current: { stcl: number; ltcl: number },
-  broughtForward: readonly LossPool[], order: SetOffOrder = DEFAULT_ORDER,
+  broughtForward: readonly LossPool[], order: SetOffOrder = DEFAULT_ORDER, slabCap: number | null = null,
 ): SetOffResult {
   const g: HeadGains = { ...gains };
   const lines: SetOffLine[] = [];
@@ -118,16 +131,28 @@ export function setOff(
     ...[...broughtForward].filter((p) => p.originFy < fy).sort((a, b) => a.originFy - b.originFy)
       .map((p) => ({ ...p, stcl: Math.max(0, p.stcl), ltcl: Math.max(0, p.ltcl) })),
   ];
+  /*
+   * DEC-T31-5 · `slabCap`: the most that short-term losses, all years
+   * together, take from slab-rated gains while another gain can still take
+   * them. Set-off stays compulsory: whatever the other gains could not
+   * absorb goes against the slab-rated gain after all, cap or no cap.
+   */
+  let capLeft = slabCap === null ? Infinity : Math.max(0, slabCap);
+  const take = (pool: LossPool, kind: "stcl" | "ltcl", head: GainHead, limit: number): void => {
+    const used = Math.min(pool[kind], g[head], limit);
+    if (used <= 0) return;
+    g[head] -= used;
+    pool[kind] -= used;
+    if (kind === "stcl" && head === "slab") capLeft -= used;
+    const line = lines.find((l) => l.originFy === pool.originFy && l.kind === kind && l.against === head);
+    if (line) line.amount = (line.amount + used) as Paise;
+    else lines.push({ originFy: pool.originFy, current: pool.originFy === fy, kind, against: head, amount: used as Paise });
+  };
   for (const pool of pools) {
     for (const kind of ["ltcl", "stcl"] as const) {
       const heads = kind === "ltcl" ? order.lt : order.st;
-      for (const head of heads) {
-        const used = Math.min(pool[kind], g[head]);
-        if (used <= 0) continue;
-        g[head] -= used;
-        pool[kind] -= used;
-        lines.push({ originFy: pool.originFy, current: pool.originFy === fy, kind, against: head, amount: used as Paise });
-      }
+      for (const head of heads) take(pool, kind, head, kind === "stcl" && head === "slab" ? capLeft : Infinity);
+      if (kind === "stcl") take(pool, "stcl", "slab", Infinity);
     }
   }
   return { gains: g, lines, left: pools };
