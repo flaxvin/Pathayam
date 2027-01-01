@@ -4485,6 +4485,10 @@ export function buildApp(deps: AppDeps): {
           ? Object.fromEntries(accounts.filter((x) => isForeignAccount(db, x))
             .map((x) => [x.id, { currency: x.currency, ledger: ledgerCurrency(db, x) }]))
           : undefined,
+        // DEC-T31-11 · Whatever the module says: a tracking account abroad is typed in its own currency.
+        accountCurrencies: Object.fromEntries(
+          accounts.filter((x) => ownCurrencyOf(x)).map((x) => [x.id, x.currency]),
+        ),
         budgets: budgetsFor(db, viewer(ctx)).map((b) => ({ id: b.id, name: b.name, kind: b.kind })),
         members: listMembers(db).map((m) => ({ id: m.id, name: m.name })),
         defaultSpenderId: viewer(ctx),
@@ -6653,13 +6657,15 @@ export function buildApp(deps: AppDeps): {
     return render(
       ctx,
       `Reconcile ${account.name}`,
-      renderReconcileStart({
+      // DEC-T31-11 · A foreign account is reconciled, and shown, in its own currency.
+      inAccountCurrency(account, () => renderReconcileStart({
         account,
         status: reconciliationStatus(db, account.id, today),
         checkpoints: listCheckpoints(db, account.id),
         today,
         clearedBalance: clearedBalanceAsOf(db, account.id, today),
-      }),
+        currency: ownCurrencyOf(account),
+      })),
     );
   });
 
@@ -6714,21 +6720,38 @@ export function buildApp(deps: AppDeps): {
       return render(
         ctx,
         `Reconcile ${account.name}`,
-        renderReconcileDifference({
+        inAccountCurrency(account, () => renderReconcileDifference({
           account, preview: previewReconciliation(db, account.id, bankBalance, asOf),
           canSee: ((seen) => (id: string) => seen.has(id))(
             new Set(listAccounts(db, { viewerMemberId: viewer(ctx), includeClosed: true }).map((x) => x.id)),
           ),
-        }),
+        })),
       );
     }
 
     return render(
       ctx,
       "Reconciled",
-      renderReconcileDone({ account, checkpoint, adjustment: outcome.adjustment }),
+      inAccountCurrency(account, () => renderReconcileDone({ account, checkpoint, adjustment: outcome.adjustment })),
     );
   });
+
+  /** DEC-T31-11 · A page about one account kept in another currency writes its figures in it. */
+  function inAccountCurrency<T>(account: Account, fn: () => T): T {
+    const own = ownCurrencyOf(account);
+    return own ? withDisplayCurrency(own, fn) : fn();
+  }
+
+  /**
+   * The currency an account's own figures are typed and shown in, when that is
+   * not the currency of the figures around it: an account in another currency
+   * than its budget, or a tracking account (which keeps its register in its
+   * own currency) in another than the household's.
+   */
+  function ownCurrencyOf(account: Account): string | null {
+    if (isForeignAccount(db, account)) return account.currency;
+    return account.kind === "tracking" && account.currency !== baseCurrency(db) ? account.currency : null;
+  }
 
   // B51: manage the cards on an account, including add-on cards (F2.9). The
   // "Manage cards" button linked here, but no route existed.
