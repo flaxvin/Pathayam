@@ -9,7 +9,7 @@
 
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { openDatabase, ensureHousehold, execute } from "../db/db.ts";
+import { openDatabase, ensureHousehold, execute, queryOne } from "../db/db.ts";
 import type { Actor } from "../core/events.ts";
 import { nowIST, addDays } from "../core/dates.ts";
 import { rupees } from "../core/money.ts";
@@ -42,4 +42,12 @@ test("day one: no typical spending yet", () => {
 test("a month in, the 90-day rate as before", () => {
   const { db, today } = household(40);
   assert.equal(averageDailySpend(db, today, 90), Math.round(rupees(3_450) / 90));
+});
+
+test("a row dated before the account opened is not a month of ledger", () => {
+  const { db, today } = household(0);
+  const bank = queryOne<{ id: string }>(db, `SELECT id FROM accounts WHERE name = 'Bank'`)!.id;
+  // An old purchase recorded today as paid from the bank, two years back.
+  createTransaction(db, actor, { accountId: bank, amount: -rupees(75_020), date: addDays(today, -750) });
+  assert.equal(averageDailySpend(db, today, 90), 0);
 });

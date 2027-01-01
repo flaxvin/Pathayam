@@ -55,7 +55,9 @@ suggests.
 
 **A short history scales up whatever it has.** With less than a year of data
 the window is annualised from the days that exist (history starts at the first
-transaction or the first budget or card account opened, whichever is earlier).
+transaction or the first budget or card account opened, whichever is earlier; a
+transaction dated before its own account's opening date does not count, and
+the buffer's thirty days of ledger are reckoned the same way).
 The screen says so, but one unusual month still moves the target a long way.
 
 **Investing is not spending.** Units bought through the portfolio are left out

@@ -1529,6 +1529,62 @@ export function buildApp(deps: AppDeps): {
     return id ? requireVisibleAccount(ctx, id).id : null;
   }
 
+  /**
+   * A purchase "paid from" an account, dated before that account's opening
+   * date, is asked about before anything is written: the opening balance typed
+   * for the account is what it held on its opening date, so it already reflects
+   * money that left before then. Recorded as a payment, a share bought on
+   * 10-11-2024 took ₹75,020 off a bank balance whose opening figure was typed
+   * this month (₹2,28,555 where the bank said ₹3,03,575), and Ready to Assign
+   * with it, without a word. The default answer records no payment.
+   *
+   * Returns the question page, or null when there is nothing to ask: no paying
+   * account, a date on or after its opening date, or the question answered.
+   * A date or account the form will refuse anyway is left for it to refuse.
+   */
+  function askPaidBeforeOpening(ctx: RequestContext, action: string, cancelHref: string): Response | null {
+    const fromId = field(ctx.body, "from_account_id");
+    if (!fromId || field(ctx.body, "paid_before_opening") === "record") return null;
+    const typed = field(ctx.body, "trade_date");
+    const date = typed === undefined || typed.trim() === "" ? todayIST() : parseDate(typed);
+    const from = listAccounts(db, { viewerMemberId: viewer(ctx), includeClosed: true }).find((acc) => acc.id === fromId);
+    if (!from || date === null || date >= from.opening_date) return null;
+    const fields: Record<string, string> = {};
+    for (const [key, value] of Object.entries(ctx.body)) {
+      if (key !== "paid_before_opening") fields[key] = Array.isArray(value) ? value[0]! : value;
+    }
+    const hidden = (over: Record<string, string>) => Object.entries({ ...fields, ...over }).map(
+      ([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`,
+    );
+    const name = from.nickname || from.name;
+    return render(ctx, "Already in the opening balance?", html`
+      <h1>Already in ${name}'s opening balance?</h1>
+      <div class="card" data-paid-before-opening>
+        <p>
+          This purchase is dated <strong>${formatDate(date)}</strong>, and ${name} starts here on
+          <strong>${formatDate(from.opening_date)}</strong> with the opening balance you gave it.
+          If that balance is what the account held on ${formatDate(from.opening_date)}, the money
+          for this purchase had already left it.
+        </p>
+        <p class="muted">
+          Recording a payment as well would take the amount off ${name} a second time, from
+          today's balance and from Ready to Assign.
+        </p>
+        <div class="row" style="flex-wrap:wrap">
+          <form method="post" action="${action}">
+            ${hidden({ from_account_id: "", category_id: "" })}
+            <button class="button-primary" type="submit">Don't record a payment</button>
+          </form>
+          <form method="post" action="${action}">
+            ${hidden({ paid_before_opening: "record" })}
+            <button class="button" type="submit">Record the payment from ${name}</button>
+          </form>
+          <a class="button button-quiet" href="${cancelHref}">Cancel</a>
+        </div>
+      </div>
+    `);
+  }
+
   /** A group belongs to a budget, the same as the categories inside it. */
   function requireVisibleGroup(ctx: RequestContext, id: string): string {
     const visible = new Set(budgetsFor(db, viewer(ctx)).map((b) => b.id));
@@ -12600,6 +12656,11 @@ export function buildApp(deps: AppDeps): {
     // Signed in before anything is asked of MFAPI on anyone's behalf.
     auth(ctx);
     requireAssets();
+    if (field(ctx.body, "step") !== "details") {
+      const ask = askPaidBeforeOpening(ctx, "/portfolio/add", "/portfolio/add");
+      if (ask) return ask;
+    }
+
     /*
      * UI-7 · A fund chosen from the search started with no class, so Tax's
      * harvest table left it out ("no asset class is set") until somebody
