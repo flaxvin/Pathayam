@@ -40,6 +40,14 @@ export interface Candidate {
   /** IMP-5 · A row of the file being imported, auto-approved a moment ago. */
   thisFile?: boolean;
   /**
+   * 01-01-2027 · The imported rows this ledger row already stands for: the
+   * one it was approved from, and every row since joined into it (a statement
+   * line that upgraded it, a row merged into it in Review). Each with the
+   * source it came by and the day it was dated; the day is null where an
+   * older record did not keep it.
+   */
+  met?: { source: string; date: IsoDate | null }[];
+  /**
    * UI-8 · For one leg of a transfer, the account on the other side: its name
    * when the whole household can see it (null when it is private to someone),
    * and whether it is a cash account.
@@ -198,7 +206,7 @@ export function findDuplicate(incoming: Incoming, candidates: Candidate[]): Dupl
   // the alert and the narration carry the bare twelve. Same reference.
   const ref = sameReference(incoming.reference);
   if (ref) {
-    const strong = sameAmount.find(
+    const candidates = sameAmount.filter(
       (c) => sameReference(c.reference) === ref &&
         Math.abs(daysBetween(c.date, incoming.date)) <= STRONG_WINDOW_DAYS,
     );
@@ -211,14 +219,35 @@ export function findDuplicate(incoming: Incoming, candidates: Candidate[]): Dupl
      * second ₹500 "FASTAG RECHARGE 9876543210" three days after the first was
      * folded into it and never reached Review. Only an alert and a statement
      * line, which the bank does date days apart, are still joined unasked.
+     *
+     * 01-01-2027 · And only the first of them. An alert that a statement line
+     * has already been joined to has met its statement: a second line, dated
+     * another day, was folded into it as well (alert 26-12, its line imported,
+     * then a ₹500 line of 29-12 from the next statement: gone). What a ledger
+     * row has met is its own source and day plus every row joined to it since.
      */
-    if (strong && strong.date !== incoming.date && sameKindOfSource(strong.source, incoming.source)) {
+    const twin = (c: Candidate): { joined: boolean; date: IsoDate | null } | null => {
+      if (c.date !== incoming.date && sameKindOfSource(c.source, incoming.source)) {
+        return { joined: false, date: c.date };
+      }
+      const met = c.met?.find((m) => sameKindOfSource(m.source, incoming.source) && m.date !== incoming.date);
+      return met ? { joined: true, date: met.date } : null;
+    };
+    // A row this one joins cleanly is the same event; only when there is none
+    // is the pair a question.
+    const strong = candidates.find((c) => twin(c) === null) ?? candidates[0];
+    const other = strong ? twin(strong) : null;
+    if (strong && other) {
+      const already = !other.joined
+        ? dayGap(strong.date, incoming.date)
+        : `and ${isStatementSource(incoming.source) ? "a statement line" : "an alert"}` +
+          `${other.date ? ` dated ${formatDate(other.date)}` : ""} was already matched to that entry`;
       return {
         tier: "strong",
         existing: strong,
         reason:
           `Same amount and the same number in the description (${incoming.reference}), ` +
-          `${dayGap(strong.date, incoming.date)}: two payments to the same place, or one sent twice.`,
+          `${already}: two payments to the same place, or one sent twice.`,
         action: "ask",
         suggested: "keep-both",
       };
