@@ -221,6 +221,7 @@ These test files enforce the model, each covering a different failure mode:
 | `src/web/privacy-by-id.test.ts` | Aims every parameterised route at another member's private account, transaction, category, group and attachment, and requires 404. |
 | `src/web/privacy-by-url.test.ts` | Per-loan and per-arrangement routes, including that a private loan stays out of the net-worth total. |
 | `src/web/member-privacy.test.ts` | Builds one member's private budget with one of everything; as another member, aims every id-addressed route in the router at each of those ids (none may answer 200/303), and checks that undo, the exports, the digest, schedules, allocation, CAS, portfolio CSVs and net-worth history carry none of its names or balances. |
+| `src/web/privacy-differential.test.ts` | Builds the same household twice, with and without one member's private things, and fetches every GET route, the exports and every AI tool from both as another member and as a view-only member. The answers must be identical once ids and clock times are normalised, apart from a short list of differences that are decisions, each with its reason. Catches what has no name to search for: a sum, a count, a row more or fewer. |
 
 ## Commitments
 

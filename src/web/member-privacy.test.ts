@@ -252,6 +252,17 @@ describe("F15 · a member's export is theirs, and the backup stays whole", () =>
     });
   });
 
+  test("the CSV's opening balances are the reader's accounts only, and Settings links to it", async () => {
+    await asPriya(async (app) => {
+      const csv = await (await app.get("/export.csv")).text();
+      const openings = csv.split("\n").filter((l) => l.includes(",Opening balance,"));
+      assert.ok(openings.some((l) => l.includes(",50000.00,")), "the joint account's ₹50,000");
+      assert.ok(!csv.includes("300000.00"), "Ravi's private ₹3,00,000 opening balance is in Priya's file");
+      const settings = await (await app.get("/settings")).text();
+      assert.ok(settings.includes('href="/export.csv"'), "Settings links to the export");
+    });
+  });
+
   test("its control totals are over what is in the file, so nothing falls out by subtraction", async () => {
     await asPriya(async (app) => {
       const file = JSON.parse(await (await app.get("/export.json")).text()) as {

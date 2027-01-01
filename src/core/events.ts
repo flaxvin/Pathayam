@@ -285,20 +285,27 @@ export function checkUndo(
   for (const guard of undoGuards) refusal ??= guard(db, event);
   if (refusal) return { ok: false, reason: refusal, supersededBy: [] };
 
-  const superseded = event.entityId
-    ? queryAll<EventRow>(
-        db,
-        `SELECT * FROM events
-          WHERE entity = ? AND entity_id = ? AND seq > ? AND undo_of_event_id IS NULL
-            AND undone_by_event_id IS NULL
-          ORDER BY seq ASC LIMIT 20`,
-        event.entity,
-        event.entityId,
-        event.seq,
-      ).map(hydrate)
-    : [];
+  return { ok: true, supersededBy: laterChangesTo(db, event, 20) };
+}
 
-  return { ok: true, supersededBy: superseded };
+/**
+ * The changes made to an event's record after it and still in place: what
+ * undoing the event would discard (R37.9). checkUndo lists the first twenty;
+ * a caller that must know about every one of them asks without a limit.
+ */
+export function laterChangesTo(db: DB, event: LoggedEvent, limit = -1): LoggedEvent[] {
+  if (!event.entityId) return [];
+  return queryAll<EventRow>(
+    db,
+    `SELECT * FROM events
+      WHERE entity = ? AND entity_id = ? AND seq > ? AND undo_of_event_id IS NULL
+        AND undone_by_event_id IS NULL
+      ORDER BY seq ASC LIMIT ?`,
+    event.entity,
+    event.entityId,
+    event.seq,
+    limit,
+  ).map(hydrate);
 }
 
 export interface UndoResult {

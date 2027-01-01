@@ -81,7 +81,7 @@ import {
   type WeekdayOrdinal, lastDayOfMonth,
   isIsoDate,
 } from "./core/dates.ts";
-import { buildBudgetView, isSetupComplete, reviewCount } from "./web/viewmodel.ts";
+import { buildBudgetView, isSetupComplete, reviewCount, farBackDates } from "./web/viewmodel.ts";
 import { cardPaymentsSinceOpening } from "./domain/card-shortfall.ts";
 import { renderBudget } from "./web/pages/budget.ts";
 import {
@@ -187,7 +187,7 @@ import {
 } from "./engine/engine.ts";
 import {
   historyFor, queryEvents, getEvent, appendEvent, checkUndo, undoEvent, DEFAULT_UNDO_WINDOW_DAYS,
-  undoByIdempotencyKey, checkUndoByIdempotencyKey,
+  undoByIdempotencyKey, checkUndoByIdempotencyKey, laterChangesTo,
   type Actor, type LoggedEvent,
 } from "./core/events.ts";
 import {
@@ -1432,6 +1432,20 @@ export function buildApp(deps: AppDeps): {
       : { at: e.at, summary: "A change private to another member" });
   }
 
+  /**
+   * A later change the reader may not see stands on the record: undoing over it
+   * is refused, forced or not. "Undo anyway" puts a record back as it was
+   * before every later change, so a member could force the undo of "Added Asha
+   * to domestic help" and take another member's private pay record off that
+   * member's own screens, a change they were only told exists (WEB-70).
+   */
+  const PRIVATE_LATER_CHANGE =
+    "A later change to this is private to another member, so it cannot be undone here. " +
+    "Ask them to undo theirs first.";
+  function hasPrivateLaterChange(event: LoggedEvent, canSee: (event: LoggedEvent) => boolean): boolean {
+    return laterChangesTo(db, event).some((e) => !canSee(e));
+  }
+
   function requireVisibleEvent(ctx: RequestContext, id: string): string {
     const event = getEvent(db, id);
     if (!event || !eventVisibility(db, viewer(ctx))(event)) {
@@ -1514,6 +1528,62 @@ export function buildApp(deps: AppDeps): {
   function visibleAccountField(ctx: RequestContext, name: string): string | null {
     const id = field(ctx.body, name);
     return id ? requireVisibleAccount(ctx, id).id : null;
+  }
+
+  /**
+   * A purchase "paid from" an account, dated before that account's opening
+   * date, is asked about before anything is written: the opening balance typed
+   * for the account is what it held on its opening date, so it already reflects
+   * money that left before then. Recorded as a payment, a share bought on
+   * 10-11-2024 took ₹75,020 off a bank balance whose opening figure was typed
+   * this month (₹2,28,555 where the bank said ₹3,03,575), and Ready to Assign
+   * with it, without a word. The default answer records no payment.
+   *
+   * Returns the question page, or null when there is nothing to ask: no paying
+   * account, a date on or after its opening date, or the question answered.
+   * A date or account the form will refuse anyway is left for it to refuse.
+   */
+  function askPaidBeforeOpening(ctx: RequestContext, action: string, cancelHref: string): Response | null {
+    const fromId = field(ctx.body, "from_account_id");
+    if (!fromId || field(ctx.body, "paid_before_opening") === "record") return null;
+    const typed = field(ctx.body, "trade_date");
+    const date = typed === undefined || typed.trim() === "" ? todayIST() : parseDate(typed);
+    const from = listAccounts(db, { viewerMemberId: viewer(ctx), includeClosed: true }).find((acc) => acc.id === fromId);
+    if (!from || date === null || date >= from.opening_date) return null;
+    const fields: Record<string, string> = {};
+    for (const [key, value] of Object.entries(ctx.body)) {
+      if (key !== "paid_before_opening") fields[key] = Array.isArray(value) ? value[0]! : value;
+    }
+    const hidden = (over: Record<string, string>) => Object.entries({ ...fields, ...over }).map(
+      ([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`,
+    );
+    const name = from.nickname || from.name;
+    return render(ctx, "Already in the opening balance?", html`
+      <h1>Already in ${name}'s opening balance?</h1>
+      <div class="card" data-paid-before-opening>
+        <p>
+          This purchase is dated <strong>${formatDate(date)}</strong>, and ${name} starts here on
+          <strong>${formatDate(from.opening_date)}</strong> with the opening balance you gave it.
+          If that balance is what the account held on ${formatDate(from.opening_date)}, the money
+          for this purchase had already left it.
+        </p>
+        <p class="muted">
+          Recording a payment as well would take the amount off ${name} a second time, from
+          today's balance and from Ready to Assign.
+        </p>
+        <div class="row" style="flex-wrap:wrap">
+          <form method="post" action="${action}">
+            ${hidden({ from_account_id: "", category_id: "" })}
+            <button class="button-primary" type="submit">Don't record a payment</button>
+          </form>
+          <form method="post" action="${action}">
+            ${hidden({ paid_before_opening: "record" })}
+            <button class="button" type="submit">Record the payment from ${name}</button>
+          </form>
+          <a class="button button-quiet" href="${cancelHref}">Cancel</a>
+        </div>
+      </div>
+    `);
   }
 
   /** A group belongs to a budget, the same as the categories inside it. */
@@ -2980,7 +3050,9 @@ export function buildApp(deps: AppDeps): {
               : null,
             source: e.source,
             sourceDetail: e.sourceDetail,
-            blockedReason: check.ok ? null : check.reason ?? "This cannot be undone.",
+            blockedReason: !check.ok
+              ? check.reason ?? "This cannot be undone."
+              : hasPrivateLaterChange(e, canSee) ? PRIVATE_LATER_CHANGE : null,
             supersededBy: laterChangesFor(check.supersededBy, canSee),
             isUndo: Boolean(e.undoOfEventId),
             undone: Boolean(e.undoneByEventId),
@@ -3005,6 +3077,10 @@ export function buildApp(deps: AppDeps): {
     opts: { force: boolean; action: string; back: string; windowDays?: number },
   ): Response {
     const { force, windowDays } = opts;
+    if (checkUndo(db, eventId, windowDays).ok
+      && hasPrivateLaterChange(getEvent(db, eventId)!, eventVisibility(db, viewer(ctx)))) {
+      throw new HttpError(422, PRIVATE_LATER_CHANGE);
+    }
 
     /*
      * MONEY-CORE-23 · An undo is a change like any other, and one that reaches a
@@ -5404,6 +5480,18 @@ export function buildApp(deps: AppDeps): {
           )}
         </section>
 
+        <section class="card" data-settings-export>
+          <h2>Export</h2>
+          <p class="faint">
+            Your data in open formats. The CSV is one row per transaction (a split is one row per
+            envelope), amounts in rupees, with each account's opening balance first.
+          </p>
+          <div class="row" style="flex-wrap:wrap">
+            <a class="button" href="/export.csv">Export transactions (CSV)</a>
+            <a class="button" href="/export.json">Export everything (JSON)</a>
+          </div>
+        </section>
+
         ${renderDevicesCard(a)}
 
         ${renderAboutCard({ gmail: true })}
@@ -7024,6 +7112,7 @@ export function buildApp(deps: AppDeps): {
         ),
         bufferReading: view.buffer.reading,
         month,
+        farBackDates: farBackDates(db, viewer(ctx)),
         // AIW · Only the reader's own connections' (see pendingSuggestions).
         waitingImports: (() => {
           const names = new Map(listAccounts(db, { viewerMemberId: viewer(ctx) }).map((acc) => [acc.id, acc.nickname || acc.name]));
@@ -12670,6 +12759,11 @@ export function buildApp(deps: AppDeps): {
     // Signed in before anything is asked of MFAPI on anyone's behalf.
     auth(ctx);
     requireAssets();
+    if (field(ctx.body, "step") !== "details") {
+      const ask = askPaidBeforeOpening(ctx, "/portfolio/add", "/portfolio/add");
+      if (ask) return ask;
+    }
+
     /*
      * UI-7 · A fund chosen from the search started with no class, so Tax's
      * harvest table left it out ("no asset class is set") until somebody
@@ -14412,11 +14506,7 @@ export function buildApp(deps: AppDeps): {
       `SELECT COUNT(*) AS n FROM events WHERE idempotency_key = ? AND undo_of_event_id IS NULL AND undone_by_event_id IS NULL`,
       aiIdempotencyKey(connectionId),
     )!.n;
-    return {
-      mcpUrl: `${config.baseUrl}/mcp`,
-      snapshotUrl: "/export/analysis.json",
-      writes: aiWriteOn ? config.aiWrite as "standard" | "full" : null,
-      connections: [
+    const connections = [
         ...oauth.listConnections(db, memberId).map((c) => ({
           id: c.id, name: c.clientName, how: `Signed in from ${c.redirectHost}`, redact: c.redact,
           canWrite: aiWriteOn && c.canWrite, changedToday: changedToday(c.id),
@@ -14427,7 +14517,34 @@ export function buildApp(deps: AppDeps): {
           canWrite: aiWriteOn && t.scope === "read-write", changedToday: changedToday(t.id),
           created_at: t.created_at, last_used_at: t.last_used_at, revoke_url: `/tokens/${t.id}/revoke`,
         })),
-      ],
+    ];
+    /*
+     * A connection disconnected today keeps its undo for the rest of the day:
+     * the moment that button is wanted most is just after cutting off an AI
+     * that misbehaved, and it went with the connection. Found by this member's
+     * own AI changes of today that are still in place and whose connection is
+     * no longer listed above; the key's namespace is the server's (WEB-81), so
+     * nobody else's change can be among them.
+     */
+    const today = todayIST();
+    const live = new Set(connections.map((c) => c.id));
+    const disconnectedToday = queryAll<{ idempotency_key: string; name: string | null; n: number }>(
+      db,
+      `SELECT idempotency_key, MAX(source_detail) AS name, COUNT(*) AS n FROM events
+        WHERE actor_member_id = ? AND source = 'ai' AND idempotency_key LIKE 'ai:%'
+          AND substr(idempotency_key, -11) = ?
+          AND undo_of_event_id IS NULL AND undone_by_event_id IS NULL
+        GROUP BY idempotency_key ORDER BY MIN(seq)`,
+      memberId, `:${today}`,
+    )
+      .map((r) => ({ id: r.idempotency_key.slice(3, -11), name: r.name ?? "An AI app", changedToday: r.n }))
+      .filter((c) => !live.has(c.id));
+    return {
+      mcpUrl: `${config.baseUrl}/mcp`,
+      snapshotUrl: "/export/analysis.json",
+      writes: aiWriteOn ? config.aiWrite as "standard" | "full" : null,
+      connections,
+      disconnectedToday,
       log: listAiAccess(db, memberId),
     };
   }
@@ -14477,7 +14594,8 @@ export function buildApp(deps: AppDeps): {
     if (a.impersonating) throw new HttpError(403, "Not while viewing as another member.");
     const connectionId = requiredField(ctx.body, "connection_id");
     const props = connectAiProps(a.member.id);
-    const connection = props.connections.find((c) => c.id === connectionId);
+    const connection = props.connections.find((c) => c.id === connectionId)
+      ?? props.disconnectedToday.find((c) => c.id === connectionId);
     // Only one's own connections, and not saying whether the id exists.
     if (!connection) throw new NotFound("That connection does not exist.");
     const key = aiIdempotencyKey(connectionId);
@@ -14485,6 +14603,14 @@ export function buildApp(deps: AppDeps): {
     const check = checkUndoByIdempotencyKey(db, key);
     if (check.events.length === 0) {
       return { redirect: withNotice("/tokens/ai", `${connection.name} has changed nothing today that is still in place.`) };
+    }
+    const canSee = eventVisibility(db, viewer(ctx));
+    if (check.events.some((e) => checkUndo(db, e.id).ok && hasPrivateLaterChange(e, canSee))) {
+      throw new HttpError(
+        422,
+        "A later change to one of those records is private to another member, so they cannot be undone " +
+        "together here. Undo this AI's changes one at a time in Activity.",
+      );
     }
     if (check.supersededBy.length > 0 && !force) {
       return render(ctx, "Connect an AI", renderAiUndoConfirm({

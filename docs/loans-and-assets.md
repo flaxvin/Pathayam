@@ -701,6 +701,14 @@ price is stored for the day yet, so a holding is never valueless before its
 first refresh. A published close already there for the trade date stands; the
 price paid no longer replaces it and revalues the whole holding.
 
+A purchase on Add a holding with **Paid from** set, dated before that
+account's opening date, is asked about before anything is saved: "Already in
+the opening balance?". The opening balance is what the account held on its
+opening date, so money that left earlier is already out of it. **Don't record a
+payment** (the default) adds the holding and leaves the account alone;
+**Record the payment** writes the bank row as well. A script posting the form
+answers with `paid_before_opening=record`, or leaves `from_account_id` empty.
+
 The button fetches at most once every five minutes per household
 (`MANUAL_REFRESH_GAP_MS`): a press sooner than that fetches nothing and says
 when prices were last refreshed and when it can be used again. The last press

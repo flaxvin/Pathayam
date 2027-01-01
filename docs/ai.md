@@ -53,6 +53,14 @@ an hour and renews itself; a token made on the page expires after 30, 90 or
 365 days. Either is ended from the page with **Disconnect**. A view-only
 member cannot connect one, and making a member view only disconnects theirs.
 
+Each renewal replaces the app's refresh token, and an old one presented again
+ends the connection (Activity says why), because it may have been copied. An
+app that renewed but never received the answer is not cut off for it: for 30
+seconds after a renewal the token it replaced is accepted one more time, as
+long as nothing was done with the new one, and the app gets a fresh pair. After
+30 seconds, or once the new token was used, an old token ends the connection
+and the member connects the app again.
+
 ## Tools
 
 Money is rupees as decimal numbers, dates are `YYYY-MM-DD` in IST, and a
@@ -159,13 +167,18 @@ at most 50 suggestions waiting per connection. Past either the tool answers
 **Undo.** Everything one connection changed today shares one idempotency key
 (`ai:<connection>:<date>`; the connection is the OAuth grant, so an app's hourly
 token refresh does not split it). Connect an AI offers **Undo this AI's changes
-today** per connection; Activity undoes them one by one. Undo keeps its rules:
+today** per connection, and keeps offering it under **Disconnected today** for
+a connection ended that day, until midnight IST or until nothing it changed is
+left in place; Activity undoes them one by one. Undo keeps its rules:
 
 - It works for 30 days (Activity), like every undo; "today" means the IST day.
 - When somebody has changed one of those records since, the undo lists those
   later changes first and asks again. **Undo anyway** puts each record back
   exactly as it was before the AI touched it, so the later changes are lost
   too. To keep them, undo the AI's changes one at a time in Activity instead.
+- When one of those later changes is private to another member, the group is
+  refused, forced or not; undo the AI's changes one at a time in Activity,
+  where that one record says to ask the other member first.
 - An AI's own later change to the same record is not "a later change": the
   group is undone newest first.
 - Approved suggestions are not in the group: a member decided them. Undo them

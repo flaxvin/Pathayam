@@ -52,6 +52,8 @@ export function renderConnectAi(opts: {
   mcpUrl: string;
   snapshotUrl: string;
   connections: AiConnectionRow[];
+  /** Connections ended today whose changes of today are still in place. */
+  disconnectedToday?: { id: string; name: string; changedToday: number }[];
   log: AiAccessRow[];
   /** AIW · How much an AI may change here (AI_WRITE), or null when it may not. */
   writes?: "standard" | "full" | null;
@@ -211,6 +213,24 @@ export function renderConnectAi(opts: {
           </div>
         `}
     </section>
+
+    ${when((opts.disconnectedToday ?? []).length > 0, () => html`
+      <section class="card" data-disconnected-today>
+        <h2>Disconnected today</h2>
+        <p class="faint">
+          These can no longer read or change anything. What they changed today is still in place
+          until you undo it, here until midnight or one by one in
+          <a href="/activity?source=ai">Activity</a>.
+        </p>
+        ${(opts.disconnectedToday ?? []).map((c) => html`
+          <form method="post" action="/tokens/ai/undo-today" class="row" style="margin-bottom:.25rem">
+            <input type="hidden" name="connection_id" value="${c.id}">
+            <span>${c.name}</span>
+            <button class="button-small" type="submit">Undo this AI's changes today (${c.changedToday})</button>
+          </form>
+        `)}
+      </section>
+    `)}
 
     <section class="card">
       <h2>What they have read</h2>
