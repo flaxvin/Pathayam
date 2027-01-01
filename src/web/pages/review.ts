@@ -51,6 +51,11 @@ export interface ReviewData {
    * renders as before.
    */
   aiSuggestions?: { id: string; app: string; summary: string; why: string; at: string }[];
+  /** Rows saved lately with a date long before their account opened: a typed year, most likely. */
+  farBackDates?: {
+    rows: { id: string; date: IsoDate; amount: Paise; payee: string | null; accountName: string; openingDate: IsoDate }[];
+    total: number;
+  };
   /** REVIEW-3 · This member's uploads read but not yet imported. */
   waitingImports?: { id: string; fileName: string | null; accountName: string; rowCount: number; createdAt: string }[];
 }
@@ -59,7 +64,7 @@ export function renderReview(data: ReviewData): SafeHtml {
   const total =
     (data.stagedPage?.total ?? data.staged.length) + data.uncategorised.length + data.overspent.length +
     data.unfundedCards.length + data.brokenCheckpoints.length + data.proposedRules.length +
-    (data.aiSuggestions?.length ?? 0) + (data.waitingImports?.length ?? 0);
+    (data.aiSuggestions?.length ?? 0) + (data.waitingImports?.length ?? 0) + (data.farBackDates?.total ?? 0);
   // Outstanding claims are shown but never counted: being owed money is a
   // standing fact, not a task waiting on a decision, and a badge that never
   // reaches zero stops meaning anything.
@@ -90,6 +95,7 @@ export function renderReview(data: ReviewData): SafeHtml {
     ${when(data.overspent.length > 0, () => renderOverspent(data))}
     ${when(data.unfundedCards.length > 0, () => renderUnfundedCards(data))}
     ${when(data.brokenCheckpoints.length > 0, () => renderBrokenCheckpoints(data))}
+    ${when((data.farBackDates?.total ?? 0) > 0, () => renderFarBackDates(data.farBackDates!))}
     ${when((data.aiSuggestions?.length ?? 0) > 0, () => renderAiSuggestions(data))}
     ${when(data.proposedRules.length > 0, () => renderProposedRules(data))}
   `;
@@ -568,6 +574,39 @@ function renderBrokenCheckpoints(data: ReviewData): SafeHtml {
           </div>
         `,
       )}
+    </section>
+  `;
+}
+
+/**
+ * A date more than ten years before the account opened is nearly always a
+ * typed year. It is a question, not a refusal: the row stands, and is not
+ * asked about again thirty days after it was last saved.
+ */
+function renderFarBackDates(far: NonNullable<ReviewData["farBackDates"]>): SafeHtml {
+  return html`
+    <section class="card" data-far-back-dates>
+      <h2>Dates long before the account opened
+        <span class="chip chip-warning">${far.total}</span></h2>
+      <p class="faint">
+        Each of these is dated more than ten years before its account's opening date, so it is in
+        none of the budget's months. If the year was mistyped, open it and correct the date. If it
+        is right, leave it: it stops being listed a month after it was last saved.
+      </p>
+      ${far.rows.map((t) => html`
+        <div class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border)">
+          <div>
+            <a href="/transaction/${t.id}">${t.payee ?? "No payee"}</a>
+            <div class="faint">
+              Dated ${formatDate(t.date)} · ${t.accountName}, opened ${formatDate(t.openingDate)}
+            </div>
+          </div>
+          <strong class="amount ${t.amount < 0 ? "amount-negative" : ""}">${formatPaise(t.amount)}</strong>
+        </div>
+      `)}
+      ${when(far.total > far.rows.length, () => html`
+        <p class="faint">And ${far.total - far.rows.length} more; the oldest are listed first.</p>
+      `)}
     </section>
   `;
 }

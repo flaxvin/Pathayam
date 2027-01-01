@@ -81,7 +81,7 @@ import {
   type WeekdayOrdinal, lastDayOfMonth,
   isIsoDate,
 } from "./core/dates.ts";
-import { buildBudgetView, isSetupComplete, reviewCount } from "./web/viewmodel.ts";
+import { buildBudgetView, isSetupComplete, reviewCount, farBackDates } from "./web/viewmodel.ts";
 import { cardPaymentsSinceOpening } from "./domain/card-shortfall.ts";
 import { renderBudget } from "./web/pages/budget.ts";
 import {
@@ -7006,6 +7006,7 @@ export function buildApp(deps: AppDeps): {
         ),
         bufferReading: view.buffer.reading,
         month,
+        farBackDates: farBackDates(db, viewer(ctx)),
         // AIW · Only the reader's own connections' (see pendingSuggestions).
         waitingImports: (() => {
           const names = new Map(listAccounts(db, { viewerMemberId: viewer(ctx) }).map((acc) => [acc.id, acc.nickname || acc.name]));

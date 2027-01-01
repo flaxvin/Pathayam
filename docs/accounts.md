@@ -437,4 +437,7 @@ Changing it is an event and undoes from Activity. See
   owed on it, would drop that from net worth while the budget kept it.
 - **Opening balances** are set at creation with an opening date, and are treated
   as income to Ready to Assign in that month for budget accounts, and as
-  starting debt for credit accounts.
+  starting debt for credit accounts. A transaction dated more than ten years
+  before its account's opening date is accepted, and Review lists it under
+  **Dates long before the account opened** for thirty days after it was last
+  saved, because it is nearly always a mistyped year (1926 for 2026).
