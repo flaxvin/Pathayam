@@ -919,6 +919,12 @@ export function renderPrepaymentComparison(opts: {
   loan?: Loan | null;
   amount: Paise;
   atMonth: number;
+  /**
+   * DEC-W30-13 · On a loan's own page: the date the prepayment will be
+   * recorded on, which is the date the figures are worked out at. The
+   * calculator keeps "at instalment number".
+   */
+  recordedOn?: IsoDate;
   action: string;
   /**
    * UI-PASS-12 · The calculator's own loan, as shown in the table. The three
@@ -950,11 +956,16 @@ export function renderPrepaymentComparison(opts: {
             <input id="amount" name="amount" class="amount-input" type="text" inputmode="decimal"
                    value="${opts.typed?.amount ?? (opts.amount / 100).toFixed(2)}">
           </div>
-          <div class="field">
-            <label for="at_month">At instalment number</label>
-            <input id="at_month" name="at_month" type="number" min="1"
-                   value="${opts.typed?.at_month ?? String(opts.atMonth)}">
-          </div>
+          ${opts.recordedOn
+            ? html`<p class="field-hint" style="align-self:end">
+                Worked out as paid on ${formatDate(opts.recordedOn)}, the date it will be recorded on,
+                before the next instalment.
+              </p>`
+            : html`<div class="field">
+                <label for="at_month">At instalment number</label>
+                <input id="at_month" name="at_month" type="number" min="1"
+                       value="${opts.typed?.at_month ?? String(opts.atMonth)}">
+              </div>`}
         </div>
         ${when(!opts.loan, () => html`
           <div class="grid-2">
@@ -1050,7 +1061,6 @@ function comparisonBody(
     ${when(opts.loan, () => html`
       <form method="post" action="${opts.action}" class="card" id="prepay-record">
         <input type="hidden" name="amount" value="${(opts.amount / 100).toFixed(2)}">
-        <input type="hidden" name="at_month" value="${opts.atMonth}">
 
         <!--
           B115 · The choice is made in the table above, against the column that

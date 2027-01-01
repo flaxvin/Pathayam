@@ -8962,7 +8962,9 @@ export function buildApp(deps: AppDeps): {
     const amount = ctx.query.get("amount")
       ? rupeesFromQuery(ctx, "amount", 1_00_000)
       : Math.min(1_00_000 * 100, Math.floor(leftAfterNext / 2)) as Paise;
-    const atMonth = Number(ctx.query.get("at_month") ?? 1);
+    // DEC-W30-13 · Worked out at the date it will be recorded on: today, before
+    // the next instalment. It was previewed after instalment 1.
+    const atMonth = 0;
     // MONEY-CORE-18 · Only the envelopes of the budget the loan is paid from —
     // recordPrepayment refuses any other.
     const view = buildBudgetView(
@@ -8978,6 +8980,7 @@ export function buildApp(deps: AppDeps): {
           months: Math.max(1, projection.schedule.months),
           prepayment: amount,
           atMonth,
+          allowNow: true,
           // UI-51 · The instalment it is paying, on a reducing-balance loan past
           // any moratorium (a flat loan's runs to its own schedule).
           ...(projection.loan.interest_model !== "flat" && !projection.moratorium && projection.preEmi === null
@@ -8987,6 +8990,7 @@ export function buildApp(deps: AppDeps): {
         loan: projection.loan,
         amount,
         atMonth,
+        recordedOn: todayIST(),
         action: `/loans/${projection.loan.id}/prepay`,
         // R19.4: the funding source must be explicit.
         fundingSources: [...view.categories.values()]
@@ -9006,11 +9010,10 @@ export function buildApp(deps: AppDeps): {
     if (!projection) throw new NotFound("That loan does not exist.");
 
     const amount = amountField(field(ctx.body, "amount"), "Prepayment");
-    const atMonth = Number(field(ctx.body, "at_month") ?? 1);
 
     // The preview button recalculates rather than committing.
     if (field(ctx.body, "preview") === "1") {
-      return { redirect: `/loans/${loanId}/prepay?amount=${amount}&at_month=${atMonth}` };
+      return { redirect: `/loans/${loanId}/prepay?amount=${amount}` };
     }
 
     /*
