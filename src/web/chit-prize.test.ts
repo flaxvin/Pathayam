@@ -49,7 +49,9 @@ describe("PRIV-63 · recording a chit's prize", () => {
       const rows = () => queryAll<{ amount: number; date: string; memo: string }>(
         db, `SELECT amount, date, memo FROM transactions WHERE account_id = ? AND deleted_at IS NULL`, bank.id,
       ).map((r) => ({ ...r }));
-      assert.deepEqual(rows(), [{ amount: rupees(3_98_500), date: "2026-07-06", memo: "Chit prize: Sree Valli 14, month 7" }]);
+      assert.deepEqual(rows(), [{
+        amount: rupees(3_98_500), date: "2026-07-06", memo: `Chit prize: Sree Valli 14, month 7 (ref ${chit.id.slice(0, 6)})`,
+      }]);
       page = await (await app.get(`/ledgers/chits/${chit.id}`)).text();
       assert.ok(page.includes("The prize is recorded in Joint Bank"));
 
@@ -82,7 +84,74 @@ describe("PRIV-63 · recording a chit's prize", () => {
       assert.equal((await app.post(`/ledgers/chits/${chit.id}/prize`, { account_id: his.id, amount: "82000" })).status, 404);
       assert.equal((await app.post(`/ledgers/chits/${chit.id}/prize`, { account_id: own.id, amount: "82000" })).status, 303);
       const memos = queryAll<{ memo: string }>(db, `SELECT memo FROM transactions WHERE account_id = ?`, own.id).map((r) => r.memo);
-      assert.deepEqual(memos, ["Chit prize, month 2"]);
+      assert.deepEqual(memos, [`Chit prize, month 2 (ref ${chit.id.slice(0, 6)})`]);
+      assert.ok(!memos[0]!.includes("Hidden Kuri"));
+      assert.deepEqual(app.failures, []);
+    } finally { await app.close(); }
+  });
+
+  /*
+   * DEC-W23-2 (weekly 23-12-2026) · The prize was found by the memo's words,
+   * and every private chit's memo was "Chit prize, month N": one member's
+   * recorded prize made another member's private chit, won in the same month
+   * number, read as recorded, with no form to record its own.
+   */
+  test("DEC-W23-2 · two members' private chits won in the same month number each record their own prize", async () => {
+    const db = freshHousehold();
+    const ravi: Actor = { memberId: RAVI, source: "ui" };
+    const joint = createAccount(db, priya, {
+      name: "Joint Bank", kind: "budget", subtype: "savings", openingDate: "2026-01-01", openingBalance: 0,
+    });
+    const make = (who: Actor, name: string) => createChit(db, who, {
+      name, chitValue: rupees(1_00_000) as Paise, membersCount: 20, startMonth: "2026-01",
+      holderMemberId: who.memberId, visibility: "private",
+    });
+    const his = make(ravi, "Ravi Kuri");
+    const hers = make(priya, "Priya Kuri");
+    const asRavi = await startTestApp(db, { memberId: RAVI });
+    const asPriya = await startTestApp(db, { memberId: PRIYA });
+    try {
+      await asRavi.post(`/ledgers/chits/${his.id}/win`, { month_no: "2", bid_discount: "18000" });
+      await asPriya.post(`/ledgers/chits/${hers.id}/win`, { month_no: "2", bid_discount: "18000" });
+      assert.equal((await asRavi.post(`/ledgers/chits/${his.id}/prize`, { account_id: joint.id, amount: "82000" })).status, 303);
+
+      const page = await (await asPriya.get(`/ledgers/chits/${hers.id}`)).text();
+      assert.ok(page.includes(">Record the prize</h2>"));
+      assert.ok(!page.includes("The prize is recorded in"), "his prize is not hers");
+      assert.equal((await asPriya.post(`/ledgers/chits/${hers.id}/prize`, { account_id: joint.id, amount: "82000" })).status, 303);
+      assert.ok((await (await asPriya.get(`/ledgers/chits/${hers.id}`)).text()).includes("The prize is recorded in Joint Bank"));
+      const memos = queryAll<{ memo: string }>(db, `SELECT memo FROM transactions WHERE account_id = ? ORDER BY created_at`, joint.id).map((r) => r.memo);
+      assert.deepEqual(memos, [`Chit prize, month 2 (ref ${his.id.slice(0, 6)})`, `Chit prize, month 2 (ref ${hers.id.slice(0, 6)})`]);
+      assert.deepEqual([...asRavi.failures, ...asPriya.failures], []);
+    } finally { await asRavi.close(); await asPriya.close(); }
+  });
+
+  test("DEC-W23-2 · a prize recorded before the reference is still read: by its holder for a private chit, by name for a household one", async () => {
+    const db = freshHousehold();
+    const ravi: Actor = { memberId: RAVI, source: "ui" };
+    const joint = createAccount(db, priya, {
+      name: "Joint Bank", kind: "budget", subtype: "savings", openingDate: "2026-01-01", openingBalance: 0,
+    });
+    const hers = createChit(db, priya, {
+      name: "Priya Kuri", chitValue: rupees(1_00_000) as Paise, membersCount: 20, startMonth: "2026-01",
+      holderMemberId: PRIYA, visibility: "private",
+    });
+    const shared = createChit(db, priya, {
+      name: "Shared Kuri", chitValue: rupees(1_00_000) as Paise, membersCount: 20, startMonth: "2026-01",
+    });
+    const app = await startTestApp(db, { memberId: PRIYA });
+    try {
+      await app.post(`/ledgers/chits/${hers.id}/win`, { month_no: "3", bid_discount: "18000" });
+      await app.post(`/ledgers/chits/${shared.id}/win`, { month_no: "4", bid_discount: "18000" });
+      const { createTransaction } = await import("../domain/transactions.ts");
+      // Somebody else's old-style row does not count for her private chit…
+      createTransaction(db, ravi, { accountId: joint.id, amount: rupees(82_000), date: "2026-03-05", memo: "Chit prize, month 3", ownerMemberId: RAVI });
+      assert.ok(!(await (await app.get(`/ledgers/chits/${hers.id}`)).text()).includes("The prize is recorded in"));
+      // …her own does, and a household chit's old memo carries its name.
+      createTransaction(db, priya, { accountId: joint.id, amount: rupees(82_000), date: "2026-03-06", memo: "Chit prize, month 3", ownerMemberId: PRIYA });
+      createTransaction(db, ravi, { accountId: joint.id, amount: rupees(82_000), date: "2026-04-06", memo: "Chit prize: Shared Kuri, month 4", ownerMemberId: RAVI });
+      assert.ok((await (await app.get(`/ledgers/chits/${hers.id}`)).text()).includes("The prize is recorded in Joint Bank"));
+      assert.ok((await (await app.get(`/ledgers/chits/${shared.id}`)).text()).includes("The prize is recorded in Joint Bank"));
       assert.deepEqual(app.failures, []);
     } finally { await app.close(); }
   });

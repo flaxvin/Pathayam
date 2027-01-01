@@ -11185,20 +11185,38 @@ export function buildApp(deps: AppDeps): {
    * an account. A private chit's name stays out of the memo, since the account
    * may be the household's.
    */
-  const chitPrizeMemo = (chit: Chit) =>
+  /*
+   * DEC-W23-2 · The prize is found by a short reference to the chit kept in
+   * the memo (the first six characters of its id, which names nothing), not
+   * by the memo's words. A private chit's memo was "Chit prize, month N" for
+   * every private chit: one member's recorded prize made another member's
+   * private chit, won in the same month number, read as recorded, with no
+   * form to record its own. Rows written before the reference are still
+   * read: a household chit's by its full memo (it carries the name), a
+   * private chit's only when the chit's own holder recorded it.
+   */
+  const chitPrizeRef = (chit: Chit) => `(ref ${chit.id.slice(0, 6)})`;
+  const oldChitPrizeMemo = (chit: Chit) =>
     chit.visibility === "private" ? `Chit prize, month ${chit.won_month}` : `Chit prize: ${chit.name}, month ${chit.won_month}`;
+  const chitPrizeMemo = (chit: Chit) => `${oldChitPrizeMemo(chit)} ${chitPrizeRef(chit)}`;
   const prizeAccountsFor = (ctx: RequestContext) =>
     listAccounts(db, { viewerMemberId: viewer(ctx) })
       .filter((x) => !DERIVED_VALUE_SUBTYPES.has(x.subtype) && x.kind !== "credit");
-  function prizeRecorded(ctx: RequestContext, chit: Chit): { account: string; date: IsoDate } | null {
+  function prizeRecorded(
+    ctx: RequestContext, chit: Chit,
+  ): { account: string; accountId: string; date: IsoDate; transactionId: string } | null {
     if (chit.won_month === null) return null;
     const hidden = hiddenTransactionSql("t", viewer(ctx));
-    return queryOne<{ account: string; date: IsoDate }>(
+    return queryOne<{ account: string; accountId: string; date: IsoDate; transactionId: string }>(
       db,
-      `SELECT a.name AS account, t.date FROM transactions t JOIN accounts a ON a.id = t.account_id
-        WHERE t.memo = ? AND t.amount > 0 AND t.deleted_at IS NULL AND NOT ${hidden.sql}
+      `SELECT a.name AS account, a.id AS accountId, t.date, t.id AS transactionId
+         FROM transactions t JOIN accounts a ON a.id = t.account_id
+        WHERE t.amount > 0 AND t.deleted_at IS NULL AND NOT ${hidden.sql}
+          AND (t.memo LIKE ? OR (t.memo = ? AND (? = 0 OR t.owner_member_id IS ?)))
         ORDER BY t.created_at DESC LIMIT 1`,
-      chitPrizeMemo(chit), ...hidden.params,
+      ...hidden.params,
+      `%${chitPrizeRef(chit)}`, oldChitPrizeMemo(chit),
+      chit.visibility === "private" ? 1 : 0, chit.holder_member_id,
     );
   }
 
