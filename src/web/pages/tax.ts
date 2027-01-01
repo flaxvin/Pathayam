@@ -624,8 +624,9 @@ export function renderTax(p: TaxPageProps): SafeHtml {
                         <li>${r.instrument} — ${formatPaise(r.gain)}: ${r.reason}</li>
                       `)}
                     </ul>
-                    ${when(offers(p.features, "/portfolio"), () => html`Setting the asset class on the
-                    <a href="/portfolio">portfolio</a> resolves most of these.`)}
+                    ${when(offers(p.features, "/portfolio"), () => html`Setting the fund's type on
+                    <a href="/portfolio/allocation#unclassified">Allocation</a> resolves most of these;
+                    a fund already sold is listed there too.`)}
                   </div>
                 `
               : html``}

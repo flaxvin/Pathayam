@@ -171,3 +171,92 @@ describe("WEALTH-81 (30-12-2026) · a demat holding row that cannot be read", ()
     assert.match(statement.unparsed[0]!, /DELTA SUSPENDED LIMITED/);
   });
 });
+
+describe("W30-11 · a demat holding table with no Portfolio Value line", () => {
+  const FOLIO = [
+    "Folio No: 1234/56",
+    "Zeta Flexi Cap Fund - Direct Plan - Growth",
+    "ISIN: INF000Z01ZZ9",
+    "05-Apr-2026  Purchase  10,000.00  100.000  100.0000  100.000",
+  ];
+
+  test("a nil-holding account ends at the folio that follows; its purchases are read and its line is shown", () => {
+    const statement = parseCasText([
+      "                       30-09-2026 HOLDING STATEMENT AS ON 30-09-2026",
+      "      ISIN              Security                    Setup  Free Bal    Value (`)",
+      "               No holdings in this account",
+      ...FOLIO,
+    ].join("\n"));
+    assert.deepEqual(statement.schemes.map((s) => s.isin), ["INF000Z01ZZ9"]);
+    assert.equal(statement.schemes[0]!.rows.length, 1, "the purchase is not swallowed");
+    assert.equal(statement.schemes[0]!.folio, "1234/56");
+    assert.deepEqual(statement.unparsed, ["No holdings in this account"]);
+  });
+
+  test("a table with rows and no total ends at the next holding heading, and both tables are read", () => {
+    const statement = parseCasText([
+      "                       30-09-2026 HOLDING STATEMENT AS ON 30-09-2026",
+      "               BETA HOTELS LIMITED # EQUITY",
+      "INE000B01BB2                                    2.000      --     --        --    2.000  729.0000   1,458.00",
+      "               SHARES",
+      "                       30-09-2026 HOLDING STATEMENT AS ON 30-09-2026",
+      "               GAMMA MILLS LIMITED # EQUITY",
+      "INE000G01GG2                                    5.000      --     --        --    5.000  100.0000     500.00",
+      "               SHARES",
+      "Portfolio Value ` 500.00 as on 30-09-2026",
+      ...FOLIO,
+    ].join("\n"));
+    assert.deepEqual(statement.schemes.map((s) => s.isin), ["INE000B01BB2", "INE000G01GG2", "INF000Z01ZZ9"]);
+    assert.match(statement.schemes[0]!.name, /BETA HOTELS/);
+    assert.match(statement.schemes[1]!.name, /GAMMA MILLS/);
+    assert.deepEqual(statement.unparsed, []);
+  });
+
+  test("a table that prints its total is read as before, through a repeated account line", () => {
+    const statement = parseCasText([
+      "                       30-09-2026 HOLDING STATEMENT AS ON 30-09-2026",
+      "               BETA HOTELS LIMITED # EQUITY",
+      "INE000B01BB2                                    2.000      --     --        --    2.000  729.0000   1,458.00",
+      "               SHARES",
+      "BO ID : 1234567890123456",
+      "               GAMMA MILLS LIMITED # EQUITY",
+      "INE000G01GG2                                    5.000      --     --        --    5.000  100.0000     500.00",
+      "               SHARES",
+      "Portfolio Value ` 1,958.00 as on 30-09-2026",
+    ].join("\n"));
+    assert.deepEqual(statement.schemes.map((s) => s.isin), ["INE000B01BB2", "INE000G01GG2"]);
+  });
+});
+
+describe("W30-17 · a folio line with labels after the number", () => {
+  const folioOf = (line: string, before: string[] = []) => parseCasText([
+    ...before,
+    line,
+    "Zeta Flexi Cap Fund - Direct Plan - Growth",
+    "ISIN: INF000Z01ZZ9",
+    "05-Apr-2026  Purchase  10,000.00  100.000  100.0000  100.000",
+  ].join("\n")).schemes.at(-1)!.folio;
+
+  test("the folio is cut at the next label, after a wide gap or a single space", () => {
+    assert.equal(folioOf("Folio No: 1111/22   KYC : OK  PAN : OK"), "1111/22");
+    assert.equal(folioOf("FOLIO : 9999888877   CAN :"), "9999888877");
+    assert.equal(folioOf("Folio No: 1111/22 KYC : OK"), "1111/22");
+    assert.equal(folioOf("Folio No: 1111/22   PAN: OK   KYC: OK"), "1111/22");
+  });
+
+  test("it is not left as the folio before it", () => {
+    const earlier = [
+      "Folio No: 7777/01",
+      "Eta Liquid Fund - Direct Plan - Growth",
+      "ISIN: INF000E01EE9",
+      "04-Apr-2026  Purchase  5,000.00  50.000  100.0000  50.000",
+    ];
+    assert.equal(folioOf("Folio No: 1111/22   KYC : OK  PAN : OK", earlier), "1111/22");
+  });
+
+  test("a plain folio, and one with spaces round its slash, read as before", () => {
+    assert.equal(folioOf("Folio No: 1234/56"), "1234/56");
+    assert.equal(folioOf("Folio No: 12345678 / 90"), "12345678 / 90");
+    assert.equal(folioOf("Folio Number : 99887766"), "99887766");
+  });
+});

@@ -719,6 +719,17 @@ mark. Entering a foreign transaction with no
 rate stored on or before its date is refused until you type one. A purchase or sale of a
 foreign instrument is refused the same way.
 
+**Rows written in the wrong currency before that was refused.** Loan money, a chit prize,
+a portfolio purchase, sale or dividend, a hand-valued asset's payment and
+family lending used to post their rupee figure onto an account kept in another
+currency as that currency's (a ₹1,00,000 loan draw as $1,00,000). Those
+screens refuse it now, but rows already written are not re-priced: what the
+bank really moved is not known. Health lists them under "Figures to check"
+(date, account, amount, what wrote it) and changes nothing. Correct each by
+hand: edit the amount, or for a loan's draw or instalment undo it and record it
+through an account in the loan's currency. A row edited since it was written is
+taken as corrected and only counted.
+
 ## Import
 
 **Payee names from PDF statements can contain spaces inside words.** Some

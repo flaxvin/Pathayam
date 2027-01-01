@@ -194,7 +194,7 @@ Each register has its own flag (`FEATURE_CHIT_FUNDS`, `FEATURE_DOMESTIC_HELP`, `
 
 | Route | Purpose |
 |---|---|
-| `GET /health` | Backups, restore verification, schema version, feature flags, stale inputs, error counts. |
+| `GET /health` | Backups, restore verification, schema version, feature flags, stale inputs, error counts, and a read-only list of rows written onto an account in another currency before that was refused. |
 | `GET /healthz` | Machine-readable; the container health check. |
 | `POST /health/backup`, `POST /health/verify` | Run either by hand. A backup is not taken within ten minutes of the newest one. Both refused on the demo. |
 | `POST /net-worth/snapshot` | Take a net-worth snapshot. |

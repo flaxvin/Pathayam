@@ -515,6 +515,15 @@ instrument the member can see: one held only in another member's private
 account is never matched (a new instrument is made), and giving an
 instrument an ISIN another already has is refused without naming it.
 
+The add form asks a mutual fund's or ETF's **fund type** (equity, debt, hybrid,
+gold; `fund_type`) and sets the instrument's `asset_class` from it when none is
+set (for an ETF, which starts as equity by its kind, only before anything is
+held in it). Left at "Not sure yet", a mutual fund has no class until it is set
+on Allocation, and a gain on it sits in Tax's "could not be placed" line, which
+links there. Allocation lists an unclassified fund that has been sold out too.
+The shares bought on the add form are entered as units; a fund by amount or
+units.
+
 A bond carries a **listed** flag (`instruments.listed`, migration 0065), set
 from its holding page. It decides the tax on a sale: a listed bond held more
 than 12 months is taxed at 12.5% under 112; an unlisted bond, or one whose
@@ -568,6 +577,25 @@ sized from the units left rather than the units held on its record date.
 Undoing a purchase that a later bonus issue was sized from is refused, naming
 the bonus, even past the "changed since" warning: the bonus lot would keep the
 units the purchase gave it. Undo the bonus first, then the purchase.
+
+A bonus issue can be undone from Activity while its units are whole and unsold:
+no sale, split, merger, return of capital or later bonus dated on or after it on
+any holding of the instrument, and none recorded since. Undoing it removes the
+nil-cost lot from every holding of the instrument and multiplies the prices
+before its date back by the ratio. A split cannot be undone.
+
+A purchase entered after a split or bonus was recorded, but dated before it, is
+stored in today's units: its units are multiplied and its price divided by each
+later split (its cost and date stay), and each later bonus adds that lot's
+bonus units as a nil-cost lot dated the bonus. The Activity entry says what it
+is held as. Undoing such a purchase removes its bonus units with it.
+
+A sale takes the oldest units among the lots recorded when it is entered, and
+is not re-matched afterwards. So a purchase typed later but dated on or before a
+recorded sale, or a sale dated before a recorded sale, does not change which
+units the recorded sale took or its gain. The Add a holding and Sell forms say
+so, naming the sale, and save only after "Record it anyway". Statement imports,
+which go in date order, do not ask.
 
 Record a split or bonus before the sales that follow it. A sale typed by hand
 cannot be undone, so where one is already in the way, date the split the day
@@ -723,6 +751,23 @@ sale proceeds are what left and reached the bank, so they are converted at the
 rate given on the form, else the stored rate on or before the trade date. With
 neither, the purchase or sale is refused rather than booked at 1: a $1,000
 purchase is never ₹1,000.
+
+A **sale** left with no rate typed looks first for SBI's telegraphic transfer
+buying rate (`tt_buying_rates`, entered at `/portfolio/rates/sbi`) on the last
+day of the month before the month of the sale, or up to a week before that day:
+the rate and date the Income-tax Rules convert a capital gain in foreign
+currency at (Rules 1962 r.115(1), Explanation (2)(f); Rules 2026 r.206, Table
+Sl. 6; read 01-01-2027). With none entered it uses the reference rate on or
+before the sale date, as a purchase does. The sale form and the saved message
+say which rate was used, and the sale keeps it (`detail_json.fx`). Lots keep
+the rate they were bought at. The rupee figure credited to the bank is the
+same figure, so type the rate the bank actually gave when that matters more.
+
+A rate typed on a purchase or sale is also kept in `fx_rates` for the trade
+date (source `trade`) when no rate for the currency is stored within five days
+either side of it, so the holding is valued at it instead of 1:1 until a rate
+is fetched. It never replaces a stored rate, is not kept when it is more than
+50% from the nearest stored one, and a fetched rate is not checked against it.
 
 ### Shares from an employer (RSU-1)
 
@@ -895,7 +940,8 @@ because its share in equity falls as that year nears.
 
 **Not read.** A line in either section that looks like data but cannot be read
 with confidence (a scheme with no tier, units × NAV that do not make the value
-printed, several figures with no column headings, a deposit with no type or
+printed, an NPS row with two figures under column headings that name a value and
+no NAV, several figures with no column headings, a deposit with no type or
 account digits) is listed under "Not read" with the reason. Nothing is guessed
 from it. Long numbers in those lines are cut to their last four digits.
 

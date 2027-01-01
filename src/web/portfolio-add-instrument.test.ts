@@ -90,7 +90,7 @@ describe("WEALTH-12 · a scheme chosen from the search", () => {
 describe("WEALTH-11 · the same instrument bought twice by hand", () => {
   const buy = (demat: string, date: string, unitPrice: string, extra: Record<string, string> = {}) => ({
     step: "create", name: "Fictional Co", kind: "equity", currency: "INR",
-    account_id: demat, amount: "10000", unit_price: unitPrice, trade_date: date, ...extra,
+    account_id: demat, units: "100", unit_price: unitPrice, trade_date: date, ...extra,
   });
 
   test("is one holding with two lots", async () => {

@@ -153,6 +153,7 @@ import {
 import { buildHouseholdView } from "./domain/household-view.ts";
 import { eventVisibility } from "./domain/event-visibility.ts";
 import { memberScope, hiddenTransactionSql, hiddenAccountSql, fullMemberCount } from "./domain/member-scope.ts";
+import { foreignFigureRows, FOREIGN_FIGURE_LABELS } from "./domain/foreign-figure-rows.ts";
 import { exportForMember, exportTransactionsCsvForMember } from "./ops/member-export.ts";
 import { aiSnapshot, SNAPSHOT_MAX_MONTHS } from "./ai/analysis.ts";
 import { callItEven } from "./domain/squaring-up.ts";
@@ -193,7 +194,7 @@ import {
   withForwardRecompute, setOverspendModel, type RecomputeResult,
 } from "./engine/recompute.ts";
 import {
-  renderHealth, overallState, type HealthGroup,
+  renderHealth, overallState, type HealthGroup, type Check,
 } from "./web/pages/health.ts";
 import {
   createBackup, pruneForRetention, manualBackupTooSoon, verifyRestore, listBackups, lastJobRun, recordJobRun,
@@ -395,7 +396,7 @@ import {
   renderStatementIdentity, renderGmailConnection, renderCardDigitAsks,
 } from "./web/pages/month-close.ts";
 import {
-  renderPortfolio, renderHoldingDetail, renderSalePreview, renderNetWorth, renderAllocation,
+  renderPortfolio, renderHoldingDetail, renderSalePreview, renderTradeOrderConfirmation, renderNetWorth, renderAllocation,
   renderAddHolding, renderCasUpload, renderCasReview, renderNewAssetForm, renderRevalueAsset,
   renderManualPrice, renderSplitForm, renderMergerForm, renderValuations, type CasReviewScheme,
 } from "./web/pages/portfolio.ts";
@@ -414,7 +415,7 @@ import {
 } from "./import/cas-plan.ts";
 import {
   createAssetAccount, listAssetAccounts, listValuableAccounts, findOrCreateInstrument,
-  setInstrumentListed, setGrandfatheredPrice, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, latestPrice, recordSplit, recordMerger,
+  setInstrumentListed, setGrandfatheredPrice, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, describeSaleRate, exchangeTraded, assertTradeOrder, TradeOrderUnconfirmed, recordPrice, latestPrice, recordSplit, recordMerger,
   recordValuation, latestValuation, fxRate, listHoldings, viewHolding, priceHistory, previewHoldingSale,
   getInstrument, findManualInstrument, listInstruments, classifyInstrument, ASSET_CLASSES,
   ASSET_CLASS_LABELS, exportHoldingsCsv, exportLotsCsv, exportPriceHistoryCsv, exportNetWorthCsv,
@@ -12657,7 +12658,7 @@ export function buildApp(deps: AppDeps): {
           query,
           today: todayIST(),
           chosen: chosen
-            ? { id: chosen.id, name: chosen.name, kind: chosen.kind, currency: chosen.currency }
+            ? { id: chosen.id, name: chosen.name, kind: chosen.kind, currency: chosen.currency, assetClass: chosen.asset_class }
             : null,
           accountId: ctx.query.get("account"),
         }),
@@ -12680,7 +12681,7 @@ export function buildApp(deps: AppDeps): {
     const lookup = schemeCodeRaw && !field(ctx.body, "instrument_id") && field(ctx.body, "step") === "details"
       ? fetchSchemeCategory(schemeCodeRaw, { fetchImpl: deps.fetchImpl }).catch(() => null)
       : Promise.resolve(null);
-    return lookup.then((category) => mutate(ctx, (a) => {
+    return lookup.then((category) => askTradeOrder(ctx, "/portfolio/add", "/portfolio", () => mutate(ctx, (a) => {
       requireAssets();
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
 
@@ -12752,17 +12753,58 @@ export function buildApp(deps: AppDeps): {
         };
       }
 
-      const amountRaw = field(ctx.body, "amount");
+      /*
+       * W23-5 · The fund type asked on the form. A mutual fund typed by hand
+       * had no class until somebody found Allocation, and its first sale's
+       * gain sat in Tax's "could not be placed". It settles a fund with no
+       * class, and an ETF not held yet (which starts as equity by its kind),
+       * never a class the household has already set.
+       */
+      const fundType = field(ctx.body, "fund_type");
+      if (
+        fundType && ["equity", "debt", "hybrid", "gold"].includes(fundType)
+        && (instrument.kind === "mutual-fund" || instrument.kind === "etf")
+        && fundType !== instrument.asset_class
+        && (instrument.asset_class === null || (instrument.kind === "etf"
+          && !queryOne(db, `SELECT 1 FROM holdings WHERE instrument_id = ?`, instrument.id)))
+      ) {
+        classifyInstrument(db, actor, instrument.id, { assetClass: fundType as (typeof ASSET_CLASSES)[number] });
+      }
+
+      let amountRaw = field(ctx.body, "amount");
       const unitPrice = unitPriceField(field(ctx.body, "unit_price"));
+      /*
+       * W30-14 · A share, an ETF unit or a REIT or InvIT unit is bought as a
+       * count at a price. The form asked only for an amount, and units were
+       * worked out from it as a fund's are: ₹50 at ₹1,500 was recorded as
+       * 0.033 units. So the units are asked for, and used when given.
+       */
+      if (exchangeTraded(instrument.kind)) {
+        const unitsTyped = field(ctx.body, "units")?.trim() ?? "";
+        if (!unitsTyped) {
+          throw new Refusal(
+            `Say how many units of ${instrument.name} were bought. A share, an ETF unit or a REIT or InvIT ` +
+            `unit is bought as a number of units at a price, so the units are not worked out from an amount.`,
+          );
+        }
+        amountRaw = undefined;
+      }
 
       const feesRaw = field(ctx.body, "fees");
       // R33 · Blank means "use the stored rate for the trade date" — the domain
       // looks it up and refuses when there is none, rather than booking at 1.
       const fxRaw = field(ctx.body, "fx_rate")?.trim();
+      const heldIn = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id;
+      const tradeDate = dateField(field(ctx.body, "trade_date"), "Trade date");
+      // W23-3 · Dated on or before a sale already recorded: asked first.
+      assertTradeOrder(
+        db, { kind: "purchase", accountId: heldIn, instrumentId: instrument.id, date: tradeDate },
+        field(ctx.body, "confirm_trade_order") === "1",
+      );
       const lot = recordPurchase(db, actor, {
-        accountId: requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id,
+        accountId: heldIn,
         instrumentId: instrument.id,
-        tradeDate: dateField(field(ctx.body, "trade_date"), "Trade date"),
+        tradeDate,
         price: unitPrice,
         amount: amountRaw?.trim() ? amountField(amountRaw) : undefined,
         units: amountRaw?.trim() ? undefined : toUnits(Number(field(ctx.body, "units") ?? 0)),
@@ -12783,16 +12825,18 @@ export function buildApp(deps: AppDeps): {
        */
       if (latestPrice(db, instrument.id, lot.tradeDate)?.asOf !== lot.tradeDate) {
         recordPrice(db, {
-          instrumentId: instrument.id, price: lot.price,
+          // W30-3 · In today's units, as the history before a later split or bonus is.
+          instrumentId: instrument.id, price: lot.historyPrice,
           asOf: lot.tradeDate, source: "purchase",
         });
       }
 
       return {
         redirect: "/portfolio",
-        message: `Added ${formatUnits(lot.units)} units of ${instrument.name}.`,
+        message: `Added ${formatUnits(lot.typedUnits)} units of ${instrument.name}.` +
+          (lot.heldNote ? ` ${lot.heldNote}` : ""),
       };
-    }));
+    })));
   });
 
   router.get("/portfolio/allocation", (ctx) => {
@@ -13361,19 +13405,42 @@ export function buildApp(deps: AppDeps): {
     );
   });
 
+  /**
+   * W23-3 · A trade dated behind a recorded sale is refused until confirmed:
+   * a page that says what it will not change and re-posts what was typed, or
+   * for a JSON caller the refusal itself (confirm_trade_order=1 records it).
+   */
+  function askTradeOrder(ctx: RequestContext, action: string, cancelHref: string, run: () => Response): Response {
+    try {
+      return run();
+    } catch (err) {
+      if (!(err instanceof TradeOrderUnconfirmed) || wantsJson(ctx)) throw err;
+      const fields: Record<string, string> = {};
+      for (const [key, value] of Object.entries(ctx.body)) {
+        fields[key] = Array.isArray(value) ? value[0]! : value;
+      }
+      return render(ctx, "Dated before a sale", renderTradeOrderConfirmation({
+        message: err.message, action, hiddenFields: fields, cancelHref,
+      }));
+    }
+  }
+
   router.post("/portfolio/:id/sell", (ctx) =>
-    mutate(ctx, (a) => {
+    askTradeOrder(ctx, `/portfolio/${ctx.params.id!}/sell`, `/portfolio/${ctx.params.id!}`, () => mutate(ctx, (a) => {
       requireAssets();
       const holdingId = requireVisibleHolding(ctx, ctx.params.id!);
       const chargesRaw = field(ctx.body, "charges");
       const fxRaw = field(ctx.body, "fx_rate")?.trim();
+      const saleDate = dateField(field(ctx.body, "date"), "Date of sale");
+      // W23-3 · Dated before a sale already recorded: asked first.
+      assertTradeOrder(db, { kind: "sale", holdingId, date: saleDate }, field(ctx.body, "confirm_trade_order") === "1");
       const preview = recordSale(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         holdingId,
         units: toUnits(Number(requiredField(ctx.body, "units"))),
         price: unitPriceField(field(ctx.body, "price")),
         // R27 · Realised gains are reported by financial year, so a sale
         // recorded late under today's date lands in the wrong year's figure.
-        date: dateField(field(ctx.body, "date"), "Date of sale"),
+        date: saleDate,
         charges: chargesRaw?.trim()
           ? (Math.abs(amountField(chargesRaw, "Charges")) as Paise)
           : undefined,
@@ -13389,9 +13456,13 @@ export function buildApp(deps: AppDeps): {
         message:
           `Sold for ${formatPaise(preview.proceeds)} — realised ` +
           `${preview.realisedGain >= 0 ? "gain" : "loss"} ` +
-          `${formatPaise(Math.abs(preview.realisedGain))}.`,
+          `${formatPaise(Math.abs(preview.realisedGain))}.` +
+          // W23-7 · Which rate a foreign sale was converted at.
+          (preview.rateUsed
+            ? ` Converted at ${describeSaleRate(preview.rateUsed, viewHolding(db, holdingId)?.instrument.currency ?? "")}.`
+            : ""),
       };
-    }),
+    })),
   );
 
   /**
@@ -14087,7 +14158,44 @@ export function buildApp(deps: AppDeps): {
           },
         ],
       },
+      { name: "Figures to check", checks: [foreignFigureCheck(viewerMemberId)] },
     ];
+  }
+
+  /**
+   * T31-18 / W30-7 · Rows that loan money, a chit prize, a portfolio trade, a
+   * hand-valued asset or family lending wrote onto an account kept in another
+   * currency, before those screens refused it. Listed, never changed: what the
+   * bank really moved in its own currency is not known here.
+   */
+  function foreignFigureCheck(viewerMemberId: string | null): Check {
+    const name = "Amounts written to an account in another currency";
+    const { rows, edited } = foreignFigureRows(db, viewerMemberId);
+    const editedNote = edited > 0
+      ? ` ${edited} more ${edited === 1 ? "was" : "were"} edited since and ${edited === 1 ? "is" : "are"} taken as corrected.`
+      : "";
+    if (rows.length === 0) {
+      return { name, state: "healthy", reason: `None.${editedNote}` };
+    }
+    const SHOWN = 20;
+    const line = (r: (typeof rows)[number]) =>
+      `${formatDate(r.date)}, ${r.accountName}: ` +
+      `${withDisplayCurrency(r.currency, () => formatPaise(r.native as Paise))} ` +
+      `(${FOREIGN_FIGURE_LABELS[r.kind]}${r.memo ? `, "${r.memo}"` : ""})`;
+    return {
+      name,
+      state: "degraded",
+      reason:
+        `${rows.length} ${rows.length === 1 ? "row was" : "rows were"} written before this was refused, with a figure ` +
+        `worked out in another currency read as the account's own: ` +
+        rows.slice(0, SHOWN).map(line).join("; ") +
+        (rows.length > SHOWN ? `; and ${rows.length - SHOWN} more` : "") +
+        `. Each is almost certainly the wrong amount for its account (a ₹1,00,000 loan draw reads as $1,00,000). ` +
+        `Nothing is changed for you. Open each and enter what the bank really moved in the account's currency, ` +
+        `and it leaves this list. A loan's draw or instalment cannot be edited: undo it from Activity or the ` +
+        `loan's page and record it again through an account in the loan's currency.${editedNote}`,
+      action: { label: "Open the first", href: `/transaction/${rows[0]!.transactionId}`, method: "get" },
+    };
   }
 
   router.get("/health", (ctx) => render(ctx, "Health", renderHealth(healthGroups(viewer(ctx)), { aiEnabled })));
