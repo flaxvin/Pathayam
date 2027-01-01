@@ -5405,6 +5405,18 @@ export function buildApp(deps: AppDeps): {
           )}
         </section>
 
+        <section class="card" data-settings-export>
+          <h2>Export</h2>
+          <p class="faint">
+            Your data in open formats. The CSV is one row per transaction (a split is one row per
+            envelope), amounts in rupees, with each account's opening balance first.
+          </p>
+          <div class="row" style="flex-wrap:wrap">
+            <a class="button" href="/export.csv">Export transactions (CSV)</a>
+            <a class="button" href="/export.json">Export everything (JSON)</a>
+          </div>
+        </section>
+
         ${renderDevicesCard(a)}
 
         ${renderAboutCard({ gmail: true })}

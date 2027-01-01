@@ -430,7 +430,30 @@ curl -sS https://pathayam.example.com/export.json \
 
 ### `GET /export.csv`
 
-Every transaction as CSV, for a spreadsheet.
+Every transaction as CSV, for a spreadsheet. Settings → Export and Health both
+link to it.
+
+| Column | Contents |
+|---|---|
+| `date` | `YYYY-MM-DD`. |
+| `account`, `payee`, `category` | Names. `category` is the envelope; empty for a transfer, unfiled spending or money in. |
+| `amount` | **Rupees with two decimals**, signed: `-450.00` is ₹450 spent. (In a budget kept in another currency, that currency with its own decimals.) |
+| `memo`, `cleared`, `owner`, `source` | As recorded. `source` is `opening` on an opening-balance row. |
+| `raw_payee`, `raw_amount`, `raw_date`, `raw_narration` | What the statement or alert said, untouched. |
+
+- **A split transaction is one row per envelope line**, each with that line's
+  `category` and `amount` (and the line's memo, or the transaction's when the
+  line has none). The rows add up to the transaction.
+- **Each account's opening balance is a row**, before the transactions: its
+  opening date, the account, memo `Opening balance`, source `opening`. So the
+  `amount` column summed per account is the balance the app shows.
+- With anything in another currency, four more columns follow: `currency` (what
+  `amount` is in), `account_currency`, `account_amount` (the bank's figure, in
+  decimals of that currency) and `fx_rate`.
+
+Up to and including 7.0.0 `amount` was integer paise (`-45000`), a split was one row with no
+category, and there were no opening rows. A script that divided by 100 or
+summed the file must be changed.
 
 ```bash
 curl -sS https://pathayam.example.com/export.csv \
@@ -569,8 +592,9 @@ An amount posted to a route is **rupees, as a person types them on the form**
 (`450`, `1,250.50`), never paise: `amount=45000` records ₹45,000. Its sign is
 ignored; `direction` (`out`, the default, or `in`) says which way the money
 went. In an account kept in another currency it is an amount of that currency.
-The files the app writes are the other way round: `/export.json` and
-`/export.csv` give **integer paise** (`-45000` = −₹450.00). See
+`/export.json` is the other way round: it gives **integer paise**
+(`-45000` = −₹450.00), as the database holds them. `/export.csv` is for a
+spreadsheet and gives rupees with two decimals (`-450.00`). See
 [`docs/02-*`](README.md) for the money model.
 
 ---
