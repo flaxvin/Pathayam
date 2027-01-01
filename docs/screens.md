@@ -94,6 +94,7 @@ answer 404 when the viewer may not see the entity
 | `GET /loans/:id` | Cost, schedule, drift, payments, disbursements. |
 | `GET /loans/:id/pay`, `POST` | Record an instalment. |
 | `GET /loans/:id/prepay`, `POST` | Compare and apply reduce-tenure against reduce-instalment. |
+| `POST /loans/:id/payments/:paymentId/remove` | Remove one recorded payment from the loan's Payments table, at any age. |
 | `GET /loans/:id/rate`, `POST` | Record a rate change. |
 | `GET /loans/:id/statement`, `POST` | Record the lender's figure and resolve drift. |
 | `GET /loans/:id/schedule.csv` | |

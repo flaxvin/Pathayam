@@ -701,6 +701,7 @@ only (out of a token's reach).
 | POST | `/loans/:id/disburse` | W | Record a tranche drawdown. |
 | GET/POST | `/loans/:id/pay` | R/W | Record an instalment. |
 | GET/POST | `/loans/:id/prepay` | R/W | Record a prepayment. |
+| POST | `/loans/:id/payments/:paymentId/remove` | W | Remove one recorded payment (instalment, prepayment, settlement payment) with the money it moved and any GST line recorded with it, at any age. It is the payment's undo without the 30-day window; a fee or GST line on its own answers 422. A refused edit or delete of a loan payment's transaction carries `link: { href, label }` beside `error`, pointing at the loan's page. |
 | GET/POST | `/loans/:id/rate` | R/W | Record a rate reset. |
 | POST | `/loans/:id/holder` | W | Change whose loan it is and whether it is private (H2, H2.2). |
 | POST | `/loans/:id/property` | W | Say what the house the loan paid for is used for (`property_use` = `self-occupied`, `let-out`, or empty for neither). A self-occupied house's accrued interest is carried into its holder's tax estimate (TAX-1). Undoable from the activity log. |

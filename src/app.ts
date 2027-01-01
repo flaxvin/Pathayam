@@ -204,7 +204,7 @@ import {
   renderPrepaymentComparison, renderLoanStatementForm, renderRateReset,
 } from "./web/pages/loans.ts";
 import {
-  createLoan, setLoanVisibility, listLoans, getLoan, projectLoan, recordInstalment, listPayments, closeLoan,
+  createLoan, setLoanVisibility, listLoans, getLoan, projectLoan, recordInstalment, listPayments, paymentRemovals, closeLoan,
   recordDisbursement, recordLoanStatement, recordRateChange, recordPrepayment, canSeeLoan, checkAnnualRate, loanPaymentBudgetId,
   setLoanPropertyUse, gstOnInterest,
   listDisbursements, listRatePeriods, debtOverview, type LoanType,
@@ -2992,6 +2992,18 @@ export function buildApp(deps: AppDeps): {
   router.post("/activity/:id/undo", (ctx) => {
     const force = field(ctx.body, "force") === "1";
     const eventId = requireVisibleEvent(ctx, ctx.params.id!);
+    return undoFromRoute(ctx, eventId, { force, action: `/activity/${eventId}/undo`, back: "/activity" });
+  });
+
+  /**
+   * An undo asked for from a page: Activity's, or (DEC-T31-3) the loan page
+   * removing one recorded payment, which is the same undo with no age limit.
+   */
+  function undoFromRoute(
+    ctx: RequestContext, eventId: string,
+    opts: { force: boolean; action: string; back: string; windowDays?: number },
+  ): Response {
+    const { force, windowDays } = opts;
 
     /*
      * MONEY-CORE-23 · An undo is a change like any other, and one that reaches a
@@ -3005,7 +3017,7 @@ export function buildApp(deps: AppDeps): {
      * the ones asked about.
      */
     if (field(ctx.body, "confirm_checkpoint") !== "1") {
-      const moved = checkpointsAnUndoWouldMove(auth(ctx), eventId, force);
+      const moved = checkpointsAnUndoWouldMove(auth(ctx), eventId, force, windowDays);
       if (moved.length > 0) {
         const fields: Record<string, string> = {};
         for (const [key, value] of Object.entries(ctx.body)) {
@@ -3021,9 +3033,9 @@ export function buildApp(deps: AppDeps): {
           renderCheckpointConfirmation({
             accountName: names.join(" and "),
             checkpoints: moved,
-            action: `/activity/${eventId}/undo`,
+            action: opts.action,
             hiddenFields: fields,
-            cancelHref: "/activity",
+            cancelHref: opts.back,
           }),
         );
       }
@@ -3034,7 +3046,7 @@ export function buildApp(deps: AppDeps): {
       const intact = intactCheckpointBalances(db);
       let result;
       try {
-        result = undoEvent(db, eventId, actor, { force });
+        result = undoEvent(db, eventId, actor, { force, windowDays });
       } catch (err) {
         // B65 · A handler refuses when the record is load-bearing for something
         // derived. That is an answer, not a fault — 422, so the client shows it
@@ -3055,18 +3067,20 @@ export function buildApp(deps: AppDeps): {
         "an undo changed a transaction dated on or before it",
       );
       return {
-        redirect: "/activity",
+        redirect: opts.back,
         message: result.undoEvent?.summary ?? "Undone.",
       };
     });
-  });
+  }
 
   /**
    * MONEY-CORE-23 · The intact checkpoints undoing `eventId` would move, found by
    * undoing it inside a transaction that is always rolled back. An undo that
    * would be refused moves nothing; the real attempt says why.
    */
-  function checkpointsAnUndoWouldMove(a: AuthContext, eventId: string, force: boolean): Checkpoint[] {
+  function checkpointsAnUndoWouldMove(
+    a: AuthContext, eventId: string, force: boolean, windowDays?: number,
+  ): Checkpoint[] {
     class DryRun extends Error {
       readonly moved: Checkpoint[];
       constructor(moved: Checkpoint[]) { super("dry run"); this.moved = moved; }
@@ -3074,7 +3088,7 @@ export function buildApp(deps: AppDeps): {
     try {
       transact(db, () => {
         const intact = intactCheckpointBalances(db);
-        const result = undoEvent(db, eventId, actorFor(a), { force });
+        const result = undoEvent(db, eventId, actorFor(a), { force, windowDays });
         throw new DryRun(result.ok ? checkpointsMovedSince(db, intact) : []);
       });
     } catch (err) {
@@ -8460,6 +8474,7 @@ export function buildApp(deps: AppDeps): {
       renderLoanDetail({
         projection,
         payments: listPayments(db, projection.loan.id),
+        removable: paymentRemovals(db, projection.loan.id),
         disbursements: listDisbursements(db, projection.loan.id),
         rates: listRatePeriods(db, projection.loan.id),
         budgetAccounts: listAccounts(db, { viewerMemberId: viewer(ctx) })
@@ -8504,6 +8519,29 @@ export function buildApp(deps: AppDeps): {
    * prepayment decision is taken against a saving bigger than the one actually
    * on offer.
    */
+  /*
+   * DEC-T31-3 · One recorded payment removed from the loan's page, at any age.
+   * It is the payment's own undo (its money, its GST line, its capitalised
+   * interest go with it) without Activity's thirty days, so every refusal an
+   * undo gives still holds, and a reconciled period is asked about first.
+   */
+  router.post("/loans/:id/payments/:paymentId/remove", (ctx) => {
+    requireLoans();
+    const loanId = requireLoanVisible(ctx);
+    const eventId = paymentRemovals(db, loanId).get(ctx.params.paymentId!);
+    if (!eventId) {
+      throw new HttpError(
+        422,
+        "That payment cannot be removed on its own: it is a fee or GST line that goes with its " +
+        "payment, was already removed, or was recorded before the app kept what a removal needs.",
+      );
+    }
+    return undoFromRoute(ctx, eventId, {
+      force: true, windowDays: 365 * 200,
+      action: `/loans/${loanId}/payments/${ctx.params.paymentId!}/remove`, back: `/loans/${loanId}`,
+    });
+  });
+
   router.post("/loans/:id/settle", (ctx) =>
     mutate(ctx, (a) => {
       requireLoanVisible(ctx);
@@ -14748,7 +14786,11 @@ function numberOrNull(value: string | undefined): number | null {
   return Number.isFinite(n) ? n : null;
 }
 
-export function renderErrorPage(status: number, message: string, theme: Theme = "system"): string {
+export function renderErrorPage(
+  status: number, message: string, theme: Theme = "system",
+  /** Where the way forward is, when the refusal names one page for it. */
+  link: { href: string; label: string } | null = null,
+): string {
   /*
    * UI-52 · A view-only member opening a page outside her reach (an old link,
    * a bookmark) was told "Something went wrong" — a fault, which it is not —
@@ -14775,6 +14817,7 @@ export function renderErrorPage(status: number, message: string, theme: Theme = 
             <!-- The page's own title, so it is the page's heading. -->
             <h1>Something went wrong</h1>
             <p>${message}</p>
+            ${link ? html`<p><a class="button button-primary" href="${link.href}">${link.label}</a></p>` : raw("")}
             <p><a class="button" href="/">Back to the budget</a></p>
           </div>
         `,

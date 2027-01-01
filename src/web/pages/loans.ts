@@ -407,9 +407,12 @@ export function renderLoanDetail(opts: {
   isPrivate?: boolean;
   /** Where a foreclosure charge can be budgeted from (R19.5). */
   categories?: { id: string; name: string }[];
+  /** DEC-T31-3 · The payments the page can remove (paymentRemovals), by id. */
+  removable?: Map<string, string>;
 }): SafeHtml {
   const p = opts.projection;
   const loan = p.loan;
+  const removable = opts.removable ?? new Map<string, string>();
   /*
    * UI-9 · A loan sanctioned ₹8 lakh in 2025 and added today owing ₹6.3 lakh
    * read "0.0% of the principal is repaid", "Interest paid ₹0" — lifetime
@@ -781,7 +784,7 @@ export function renderLoanDetail(opts: {
       </section>
     `)}
 
-    <section class="card">
+    <section class="card" id="payments">
       <h2>Payments</h2>
       ${opts.payments.length === 0
         ? html`<p class="faint">Nothing recorded yet.</p>`
@@ -795,6 +798,7 @@ export function renderLoanDetail(opts: {
                     <th scope="col" class="num">Principal</th>
                     <th scope="col" class="num">Interest</th>
                     <th scope="col">Kind</th>
+                    ${when(removable.size > 0, () => html`<th scope="col"><span class="sr-only">Remove</span></th>`)}
                   </tr>
                 </thead>
                 <tbody>
@@ -812,12 +816,30 @@ export function renderLoanDetail(opts: {
                         </td>
                         <td class="num amount">${formatPaise(payment.interest)}</td>
                         <td>${isMoratoriumCapitalisation(payment) ? "moratorium interest added" : payment.kind}</td>
+                        ${when(removable.size > 0, () => html`
+                          <td>
+                            ${when(removable.has(payment.id), () => html`
+                              <!-- DEC-T31-3: at any age; Activity's undo ends after thirty days. -->
+                              <form method="post" action="/loans/${loan.id}/payments/${payment.id}/remove">
+                                <button type="submit" class="button-small"
+                                  aria-label="Remove the ${formatPaise(payment.amount)} ${payment.kind} of ${formatDate(payment.date)}">Remove</button>
+                              </form>
+                            `)}
+                          </td>
+                        `)}
                       </tr>
                     `,
                   )}
                 </tbody>
               </table>
             </div>
+            ${when(removable.size > 0, () => html`
+              <p class="faint">
+                Remove takes a payment back with the money it moved in the bank or on the card (and any
+                GST line recorded with it), so you can record it again correctly. It works however old
+                the payment is.
+              </p>
+            `)}
           `}
     </section>
 

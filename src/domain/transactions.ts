@@ -533,11 +533,13 @@ export function updateTransaction(
     if (patch.amount !== undefined && patch.amount !== (before.native_amount ?? before.amount)) {
       const repayment = loanRepaymentOn(db, [id]);
       if (repayment) {
+        // DEC-T31-3 · Activity's undo ends after thirty days; the loan page's does not.
         throw new Refusal(
           `That transaction is recorded as ${repayment}, so changing its amount would leave the ` +
           `loan showing a payment the money no longer matches. ` +
-          `Undo ${repayment.startsWith("a loan instalment's") ? "the loan instalment" : repayment.replace(/^a /, "the ")} ` +
-          `in Activity, then record it again with the right amount.`,
+          `Remove ${repayment.startsWith("a loan instalment's") ? "the loan instalment" : repayment.replace(/^a /, "the ")} ` +
+          `on the loan's page (Payments, however old it is), then record it again with the right amount.`,
+          loanPageLink(db, [id]),
         );
       }
       const credited = conversionCreditPlan(db, [id]);
@@ -837,9 +839,15 @@ export function deleteTransaction(db: DB, actor: Actor, id: string): void {
 
     const dependant = loadBearingDependant(db, ids);
     if (dependant) {
+      // DEC-T31-3 · A loan payment is removed on the loan's page, at any age.
+      const loanPage = loanPageLink(db, ids);
       throw new Refusal(
         `That transaction is recorded as ${dependant}, so deleting it would ` +
-        `leave that wrong. Undo or delete ${dependant} first.`,
+        `leave that wrong. ` +
+        (loanPage
+          ? `Remove the payment on the loan's page (Payments, however old it is); its money goes with it.`
+          : `Undo or delete ${dependant} first.`),
+        loanPage,
       );
     }
 
@@ -1875,6 +1883,17 @@ function loanRepaymentOn(db: DB, ids: string[]): string | null {
         : row.kind === "foreclosure" ? "a loan settlement"
         : "a loan instalment";
     }
+  }
+  return null;
+}
+
+/** DEC-T31-3 · The page of the loan a payment on the first of `ids` belongs to. */
+function loanPageLink(db: DB, ids: string[]): { href: string; label: string } | null {
+  for (const id of ids) {
+    const row = queryOne<{ loan_id: string }>(
+      db, `SELECT loan_id FROM loan_payments WHERE transaction_id = ? OR loan_transaction_id = ? LIMIT 1`, id, id,
+    );
+    if (row) return { href: `/loans/${row.loan_id}#payments`, label: "Open the loan's payments" };
   }
   return null;
 }

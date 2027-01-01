@@ -1707,6 +1707,35 @@ export function listPayments(db: DB, loanId: string): LoanPayment[] {
   );
 }
 
+/**
+ * DEC-T31-3 · The Activity entry that recorded each payment of a loan, by the
+ * payment's id: what the loan page's "Remove" takes back.
+ *
+ * A recorded instalment's money cannot be edited or deleted from the register
+ * (ENGINE-70, MONEY-CORE-8); both say to undo the instalment, and Activity
+ * stops offering that after thirty days. An instalment typed wrong and noticed
+ * at the year's interest certificate then had no way forward at all. The
+ * loan page removes one at any age, through the same undo (so the same
+ * refusals: a closed loan, a re-anchor since a capitalising instalment).
+ * A fee or GST line goes with the payment it belongs to and has no entry here.
+ */
+export function paymentRemovals(db: DB, loanId: string): Map<string, string> {
+  const found = new Map<string, string>();
+  for (const row of queryAll<{ id: string; after_json: string | null }>(
+    db,
+    `SELECT id, after_json FROM events
+      WHERE entity = 'loan' AND entity_id = ? AND action = 'instalment'
+        AND undone_by_event_id IS NULL AND undo_of_event_id IS NULL`,
+    loanId,
+  )) {
+    try {
+      const paymentId = (JSON.parse(row.after_json ?? "{}") as { id?: unknown }).id;
+      if (typeof paymentId === "string") found.set(paymentId, row.id);
+    } catch { /* an entry that cannot be read offers nothing */ }
+  }
+  return found;
+}
+
 /** Disbursed less every principal portion recorded against the loan. */
 export function outstandingPrincipal(
   db: DB, loanId: string,
