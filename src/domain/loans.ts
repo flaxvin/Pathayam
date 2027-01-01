@@ -2685,10 +2685,21 @@ registerUndoHandler("loan", (db, event, actor) => {
     eraseTransaction(db, after.feeTransactionId as string | null);
     const moved = after.moved as { month: MonthKey; fromCategoryId: string; toCategoryId: string; amount: Paise } | null;
     if (moved) {
-      moveMoney(db, actor, {
-        month: moved.month, fromCategoryId: moved.toCategoryId, toCategoryId: moved.fromCategoryId,
-        amount: moved.amount,
-      });
+      /*
+       * DEC-W23-12 · Only what the plan's envelope still holds of it. When the
+       * envelope move had been undone on its own, moving the whole amount back
+       * again took the plan's envelope below nil and the conversion was then
+       * refused as "already has money assigned to its envelope", with nothing
+       * assigned and no way to undo it short of redoing the move by hand.
+       */
+      const held = Math.max(0, getAssigned(db, moved.month, moved.toCategoryId));
+      const back = Math.min(moved.amount, held) as Paise;
+      if (back > 0) {
+        moveMoney(db, actor, {
+          month: moved.month, fromCategoryId: moved.toCategoryId, toCategoryId: moved.fromCategoryId,
+          amount: back,
+        });
+      }
     }
     removeLoan(db, id, loan);
     return `Took back the conversion to EMI: the plan, the card credit and the fee`;
