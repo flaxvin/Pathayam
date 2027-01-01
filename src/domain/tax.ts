@@ -29,12 +29,11 @@
  *
  * ## What is deliberately not modelled
  *
- * Marginal relief on surcharge where capital gains alone take income over a
- * surcharge threshold, clubbing, losses under heads other than capital gains (capital losses are set
- * off and carried forward, LOSSES-1),
- * presumptive income, foreign income and relief under a treaty. (Marginal
- * relief on the new regime's 87A cliff is modelled — TAX-4 — and on the
- * surcharge otherwise — ENGINE-2, below.) Each of those changes the answer and none of them is
+ * Clubbing, losses under heads other than capital gains and a lived-in
+ * house's interest (capital losses are set off and carried forward,
+ * LOSSES-1), presumptive income, foreign income and relief under a treaty.
+ * (Marginal relief on the new regime's 87A cliff is modelled — TAX-4 — and
+ * on the surcharge — ENGINE-2 and DEC-T31-4, below.) Each of those changes the answer and none of them is
  * here. The screen lists them, because an estimate that hides what it ignores
  * is the kind that gets trusted too far.
  */
@@ -911,12 +910,14 @@ export function estimateUnder(
   const dividendPart = Math.min(Math.max(0, deductions.dividends ?? 0), taxable);
   const band = rules.surcharge.find((b) =>
     (b.rateBp > GAINS_SURCHARGE_CAP_BP ? taxable - dividendPart : totalIncome) > b.above);
-  const surchargeAt = (b: { rateBp: number } | undefined, slabTax: number, slabBase: number): number => {
+  const surchargeAt = (
+    b: { rateBp: number } | undefined, slabTax: number, slabBase: number, specialTax: number = specialAfter,
+  ): number => {
     if (!b) return 0;
     const capped = Math.min(b.rateBp, GAINS_SURCHARGE_CAP_BP);
     const gainsBp = sp ? capped : b.rateBp;
     const onDividends = slabBase > 0 ? Math.round((slabTax * Math.min(dividendPart, slabBase)) / slabBase) : 0;
-    return Math.round(((slabTax - onDividends) * b.rateBp + onDividends * capped + specialAfter * gainsBp) / 10_000);
+    return Math.round(((slabTax - onDividends) * b.rateBp + onDividends * capped + specialTax * gainsBp) / 10_000);
   };
   const fullSurcharge = surchargeAt(band, afterRebate, taxable);
 
@@ -932,20 +933,54 @@ export function estimateUnder(
    * The income above the threshold is measured as the band measures it, and
    * taken off slab income: the tax at the threshold is the slab tax on what
    * is left, special-rate tax as it is, and the surcharge of the band below.
-   * Where that would leave less slab income than the nil slab (the threshold
-   * crossed by gains alone), no relief is worked out, which can only
-   * overstate.
+   *
+   * DEC-T31-4 · Where slab income above the nil slab cannot take all of the
+   * income above the threshold (the line is crossed by gains, in whole or in
+   * part), the rest is taken off the gains, lowest-taxed first: 112A, then
+   * 112, then 111A, each taxed again as it would be at that size (the unused
+   * basic exemption and the 112A exemption included). The Schedule's formula
+   * makes no exception for gains [verified 31-12-2026, Finance Act 2026,
+   * First Schedule, incometaxindia.gov.in/w/first-schedule-104] but does not
+   * say which income "exceeds" the threshold; taking off the lowest-taxed
+   * gain leaves the highest tax at the threshold and so the least relief of
+   * any reading. No relief was worked out at all: a 111A gain of ₹50,01,000
+   * and nothing else showed ₹10,52,710 under the new regime, ₹95,910 more
+   * than at ₹50,00,000; it is ₹9,57,840.
    */
   let surchargeRelief = 0;
   if (band) {
     const basis = band.rateBp > GAINS_SURCHARGE_CAP_BP ? taxable - dividendPart : totalIncome;
     const excess = basis - band.above;
     const slabAtThreshold = taxable - excess;
+    const below = rules.surcharge.find((b) => band.above > b.above);
+    const actual = afterRebate + specialAfter + fullSurcharge;
     if (excess > 0 && slabAtThreshold >= basicExemption) {
-      const below = rules.surcharge.find((b) => band.above > b.above);
       const slabTaxAtThreshold = taxOnSlabs(slabAtThreshold as Paise, slabs);
       const atThreshold = slabTaxAtThreshold + specialAfter + surchargeAt(below, slabTaxAtThreshold, slabAtThreshold);
-      const actual = afterRebate + specialAfter + fullSurcharge;
+      surchargeRelief = Math.min(fullSurcharge, Math.max(0, actual - (atThreshold + excess)));
+    } else if (excess > 0 && sp) {
+      // Over ₹50 lakh no rebate is left, so the special-rate tax is the tax of each part as it stands.
+      const slabAt = Math.min(taxable, basicExemption);
+      let rest = excess - (taxable - slabAt);
+      const takeOff = (gain: number): number => {
+        const used = Math.min(rest, gain);
+        rest -= used;
+        return gain - used;
+      };
+      const at112a = takeOff(Math.max(0, sp.s112a));
+      const at112 = takeOff(Math.max(0, sp.s112));
+      const at111a = takeOff(Math.max(0, sp.s111a));
+      let shortfallAt = nonResident ? 0 : Math.max(0, basicExemption - slabAt);
+      const exempt = (gain: number): number => {
+        const used = Math.min(shortfallAt, gain);
+        shortfallAt -= used;
+        return gain - used;
+      };
+      const specialAt = Math.round((exempt(at111a) * sp.s111aBp) / 10_000)
+        + Math.round((exempt(at112) * sp.s112Bp) / 10_000)
+        + Math.round((Math.max(0, exempt(at112a) - sp.s112aExemption) * sp.s112aBp) / 10_000);
+      const slabTaxAt = taxOnSlabs(slabAt as Paise, slabs);
+      const atThreshold = slabTaxAt + specialAt + surchargeAt(below, slabTaxAt, slabAt, specialAt);
       surchargeRelief = Math.min(fullSurcharge, Math.max(0, actual - (atThreshold + excess)));
     }
   }

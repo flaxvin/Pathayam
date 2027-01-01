@@ -178,10 +178,14 @@ terms; a deposit paying interest out is counted where the payout lands.
 only when an EPF's register is the member's own share, and the member adds it
 to their gross income.
 
-**What it does not model**, each of which changes the answer: marginal relief
-on surcharge where capital gains alone take income over ₹50 lakh, ₹1 crore,
-₹2 crore or ₹5 crore, so such a figure is overstated (relief is worked out
-otherwise); losses under heads other than capital gains, and a let-out
+**Marginal relief on the surcharge** just over ₹50 lakh, ₹1 crore, ₹2 crore
+or ₹5 crore is worked out in every case. Where capital gains take income over
+the line, the income above it is taken off slab income down to the nil slab
+and then off the lowest-taxed gain (112A, then 112, then 111A), the reading
+that gives the least relief, so the figure can still be a little high.
+
+**What it does not model**, each of which changes the answer: losses under
+heads other than capital gains and a lived-in house's interest, and a let-out
 house's loss and rent; clubbing; foreign income other than employer shares and foreign
 dividends, and the treaty credit for tax withheld abroad (Form 67 is named,
 not computed); and

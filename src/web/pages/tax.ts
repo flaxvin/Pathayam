@@ -750,7 +750,6 @@ export function renderTax(p: TaxPageProps): SafeHtml {
         what it ignores is one that gets trusted too far.
       </p>
       <ul class="checks">
-        <li><strong>Marginal relief on surcharge where gains alone cross the line.</strong> Relief just over ₹50 lakh, ₹1 crore, ₹2 crore or ₹5 crore is worked out and shown as its own line, as is relief just over the new regime's ₹12 lakh rebate limit (the old regime has none: its ₹5 lakh limit is a cliff). When capital gains alone take income over one of those lines, no relief is worked out, so that figure can be overstated.</li>
         <li><strong>Losses under other heads</strong>, and clubbing. Capital losses are set off and carried forward; a let-out house's loss, and its rent, are not here at all.</li>
         <li><strong>Home loan interest beyond the plain case.</strong> Interest before a house is finished (claimed in five parts afterwards), the ₹30,000 limit on a loan taken before April 1999 or for repairs, and a joint loan's split between borrowers — each needs the figure entered by hand.</li>
         <li><strong>TDS line by line.</strong> It is one figure, as entered or offered from your AIS; nothing is read from ${formLabel(p.fy, "16")} or ${formLabel(p.fy, "26AS")}, and the AIS's TCS, its tax payments and its demands and refunds are not read.</li>

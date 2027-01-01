@@ -73,3 +73,53 @@ describe("DEC-W30-1 · home loan interest beyond slab income is set against capi
     assert.equal(e.total, 0);
   });
 });
+
+describe("DEC-T31-4 · surcharge marginal relief where gains take income over a line", () => {
+  const only = (fy: number, regime: "old" | "new", sp: SpecialRateGains, gross = 0) =>
+    estimateUnder(fy, regime, rupees(gross), { ...none, salary: 0 as Paise }, gainsOf(sp));
+
+  for (const fy of [2025, 2026]) {
+    test(`${fy}: a 111A gain of ₹50,01,000 and nothing else costs ₹1,040 more than ₹50,00,000, not ₹95,910`, () => {
+      // At ₹50,00,000: (50,00,000 − 4,00,000) × 20% = 9,20,000; × 1.04 = ₹9,56,800.
+      assert.equal(only(fy, "new", special(50_00_000, 0, 0)).total, rupees(9_56_800));
+      // At ₹50,01,000: tax 9,20,200, surcharge 10% = 92,020, together 10,12,220. Tax and surcharge may not pass
+      // 9,20,000 + 1,000 = 9,21,000, so 91,220 of surcharge is relieved; 9,21,000 × 1.04 = ₹9,57,840.
+      const e = only(fy, "new", special(50_01_000, 0, 0));
+      assert.equal(e.surchargeRelief, rupees(91_220));
+      assert.equal(e.surcharge, rupees(800));
+      assert.equal(e.total, rupees(9_57_840));
+    });
+  }
+
+  test("slab income gives what it has above the nil slab, the rest comes off the gain", () => {
+    // ₹4,00,300 of interest and a ₹46,00,700 112 gain: ₹50,01,000. Slab tax 5% of 300 = 15; 112 tax 5,75,087.50;
+    // surcharge 57,510.25. At ₹50,00,000 (slab 4,00,000, gain 46,00,000) the tax is 5,75,000, so tax and surcharge
+    // stop at 5,76,000: × 1.04 = ₹5,99,040.
+    const e = only(2026, "new", special(0, 46_00_700, 0), 4_00_300);
+    assert.equal(e.total, rupees(5_99_040));
+    assert.equal(e.surcharge + e.taxBeforeRebate + e.specialRateTax, rupees(5_76_000));
+  });
+
+  test("the ₹1 crore line under the old regime, crossed by a 112A gain", () => {
+    // ₹1,00,01,000: less the unused ₹2,50,000 and the ₹1,25,000 exemption, 96,26,000 × 12.5% = 12,03,250; 15% = 1,80,487.50.
+    // At ₹1 crore: 96,25,000 × 12.5% = 12,03,125, with 10% = 13,23,437.50. Limit 13,24,437.50; × 1.04 = 13,77,415 → ₹13,77,420 (s288B).
+    const e = only(2026, "old", special(0, 0, 1_00_01_000));
+    assert.equal(e.total, rupees(13_77_420));
+    // Without relief: (12,03,250 + 1,80,487.50) × 1.04 = 14,39,087 → ₹14,39,090.
+    assert.equal(e.surchargeRelief, rupees(59_300));
+  });
+
+  test("the lowest-taxed gain is the one taken off: 112A within its exemption gives no relief to lose", () => {
+    // 111A ₹49,00,000 and 112A ₹1,01,000 with ₹4,00,000 of slab income: ₹54,01,000, which is 4,01,000 over.
+    // The 112A gain, inside its ₹1,25,000 exemption, goes first and takes no tax with it.
+    const e = only(2026, "new", special(49_00_000, 0, 1_01_000), 4_00_000);
+    // Tax 9,80,000; surcharge 98,000. Excess 4,01,000: 1,01,000 off 112A (untaxed), 3,00,000 off 111A (60,000 less tax).
+    // Limit = 9,20,000 + 4,01,000 = 13,21,000 > 10,78,000, so no relief.
+    assert.equal(e.surchargeRelief, 0);
+    assert.equal(e.total, rupees(11_21_120));
+  });
+
+  test("far above the line none is due", () => {
+    assert.equal(only(2026, "new", special(80_00_000, 0, 0)).surchargeRelief, 0);
+  });
+});
