@@ -1394,7 +1394,16 @@ function readStatementText(
     extra.set(nearest, list);
   }
 
-  // Pass three: parse. A row keeps the number of its place on the page.
+  /*
+   * Pass three: parse, in the order given.
+   *
+   * 01-01-2027 · Each row's amount is the balance's movement from the row
+   * read before it, so the order the rows are read in has to be the order
+   * they happened in. A statement printed newest-first, read top to bottom,
+   * gave every row its neighbour's amount with the sign reversed (a ₹10,000
+   * withdrawal imported as ₹1,234.50 in), each flagged. Such a table is read
+   * bottom to top instead; a row keeps the number of its place on the page.
+   */
   const placeOf = new Map(rowIndexes.map((index, i) => [index, i + 1]));
   const readRows = (order: number[]) => {
     const records: RawRecord[] = [];
@@ -1463,10 +1472,29 @@ function readStatementText(
         },
       });
     }
+    records.sort((x, y) => x.rowNumber - y.rowNumber);
+    errors.sort((x, y) => x.rowNumber - y.rowNumber);
     return { records, errors, compared, disagreed };
   };
 
-  const read = readRows(rowIndexes);
+  let read = readRows(rowIndexes);
+  /*
+   * Bottom to top, when that is the order the balances agree with: every row
+   * agrees with the row below where some disagree with the row above (or the
+   * dates themselves run newest-first), or most rows disagree with the row
+   * above and fewer than half as many with the row below (a newest-first
+   * table with a misprint in it). Never when the dates run oldest-first.
+   */
+  const firstDate = classified[rowIndexes[0] ?? -1]?.date;
+  const lastDate = classified[rowIndexes[rowIndexes.length - 1] ?? -1]?.date;
+  const datesNewestFirst = firstDate !== undefined && lastDate !== undefined && firstDate > lastDate;
+  const datesOldestFirst = firstDate !== undefined && lastDate !== undefined && firstDate < lastDate;
+  if (!datesOldestFirst && read.compared > 0 && (read.disagreed >= 1 || datesNewestFirst)) {
+    const upward = readRows([...rowIndexes].reverse());
+    const everyRowAgrees = upward.compared > 0 && upward.disagreed === 0;
+    const mostDisagree = read.disagreed * 2 > read.compared;
+    if (everyRowAgrees || (mostDisagree && upward.disagreed * 2 < read.disagreed)) read = upward;
+  }
   const { records, errors } = read;
   const rowNumber = rowIndexes.length;
 

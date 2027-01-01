@@ -299,6 +299,13 @@ read the same way.
 Where a statement prints no balance column, amounts are read by column position
 against the table header.
 
+A statement printed newest-first is read bottom to top: when every row agrees
+with the balance movement from the row below while some disagree with the row
+above (or the dates themselves run newest-first), or when most rows disagree
+with the row above and fewer than half as many with the row below, the rows are
+read in that order. A table whose dates run oldest-first is never turned over.
+Each row keeps the number of its place on the page.
+
 A table headed by one Amount column and a Balance column (a heading line made
 only of column-heading words: a date, a description, one "Amount" and then one
 "Balance", with no due, limit, total, previous or available word) is read as
