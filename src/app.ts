@@ -414,7 +414,7 @@ import {
 } from "./import/cas-plan.ts";
 import {
   createAssetAccount, listAssetAccounts, listValuableAccounts, findOrCreateInstrument,
-  setInstrumentListed, setGrandfatheredPrice, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, assertTradeOrder, TradeOrderUnconfirmed, recordPrice, latestPrice, recordSplit, recordMerger,
+  setInstrumentListed, setGrandfatheredPrice, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, exchangeTraded, assertTradeOrder, TradeOrderUnconfirmed, recordPrice, latestPrice, recordSplit, recordMerger,
   recordValuation, latestValuation, fxRate, listHoldings, viewHolding, priceHistory, previewHoldingSale,
   getInstrument, findManualInstrument, listInstruments, classifyInstrument, ASSET_CLASSES,
   ASSET_CLASS_LABELS, exportHoldingsCsv, exportLotsCsv, exportPriceHistoryCsv, exportNetWorthCsv,
@@ -12650,8 +12650,24 @@ export function buildApp(deps: AppDeps): {
         };
       }
 
-      const amountRaw = field(ctx.body, "amount");
+      let amountRaw = field(ctx.body, "amount");
       const unitPrice = unitPriceField(field(ctx.body, "unit_price"));
+      /*
+       * W30-14 · A share, an ETF unit or a REIT or InvIT unit is bought as a
+       * count at a price. The form asked only for an amount, and units were
+       * worked out from it as a fund's are: ₹50 at ₹1,500 was recorded as
+       * 0.033 units. So the units are asked for, and used when given.
+       */
+      if (exchangeTraded(instrument.kind)) {
+        const unitsTyped = field(ctx.body, "units")?.trim() ?? "";
+        if (!unitsTyped) {
+          throw new Refusal(
+            `Say how many units of ${instrument.name} were bought. A share, an ETF unit or a REIT or InvIT ` +
+            `unit is bought as a number of units at a price, so the units are not worked out from an amount.`,
+          );
+        }
+        amountRaw = undefined;
+      }
 
       const feesRaw = field(ctx.body, "fees");
       // R33 · Blank means "use the stored rate for the trade date" — the domain

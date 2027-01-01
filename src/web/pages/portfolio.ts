@@ -1733,6 +1733,17 @@ export function renderAddHolding(opts: {
               <input id="unit_price" name="unit_price" type="text" inputmode="decimal" required>
             </div>
           </div>
+          <!-- W30-14 · A share is bought as a count at a price; from an amount
+               alone ₹50 at ₹1,500 was recorded as 0.033 units. -->
+          <div class="field">
+            <label for="units">Units bought <span class="faint">(shares, ETFs, REIT and InvIT units)</span></label>
+            <input id="units" name="units" type="text" inputmode="decimal" autocomplete="off">
+            <p class="field-hint">
+              A share, an ETF unit or a REIT or InvIT unit is bought as a number of
+              units at a price, so say how many and leave the amount blank. For a
+              mutual fund, give the amount or the units.
+            </p>
+          </div>
           <div class="grid-2">
             <div class="field">
               <label for="trade_date">Bought on</label>

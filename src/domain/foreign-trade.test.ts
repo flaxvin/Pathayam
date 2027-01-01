@@ -37,7 +37,7 @@ async function setup() {
 
 const buy = (demat: string, bank: string, extra: Record<string, string> = {}) => ({
   step: "create", name: "Fictional US Corp", kind: "equity", currency: "USD",
-  account_id: demat, amount: "1000", unit_price: "100", trade_date: "2025-06-02",
+  account_id: demat, units: "10", unit_price: "100", trade_date: "2025-06-02",
   from_account_id: bank, ...extra,
 });
 
