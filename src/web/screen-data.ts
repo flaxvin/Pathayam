@@ -636,7 +636,7 @@ export function taxPageModel(
   /** TAX-61 · The page's "use the projected bank TDS": raises the TDS box to it, saves nothing. */
   applyDepositTds = false,
 ): TaxPageProps {
-  const stored = getDeclaration(db, memberId, fy);
+  const savedDeclaration = getDeclaration(db, memberId, fy);
   // INSURANCE-1 · What the member's policies come to; filled in only when asked.
   const fromPolicies = policyTaxSuggestion(db, memberId, fy);
   const apply = applyPolicies && fromPolicies.lines.length > 0;
@@ -655,6 +655,19 @@ export function taxPageModel(
   // credited in the ledger is taken off the starting figure; a saved figure is
   // the member's own, and the card says what to leave out.
   const residence = residenceFor(db, memberId, fy);
+  /*
+   * DEC-W30-16 · 80D's higher ceiling (₹50,000) is for a group with a senior
+   * citizen in it, "an individual resident in India who is of the age of
+   * sixty years or more at any time during the relevant previous year"
+   * [verified 01-01-2027, incometaxindia.gov.in/w/section-80d-58]. The member
+   * is in their own group, so a date of birth in Settings that makes them 60
+   * or over answers the box: it was left for them to tick, and a 65-year-old
+   * who did not was held to ₹25,000. A non-resident is not one; a box the
+   * member ticked (a senior spouse) stays ticked.
+   */
+  const s80dSeniorFromDob = !savedDeclaration.s80dSenior
+    && seniorInYear(getIdentity(db, memberId)?.dob, fy) === true && residence?.status !== "non-resident";
+  const stored = s80dSeniorFromDob ? { ...savedDeclaration, s80dSenior: true } : savedDeclaration;
   const residencyProfile = getResidencyProfile(db, memberId);
   const tagged = taggedInterest(db, memberId, fy, { status: residence?.status ?? null, profile: residencyProfile });
   const exemptFromLedger = tagged.filter((t) => t.inLedgerIncome && t.treatment === "exempt")
@@ -889,6 +902,7 @@ export function taxPageModel(
     formTds: offered?.tds ?? (depositTdsApplied ? depositTdsOffer! : paid.tds),
     depositTdsOffer, applyDepositTds: depositTdsApplied,
     deductions: apply ? applyPolicySuggestion(stored, fromPolicies) : stored,
+    s80dSeniorFromDob,
     homeLoan, s24bOverride: stored.s24bOverride ?? null, payments, paid, settlement,
     advanceThreshold: (ADVANCE_TAX_RULES[fy] ?? ADVANCE_TAX_RULES[2025]!).threshold,
     staleWarning: staleRatesWarning(fy),

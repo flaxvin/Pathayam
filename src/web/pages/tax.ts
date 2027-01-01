@@ -67,6 +67,8 @@ export interface TaxPageProps {
   fromPolicies?: PolicyTaxSuggestion;
   /** Whether the figures below were filled in from them (not yet saved). */
   applyPolicies?: boolean;
+  /** DEC-W30-16 · The 80D senior box is ticked from the member's date of birth, not from a saved tick. */
+  s80dSeniorFromDob?: boolean;
   /** TAX-1 · Home loan interest the ledger accrued in the year, loan by loan. */
   homeLoan: HomeLoanInterest;
   /** The person's own 24(b) figure, or null to use the ledger's. */
@@ -450,6 +452,10 @@ export function renderTax(p: TaxPageProps): SafeHtml {
         <p class="field-hint">
           Health insurance premiums. ₹25,000, or ₹50,000 where one of them is a senior
           citizen (whose medical bills count, if they are not insured).
+          ${p.s80dSeniorFromDob
+            ? html`<span data-testid="s80d-senior-from-dob">Ticked because the date of birth saved in
+                <a href="/settings#statements">Settings</a> makes you 60 or over this year.</span>`
+            : html``}
         </p>
       </div>
 

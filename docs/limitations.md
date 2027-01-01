@@ -482,7 +482,10 @@ senior citizen), and premiums for parents as a second deduction up to ₹25,000
 (₹50,000 for a senior parent), so up to ₹1,00,000 in all, with preventive
 check-ups counted up to ₹5,000 across both, inside each group's ceiling. An
 uninsured senior's medical bills are entered in that group's premium figure,
-under the same ceiling. A declaration saved before migration 0059 had one 80D
+under the same ceiling. The "one of them is a senior citizen" box for the
+first group is filled from the member's own date of birth in Settings when it
+makes them 60 or over in the year and they are not a non-resident; it is never
+unticked by it. A declaration saved before migration 0059 had one 80D
 figure; it is kept as the self-and-family one, and the parents' part has to be
 entered again.
 
