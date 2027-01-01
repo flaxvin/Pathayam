@@ -327,6 +327,16 @@ after the ordinary read yields nothing:
 Lines matching opening balance, brought forward or carried forward are never
 transactions.
 
+### A file cut short
+
+A PDF with no `%%EOF` after its last object, a stream with no `endstream`, or a
+page (or a page's content) that the file refers to and does not hold, is taken
+to be cut short: an interrupted download or a clipped attachment. The rows that
+can still be reached are read as before, `StatementParse.cutShort` is set, and
+the statement carries the note "This file looks cut short, so rows may be
+missing: download the statement again and import that." on Check before
+importing, in the notice once imported, and in the notes of a Gmail fetch.
+
 ### Reconciliation
 
 Where a statement prints both an opening and a closing balance, the parse is

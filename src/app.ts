@@ -95,7 +95,7 @@ import {
 } from "./web/pages/actions.ts";
 import { renderReview, renderImport, renderMapping, renderBudgetAppMapping } from "./web/pages/review.ts";
 import {
-  BANKS, bankForInstitution, SAFEGOLD_DISTRIBUTOR_BALANCE,
+  BANKS, bankForInstitution, SAFEGOLD_DISTRIBUTOR_BALANCE, CUT_SHORT_NOTE,
   WrongPassword as StatementWrongPassword,
 } from "./import/pdf-statements.ts";
 import {
@@ -7843,6 +7843,10 @@ export function buildApp(deps: AppDeps): {
       // none, and the mapping screen would offer "Column 1" for every field
       // above a table of nothing. Say what is actually wrong instead.
       if (!looksMappable(loose)) {
+        // 01-01-2027 · A file that stops early is not a scan.
+        if (parsed.cutShort) {
+          return importPage(ctx, `There is no text in that PDF to read. ${CUT_SHORT_NOTE}`);
+        }
         return importPage(ctx,
           "There is no text in that PDF to read — it is almost certainly a scan " +
           "or an image rather than a statement with selectable text. Ask the bank " +
@@ -7882,7 +7886,10 @@ export function buildApp(deps: AppDeps): {
         redirect: startPreview(a, {
           accountId, source: "pdf", adapter: parsed.bank?.id ?? "pdf", fileName: upload.filename,
           records: parsed.records, errors: parsed.errors, rowsRead: parsed.rowsRead, decimals: parsed.decimals,
-          extras: { note: `${opened}${savedDigits}${reconciles}`.trim() || null },
+          extras: {
+            note: `${opened}${savedDigits}${reconciles}`.trim() || null,
+            cutShortNote: parsed.cutShort ? CUT_SHORT_NOTE : null,
+          },
         }),
       };
     }
@@ -7927,7 +7934,7 @@ export function buildApp(deps: AppDeps): {
       redirect: withNotice(
         toReview > 0 ? "/review" : "/import",
         `Read ${parsed.bank ? `your ${parsed.bank.name} statement` : "the statement"} — ` +
-          `${parts.join(", ")}.${opened}${savedDigits}${reconciled}`,
+          `${parts.join(", ")}.${opened}${savedDigits}${reconciled}${parsed.cutShort ? ` ${CUT_SHORT_NOTE}` : ""}`,
       ),
     };
   }));
@@ -8155,6 +8162,7 @@ export function buildApp(deps: AppDeps): {
       fileName: preview.fileName,
       summary: summarise(preview.records, preview.errors, preview.rowsRead, result),
       encodingNote: preview.extras.encodingNote ?? null,
+      cutShortNote: preview.extras.cutShortNote ?? null,
     }));
   });
 
@@ -8184,7 +8192,8 @@ export function buildApp(deps: AppDeps): {
         message: `Imported ${outcome.batch.rows_read} rows — ${parts.join(", ")}.` +
           (extras.profile ? " These columns are remembered for next time." : "") +
           (extras.note ? ` ${extras.note}` : "") +
-          (extras.encodingNote ? ` ${extras.encodingNote}` : ""),
+          (extras.encodingNote ? ` ${extras.encodingNote}` : "") +
+          (extras.cutShortNote ? ` ${extras.cutShortNote}` : ""),
       };
     }),
   );

@@ -14,7 +14,7 @@
 
 import {
   Lexer, latin1, decodeStream, dictGet, resolve,
-  isDict, isName, isStream, isBytes,
+  isDict, isName, isStream, isBytes, isRef,
   type PdfDocument, type PdfDict, type PdfValue,
 } from "./objects.ts";
 
@@ -96,7 +96,12 @@ function findPages(doc: PdfDocument): PdfDict[] {
 
     const kids = dictGet(doc, node, "Kids");
     if (Array.isArray(kids)) {
-      for (const kid of kids) walk(resolve(doc, kid), depth + 1, carried);
+      for (const kid of kids) {
+        const child = resolve(doc, kid);
+        // A page the tree names and the file does not hold: it stops early.
+        if (isRef(kid) && child === null) doc.cutShort = true;
+        walk(child, depth + 1, carried);
+      }
     }
   };
 
@@ -118,6 +123,10 @@ function findPages(doc: PdfDocument): PdfDict[] {
 function contentBytes(doc: PdfDocument, page: PdfDict): Uint8Array {
   const contents = dictGet(doc, page, "Contents");
   const streams = Array.isArray(contents) ? contents.map((c) => resolve(doc, c)) : [contents];
+  // A page with no /Contents is a blank page. One whose content is referred
+  // to and is not in the file is a page whose rows were lost with it.
+  const named = Array.isArray(contents) ? contents : [page.get("Contents")];
+  if (named.some((c, i) => isRef(c) && streams[i] === null)) doc.cutShort = true;
 
   const parts: Uint8Array[] = [];
   for (const s of streams) {

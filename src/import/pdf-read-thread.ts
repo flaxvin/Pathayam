@@ -59,6 +59,8 @@ function read(job: PdfReadJob): Outcome {
   const result = job.kind === "cas" ? parseCasText(text)
     : job.kind === "ais" ? parseAisText(text)
     : parseStatementText(text, undefined, { decimals: job.decimals });
+  // 01-01-2027 · A statement whose file stops early says so beside its rows.
+  if (job.kind === "statement" && doc.cutShort) (result as { cutShort?: boolean }).cutShort = true;
   return { ok: true, index, result };
 }
 

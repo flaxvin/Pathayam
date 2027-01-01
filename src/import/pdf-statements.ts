@@ -1193,7 +1193,16 @@ export interface StatementParse extends ParseResult {
    * statement, a CAS, an exchange's balance report. Nothing is read from it.
    */
   notAStatement?: string | null;
+  /**
+   * 01-01-2027 · The PDF looks cut short (`PdfDocument.cutShort`), so rows
+   * may be missing from what was read. Set only when it does.
+   */
+  cutShort?: boolean;
 }
+
+/** What is said beside a statement whose file looks cut short. */
+export const CUT_SHORT_NOTE =
+  "This file looks cut short, so rows may be missing: download the statement again and import that.";
 
 /**
  * Parse an already-extracted statement text.
@@ -1596,7 +1605,10 @@ export function parseStatementPdf(bytes: Uint8Array, password: string): Statemen
   const doc = readDocument(bytes);
   if (isEncrypted(doc)) decryptDocument(doc, password);
   expandObjectStreams(doc);
-  return parseStatementText(extractText(doc));
+  const parse = parseStatementText(extractText(doc));
+  // After the text: a missing page is only found on the way through them.
+  if (doc.cutShort) parse.cutShort = true;
+  return parse;
 }
 
 /**
