@@ -93,7 +93,7 @@ test("another member's holdings are not in this member's card", { skip: NO_RULES
   const page = (await res.text()).replace(/\s+/g, " ");
   assert.ok(page.includes('id="harvest"'));
   assert.ok(!page.includes("Fictional Harvest Co"));
-  assert.match(page, /You hold no listed shares or equity funds of your own/);
+  assert.match(page, /You hold no listed shares, equity funds or REIT\/InvIT units of your own/);
 });
 
 test("Portfolio points to the Tax page's card", { skip: NO_RULES }, async () => {

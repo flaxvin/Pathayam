@@ -565,8 +565,9 @@ are set off (highest rate first, 112A last); losses no gain has absorbed add
 to what can be realised without tax; and while gains are still taxable after
 set-off, holdings standing at a loss are listed with the units a sale here
 would take, oldest first, to realise the most of it, split short- and
-long-term. It covers only listed equity and
-equity-classed funds and ETFs priced in rupees, in accounts the member is named
+long-term. It covers only listed equity,
+equity-classed funds and ETFs, and REIT or InvIT units listed in India
+(whatever their asset class), priced in rupees, in accounts the member is named
 holder of; unlisted shares, hybrid funds, international holdings, anything
 without a price, and a lot bought before 01-02-2018 with no 31-01-2018 price
 are listed as left out. Whether a fund is "equity-oriented" under s112A is

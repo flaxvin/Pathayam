@@ -1016,7 +1016,7 @@ export function harvestCard(h: HarvestHint): SafeHtml {
               short-term lot, and takes a long-term lot at a loss in its turn.
             </p>
           `
-        : html`<p class="muted">You hold no listed shares or equity funds of your own that this can work out.</p>`}
+        : html`<p class="muted">You hold no listed shares, equity funds or REIT/InvIT units of your own that this can work out.</p>`}
       ${when(h.excluded.length > 0, () => html`
         <h3>Left out</h3>
         <ul>

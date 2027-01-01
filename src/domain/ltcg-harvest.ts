@@ -210,7 +210,7 @@ export function ltcgHarvestHint(
 ): HarvestHint {
   const fy = fiscalYearOf(today);
   const rules = gainsRulesOn(today);
-  const months = rules.longTermMonths.listedEquity;
+  const equityMonths = rules.longTermMonths.listedEquity;
   const fyEnd = fiscalYearRange(fy).to;
 
   const gains = capitalGainsTaxFor(db, fy, memberId);
@@ -260,21 +260,33 @@ export function ltcgHarvestHint(
 
   for (const r of rows) {
     const cls = r.asset_class;
+    /*
+     * DEC-W23-4 · A unit of a business trust (a REIT or an InvIT) listed in
+     * India is under s112A whatever its asset class, as its sales are placed
+     * on this page (TAX-65, capital-gains-tax.ts): its long-term gain uses
+     * the same ₹1,25,000. With no class it was "Left out: no asset class is
+     * set", and once classed Real estate it vanished from the table and from
+     * "Left out" both, so its gain was never suggested.
+     */
+    const trust = r.kind === "business-trust";
     // Holdings outside listed equity altogether (debt, gold…) are not 112A and not listed here.
-    if (cls !== null && cls !== "equity" && cls !== "hybrid") continue;
+    if (!trust && cls !== null && cls !== "equity" && cls !== "hybrid") continue;
     if (r.holder === null && !soleMember) {
-      if (cls === "equity") exclude(r, "the account names no holder, so whose exemption it would use cannot be told");
+      if (cls === "equity" || trust) exclude(r, "the account names no holder, so whose exemption it would use cannot be told");
       continue;
     }
-    if (cls === null) { exclude(r, "no asset class is set, so whether s112A applies is unknown"); continue; }
-    if (cls === "hybrid") { exclude(r, "a hybrid fund's treatment turns on its equity ratio, which this app does not track"); continue; }
+    if (!trust && cls === null) { exclude(r, "no asset class is set, so whether s112A applies is unknown"); continue; }
+    if (!trust && cls === "hybrid") { exclude(r, "a hybrid fund's treatment turns on its equity ratio, which this app does not track"); continue; }
     if (r.region === "international" || (r.region === null && r.currency !== "INR")) {
       exclude(r, "international holdings are not s112A: no ₹1.25 lakh exemption"); continue;
     }
     if (r.kind === "equity" && r.listed === 0) { exclude(r, "unlisted shares are not s112A"); continue; }
-    if (r.kind !== "equity" && r.kind !== "etf" && r.kind !== "mutual-fund") {
-      exclude(r, "not a share, ETF or fund unit"); continue;
+    if (trust && r.listed === 0) { exclude(r, "a REIT or InvIT unit recorded as not listed is not s112A"); continue; }
+    if (r.kind !== "equity" && r.kind !== "etf" && r.kind !== "mutual-fund" && !trust) {
+      exclude(r, "not a share, ETF, fund unit or REIT/InvIT unit"); continue;
     }
+    // A listed unit's own holding period (12 months, as a share's, from 23-07-2024).
+    const months = trust ? rules.longTermMonths.listedUnit : equityMonths;
 
     const quote = latestPrice(db, r.instrument_id, today);
     if (!quote) { exclude(r, "no price is recorded, so its gain cannot be worked out"); continue; }
@@ -353,7 +365,7 @@ export function ltcgHarvestHint(
   }
 
   return {
-    fy, today, fyEnd, daysLeft: daysBetween(today, fyEnd), longTermMonths: months,
+    fy, today, fyEnd, daysLeft: daysBetween(today, fyEnd), longTermMonths: equityMonths,
     exemption, realised, realisedAfterSetOff, unused, unabsorbed, room, taxableShort, taxableLong,
     lossLines: lossLines.sort((a, b) => (b.shortTermLoss + b.longTermLoss) - (a.shortTermLoss + a.longTermLoss)),
     unplaced: gains.buckets.unclassified,
