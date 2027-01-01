@@ -153,6 +153,7 @@ import {
 import { buildHouseholdView } from "./domain/household-view.ts";
 import { eventVisibility } from "./domain/event-visibility.ts";
 import { memberScope, hiddenTransactionSql, hiddenAccountSql, fullMemberCount } from "./domain/member-scope.ts";
+import { foreignFigureRows, FOREIGN_FIGURE_LABELS } from "./domain/foreign-figure-rows.ts";
 import { exportForMember, exportTransactionsCsvForMember } from "./ops/member-export.ts";
 import { aiSnapshot, SNAPSHOT_MAX_MONTHS } from "./ai/analysis.ts";
 import { callItEven } from "./domain/squaring-up.ts";
@@ -193,7 +194,7 @@ import {
   withForwardRecompute, setOverspendModel, type RecomputeResult,
 } from "./engine/recompute.ts";
 import {
-  renderHealth, overallState, type HealthGroup,
+  renderHealth, overallState, type HealthGroup, type Check,
 } from "./web/pages/health.ts";
 import {
   createBackup, pruneForRetention, manualBackupTooSoon, verifyRestore, listBackups, lastJobRun, recordJobRun,
@@ -14055,7 +14056,44 @@ export function buildApp(deps: AppDeps): {
           },
         ],
       },
+      { name: "Figures to check", checks: [foreignFigureCheck(viewerMemberId)] },
     ];
+  }
+
+  /**
+   * T31-18 / W30-7 · Rows that loan money, a chit prize, a portfolio trade, a
+   * hand-valued asset or family lending wrote onto an account kept in another
+   * currency, before those screens refused it. Listed, never changed: what the
+   * bank really moved in its own currency is not known here.
+   */
+  function foreignFigureCheck(viewerMemberId: string | null): Check {
+    const name = "Amounts written to an account in another currency";
+    const { rows, edited } = foreignFigureRows(db, viewerMemberId);
+    const editedNote = edited > 0
+      ? ` ${edited} more ${edited === 1 ? "was" : "were"} edited since and ${edited === 1 ? "is" : "are"} taken as corrected.`
+      : "";
+    if (rows.length === 0) {
+      return { name, state: "healthy", reason: `None.${editedNote}` };
+    }
+    const SHOWN = 20;
+    const line = (r: (typeof rows)[number]) =>
+      `${formatDate(r.date)}, ${r.accountName}: ` +
+      `${withDisplayCurrency(r.currency, () => formatPaise(r.native as Paise))} ` +
+      `(${FOREIGN_FIGURE_LABELS[r.kind]}${r.memo ? `, "${r.memo}"` : ""})`;
+    return {
+      name,
+      state: "degraded",
+      reason:
+        `${rows.length} ${rows.length === 1 ? "row was" : "rows were"} written before this was refused, with a figure ` +
+        `worked out in another currency read as the account's own: ` +
+        rows.slice(0, SHOWN).map(line).join("; ") +
+        (rows.length > SHOWN ? `; and ${rows.length - SHOWN} more` : "") +
+        `. Each is almost certainly the wrong amount for its account (a ₹1,00,000 loan draw reads as $1,00,000). ` +
+        `Nothing is changed for you. Open each and enter what the bank really moved in the account's currency, ` +
+        `and it leaves this list. A loan's draw or instalment cannot be edited: undo it from Activity or the ` +
+        `loan's page and record it again through an account in the loan's currency.${editedNote}`,
+      action: { label: "Open the first", href: `/transaction/${rows[0]!.transactionId}`, method: "get" },
+    };
   }
 
   router.get("/health", (ctx) => render(ctx, "Health", renderHealth(healthGroups(viewer(ctx)), { aiEnabled })));
