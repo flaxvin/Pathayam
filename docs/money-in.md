@@ -299,6 +299,13 @@ read the same way.
 Where a statement prints no balance column, amounts are read by column position
 against the table header.
 
+A table headed by one Amount column and a Balance column (a heading line made
+only of column-heading words: a date, a description, one "Amount" and then one
+"Balance", with no due, limit, total, previous or available word) is read as
+amount then balance. The balance movement gives the sign. A row whose direction
+nothing states (the earliest row when no opening balance is printed and the
+amount carries no `Cr` or `Dr`) is reported as an error row and not imported.
+
 Two layout cases are handled explicitly, each as a second attempt made only
 after the ordinary read yields nothing:
 

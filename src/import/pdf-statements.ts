@@ -571,6 +571,43 @@ function readHeaderWith(
 }
 
 /**
+ * 01-01-2027 · A table headed by one Amount column and a Balance column.
+ *
+ * `readHeader` wants a debit and a credit heading, and with neither the last
+ * figure of a row was taken for its amount. Under "Date  Narration  Amount
+ * Balance" the last figure is the running balance, so "28/12/26 UPI/SWIGGY
+ * 450.00 Dr 9,550.00" imported as ₹9,550.00 out, with no row error.
+ *
+ * Narrow on purpose. Every word of the line has to be a column-heading word,
+ * with exactly one "Amount" and, after it, exactly one "Balance", a date and
+ * a description heading. A summary line ("Payment Due Date  Total Amount Due
+ * ...  Previous Balance", "Credit Limit", "Available Balance") carries a word
+ * that is not on the list, and a sentence does too.
+ */
+const AMOUNT_BALANCE_WORDS = new Set([
+  "sr", "sl", "s", "no", "date", "txn", "tran", "trans", "transaction", "value", "post", "posting",
+  "description", "particulars", "narration", "details", "remarks",
+  "ref", "reference", "number", "chq", "cheque",
+  "amount", "balance", "closing", "running",
+  "dr", "cr", "type", "inr", "rs", "in",
+]);
+
+export function hasAmountBalanceHeading(lines: string[]): boolean {
+  for (const line of lines) {
+    if (line.length > 240 || !/\bamount\b/i.test(line) || !/\bbalance\b/i.test(line)) continue;
+    const words = line.toLowerCase().split(/[^a-z0-9₹]+/).filter((w) => w !== "" && w !== "₹");
+    if (words.length > 16 || !words.every((w) => AMOUNT_BALANCE_WORDS.has(w))) continue;
+    if (words.filter((w) => w === "amount").length !== 1) continue;
+    if (words.filter((w) => w === "balance").length !== 1) continue;
+    if (words.indexOf("amount") > words.indexOf("balance")) continue;
+    if (!words.includes("date")) continue;
+    if (!words.some((w) => /^(description|particulars|narration|details|remarks)$/.test(w))) continue;
+    return true;
+  }
+  return false;
+}
+
+/**
  * Blank out anything that is a date, so the figure scan cannot mistake one for
  * money. `03/08/26` otherwise reads as the three numbers 3, 8 and 26, and the
  * 26 lands under whichever column heading happens to be nearest.
@@ -798,9 +835,16 @@ function parseRow(
   previousBalance: number | null,
   continuation: string[],
   amountThenBalance = false,
+  /** 01-01-2027 · Amount-then-balance because the table's own heading says so. */
+  headed = false,
 ): {
   row: RowShape; balance: number | null; suspect: boolean;
+  /** Whether the printed figure was checked against the balance movement, and how it came out. */
+  movement: "agrees" | "disagrees" | null;
   raw: { date: string; amount: string };
+} | {
+  /** A headed amount-and-balance row whose direction nothing states. */
+  unsigned: "first" | "still"; balance: number;
 } | null {
   const found = findDate(line);
   if (!found) return null;
@@ -865,6 +909,14 @@ function parseRow(
 
   let amount: number | null = null;
   let suspect = false;
+  let movement: "agrees" | "disagrees" | null = null;
+
+  // The amount's own Cr / Dr, for a headed amount-and-balance table. Not the
+  // line's last marker, which there is the balance's.
+  const ownSign: 1 | -1 | null = !headed || !amountFigure ? null
+    : /(?<![a-z])cr\.?$/i.test(amountFigure.text.trim()) ? 1
+    : /(?<![a-z])dr\.?$/i.test(amountFigure.text.trim()) ? -1
+    : null;
 
   // 1 · The balance moved. That movement is the amount, sign and all.
   if (balance !== null && previousBalance !== null) {
@@ -872,8 +924,27 @@ function parseRow(
     const moved = Math.round((balance - previousBalance) * unit) / unit;
     if (moved !== 0) {
       amount = moved;
+      movement = "agrees";
       if (printed !== null && Math.abs(Math.abs(moved) - printed) > 1.1 / unit) suspect = true;
+      // A row that says Dr while its balance rose is not read right either.
+      if (ownSign !== null && ownSign !== Math.sign(moved)) suspect = true;
+      if (suspect) movement = "disagrees";
     }
+  }
+
+  /*
+   * 01-01-2027 · Under an Amount and a Balance heading the movement is the
+   * only thing that says which way the money went, unless the amount carries
+   * its own Cr or Dr. With neither (the first row of a statement that prints
+   * no opening balance, or a row whose balance stands still) the row is
+   * reported, not guessed as a payment out; its balance still anchors the
+   * next row. A row with one figure cannot be told from its balance at all.
+   */
+  if (headed && amount === null) {
+    if (balance === null || printed === null) return null;
+    if (ownSign === null) return { unsigned: previousBalance === null ? "first" : "still", balance };
+    amount = ownSign * printed;
+    if (previousBalance !== null) { suspect = true; movement = "disagrees"; }
   }
 
   // 2 · A marker says which way it went — Cr, Dr, a leading + or -. This is
@@ -914,6 +985,7 @@ function parseRow(
     },
     balance,
     suspect,
+    movement,
     // What the page printed, not what was computed from it: the date cell as
     // it stands on the line, and the amount figure with its Cr/Dr or
     // brackets. When the balance movement overrides a suspect figure, the
@@ -1150,22 +1222,21 @@ function readStatementText(
   }
   const bank = bankId ? BANKS.find((b) => b.id === bankId) ?? null : detectBank(text);
   const layout = bank ? LAYOUTS[bank.id] : null;
-  const records: RawRecord[] = [];
-  const errors: ParseError[] = [];
-
   // IMP-2 · The Unicode minus PDF generators emit, read as the minus it is
   // (as `parseAmount` does). One code unit for one, so no column moves.
   const all = text.replace(/−/g, "-").split("\n");
   const lines = all;
   const header = readHeader(lines);
+  // Only where nothing else says how the table is laid out.
+  const headed = header === null && layout?.amountThenBalance !== true && hasAmountBalanceHeading(lines);
 
   // The opening balance may be printed *after* the rows — Union Bank puts it
   // in a summary block below the table — so it is found in a pass of its own
   // rather than picked up on the way past.
-  let previousBalance: number | null = null;
+  let openingBalance: number | null = null;
   for (const [i] of all.entries()) {
     const open = openingBalanceOf(withWrappedMarker(all, i), layout?.amountThenBalance === true);
-    if (open !== null) { previousBalance = open; break; }
+    if (open !== null) { openingBalance = open; break; }
   }
 
   /*
@@ -1323,52 +1394,81 @@ function readStatementText(
     extra.set(nearest, list);
   }
 
-  // Pass three: parse.
-  let rowNumber = 0;
-  for (const index of rowIndexes) {
-    const line = classified[index]!;
-    rowNumber++;
+  // Pass three: parse. A row keeps the number of its place on the page.
+  const placeOf = new Map(rowIndexes.map((index, i) => [index, i + 1]));
+  const readRows = (order: number[]) => {
+    const records: RawRecord[] = [];
+    const errors: ParseError[] = [];
+    let previousBalance = openingBalance;
+    let compared = 0;
+    let disagreed = 0;
+    for (const index of order) {
+      const line = classified[index]!;
+      const rowNumber = placeOf.get(index)!;
 
-    const parsed = parseRow(
-      line.raw, header, previousBalance, extra.get(index) ?? [], layout?.amountThenBalance === true,
-    );
-    if (!parsed) {
-      errors.push({
+      const parsed = parseRow(
+        line.raw, header, previousBalance, extra.get(index) ?? [],
+        layout?.amountThenBalance === true || headed, headed,
+      );
+      if (!parsed) {
+        errors.push({
+          rowNumber,
+          cells: columns(line.raw.trim()),
+          reason: "This looked like a transaction but its columns could not be read.",
+        });
+        continue;
+      }
+
+      if ("unsigned" in parsed) {
+        previousBalance = parsed.balance;
+        errors.push({
+          rowNumber,
+          cells: columns(line.raw.trim()),
+          reason: parsed.unsigned === "first"
+            ? "This is the statement's earliest row and no opening balance is printed before it, so the " +
+              "balance cannot say whether it was money in or out. It has not been imported — add it by hand."
+            : "The balance did not move on this row, so it cannot say whether the amount was money in or " +
+              "out. It has not been imported — add it by hand.",
+        });
+        continue;
+      }
+
+      if (parsed.balance !== null) previousBalance = parsed.balance;
+      if (parsed.movement !== null) compared++;
+      if (parsed.movement === "disagrees") disagreed++;
+
+      if (parsed.suspect) {
+        errors.push({
+          rowNumber,
+          cells: columns(line.raw.trim()),
+          reason:
+            "The amount printed on this row does not match how the balance moved. " +
+            "It has been imported at the balance movement — check it.",
+        });
+      }
+
+      records.push({
         rowNumber,
-        cells: columns(line.raw.trim()),
-        reason: "This looked like a transaction but its columns could not be read.",
-      });
-      continue;
-    }
-
-    if (parsed.balance !== null) previousBalance = parsed.balance;
-
-    if (parsed.suspect) {
-      errors.push({
-        rowNumber,
-        cells: columns(line.raw.trim()),
-        reason:
-          "The amount printed on this row does not match how the balance moved. " +
-          "It has been imported at the balance movement — check it.",
-      });
-    }
-
-    records.push({
-      rowNumber,
-      date: parsed.row.date,
-      amount: parsed.row.amount,
-      narration: parsed.row.narration,
-      reference: parsed.row.reference,
-      // P4 / I1: raw is source text. It was the line's first twelve
-      // characters (a serial number and half a payee on ICICI) and the
-      // computed signed rupees ("-1450.5" for "1,450.50").
-      raw: {
-        date: parsed.raw.date,
-        amount: parsed.raw.amount,
+        date: parsed.row.date,
+        amount: parsed.row.amount,
         narration: parsed.row.narration,
-      },
-    });
-  }
+        reference: parsed.row.reference,
+        // P4 / I1: raw is source text. It was the line's first twelve
+        // characters (a serial number and half a payee on ICICI) and the
+        // computed signed rupees ("-1450.5" for "1,450.50").
+        raw: {
+          date: parsed.raw.date,
+          amount: parsed.raw.amount,
+          narration: parsed.row.narration,
+        },
+      });
+    }
+    return { records, errors, compared, disagreed };
+  };
+
+  const read = readRows(rowIndexes);
+  const { records, errors } = read;
+  const rowNumber = rowIndexes.length;
 
   const result: StatementParse = {
     records, errors, rowsRead: rowNumber, bank, text,
