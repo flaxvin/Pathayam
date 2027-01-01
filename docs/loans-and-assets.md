@@ -940,7 +940,8 @@ because its share in equity falls as that year nears.
 
 **Not read.** A line in either section that looks like data but cannot be read
 with confidence (a scheme with no tier, units × NAV that do not make the value
-printed, several figures with no column headings, a deposit with no type or
+printed, an NPS row with two figures under column headings that name a value and
+no NAV, several figures with no column headings, a deposit with no type or
 account digits) is listed under "Not read" with the reason. Nothing is guessed
 from it. Long numbers in those lines are cut to their last four digits.
 
