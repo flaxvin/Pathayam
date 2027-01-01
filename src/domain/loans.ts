@@ -1632,6 +1632,17 @@ export function recordInstalment(
           : "") +
         (gst > 0 ? `, plus ${formatPaise(gst)} GST on the interest` : ""),
     });
+    /*
+     * DEC-W23-10 · A card EMI's envelope pays the instalment and the GST on
+     * its interest, and that GST falls every month. The target was set at
+     * conversion and never again, so it kept asking for the first month's
+     * figure: ₹5,550.50 when ₹5,540.00 was due next (₹60,000, 12 months, 15%),
+     * about ₹134 a month too much by the end. Ordinary loans keep today's
+     * rule, where a part payment does not move the target.
+     */
+    if (loan.loan_type === "credit-card-emi" && (input.kind ?? "instalment") === "instalment") {
+      syncLoanPaymentTarget(db, actor, input.loanId);
+    }
     return payment;
   });
 }
