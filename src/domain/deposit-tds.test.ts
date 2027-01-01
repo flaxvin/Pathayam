@@ -11,6 +11,7 @@ import { Missing, Refusal } from "../core/refusal.ts";
 import { freshHousehold, RAVI, PRIYA } from "../engine/identity.test-data.ts";
 import { createAccount } from "./accounts.ts";
 import { getDepositTerms, setDepositTerms } from "./deposits.ts";
+import { depositValueOn, instalmentDates } from "../deposits/accrual.ts";
 import { setResidenceTag } from "./nri-accounts.ts";
 import { saveResidencyProfile } from "./residency.ts";
 import {
@@ -33,13 +34,14 @@ function fd(db: ReturnType<typeof freshHousehold>, name: string, principal: numb
 }
 
 describe("interest accruing in the year", () => {
-  test("a cumulative deposit from 1 April: three quarters compounded and 89 days simple to 31 March", () => {
+  test("DEC-W23-9 · a cumulative deposit from 1 April: four quarters compounded to the next 1 April", () => {
     const db = freshHousehold();
     const id = fd(db, "Big FD", 10_00_000);
     const t = { kind: "fd", principal: rupees(10_00_000), instalment: null, rateBp: 700, compounding: "quarterly", startDate: "2026-04-01", maturityDate: "2029-04-01", payout: "cumulative" } as const;
-    // 10,00,000 × 1.0175³ × (1 + 7% × 89/365) − 10,00,000 = ₹71,404.47: the fourth quarter ends on 1 April.
+    // 10,00,000 × 1.0175⁴ − 10,00,000 = ₹71,859.03: the fourth quarter ends on 1 April, the year's last moment.
+    // (To the value on 31 March it read ₹71,404.47, a day short.)
     const i = depositInterestInYear(t, 2026);
-    assert.equal(i, 71_40_447);
+    assert.equal(i, 71_85_903);
     // The second year accrues on the grown balance, so more.
     assert.ok(depositInterestInYear(t, 2027) > i);
     assert.ok(id);
@@ -67,14 +69,33 @@ describe("RECENT-72 · each year's interest adds up to the deposit's whole inter
     assert.equal(sum(ys), rupees(2_10_000));
   });
 
-  test("a deposit maturing on 1 April keeps its last day, in the year starting then", () => {
+  test("a deposit maturing on 1 April keeps its last day, in the year ending then", () => {
     const periodic = { ...base, payout: "periodic", startDate: "2025-04-01", maturityDate: "2028-04-01" } as const;
     // 1,096 days (29 February 2028): 10,00,000 × 7% × 1096/365.
     assert.equal(sum(years(periodic)), 210_191_78);
     const cumulative = { ...base, payout: "cumulative", startDate: "2025-04-01", maturityDate: "2028-04-01" } as const;
     // 10,00,000 × 1.0175¹² − 10,00,000.
     assert.equal(sum(years(cumulative)), 231_439_31);
-    assert.ok(depositInterestInYear(cumulative, 2028) > 0);
+    // DEC-W23-9 · 1 April closes the year before: nothing is left for the year starting that day.
+    assert.equal(depositInterestInYear(cumulative, 2028), 0);
+    assert.equal(depositInterestInYear(periodic, 2028), 0);
+  });
+
+  test("DEC-W23-9 · a payout deposit opened on 1 April earns a whole year's interest in its first year", () => {
+    const t = { ...base, payout: "periodic", startDate: "2026-04-01", maturityDate: "2029-04-01" } as const;
+    // 01-04-2026 to 01-04-2027 is 365 days: 10,00,000 × 7%. It read ₹69,808.22 (364 days).
+    assert.equal(depositInterestInYear(t, 2026), rupees(70_000));
+    assert.equal(depositInterestInYear(t, 2027), Math.round(rupees(10_00_000) * 0.07 * 366 / 365), "2027-28 holds 29 February");
+    assert.equal(depositInterestInYear(t, 2028), rupees(70_000));
+    assert.equal(depositInterestInYear(t, 2029), 0);
+  });
+
+  test("DEC-W23-9 · a recurring deposit's years add up, an instalment on 1 April counted once", () => {
+    const rd = { kind: "rd", principal: 0 as Paise, instalment: rupees(10_000), rateBp: 700, compounding: "quarterly", startDate: "2026-04-01", maturityDate: "2028-04-01", payout: "cumulative" } as const;
+    const ys = years(rd);
+    const paid = instalmentDates(rd, "2028-04-01").length * rupees(10_000);
+    assert.equal(sum(ys), depositValueOn(rd, "2028-04-01") - paid);
+    assert.ok(ys[2]! > 0 && ys[3]! > ys[2]! && ys[4] === 0);
   });
 
   test("closed part-way, the years add up to the interest to that day", () => {

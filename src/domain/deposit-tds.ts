@@ -68,6 +68,21 @@ import { fullMemberCount } from "./member-scope.ts";
 /** s393(1) Table S. No. 5(ii): per bank, per year. */
 export const DEPOSIT_TDS_THRESHOLD = (50_000 * 100) as Paise;
 export const DEPOSIT_TDS_THRESHOLD_SENIOR = (1_00_000 * 100) as Paise;
+/**
+ * DEC-T31-16 · Any other payer, a company (an NBFC, a housing finance
+ * company, a corporate deposit) among them: ₹10,000 a year, senior or not
+ * (s393(1) Table S. No. 5(iii) for tax year 2026-27; s194A(3)(i)(d) for
+ * 2025-26), and ₹5,000 up to 31-03-2025 [verified 31-12-2026, "FAQs on tax
+ * deducted at source"; 01-01-2027, incometaxindia.gov.in "Tax deducted at
+ * source from interest..." tutorial, the table "On or after 01.04.2025"].
+ * Every deposit was held to the bank's line: a company paying ₹40,000 of
+ * interest was projected to deduct nothing, where it deducts ₹4,000.
+ */
+export const COMPANY_DEPOSIT_TDS_THRESHOLD = (10_000 * 100) as Paise;
+export const COMPANY_DEPOSIT_TDS_THRESHOLD_BEFORE_2025 = (5_000 * 100) as Paise;
+export function companyDepositTdsThreshold(fy: number): Paise {
+  return fy >= 2025 ? COMPANY_DEPOSIT_TDS_THRESHOLD : COMPANY_DEPOSIT_TDS_THRESHOLD_BEFORE_2025;
+}
 /** s393(1) Table S. No. 5(ii) & (iii), with a PAN. */
 export const DEPOSIT_TDS_RATE_BP = 1000;
 /** s393(2) Table S. No. 17: a non-resident's "any other income". */
@@ -99,28 +114,36 @@ export const FORM121_FROM_FY = 2026;
 export function depositInterestInYear(terms: DepositTerms, fy: number, closedOn: IsoDate | null = null): Paise {
   const { from, to } = fiscalYearRange(fy);
   /*
-   * RECENT-72 (weekly 23-12-2026) · A year is measured from the deposit's
-   * value on 31 March to its value on the next 31 March (the cumulative branch
-   * below always was). A periodic-payout deposit was measured from 1 April,
-   * which is 364 days: ₹10,00,000 at 7% read ₹69,808.22 for a whole year, not
-   * ₹70,000, a day's interest lost in every year. And a deposit maturing or
-   * closed on 1 April lost its last day, which belongs to the year starting
-   * then. Each year's figures now add up to the deposit's whole interest.
+   * RECENT-72 (weekly 23-12-2026) · Each year's figures add up to the
+   * deposit's whole interest: a periodic-payout deposit was measured over 364
+   * days (₹10,00,000 at 7% read ₹69,808.22 for a whole year, not ₹70,000), and
+   * one maturing or closed on 1 April lost its last day.
+   *
+   * DEC-W23-9 (01-01-2027) · A year is measured from the deposit's value on
+   * 1 April to its value on the next 1 April, as a bank's interest
+   * certificate has it: the interest of 31 March itself is in the year ending
+   * that day. RECENT-72 measured from the value on 31 March to the next
+   * 31 March, which left a deposit opened on 1 April one day short in its
+   * first year (₹69,808.22 paid out, ₹71,404.47 cumulative, on ₹10,00,000 at
+   * 7%, against ₹70,000 and ₹71,859.03) and gave that day to its last year.
    */
-  const begin = terms.startDate >= from ? terms.startDate : addDays(from, -1);
-  let end = terms.maturityDate && terms.maturityDate < to ? terms.maturityDate : to;
+  const yearEnd = addDays(to, 1);
+  const begin = terms.startDate >= from ? terms.startDate : from;
+  let end = terms.maturityDate && terms.maturityDate < yearEnd ? terms.maturityDate : yearEnd;
   if (closedOn && closedOn < end) end = closedOn;
   if (end <= begin) return 0 as Paise;
+  const startsInYear = terms.startDate >= from;
   if (terms.kind === "fd") {
     if (terms.payout === "periodic") {
       return Math.max(0, Math.round(grow(terms.principal, begin, end, terms.rateBp, "simple") - terms.principal)) as Paise;
     }
-    const opening = terms.startDate >= from ? terms.principal : depositValueOn(terms, addDays(from, -1));
+    const opening = startsInYear ? terms.principal : depositValueOn(terms, from);
     return Math.max(0, depositValueOn(terms, end) - opening) as Paise;
   }
   if (terms.kind === "rd") {
-    const opening = terms.startDate >= from ? 0 : depositValueOn(terms, addDays(from, -1));
-    const paidIn = instalmentDates(terms, end).filter((d) => d >= from).length * (terms.instalment ?? 0);
+    // An instalment paid on 1 April is already in that day's opening value.
+    const opening = startsInYear ? 0 : depositValueOn(terms, from);
+    const paidIn = instalmentDates(terms, end).filter((d) => startsInYear || d > from).length * (terms.instalment ?? 0);
     return Math.max(0, depositValueOn(terms, end) - opening - paidIn) as Paise;
   }
   return 0 as Paise;
@@ -139,12 +162,18 @@ export interface DepositTdsLine {
   periodic: boolean;
   /** 10% of its interest where the bank's total crosses the line and no Form 121 was given (NRO: 30% plus surcharge and cess); else nil. */
   tds: Paise;
+  /** DEC-W30-2 · With a company, not a bank, co-operative bank or post office: no 80TTA/80TTB on its interest. */
+  company: boolean;
 }
 
 export interface PayerTds {
   payer: string;
   /** NRO deposits at this bank: 30% plus surcharge and cess from the first rupee, and no Form 121. */
   nro: boolean;
+  /** DEC-T31-16 · A company: its line is `threshold`, ₹10,000, whatever the member's age. */
+  company: boolean;
+  /** The interest above which this payer deducts (the bank's line, or the company's). Nil for NRO. */
+  threshold: Paise;
   interest: Paise;
   crosses: boolean;
   tds: Paise;
@@ -175,10 +204,10 @@ export function projectedDepositTds(db: DB, memberId: string, fy: number, senior
    */
   const rows = queryAll<{
     id: string; name: string; nickname: string | null; institution: string | null; form121_fy: number | null;
-    closed_at: string | null;
+    closed_at: string | null; payer_type: string;
   }>(
     db,
-    `SELECT a.id, a.name, a.nickname, a.institution, d.form121_fy, a.closed_at
+    `SELECT a.id, a.name, a.nickname, a.institution, d.form121_fy, a.closed_at, d.payer_type
        FROM deposit_terms d JOIN accounts a ON a.id = d.account_id
       WHERE (a.closed_at IS NULL OR substr(a.closed_at, 1, 10) >= ?) AND d.kind IN ('fd', 'rd')
         AND (a.holder_member_id = ? OR (a.holder_member_id IS NULL AND ? = 1 AND a.visibility = 'household'))
@@ -207,20 +236,25 @@ export function projectedDepositTds(db: DB, memberId: string, fy: number, senior
     const interest = depositInterestInYear(terms, fy, r.closed_at ? r.closed_at.slice(0, 10) : null);
     if (interest <= 0) continue;
     const nro = tag === "nro";
+    // A company takes no NRO deposit of this kind; a tag wins over a stray mark.
+    const company = !nro && r.payer_type === "company";
     const payer = (r.institution ?? "").trim() || r.nickname || r.name;
     // An NRO deposit is deducted under another rule, so it is kept apart from the same bank's resident deposits.
-    const key = `${payer.toLowerCase()}${nro ? "\u0000nro" : ""}`;
-    const p = byPayer.get(key) ?? { payer, nro, interest: 0 as Paise, crosses: false, tds: 0 as Paise, deposits: [] };
+    const key = `${payer.toLowerCase()}${nro ? "\u0000nro" : ""}${company ? "\u0000company" : ""}`;
+    const p = byPayer.get(key) ?? {
+      payer, nro, company, threshold: nro ? 0 as Paise : company ? companyDepositTdsThreshold(fy) : threshold,
+      interest: 0 as Paise, crosses: false, tds: 0 as Paise, deposits: [],
+    };
     p.interest = (p.interest + interest) as Paise;
     p.deposits.push({
       accountId: r.id, name: r.nickname || r.name, interest, form121: !nro && r.form121_fy === fy,
-      periodic: terms.kind === "fd" && terms.payout === "periodic", tds: 0 as Paise,
+      periodic: terms.kind === "fd" && terms.payout === "periodic", tds: 0 as Paise, company,
     });
     byPayer.set(key, p);
   }
   const payers = [...byPayer.values()];
   for (const p of payers) {
-    p.crosses = p.nro ? p.interest > 0 : p.interest > threshold;
+    p.crosses = p.nro ? p.interest > 0 : p.interest > p.threshold;
     const rateBp = p.nro ? nroTdsRateBp(p.interest) : DEPOSIT_TDS_RATE_BP;
     for (const d of p.deposits) {
       d.tds = (p.crosses && !d.form121 ? Math.round((d.interest * rateBp) / 10_000) : 0) as Paise;

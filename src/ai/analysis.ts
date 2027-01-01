@@ -1111,7 +1111,10 @@ export function aiTaxEstimate(
     if (refusal && !p.estimate) return { ...base, refused: refusal };
     const regime = (r: NonNullable<typeof p.estimate>["old"]) => ({
       gross_income: inr(r.gross), standard_deduction: inr(r.standardDeduction), hra_exempt: inr(r.hraExempt),
-      home_loan_interest: inr(r.homeLoanInterest), chapter_via_deductions: inr(r.chapterViA),
+      home_loan_interest: inr(r.homeLoanInterest),
+      // DEC-W30-1 · The part of it set against special-rate capital gains, which taxable_income does not show.
+      home_loan_interest_set_against_gains: inr(r.homeLoanInterestAgainstGains),
+      chapter_via_deductions: inr(r.chapterViA),
       // WEB-1 (25-11) · Both are taken off taxable income, as the Tax page's
       // card lists them; without them the lines above did not add up to it.
       employer_nps_80ccd2: inr(r.employerNps),
@@ -1221,7 +1224,10 @@ export function aiTaxEstimate(
         ? {
             threshold: inr(p.depositTds.threshold), projected_tds: inr(p.depositTds.tds),
             banks: p.depositTds.payers.map((b) => ({
-              bank: b.payer, nro: b.nro, interest: inr(b.interest), over_threshold: b.crosses, tds: inr(b.tds),
+              bank: b.payer, nro: b.nro,
+              // DEC-T31-16 · A company (NBFC) deducts over its own, lower line; its interest takes no 80TTA/80TTB.
+              company: b.company, threshold: inr(b.threshold),
+              interest: inr(b.interest), over_threshold: b.crosses, tds: inr(b.tds),
               deposits_with_form_121: b.deposits.filter((d) => d.form121).length, deposits: b.deposits.length,
             })),
           }

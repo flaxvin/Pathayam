@@ -261,7 +261,8 @@ SELECT lp.loan_id, l.lender, lp.date, lp.amount
 A loan can be marked as for a house that is lived in or let out (TAX-1), on its
 own page. A lived-in house's interest goes into its holder's tax estimate as
 a section 24(b) line, old regime only, capped at ₹2,00,000 across every such
-house; a let-out house's is shown and not deducted, because the rent it is
+house (what the other income cannot absorb is set against capital gains, and
+the card says how much); a let-out house's is shown and not deducted, because the rent it is
 set against is not modelled. The figure is **interest accrued** in the
 financial year, not interest paid in it: each instalment's interest is spread
 evenly over the days it pays for (from the previous instalment, or a month
@@ -1286,7 +1287,9 @@ same thing as taxable income.
 the tax page projects the interest accruing in the tax year (for a deposit
 closed during the year, up to the day it was closed) and adds it up by
 bank (the account's institution, or its name). Past ₹50,000 at one bank
-(₹1,00,000 for a senior citizen) it shows 10% as likely TDS, and the deposit's
+(₹1,00,000 for a senior citizen; ₹10,000 at a company, chosen under *Who it
+is with* in the deposit's terms, whose interest also takes no 80TTA or 80TTB)
+it shows 10% as likely TDS, and the deposit's
 own page tells its holder the same. A Form 121 given to the bank for a tax
 year (s393(6), which replaced 15G and 15H from 2026-27) is marked on the tax
 page, per deposit or for every deposit at a bank, and makes that deposit's
@@ -1296,7 +1299,9 @@ the year before and after, and can be undone there by the deposit's holder
 and cess from the first rupee, with no Form 121, and a member whose year is
 non-resident is not offered one. With no AIS for the year, the projected TDS
 is offered into the tax page's TDS box when it is more than the figure there
-(TAX-61); it counts as paid once saved. Form 121 is stored on the terms
+(TAX-61); it counts as paid once saved. When the figure there is an employer's
+TDS alone, ticking *This figure is salary TDS only* saves it with the projected
+bank TDS added on top (`tds_salary_only=1`). Form 121 is stored on the terms
 (`deposit_terms.form121_fy`, migration 0087). The limits are in
 [limitations.md](limitations.md#tax).
 The same projected interest is a line of gross income in the estimate,

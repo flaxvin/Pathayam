@@ -2135,6 +2135,8 @@ export function buildApp(deps: AppDeps): {
       startDate: dateField(field(body, "deposit_start_date"), "Started on"),
       maturityDate: maturityRaw?.trim() ? dateField(maturityRaw, "Matures on") : null,
       payout: field(body, "deposit_payout") || null,
+      // DEC-W30-2 · Not sent (an older client), a deposit keeps who it was with.
+      payerType: field(body, "deposit_payer") || null,
     };
   }
 
@@ -4477,7 +4479,8 @@ export function buildApp(deps: AppDeps): {
                     const line = payer?.deposits.find((d) => d.accountId === account.id);
                     return payer && line
                       ? { fy, payer: payer.payer, payerInterest: payer.interest, crosses: payer.crosses,
-                          threshold: proj.threshold, interest: line.interest, tds: line.tds, form121: line.form121,
+                          threshold: payer.nro ? proj.threshold : payer.threshold, company: payer.company,
+                          interest: line.interest, tds: line.tds, form121: line.form121,
                           form121Applies: fy >= FORM121_FROM_FY && !proj.nonResident && !payer.nro, nro: payer.nro }
                       : null;
                   })(),
@@ -14740,6 +14743,15 @@ export function buildApp(deps: AppDeps): {
       const received = money("hra_received");
       const rentPaid = money("hra_rent");
       const basic = money("hra_basic");
+      /*
+       * DEC-W23-8 · "This figure is salary TDS only": the TDS the member's
+       * banks are projected to deduct from deposit interest is added to what
+       * was typed, worked out here and not taken from the form. Not with an
+       * AIS for the year (its TDS is the one offered) nor without the module.
+       */
+      const bankTdsOnTop = field(ctx.body, "tds_salary_only") === "1" && config.features.deposits
+        ? (taxPageModel(db, a.member.id, fy, false, false, config.features.assets).depositTdsOnTop ?? 0) as Paise
+        : 0 as Paise;
 
       saveDeclaration(db, a.member.id, fy, {
         gross: money("gross"),
@@ -14760,12 +14772,18 @@ export function buildApp(deps: AppDeps): {
           : null,
         // TAX-1 · Blank uses what the ledger accrued; a figure, even 0, is theirs.
         s24bOverride: String(field(ctx.body, "s24b") ?? "").trim() ? money("s24b") : null,
-        tds: money("tds"),
+        tds: (money("tds") + bankTdsOnTop) as Paise,
         // TAX-40 · Blank uses what the deposits' terms project; a figure, even 0, is theirs.
         depositInterest: String(field(ctx.body, "deposit_interest") ?? "").trim() ? money("deposit_interest") : null,
       });
 
-      return { redirect: `/tax?fy=${fy}`, message: "Saved. The estimate is recalculated." };
+      return {
+        redirect: `/tax?fy=${fy}`,
+        message: bankTdsOnTop > 0
+          ? `Saved. TDS is ${formatPaise((money("tds") + bankTdsOnTop) as Paise)}: your ${formatPaise(money("tds"))} and ` +
+            `${formatPaise(bankTdsOnTop)} projected on your deposits. The estimate is recalculated.`
+          : "Saved. The estimate is recalculated.",
+      };
     }),
   );
 
