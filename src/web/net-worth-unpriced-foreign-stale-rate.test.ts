@@ -44,20 +44,31 @@ describe("WEALTH-93 · net worth with an unpriced foreign holding and an old rat
     }
   });
 
-  test("with a price the old rate is used, and the figure says it is stale, with the price's date", async () => {
+  // T31-17 · The older of the price's date and the rate's: it named 03-06-2024.
+  test("with a price the old rate is used, and the figure says it is stale, naming the rate's older date", async () => {
     const { db, stock } = setup();
     recordPrice(db, { instrumentId: stock, price: price(120), asOf: "2024-06-03", source: "manual" });
     const s = netWorthStatement(db);
     assert.equal(s.netWorth, 1_02_000_00);
     assert.equal(s.hasStaleInputs, true);
-    assert.equal(s.worstInputDate, "2024-06-03");
+    assert.equal(s.worstInputDate, "2024-01-01");
+    // A statement for a past date reads the same two inputs.
+    assert.equal(netWorthStatement(db, "2024-06-10").worstInputDate, "2024-01-01");
     const app = await startTestApp(db, { memberId: "m" });
     try {
       const page = await app.get("/net-worth");
       assert.equal(page.status, 200);
-      assert.match(await page.text(), /the oldest is from\s+03-06-2024/);
+      assert.match(await page.text(), /the oldest is from\s+01-01-2024/);
     } finally {
       await app.close();
     }
+  });
+
+  test("T31-17 · with a fresh rate and an old price, the price's date is still the one named", () => {
+    const { db, stock } = setup();
+    recordPrice(db, { instrumentId: stock, price: price(120), asOf: "2024-06-03", source: "manual" });
+    recordFxRate(db, { base: "USD", quote: "INR", rate: 86, asOf: "2024-06-09", source: "manual" });
+    const s = netWorthStatement(db, "2024-06-10");
+    assert.equal(s.worstInputDate, "2024-06-03");
   });
 });
