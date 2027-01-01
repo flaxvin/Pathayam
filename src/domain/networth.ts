@@ -240,8 +240,9 @@ export function netWorthStatement(
           if (view.quote) {
             if (!oldest || view.quote.asOf < oldest) oldest = view.quote.asOf;
             if (view.quote.stale) stale = true;
+            // WEALTH-93 · As below: the rate is only used with a price.
+            if (view.fx?.stale) stale = true;
           }
-          if (view.fx?.stale) stale = true;
         }
         investmentLines.push({
           label: shown(account), accountId: account.id, value: total, asOf: oldest, stale,
@@ -264,8 +265,17 @@ export function netWorthStatement(
           if (!oldest || view.quote.asOf < oldest) oldest = view.quote.asOf;
           // R26.4 / R32.4: a stale price or a stale rate both taint the figure.
           if (view.quote.stale) stale = true;
+          /*
+           * WEALTH-93 (31-12-2026) · Only with a price. A foreign holding with
+           * no price yet is counted at what it cost in rupees, and no rate is
+           * used; an old rate still marked the line stale, with no date to go
+           * with it (the date is the price's). Employer shares just vested, or
+           * a foreign share added by hand, with the last stored rate more than
+           * a few days old: "some inputs haven't been updated recently, the
+           * oldest is from" had no date to print and /net-worth answered 500.
+           */
+          if (view.fx?.stale) stale = true;
         }
-        if (view.fx?.stale) stale = true;
       }
 
       investmentLines.push({

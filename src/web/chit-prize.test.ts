@@ -14,6 +14,7 @@ import { queryAll } from "../db/db.ts";
 import { createAccount } from "../domain/accounts.ts";
 import { createChit } from "../domain/chits.ts";
 import { ensurePersonalBudget } from "../domain/budgets.ts";
+import { recordFxRate } from "../domain/assets.ts";
 import { freshHousehold, RAVI, PRIYA } from "../engine/identity.test-data.ts";
 import { startTestApp } from "./harness.test-data.ts";
 
@@ -82,6 +83,41 @@ describe("PRIV-63 · recording a chit's prize", () => {
       assert.equal((await app.post(`/ledgers/chits/${chit.id}/prize`, { account_id: own.id, amount: "82000" })).status, 303);
       const memos = queryAll<{ memo: string }>(db, `SELECT memo FROM transactions WHERE account_id = ?`, own.id).map((r) => r.memo);
       assert.deepEqual(memos, ["Chit prize, month 2"]);
+      assert.deepEqual(app.failures, []);
+    } finally { await app.close(); }
+  });
+
+  /*
+   * ENGINE-90 (top-down 31-12-2026) · The prize is a figure in the household's
+   * currency, and a transaction takes its amount in its account's. Recorded
+   * into a dollar account the ₹3,98,500 prize landed as $3,98,500, which the
+   * rupee budget read as ₹3,38,72,500 at 85.
+   */
+  test("ENGINE-90 · the prize is not read as dollars in a dollar account", async () => {
+    const db = freshHousehold();
+    recordFxRate(db, { base: "USD", quote: "INR", rate: 85, asOf: "2026-01-01", source: "t" });
+    const dollars = createAccount(db, priya, {
+      name: "ZZ Dollar Account", kind: "budget", subtype: "savings", currency: "USD", openingDate: "2026-01-01", openingBalance: 0,
+    });
+    const bank = createAccount(db, priya, {
+      name: "Joint Bank", kind: "budget", subtype: "savings", openingDate: "2026-01-01", openingBalance: 0,
+    });
+    const chit = createChit(db, priya, {
+      name: "Sree Valli 14", chitValue: rupees(5_00_000) as Paise, membersCount: 25, startMonth: "2026-01", commissionBp: 500,
+    });
+    const app = await startTestApp(db, { memberId: PRIYA, config: { features: { multiCurrency: true } } });
+    try {
+      await app.post(`/ledgers/chits/${chit.id}/win`, { month_no: "7", bid_discount: "1,01,500", prize_date: "2026-07-06" });
+      const refused = await app.post(`/ledgers/chits/${chit.id}/prize`, { account_id: dollars.id, amount: "3,98,500", date: "2026-07-06" });
+      assert.equal(refused.status, 422);
+      const said = (await refused.text()).replace(/\s+/g, " ");
+      assert.ok(said.includes("ZZ Dollar Account keeps USD, and the prize is in INR"), "it says why, naming the account");
+      const count = (id: string) =>
+        queryAll(db, `SELECT id FROM transactions WHERE account_id = ? AND deleted_at IS NULL`, id).length;
+      assert.equal(count(dollars.id), 0, "nothing is written to the dollar account");
+      // A rupee account takes it as before.
+      assert.equal((await app.post(`/ledgers/chits/${chit.id}/prize`, { account_id: bank.id, amount: "3,98,500", date: "2026-07-06" })).status, 303);
+      assert.equal(count(bank.id), 1);
       assert.deepEqual(app.failures, []);
     } finally { await app.close(); }
   });

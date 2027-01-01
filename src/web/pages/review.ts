@@ -882,6 +882,8 @@ export function renderImport(opts: {
    * is put back — the digits box and the password box come back empty.
    */
   pdf?: { accountId: string; askDigits: 4 | 6; error: string } | null;
+  /** UI-92 · The account picked on a PDF upload that was refused, so the form comes back on it. */
+  pdfAccountId?: string | null;
   /** IMPORT-2 · The most rows one file may bring in, said before it is chosen. */
   rowLimit?: number;
   /**
@@ -916,7 +918,7 @@ export function renderImport(opts: {
         <div class="field">
           <label for="pdf-account">Which account?</label>
           <select id="pdf-account" name="account_id" required>
-            ${opts.accounts.map((a) => html`<option value="${a.id}" ${raw(a.id === opts.pdf?.accountId ? "selected" : "")}>${a.name}</option>`)}
+            ${opts.accounts.map((a) => html`<option value="${a.id}" ${raw(a.id === (opts.pdf?.accountId ?? opts.pdfAccountId) ? "selected" : "")}>${a.nickname || a.name}</option>`)}
           </select>
         </div>
         <div class="field">

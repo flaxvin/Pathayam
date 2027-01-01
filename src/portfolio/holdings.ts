@@ -387,7 +387,7 @@ export interface CashFlow {
  * Solved by bisection rather than Newton — slower, but it cannot diverge, and
  * a return figure that silently fails to converge is worse than a slow one.
  */
-export function xirr(flows: CashFlow[], opts: { maxRate?: number } = {}): number | null {
+export function xirr(flows: CashFlow[], opts: { maxRate?: number; minRate?: number } = {}): number | null {
   if (flows.length < 2) return null;
 
   const hasOutflow = flows.some((f) => f.amount < 0);
@@ -406,7 +406,7 @@ export function xirr(flows: CashFlow[], opts: { maxRate?: number } = {}): number
       return sum + flow.amount / (1 + rate) ** years;
     }, 0);
 
-  let low = -0.9999;
+  let low = opts.minRate ?? -0.9999;
   let high = opts.maxRate ?? 100;
 
   if (npv(low) * npv(high) > 0) return null;
