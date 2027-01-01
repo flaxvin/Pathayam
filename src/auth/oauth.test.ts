@@ -236,8 +236,17 @@ describe("OAUTH · codes and tokens", () => {
     assert.ok(authenticateToken(db, `Bearer ${tokens.access_token}`));
     assert.ok(usedAt());
 
-    // Single use is unchanged: a second exchange, right verifier or wrong,
-    // is a replay, and ends what the first one issued (RFC 6749 §4.1.2).
+    // The same onlooker, after the code was used: still refused, and the
+    // connection the app holds is left alone.
+    expectOAuthError(() => exchange({ code_verifier: "w".repeat(43) }), "invalid_grant");
+    expectOAuthError(() => tokenRequest(db, BASE, { grant_type: "authorization_code", code, redirect_uri: CALLBACK }, client_id), "invalid_grant");
+    assert.ok(authenticateToken(db, `Bearer ${tokens.access_token}`), "a replay without the verifier ends nothing");
+    assert.equal(queryOne<{ revoked_at: string | null }>(db, `SELECT revoked_at FROM oauth_grants`)!.revoked_at, null);
+    assert.equal(queryOne<{ n: number }>(db, `SELECT COUNT(*) AS n FROM events WHERE entity = 'ai-connection' AND action = 'revoke'`)!.n, 0);
+
+    // Single use is unchanged for somebody who holds the verifier too: a
+    // second exchange is a replay, and ends what the first one issued
+    // (RFC 6749 §4.1.2).
     assert.throws(() => exchange({}), (e: unknown) => e instanceof OAuthError && /already used/.test(e.message));
     assert.equal(authenticateToken(db, `Bearer ${tokens.access_token}`), null);
     assert.ok(queryOne<{ revoked_at: string | null }>(db, `SELECT revoked_at FROM oauth_grants`)!.revoked_at);

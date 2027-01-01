@@ -761,9 +761,19 @@ export function tokenRequest(
       }
       const grant = getGrant(db, row.grant_id);
       if (!grant) return new OAuthError("invalid_grant", "That code is not valid.");
+      const verifier = one("code_verifier");
+      const proved = Boolean(verifier && pkceMatches(verifier, row.code_challenge));
       if (row.used_at) {
-        // RFC 6749 §4.1.2 · A second use means somebody else has the code;
-        // what the first use issued is revoked with it.
+        /*
+         * RFC 6749 §4.1.2 · A second use by somebody who also holds the
+         * verifier means the tokens the first use issued may be in two hands,
+         * and they are revoked. A second use without it is only somebody who
+         * saw the code (it is in the redirect URL: browser history, a proxy
+         * log); they were never given a token, so there is nothing to revoke,
+         * and ending the connection would hand them a way to end it for the
+         * day a used code is remembered.
+         */
+        if (!proved) return new OAuthError("invalid_grant", "The PKCE code_verifier does not match.");
         revokeForReuse(db, grant, "its authorization code");
         return new OAuthError("invalid_grant", "That code was already used.");
       }
@@ -771,10 +781,7 @@ export function tokenRequest(
       if (one("redirect_uri") !== row.redirect_uri) {
         return new OAuthError("invalid_grant", "redirect_uri does not match the one the code was issued to.");
       }
-      const verifier = one("code_verifier");
-      if (!verifier || !pkceMatches(verifier, row.code_challenge)) {
-        return new OAuthError("invalid_grant", "The PKCE code_verifier does not match.");
-      }
+      if (!proved) return new OAuthError("invalid_grant", "The PKCE code_verifier does not match.");
       /*
        * OPS-7 · Used only now, once the caller has shown the verifier. Marked
        * before these checks, anyone who had seen the code and nothing else
