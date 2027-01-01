@@ -14,6 +14,7 @@ or tests are not listed here and never change the version. See
 ## Unreleased
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
+- Bank alerts: an alert whose amount is written with spaces between its digit groups ("INR 1 00 000") is left unread and counted among the alerts that could not be read, as "Rs. 1.5 lakh" already is. It was staged at the first group: ₹1 for a ₹1,00,000 debit.
 - Import: a statement PDF sent with a password that does not open it now answers "That password did not open the statement." It said "That statement needs a password", or with saved details "None of the passwords worked out from your saved details opened this", although one had been typed.
 - Activity: undoing an edit of a transaction after the transaction itself was removed (its "Spent …" entry undone) now says the transaction is gone. An edit that had turned a ₹60 + ₹40 split into one envelope failed with a server error (FOREIGN KEY constraint failed); any other edit answered as undone while putting nothing back.
 - Activity: undoing a move of money between envelopes after one of them was removed (a card-EMI plan's envelope, once the conversion is undone) now says the envelope is gone. It failed with a server error (FOREIGN KEY constraint failed) on "Moved ₹5,000 from … EMI to …", from either half of the move, with or without Undo anyway.
