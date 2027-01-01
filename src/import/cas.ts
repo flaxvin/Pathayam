@@ -532,11 +532,39 @@ function takeDematHoldings(lines: string[]): { schemes: CasScheme[]; rest: strin
   for (let i = 0; i < lines.length; i++) {
     if (!/holding\s+statement\s+as\s+on/i.test(lines[i]!)) { rest.push(lines[i]!); continue; }
 
+    /*
+     * W30-11 · The table ends at its "Portfolio Value" total, or, where none
+     * is printed, at the next thing that is plainly not part of it. It ran to
+     * the total or the end of the text: a nil-holding account printed as the
+     * heading and "No holdings in this account" swallowed every folio after
+     * it (no schemes, nothing under "did not parse", the purchases gone).
+     * Another holding heading or a folio line always ends it; a new demat
+     * account's lines or a transaction statement only before the first ISIN
+     * row, since a page break inside a table may repeat them.
+     */
     let end = i + 1;
-    while (end < lines.length && !/portfolio\s+value/i.test(lines[end]!)) end++;
+    let sawRow = false;
+    let total = false;
+    for (; end < lines.length; end++) {
+      const line = lines[end]!;
+      if (/portfolio\s+value/i.test(line)) { total = true; break; }
+      if (/holding\s+statement\s+as\s+on/i.test(line)) break;
+      if (/^\s*folio\s*(?:no\.?|number)?\s*:?\s*[\w/\-]*\d/i.test(line)) break;
+      if (!sawRow && /^\s*(?:DP\s*Name|BO\s*ID|DP\s*ID)\b|statement\s+of\s+transactions/i.test(line)) break;
+      if (ISIN_ROW.test(line)) sawRow = true;
+    }
     const block = lines.slice(i + 1, end).map((l) => l.replace(/[^\x20-\x7E₹]+/g, " ").trimEnd());
     schemes.push(...readHoldingBlock(block, unparsed));
-    i = end; // the Portfolio Value line is the table's own total
+    // A table with no total and no row: whatever it said is shown, not dropped.
+    if (!total && !sawRow) {
+      for (const line of block) {
+        const text = line.trim();
+        if (text !== "" && !HEADING_WORDS.test(text)) unparsed.push(text);
+      }
+    }
+    // The Portfolio Value line is the table's own total; anything else that
+    // ended the table is read again as what it is.
+    i = total ? end : end - 1;
   }
 
   return { schemes, rest, unparsed };
