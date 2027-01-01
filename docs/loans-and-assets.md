@@ -1233,7 +1233,9 @@ same thing as taxable income.
 the tax page projects the interest accruing in the tax year (for a deposit
 closed during the year, up to the day it was closed) and adds it up by
 bank (the account's institution, or its name). Past ₹50,000 at one bank
-(₹1,00,000 for a senior citizen) it shows 10% as likely TDS, and the deposit's
+(₹1,00,000 for a senior citizen; ₹10,000 at a company, chosen under *Who it
+is with* in the deposit's terms, whose interest also takes no 80TTA or 80TTB)
+it shows 10% as likely TDS, and the deposit's
 own page tells its holder the same. A Form 121 given to the bank for a tax
 year (s393(6), which replaced 15G and 15H from 2026-27) is marked on the tax
 page, per deposit or for every deposit at a bank, and makes that deposit's

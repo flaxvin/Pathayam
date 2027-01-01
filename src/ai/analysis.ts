@@ -1224,7 +1224,10 @@ export function aiTaxEstimate(
         ? {
             threshold: inr(p.depositTds.threshold), projected_tds: inr(p.depositTds.tds),
             banks: p.depositTds.payers.map((b) => ({
-              bank: b.payer, nro: b.nro, interest: inr(b.interest), over_threshold: b.crosses, tds: inr(b.tds),
+              bank: b.payer, nro: b.nro,
+              // DEC-T31-16 · A company (NBFC) deducts over its own, lower line; its interest takes no 80TTA/80TTB.
+              company: b.company, threshold: inr(b.threshold),
+              interest: inr(b.interest), over_threshold: b.crosses, tds: inr(b.tds),
               deposits_with_form_121: b.deposits.filter((d) => d.form121).length, deposits: b.deposits.length,
             })),
           }

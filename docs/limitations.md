@@ -257,7 +257,11 @@ its name where none is set). Where a bank's total passes ₹50,000, or ₹1,00,0
 for a senior citizen by the date of birth in Settings, 10% of it is shown as
 likely TDS (s393(1), Table S. No. 5(ii); the department's TDS FAQ, its
 senior-citizen FAQ, "applies to each bank separately", and its TDS rates for
-tax year 2026-27, read 03-12-2026). A Form 121 (s393(6), replacing 15G and 15H
+tax year 2026-27, read 03-12-2026). A deposit whose terms say it is with a
+company (an NBFC, a housing finance company) is held to ₹10,000 whatever the
+age (Table S. No. 5(iii); ₹5,000 before 01-04-2025), and its interest is left
+out of the 80TTB base; every deposit saved before 01-01-2027 is taken to be
+with a bank until its terms say otherwise. A Form 121 (s393(6), replacing 15G and 15H
 from tax year 2026-27; the department's Form 121 FAQ) can be marked as given
 on a deposit, or on every deposit at a bank, for one tax year; that deposit's
 projected TDS is then nil. When the estimate is nil and a bank still crosses
@@ -434,7 +438,11 @@ AIS's interest and dividends. The standard deduction is "₹75,000 (₹50,000
 old regime) or the amount of salary, whichever is lower", so it is capped at
 that salary and interest and dividends get none. Under the old regime the
 AIS's interest takes 80TTB (bank, post-office and co-operative deposit
-interest, savings and fixed, up to ₹50,000) when the date of birth saved under
+interest, savings and fixed, up to ₹50,000; not a company's: a payer that
+appears only as TDS-194A lines with no interest statement and no "bank" or
+"post" in its name, or one the member marked a deposit with as a company, is
+counted as other interest, and the page names it. A deposit-taking NBFC files
+an interest statement too, so it is told apart only by that mark) when the date of birth saved under
 statement passwords makes the member 60 or over at any time in the year, and
 80TTA (savings-bank interest only, up to ₹10,000) otherwise; with no date of
 birth saved it takes 80TTA and says so. The new regime allows neither. Limits

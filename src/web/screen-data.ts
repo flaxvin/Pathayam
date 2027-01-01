@@ -780,6 +780,21 @@ export function taxPageModel(
             }
           : {}),
       };
+  /*
+   * DEC-W30-2 · 80TTB (s153) is for interest on deposits with a bank, a
+   * co-operative bank or a post office [verified 01-01-2027,
+   * incometaxindia.gov.in/w/section-80ttb-7 and /w/section-153-90]. Every FD
+   * and RD in the line was its base, a company's (an NBFC's) among them. The
+   * base is now the bank deposits' part; the member's own figure for the line,
+   * which is not split, counts as bank interest only up to what the bank
+   * deposits are projected to earn, which can only understate the deduction.
+   */
+  const projectedCompanyInterest = lines.filter((d) => !ledgerHolds(d) && d.company)
+    .reduce((t, d) => t + d.interest, 0);
+  const bankDepositInterest = Math.min(
+    depositInterest?.used ?? 0,
+    projectedCompanyInterest > 0 ? projectedInterest - projectedCompanyInterest : depositInterest?.used ?? 0,
+  ) as Paise;
   const beforeInterest = (gross + (foreignIncome?.added ?? 0)) as Paise;
   const estimateGross = (beforeInterest + (depositInterest?.used ?? 0)) as Paise;
 
@@ -804,7 +819,7 @@ export function taxPageModel(
       ? { salary: (fromAisDeductions.salary + perquisiteSalary) as Paise }
       : (depositInterest?.used ?? 0) > 0
         ? {
-            salary: beforeInterest, interestDeposits: depositInterest!.used,
+            salary: beforeInterest, interestDeposits: bankDepositInterest,
             senior: seniorInYear(getIdentity(db, memberId)?.dob, fy),
           }
         : {};

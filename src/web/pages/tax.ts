@@ -1144,6 +1144,16 @@ function renderAisSummary(p: TaxPageProps, s: AisSummary): SafeHtml {
         </tbody>
       </table>
     </div>
+    ${s.companyDepositInterest.length > 0
+      ? html`<p class="field-hint" data-testid="ais-company-interest">
+          ${formatPaise(s.companyDepositInterest.reduce((t, x) => t + x.amount, 0) as Paise)} of deposit interest
+          (${s.companyDepositInterest.map((x) => x.source).join(", ")}) is counted under "Interest, other":
+          ${s.companyDepositInterest.some((x) => x.why === "marked") ? "you marked a deposit there as with a company" : ""}${s.companyDepositInterest.some((x) => x.why === "marked") && s.companyDepositInterest.some((x) => x.why === "tds-only") ? ", or " : ""}${s.companyDepositInterest.some((x) => x.why === "tds-only") ? "the payer deducted tax but sent no bank interest statement and is not named as a bank or post office" : ""}.
+          The ${sec(p.fy, "80TTB")} deduction is for deposits with a bank, a co-operative bank or a post
+          office, so none is taken on it. If it is a bank, the estimate is a little high; an NBFC that does
+          send an interest statement is caught only once its deposit is marked as with a company.
+        </p>`
+      : html``}
     <p class="field-hint">
       Where a bank or company reported the same income twice — once with its TDS
       and once in its SFT return — the higher of the two is counted, as the
@@ -1390,6 +1400,7 @@ function form121Section(p: TaxPageProps): SafeHtml {
   // TD6-P5a · Form 121 is a resident's: no column, and no button on an NRO deposit.
   const newAct = p.fy >= 2026 && !t.nonResident;
   const anyNro = t.payers.some((b) => b.nro);
+  const companies = t.payers.filter((b) => b.company);
   return html`
     <section class="card" id="form121">
       <h2>TDS on deposit interest</h2>
@@ -1400,6 +1411,14 @@ function form121Section(p: TaxPageProps): SafeHtml {
         counting all your deposits there together.
         ${newAct ? html`A Form 121 given to the bank for the year stops it (section ${sec(p.fy, "197A")}).` : html``}
       </p>
+      ${when(companies.length > 0, () => html`
+        <p data-testid="company-tds-note">
+          A company (an NBFC, a housing finance company) deducts once the year's interest passes
+          ${formatPaise(companies[0]!.threshold)}, whatever your age, and its interest does not count for
+          the ${sec(p.fy, "80TTA")} or ${sec(p.fy, "80TTB")} deduction, which is for banks, co-operative
+          banks and post offices. Who a deposit is with is set in its terms, on the account's page.
+        </p>
+      `)}
       ${when(anyNro, () => html`
         <p data-testid="nro-tds-note">
           From interest on an NRO deposit a bank deducts 30%, plus surcharge and 4% cess, from the first
@@ -1415,7 +1434,7 @@ function form121Section(p: TaxPageProps): SafeHtml {
               <tr>
                 <td><strong>${b.payer}</strong>${b.nro
                   ? html` <span class="chip">NRO</span>`
-                  : b.crosses ? html` <span class="chip chip-warning">over the line</span>` : html``}</td>
+                  : html`${b.company ? html` <span class="chip">company</span>` : html``}${b.crosses ? html` <span class="chip chip-warning">over the line</span>` : html``}`}</td>
                 <td class="amount"><strong>${formatPaise(b.interest)}</strong></td>
                 <td class="amount"><strong>${formatPaise(b.tds)}</strong></td>
                 ${newAct && b.nro ? html`<td class="faint">not for NRO</td>` : html``}

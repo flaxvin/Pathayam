@@ -2064,6 +2064,8 @@ export function buildApp(deps: AppDeps): {
       startDate: dateField(field(body, "deposit_start_date"), "Started on"),
       maturityDate: maturityRaw?.trim() ? dateField(maturityRaw, "Matures on") : null,
       payout: field(body, "deposit_payout") || null,
+      // DEC-W30-2 · Not sent (an older client), a deposit keeps who it was with.
+      payerType: field(body, "deposit_payer") || null,
     };
   }
 
@@ -4386,7 +4388,8 @@ export function buildApp(deps: AppDeps): {
                     const line = payer?.deposits.find((d) => d.accountId === account.id);
                     return payer && line
                       ? { fy, payer: payer.payer, payerInterest: payer.interest, crosses: payer.crosses,
-                          threshold: proj.threshold, interest: line.interest, tds: line.tds, form121: line.form121,
+                          threshold: payer.nro ? proj.threshold : payer.threshold, company: payer.company,
+                          interest: line.interest, tds: line.tds, form121: line.form121,
                           form121Applies: fy >= FORM121_FROM_FY && !proj.nonResident && !payer.nro, nro: payer.nro }
                       : null;
                   })(),
