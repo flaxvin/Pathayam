@@ -40,7 +40,8 @@ describe("UI-92 · a refused PDF upload comes back on the account that was picke
     try {
       const res = await upload(app, second, STATEMENTS.hdfcEncrypted, "not-the-password");
       const body = await res.text();
-      assert.match(body, /needs a password/);
+      assert.match(body, /That password did not open the statement\./);
+      assert.doesNotMatch(body, /needs a password/);
       assert.match(body, new RegExp(`<option value="${second}"\\s+selected`));
       assert.doesNotMatch(body, new RegExp(`<option value="${first}"\\s+selected`));
       // The PDF form names an account as the CSV form does: by its nickname where it has one.
@@ -49,6 +50,18 @@ describe("UI-92 · a refused PDF upload comes back on the account that was picke
       // A fresh visit selects nothing in particular.
       const fresh = await (await app.get("/import")).text();
       assert.doesNotMatch(fresh, new RegExp(`id="pdf-account"[^]*?<option value="${second}"\\s+selected`));
+    } finally { await app.close(); }
+  });
+
+  test("a locked statement sent with no password still says it needs one", async () => {
+    const db = freshDb();
+    seedMember(db, RAVI, "Ravi");
+    const account = createAccount(db, ravi, { name: "Fictional First Savings", kind: "budget", subtype: "savings", openingDate: "2026-08-01" }).id;
+    const app = await startTestApp(db, { memberId: RAVI });
+    try {
+      const body = await (await upload(app, account, STATEMENTS.hdfcEncrypted, "")).text();
+      assert.match(body, /needs a password/);
+      assert.doesNotMatch(body, /did not open the statement/);
     } finally { await app.close(); }
   });
 });

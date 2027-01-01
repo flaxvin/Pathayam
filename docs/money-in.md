@@ -299,6 +299,20 @@ read the same way.
 Where a statement prints no balance column, amounts are read by column position
 against the table header.
 
+A statement printed newest-first is read bottom to top: when every row agrees
+with the balance movement from the row below while some disagree with the row
+above (or the dates themselves run newest-first), or when most rows disagree
+with the row above and fewer than half as many with the row below, the rows are
+read in that order. A table whose dates run oldest-first is never turned over.
+Each row keeps the number of its place on the page.
+
+A table headed by one Amount column and a Balance column (a heading line made
+only of column-heading words: a date, a description, one "Amount" and then one
+"Balance", with no due, limit, total, previous or available word) is read as
+amount then balance. The balance movement gives the sign. A row whose direction
+nothing states (the earliest row when no opening balance is printed and the
+amount carries no `Cr` or `Dr`) is reported as an error row and not imported.
+
 Two layout cases are handled explicitly, each as a second attempt made only
 after the ordinary read yields nothing:
 
@@ -312,6 +326,16 @@ after the ordinary read yields nothing:
 
 Lines matching opening balance, brought forward or carried forward are never
 transactions.
+
+### A file cut short
+
+A PDF with no `%%EOF` after its last object, a stream with no `endstream`, or a
+page (or a page's content) that the file refers to and does not hold, is taken
+to be cut short: an interrupted download or a clipped attachment. The rows that
+can still be reached are read as before, `StatementParse.cutShort` is set, and
+the statement carries the note "This file looks cut short, so rows may be
+missing: download the statement again and import that." on Check before
+importing, in the notice once imported, and in the notes of a Gmail fetch.
 
 ### Reconciliation
 
@@ -431,7 +455,7 @@ account** and against rows already pending in that account.
 | Tier | Test | Handling |
 |---|---|---|
 | `exact` | Same `source_id`: in the ledger, pending in Review, or dismissed from it. | Skipped. Re-importing a file adds nothing, and a dismissed row stays dismissed. |
-| `strong` | Same amount and the same bank reference, dated within 5 days of each other. | Upgrades the existing transaction automatically, with a note. A reference repeated a month later (a loan or employee number on a standing instruction) is a new transaction, not this. |
+| `strong` | Same amount and the same bank reference, dated within 5 days of each other. | Upgrades the existing transaction automatically, with a note. A reference repeated a month later (a loan or employee number on a standing instruction) is a new transaction, not this. Two rows of the same kind (two statement lines, or two alerts) dated on different days are queued for a decision instead, "keep both" suggested, since the number they share is as often a phone, FASTag or consumer number as the bank's own; so is a row joining a transaction that a row of its kind, dated another day, was already joined to (an alert matched to one statement line, and now a second line). |
 | `manual-vs-imported` | Same amount as a transaction typed by hand, dated within 5 days of it (the counter dates it today; the bank posts it days later). A transfer typed by hand says so in the note ("a ₹5,000 transfer to SBI RD"). | Queued for a decision, "merge" suggested. The typed side keeps its envelope, the imported side brings the bank's payee and reference. |
 | alert and statement | A bank alert in the ledger (source `email` or `sms`) and a statement line (`csv` or `pdf`) for the same amount, dated within 5 days, whose payees share a word of three letters or more ("Swiggy" and "UPI-SWIGGY LIMITED-swiggy@icici"), bank and UPI-handle words aside. An alert with no payee matches only within 2 days. Stored as `probable`. | Queued for a decision, "merge" suggested, and never merged on its own. Merging keeps the alert's envelope, split, notes and payee, and takes the statement's date, raw fields and card. |
 | `probable` | Same amount and the same payee (normalised: `SWIGGY*ORDER123` is Swiggy), dated within 3 days. | Queued for a decision, "merge" suggested. |

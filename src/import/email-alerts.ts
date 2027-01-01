@@ -135,11 +135,16 @@ function parseAlertAmount(raw: string): number | null {
 
 /**
  * td 31-12 · Whether the text straight after a matched amount is more of the
- * same figure: another digit, a separator and a digit, an exponent, or a
- * word that multiplies it ("lakh", "lac", "crore").
+ * same figure: another digit, a separator and a digit, an exponent, a word
+ * that multiplies it ("lakh", "lac", "crore"), or further groups of digits
+ * set apart by spaces ("1 00 000").
  */
 function runsOn(after: string): boolean {
-  return /^(?:\d|[.,]\d|e\d|\s*(?:lakhs?|lacs?|crores?)\b)/i.test(after);
+  if (/^(?:\d|[.,]\d|e\d|\s*(?:lakhs?|lacs?|crores?)\b)/i.test(after)) return true;
+  // Digits grouped with spaces: "INR 1 00 000" read as ₹1. Only a run that
+  // ends in a group of exactly three, so "Rs 500 30-12-26" and "Rs 500 12
+  // Dec" still end at the 500.
+  return /^[ \u00a0](?:\d{2,3}[ \u00a0])*\d{3}(?![\d/:-])/.test(after);
 }
 
 const DEBIT_WORDS = /\b(debited|spent|withdrawn|paid|purchase|deducted)\b/i;

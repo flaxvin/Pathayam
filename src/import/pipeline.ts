@@ -423,6 +423,7 @@ export function ingest(db: DB, actor: Actor, opts: IngestOptions): IngestResult 
         // and approving it marks it cleared like any import.
         if (!duplicate.existing.staged) {
           upgradeExisting(db, actor, batchId, duplicate, record, extracted.reference);
+          duplicate.existing.met?.push({ source: opts.source, date: record.date });
         }
         duplicates++;
         outcomes.push(duplicate.existing.staged ? "duplicate" : "matched");
@@ -602,6 +603,9 @@ function upgradeExisting(
     after: {
       ...queryOne<Record<string, unknown>>(db, `SELECT * FROM transactions WHERE id = ?`, duplicate.existing.id),
       upgraded_by_batch_id: batchId,
+      // 01-01-2027 · The day the joined row was dated, so a later row of the
+      // same kind dated another day is asked about (see `metRows`).
+      upgraded_by_date: record.date,
     },
     summary: `Matched to a statement row and marked cleared — ${duplicate.reason}`,
   });
@@ -635,6 +639,7 @@ function loadCandidates(
   const peerColumns = `pa.id AS peer_id,
             CASE WHEN pa.visibility = 'private' THEN NULL ELSE COALESCE(pa.nickname, pa.name) END AS peer_name,
             pa.subtype AS peer_subtype`;
+  const met = metRows(db, accountId, addDays(from, -STRONG_WINDOW_DAYS), addDays(to, STRONG_WINDOW_DAYS));
   return queryAll<{
     id: string; date: string; amount: number; payee: string | null;
     memo: string | null; source: string; source_id: string | null; raw_narration: string | null;
@@ -666,7 +671,46 @@ function loadCandidates(
     reference: extractReference(r.memo, r.raw_narration),
     source: r.source,
     sourceId: r.source_id,
+    met: [{ source: r.source, date: r.date }, ...(met.get(r.id) ?? [])],
   }));
+}
+
+/**
+ * 01-01-2027 · The imported rows each ledger row of an account already stands
+ * for, beyond itself: the staged rows approved as it or merged into it in
+ * Review, and the rows that upgraded it in place (D4), from imports still
+ * standing. The strong dedupe tier joins a row to a ledger row unasked only
+ * while no row of its kind, dated another day, is among them.
+ *
+ * An upgrade recorded before this kept no date for the row that made it; it
+ * is listed with none, which reads as "another day".
+ */
+function metRows(
+  db: DB, accountId: string, from: IsoDate, to: IsoDate,
+): Map<string, { source: string; date: IsoDate | null }[]> {
+  const out = new Map<string, { source: string; date: IsoDate | null }[]>();
+  const add = (id: string, source: string, date: IsoDate | null) =>
+    out.set(id, [...(out.get(id) ?? []), { source, date }]);
+  for (const r of queryAll<{ id: string; source: string; date: string }>(
+    db,
+    `SELECT s.transaction_id AS id, b.source, s.date
+       FROM staged_transactions s JOIN import_batches b ON b.id = s.batch_id
+      WHERE s.account_id = ? AND s.status IN ('approved', 'merged') AND s.transaction_id IS NOT NULL
+        AND s.date BETWEEN ? AND ? AND b.undone_at IS NULL`,
+    accountId, from, to,
+  )) add(r.id, r.source, r.date);
+  for (const r of queryAll<{ id: string; source: string; date: string | null }>(
+    db,
+    // From the account's rows in the window, so the events index is used.
+    `SELECT t.id, b.source, json_extract(e.after_json, '$.upgraded_by_date') AS date
+       FROM transactions t
+       JOIN events e ON e.entity = 'transaction' AND e.entity_id = t.id
+       JOIN import_batches b ON b.id = json_extract(e.after_json, '$.upgraded_by_batch_id')
+      WHERE t.account_id = ? AND t.deleted_at IS NULL AND t.date BETWEEN ? AND ?
+        AND e.action = 'upgrade' AND e.undone_by_event_id IS NULL AND b.undone_at IS NULL`,
+    accountId, from, to,
+  )) add(r.id, r.source, r.date);
+  return out;
 }
 
 /**
