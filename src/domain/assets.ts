@@ -2001,7 +2001,7 @@ export function recordSplit(
 
     appendEvent(db, actor, {
       entity: "holding", entityId: input.holdingId, action: "split",
-      after: { ratio: input.ratio },
+      after: { ratio: input.ratio, kind, date: input.date },
       summary: kind === "bonus"
         ? `Recorded a ${input.ratio}-for-1 bonus. The new units cost nothing and are held from ` +
           `${formatDate(input.date)}; the units already held keep their cost and date.`
@@ -2274,7 +2274,7 @@ registerUndoHandler("holding", (db, event) => {
       throw new UndoRefused(
         `A bonus issue on ${formatDate(bonus.date)} was sized from the units held then, these among them, ` +
         "so removing this purchase would leave bonus units for shares that were never bought. " +
-        "A bonus cannot be undone from here.",
+        "Undo the bonus first, from Activity, which can be done while its units are unsold.",
       );
     }
     execute(db, `DELETE FROM lots WHERE id = ?`, lot.id);
@@ -2288,6 +2288,10 @@ registerUndoHandler("holding", (db, event) => {
     }
     return `Removed the purchase of ${formatUnits(lot.units)} units` +
       (row.transaction_id ? `, and the payment for it` : ``);
+  }
+  if (event.action === "split") {
+    const undone = undoBonus(db, event);
+    if (undone) return undone;
   }
   /*
    * WEALTH-2 · Everything else is refused rather than "reversed".
@@ -2306,6 +2310,97 @@ registerUndoHandler("holding", (db, event) => {
       "That change to the holding cannot be undone from here. Record the opposite change on the holding instead.",
   );
 });
+
+/**
+ * T31-12 · A bonus issue, undone while its units are whole and unsold.
+ *
+ * Purchase undo (WEALTH-72) and vest delete (WEALTH-91) both stop at a bonus
+ * sized from the units, and the bonus itself could not be undone, so a bonus
+ * typed with the wrong ratio or date had no way back short of a restore. A
+ * bonus, unlike a split, rewrites nothing it did not make: it added one
+ * nil-cost lot per holding of the instrument and divided the earlier prices.
+ * So it can go while every such lot is still as it was made: not sold from,
+ * and with no split, merger, return of capital, later bonus or statement
+ * import recorded on those holdings since. The lots go, each holding's bonus
+ * event goes, and the prices before its date are multiplied back.
+ *
+ * Returns null for a split (which rescaled every lot and is still refused).
+ */
+function undoBonus(db: DB, event: LoggedEvent): string | null {
+  const after = (event.after ?? {}) as { ratio?: number; kind?: string; date?: string };
+  if (after.kind === "split") return null;
+  const holdingId = event.entityId!;
+  // An entry from before the kind and date were kept: the bonus event of this
+  // holding at that ratio whose date the summary names.
+  const own = queryAll<{ date: IsoDate; ratio: number }>(
+    db, `SELECT date, ratio FROM holding_events WHERE holding_id = ? AND kind = 'bonus'`, holdingId,
+  ).filter((b) => after.kind === "bonus"
+    ? b.date === after.date
+    : b.ratio === after.ratio && /bonus/.test(event.summary ?? "") && (event.summary ?? "").includes(formatDate(b.date)));
+  if (own.length !== 1) return null;
+  const { date, ratio } = own[0]!;
+  const instrumentId = instrumentOfHolding(db, holdingId);
+  const holdings = queryAll<{ id: string }>(
+    db,
+    `SELECT DISTINCT e.holding_id AS id FROM holding_events e JOIN holdings h ON h.id = e.holding_id
+      WHERE h.instrument_id = ? AND e.kind = 'bonus' AND e.date = ?`,
+    instrumentId, date,
+  ).map((h) => h.id);
+
+  for (const id of holdings) {
+    const later = queryOne<{ action: string }>(
+      db,
+      `SELECT action FROM events
+        WHERE entity = 'holding' AND entity_id = ? AND seq > ?
+          AND action IN ('sale','split','merger','return-of-capital','statement-import')
+          AND undo_of_event_id IS NULL AND undone_by_event_id IS NULL
+        ORDER BY seq LIMIT 1`,
+      id, event.seq,
+    );
+    const laterEvent = queryOne<{ kind: string; date: IsoDate }>(
+      db,
+      `SELECT kind, date FROM holding_events
+        WHERE holding_id = ? AND kind IN ('sale','split','bonus','merger','return-of-capital')
+          AND date >= ? AND NOT (kind = 'bonus' AND date = ?)
+        ORDER BY date LIMIT 1`,
+      id, date, date,
+    );
+    const closed = queryOne(
+      db,
+      `SELECT 1 FROM lots WHERE holding_id = ? AND trade_date = ? AND cost = 0 AND price = 0 AND closed_at IS NOT NULL`,
+      id, date,
+    );
+    if (later || laterEvent || closed) {
+      const what = laterEvent
+        ? `a ${laterEvent.kind.replace(/-/g, " ")} on ${formatDate(laterEvent.date)}`
+        : later ? `a later ${later.action === "statement-import" ? "statement import" : later.action.replace(/-/g, " ")}` : "a sale";
+      throw new UndoRefused(
+        `This bonus issue can no longer be undone: ${what} is recorded on the holding after it, ` +
+        "and may have sold or re-counted the bonus units. A bonus can be undone only while its units are whole and unsold.",
+      );
+    }
+  }
+
+  let removed = 0;
+  for (const id of holdings) {
+    const lots = queryAll<{ id: string; units: number }>(
+      db,
+      `SELECT id, units FROM lots WHERE holding_id = ? AND trade_date = ? AND cost = 0 AND price = 0 AND closed_at IS NULL`,
+      id, date,
+    );
+    for (const lot of lots) {
+      removed += lot.units;
+      execute(db, `DELETE FROM lots WHERE id = ?`, lot.id);
+    }
+    execute(db, `DELETE FROM holding_events WHERE holding_id = ? AND kind = 'bonus' AND date = ?`, id, date);
+  }
+  execute(
+    db, `UPDATE prices SET price = CAST(ROUND(price * ?) AS INTEGER) WHERE instrument_id = ? AND as_of < ?`,
+    ratio, instrumentId, date,
+  );
+  return `Removed the bonus issue of ${formatDate(date)}: ${formatUnits(removed)} bonus units, ` +
+    `and the earlier prices are as they were before it`;
+}
 
 /**
  * IMP-31 · A statement import on one holding, undone as one action.
@@ -2355,10 +2450,9 @@ const HOLDING_UNDO_REFUSALS: Record<string, string> = {
   sale:
     "A sale cannot be undone: the lots it closed were rewritten, and nothing kept them as they were. " +
     "If it was recorded by mistake, add the units back as purchases on their original dates.",
-  // A bonus issue is logged as a "split" too; recordSplit tells them apart.
+  // A bonus issue is undone by undoBonus while its units are whole (T31-12).
   split:
-    "A split or bonus issue cannot be undone from here: it rescaled the lots, or added one, " +
-    "and they may have been sold from since.",
+    "A split cannot be undone from here: it rescaled every lot, and nothing kept them as they were.",
   merger:
     "A merger cannot be undone from here: the holding it moved into may have changed since.",
   dividend:

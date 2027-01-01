@@ -533,7 +533,7 @@ export function deleteVest(db: DB, actor: Actor, vestId: string): void {
       if (bonus) {
         throw new Refusal(
           `A bonus issue on ${formatDate(bonus.date)} was sized from the units held then, these among them, ` +
-          "so deleting this vest would leave bonus units for shares that never vested. A bonus cannot be undone from here.",
+          "so deleting this vest would leave bonus units for shares that never vested. Undo the bonus first, from Activity, which can be done while its units are unsold.",
         );
       }
     }

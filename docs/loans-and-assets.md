@@ -569,6 +569,12 @@ Undoing a purchase that a later bonus issue was sized from is refused, naming
 the bonus, even past the "changed since" warning: the bonus lot would keep the
 units the purchase gave it. Undo the bonus first, then the purchase.
 
+A bonus issue can be undone from Activity while its units are whole and unsold:
+no sale, split, merger, return of capital or later bonus dated on or after it on
+any holding of the instrument, and none recorded since. Undoing it removes the
+nil-cost lot from every holding of the instrument and multiplies the prices
+before its date back by the ratio. A split cannot be undone.
+
 A purchase entered after a split or bonus was recorded, but dated before it, is
 stored in today's units: its units are multiplied and its price divided by each
 later split (its cost and date stay), and each later bonus adds that lot's
