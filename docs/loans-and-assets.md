@@ -752,6 +752,17 @@ rate given on the form, else the stored rate on or before the trade date. With
 neither, the purchase or sale is refused rather than booked at 1: a $1,000
 purchase is never ₹1,000.
 
+A **sale** left with no rate typed looks first for SBI's telegraphic transfer
+buying rate (`tt_buying_rates`, entered at `/portfolio/rates/sbi`) on the last
+day of the month before the month of the sale, or up to a week before that day:
+the rate and date the Income-tax Rules convert a capital gain in foreign
+currency at (Rules 1962 r.115(1), Explanation (2)(f); Rules 2026 r.206, Table
+Sl. 6; read 01-01-2027). With none entered it uses the reference rate on or
+before the sale date, as a purchase does. The sale form and the saved message
+say which rate was used, and the sale keeps it (`detail_json.fx`). Lots keep
+the rate they were bought at. The rupee figure credited to the bank is the
+same figure, so type the rate the bank actually gave when that matters more.
+
 A rate typed on a purchase or sale is also kept in `fx_rates` for the trade
 date (source `trade`) when no rate for the currency is stored within five days
 either side of it, so the holding is valued at it instead of 1:1 until a rate

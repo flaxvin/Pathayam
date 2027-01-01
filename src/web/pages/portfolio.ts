@@ -20,8 +20,8 @@ import type { HarvestHint } from "../../domain/ltcg-harvest.ts";
 import type { PlannedNps, PlannedDeposit } from "../../import/cas-plan.ts";
 import type { CasNotRead } from "../../import/cas.ts";
 import { NPS_SECTOR_LABELS, type NpsSector } from "../../domain/nps.ts";
-import type { HoldingView, AssetEvent } from "../../domain/assets.ts";
-import { ASSET_LABELS, ASSET_SUBTYPES, exchangeTraded, sgbKind, type AssetSubtype } from "../../domain/assets.ts";
+import type { HoldingView, AssetEvent, SaleRate } from "../../domain/assets.ts";
+import { ASSET_LABELS, ASSET_SUBTYPES, exchangeTraded, sgbKind, describeSaleRate, type AssetSubtype } from "../../domain/assets.ts";
 import { SUBTYPE_LABELS, REVALUABLE_SUBTYPES } from "../../domain/accounts.ts";
 import { donutChart, lineChart, seriesColor, waterfall } from "../charts.ts";
 import { digitalGoldNote, isDigitalGold } from "./safegold.ts";
@@ -1135,6 +1135,8 @@ export function renderSalePreview(opts: {
     realisedGain: Paise;
     unitsRemaining: number;
     description: string;
+    /** W23-7 · The rate a foreign sale dated today is converted at, and its source. */
+    rateUsed?: SaleRate | null;
   } | null;
   unitsToSell: string;
   priceInput: string;
@@ -1172,7 +1174,11 @@ export function renderSalePreview(opts: {
                  value="${opts.fxInput ?? ""}" placeholder="the stored rate">
           <p class="field-hint">
             The price is in ${v.instrument.currency}; the proceeds reach the bank in rupees.
-            Leave it blank to use the rate recorded for that day.
+            Leave it blank to use SBI's TT buying rate for the last day of the month
+            before the sale, which is the rate the Income-tax Rules convert a capital
+            gain at, when one is <a href="/portfolio/rates/sbi">entered</a>; otherwise
+            the reference rate recorded for the sale date. Type the rate your bank
+            gave you to use that instead.
           </p>
         </div>
       `)}
@@ -1186,6 +1192,11 @@ export function renderSalePreview(opts: {
         <h2>What this sells</h2>
         <!-- S13c: exactly which lots are consumed, before confirming. -->
         <p class="notice notice-info">${opts.preview!.description}</p>
+        ${when(opts.preview!.rateUsed, () => html`
+          <p class="field-hint" data-testid="sale-rate">
+            Dated today, converted at ${describeSaleRate(opts.preview!.rateUsed!, v.instrument.currency)}.
+            A sale dated in another month takes that month's rate.
+          </p>`)}
 
         <div class="table-scroll">
           <table>

@@ -921,6 +921,74 @@ export function tradeFxRate(
 }
 
 /**
+ * W23-7 · The rate a foreign instrument's sale is turned into rupees at, and
+ * where it came from.
+ *
+ * A capital gain in a foreign currency is converted at SBI's telegraphic
+ * transfer buying rate on the last day of the month before the month the asset
+ * is transferred: Income-tax Rules 1962 r.115(1) with Explanation (2)(f), and
+ * Income-tax Rules 2026 r.206 (Table, Sl. 6) in the same words; "telegraphic
+ * transfer buying rate" is SBI's (r.207(3)(b)). Read on 01-01-2027 at
+ * incometaxindia.gov.in/w/rule-115-2, /w/rule-206-1 and /w/rule-207-1.
+ *
+ * A vest and a dividend already used that rate (equity-comp.ts `rupeeRate`),
+ * while a sale took the stored reference rate of the sale date, so an RSU
+ * lot's cost and its sale's proceeds came from two sources. A sale now looks
+ * for SBI's rate first (entered by hand at /portfolio/rates/sbi, that day or
+ * up to a week before it, as for a vest), then the reference rate on or before
+ * the sale date as before, and says which it used. A typed rate still wins.
+ * Lots keep the rate they were booked at.
+ */
+export interface SaleRate {
+  rate: number;
+  source: "given" | "sbi-tt" | "reference";
+  /** The date the rate is for; the sale date for a typed one. */
+  asOf: IsoDate;
+}
+
+/** Days before the specified date an SBI rate is still taken from (a bank holiday). */
+const SALE_TT_LOOKBACK_DAYS = 7;
+
+export function saleFxRate(
+  db: DB, instrumentId: string, date: IsoDate, given?: number | null,
+): SaleRate | null {
+  const instrument = getInstrument(db, instrumentId);
+  if (!instrument || instrument.currency === "INR") return null;
+  if (given !== undefined && given !== null) {
+    return { rate: tradeFxRate(db, instrumentId, date, given)!, source: "given", asOf: date };
+  }
+  // The last day of the month before the month of the sale.
+  const specified = addDays(`${date.slice(0, 8)}01` as IsoDate, -1);
+  const tt = queryOne<{ rate: number; as_of: IsoDate }>(
+    db,
+    `SELECT rate, as_of FROM tt_buying_rates WHERE currency = ? AND as_of <= ? AND as_of >= ?
+      ORDER BY as_of DESC LIMIT 1`,
+    instrument.currency, specified, addDays(specified, -SALE_TT_LOOKBACK_DAYS),
+  );
+  if (tt) return { rate: tt.rate, source: "sbi-tt", asOf: tt.as_of };
+  const stored = fxRate(db, instrument.currency, "INR", date);
+  if (!stored) {
+    tradeFxRate(db, instrumentId, date, null); // refuses, naming the currency and date
+    return null;
+  }
+  return { rate: stored.rate, source: "reference", asOf: stored.asOf };
+}
+
+/** W23-7 · The sentence the sale form and the saved message carry. */
+export function describeSaleRate(r: SaleRate, currency: string): string {
+  const rate = `₹${r.rate.toFixed(4)} per ${currency}`;
+  switch (r.source) {
+    case "given": return `${rate}, the rate you entered`;
+    case "sbi-tt":
+      return `${rate}, SBI's TT buying rate of ${formatDate(r.asOf)} ` +
+        `(the last day of the month before the sale, as the Income-tax Rules convert a capital gain)`;
+    case "reference":
+      return `${rate}, the reference rate of ${formatDate(r.asOf)}, not SBI's TT buying rate: ` +
+        `none is entered for the last day of the month before the sale`;
+  }
+}
+
+/**
  * W23-6 · The rate typed on a foreign purchase or sale is kept as that day's
  * rate when none is stored within a few days of it.
  *
@@ -1600,14 +1668,15 @@ export function holdingValueOn(
 export function previewHoldingSale(
   db: DB, holdingId: string, quantity: Milliunits, unitPrice: MicroRupees,
   opts: { charges?: Paise; saleDate?: IsoDate; fxRate?: number | null } = {},
-): SalePreview {
+): SalePreview & { rateUsed: SaleRate | null } {
   const holding = holdingOf(db, holdingId);
-  const fx = tradeFxRate(db, instrumentOfHolding(db, holdingId), opts.saleDate ?? todayIST(), opts.fxRate);
+  const rateUsed = saleFxRate(db, instrumentOfHolding(db, holdingId), opts.saleDate ?? todayIST(), opts.fxRate);
+  const fx = rateUsed?.rate ?? opts.fxRate ?? null;
   assertSaleInput(holding, quantity, unitPrice, { ...opts, fxRate: fx });
   // UI-70 · The lots' prices are in the instrument's currency, and said so.
   const currency = getInstrument(db, instrumentOfHolding(db, holdingId))?.currency ?? "INR";
   const priceSign = currency === "INR" ? "₹" : currency === "USD" ? "$" : `${currency} `;
-  return previewSale(holding, quantity, unitPrice, { ...opts, fxRate: fx, priceSign });
+  return { ...previewSale(holding, quantity, unitPrice, { ...opts, fxRate: fx, priceSign }), rateUsed };
 }
 
 function instrumentOfHolding(db: DB, holdingId: string): string {
@@ -1746,13 +1815,15 @@ export function recordSale(
      */
     buyback?: boolean;
   },
-): SalePreview {
+): SalePreview & { rateUsed: SaleRate | null } {
   return transact(db, () => {
     if (input.buyback && getInstrument(db, instrumentOfHolding(db, input.holdingId))?.kind !== "equity") {
       throw new Refusal("Only shares are bought back by their company. Record this as an ordinary sale.");
     }
     const holding = holdingOf(db, input.holdingId);
-    const fx = tradeFxRate(db, instrumentOfHolding(db, input.holdingId), input.date, input.fxRate);
+    // W23-7 · SBI's TT buying rate first, for a foreign instrument.
+    const rateUsed = saleFxRate(db, instrumentOfHolding(db, input.holdingId), input.date, input.fxRate);
+    const fx = rateUsed?.rate ?? input.fxRate ?? null;
     assertSaleInput(holding, input.units, input.price, {
       charges: input.charges, saleDate: input.date, fxRate: fx,
     });
@@ -1834,6 +1905,8 @@ export function recordSale(
           holdingPeriodDays: c.holdingPeriodDays,
         })),
         ...(input.buyback ? { buyback: true } : {}),
+        // W23-7 · Which rate turned a foreign sale into rupees.
+        ...(rateUsed ? { fx: rateUsed } : {}),
       }),
       transactionId,
       input.sourceRef ?? null, nowIST(), actor.memberId,
@@ -1849,7 +1922,7 @@ export function recordSale(
         `${formatPaise(Math.abs(preview.realisedGain))}`,
     });
 
-    return preview;
+    return { ...preview, rateUsed };
   });
 }
 

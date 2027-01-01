@@ -414,7 +414,7 @@ import {
 } from "./import/cas-plan.ts";
 import {
   createAssetAccount, listAssetAccounts, listValuableAccounts, findOrCreateInstrument,
-  setInstrumentListed, setGrandfatheredPrice, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, exchangeTraded, assertTradeOrder, TradeOrderUnconfirmed, recordPrice, latestPrice, recordSplit, recordMerger,
+  setInstrumentListed, setGrandfatheredPrice, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, describeSaleRate, exchangeTraded, assertTradeOrder, TradeOrderUnconfirmed, recordPrice, latestPrice, recordSplit, recordMerger,
   recordValuation, latestValuation, fxRate, listHoldings, viewHolding, priceHistory, previewHoldingSale,
   getInstrument, findManualInstrument, listInstruments, classifyInstrument, ASSET_CLASSES,
   ASSET_CLASS_LABELS, exportHoldingsCsv, exportLotsCsv, exportPriceHistoryCsv, exportNetWorthCsv,
@@ -13353,7 +13353,11 @@ export function buildApp(deps: AppDeps): {
         message:
           `Sold for ${formatPaise(preview.proceeds)} — realised ` +
           `${preview.realisedGain >= 0 ? "gain" : "loss"} ` +
-          `${formatPaise(Math.abs(preview.realisedGain))}.`,
+          `${formatPaise(Math.abs(preview.realisedGain))}.` +
+          // W23-7 · Which rate a foreign sale was converted at.
+          (preview.rateUsed
+            ? ` Converted at ${describeSaleRate(preview.rateUsed, viewHolding(db, holdingId)?.instrument.currency ?? "")}.`
+            : ""),
       };
     })),
   );
