@@ -395,7 +395,7 @@ import {
   renderStatementIdentity, renderGmailConnection, renderCardDigitAsks,
 } from "./web/pages/month-close.ts";
 import {
-  renderPortfolio, renderHoldingDetail, renderSalePreview, renderNetWorth, renderAllocation,
+  renderPortfolio, renderHoldingDetail, renderSalePreview, renderTradeOrderConfirmation, renderNetWorth, renderAllocation,
   renderAddHolding, renderCasUpload, renderCasReview, renderNewAssetForm, renderRevalueAsset,
   renderManualPrice, renderSplitForm, renderMergerForm, renderValuations, type CasReviewScheme,
 } from "./web/pages/portfolio.ts";
@@ -414,7 +414,7 @@ import {
 } from "./import/cas-plan.ts";
 import {
   createAssetAccount, listAssetAccounts, listValuableAccounts, findOrCreateInstrument,
-  setInstrumentListed, setGrandfatheredPrice, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, recordPrice, latestPrice, recordSplit, recordMerger,
+  setInstrumentListed, setGrandfatheredPrice, setHoldingSgbOrigin, setInstrumentIdentifier, recordPurchase, recordSale, assertTradeOrder, TradeOrderUnconfirmed, recordPrice, latestPrice, recordSplit, recordMerger,
   recordValuation, latestValuation, fxRate, listHoldings, viewHolding, priceHistory, previewHoldingSale,
   getInstrument, findManualInstrument, listInstruments, classifyInstrument, ASSET_CLASSES,
   ASSET_CLASS_LABELS, exportHoldingsCsv, exportLotsCsv, exportPriceHistoryCsv, exportNetWorthCsv,
@@ -12578,7 +12578,7 @@ export function buildApp(deps: AppDeps): {
     const lookup = schemeCodeRaw && !field(ctx.body, "instrument_id") && field(ctx.body, "step") === "details"
       ? fetchSchemeCategory(schemeCodeRaw, { fetchImpl: deps.fetchImpl }).catch(() => null)
       : Promise.resolve(null);
-    return lookup.then((category) => mutate(ctx, (a) => {
+    return lookup.then((category) => askTradeOrder(ctx, "/portfolio/add", "/portfolio", () => mutate(ctx, (a) => {
       requireAssets();
       const actor = actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string);
 
@@ -12657,10 +12657,17 @@ export function buildApp(deps: AppDeps): {
       // R33 · Blank means "use the stored rate for the trade date" — the domain
       // looks it up and refuses when there is none, rather than booking at 1.
       const fxRaw = field(ctx.body, "fx_rate")?.trim();
+      const heldIn = requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id;
+      const tradeDate = dateField(field(ctx.body, "trade_date"), "Trade date");
+      // W23-3 · Dated on or before a sale already recorded: asked first.
+      assertTradeOrder(
+        db, { kind: "purchase", accountId: heldIn, instrumentId: instrument.id, date: tradeDate },
+        field(ctx.body, "confirm_trade_order") === "1",
+      );
       const lot = recordPurchase(db, actor, {
-        accountId: requireVisibleAccount(ctx, requiredField(ctx.body, "account_id")).id,
+        accountId: heldIn,
         instrumentId: instrument.id,
-        tradeDate: dateField(field(ctx.body, "trade_date"), "Trade date"),
+        tradeDate,
         price: unitPrice,
         amount: amountRaw?.trim() ? amountField(amountRaw) : undefined,
         units: amountRaw?.trim() ? undefined : toUnits(Number(field(ctx.body, "units") ?? 0)),
@@ -12692,7 +12699,7 @@ export function buildApp(deps: AppDeps): {
         message: `Added ${formatUnits(lot.typedUnits)} units of ${instrument.name}.` +
           (lot.heldNote ? ` ${lot.heldNote}` : ""),
       };
-    }));
+    })));
   });
 
   router.get("/portfolio/allocation", (ctx) => {
@@ -13261,19 +13268,42 @@ export function buildApp(deps: AppDeps): {
     );
   });
 
+  /**
+   * W23-3 · A trade dated behind a recorded sale is refused until confirmed:
+   * a page that says what it will not change and re-posts what was typed, or
+   * for a JSON caller the refusal itself (confirm_trade_order=1 records it).
+   */
+  function askTradeOrder(ctx: RequestContext, action: string, cancelHref: string, run: () => Response): Response {
+    try {
+      return run();
+    } catch (err) {
+      if (!(err instanceof TradeOrderUnconfirmed) || wantsJson(ctx)) throw err;
+      const fields: Record<string, string> = {};
+      for (const [key, value] of Object.entries(ctx.body)) {
+        fields[key] = Array.isArray(value) ? value[0]! : value;
+      }
+      return render(ctx, "Dated before a sale", renderTradeOrderConfirmation({
+        message: err.message, action, hiddenFields: fields, cancelHref,
+      }));
+    }
+  }
+
   router.post("/portfolio/:id/sell", (ctx) =>
-    mutate(ctx, (a) => {
+    askTradeOrder(ctx, `/portfolio/${ctx.params.id!}/sell`, `/portfolio/${ctx.params.id!}`, () => mutate(ctx, (a) => {
       requireAssets();
       const holdingId = requireVisibleHolding(ctx, ctx.params.id!);
       const chargesRaw = field(ctx.body, "charges");
       const fxRaw = field(ctx.body, "fx_rate")?.trim();
+      const saleDate = dateField(field(ctx.body, "date"), "Date of sale");
+      // W23-3 · Dated before a sale already recorded: asked first.
+      assertTradeOrder(db, { kind: "sale", holdingId, date: saleDate }, field(ctx.body, "confirm_trade_order") === "1");
       const preview = recordSale(db, actorFor(a, "ui", ctx.req.headers["idempotency-key"] as string), {
         holdingId,
         units: toUnits(Number(requiredField(ctx.body, "units"))),
         price: unitPriceField(field(ctx.body, "price")),
         // R27 · Realised gains are reported by financial year, so a sale
         // recorded late under today's date lands in the wrong year's figure.
-        date: dateField(field(ctx.body, "date"), "Date of sale"),
+        date: saleDate,
         charges: chargesRaw?.trim()
           ? (Math.abs(amountField(chargesRaw, "Charges")) as Paise)
           : undefined,
@@ -13291,7 +13321,7 @@ export function buildApp(deps: AppDeps): {
           `${preview.realisedGain >= 0 ? "gain" : "loss"} ` +
           `${formatPaise(Math.abs(preview.realisedGain))}.`,
       };
-    }),
+    })),
   );
 
   /**

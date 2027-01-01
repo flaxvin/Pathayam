@@ -581,6 +581,13 @@ later split (its cost and date stay), and each later bonus adds that lot's
 bonus units as a nil-cost lot dated the bonus. The Activity entry says what it
 is held as. Undoing such a purchase removes its bonus units with it.
 
+A sale takes the oldest units among the lots recorded when it is entered, and
+is not re-matched afterwards. So a purchase typed later but dated on or before a
+recorded sale, or a sale dated before a recorded sale, does not change which
+units the recorded sale took or its gain. The Add a holding and Sell forms say
+so, naming the sale, and save only after "Record it anyway". Statement imports,
+which go in date order, do not ask.
+
 Record a split or bonus before the sales that follow it. A sale typed by hand
 cannot be undone, so where one is already in the way, date the split the day
 after the last sale if those sales were entered in the old unit count;

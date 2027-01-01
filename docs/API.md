@@ -753,8 +753,8 @@ only (out of a token's reach).
 |---|---|---|---|
 | GET | `/portfolio` | R | Holdings, XIRR, other assets, and (tax on) the signed-in member's unused s112A exemption this year, linking to the Tax page's card. |
 | GET | `/portfolio/:id` | R | One instrument. |
-| GET/POST | `/portfolio/add` | R/W | Add a holding. `?instrument=<id>` (where "Choose" on a searched scheme lands) buys that instrument; the POST takes `instrument_id` for it. |
-| GET/POST | `/portfolio/:id/sell` | R/W | Record a sale. |
+| GET/POST | `/portfolio/add` | R/W | Add a holding. `?instrument=<id>` (where "Choose" on a searched scheme lands) buys that instrument; the POST takes `instrument_id` for it. A purchase dated on or before a sale already recorded on the same holding is not saved without `confirm_trade_order=1`: a browser gets a page that asks and re-posts the form, a JSON caller a 422 with the sentence. |
+| GET/POST | `/portfolio/:id/sell` | R/W | Record a sale. A sale dated before a sale already recorded on the holding is not saved without `confirm_trade_order=1`, as above. |
 | GET/POST | `/portfolio/cas` | R/W | Import a CDSL or NSDL CAS: funds, shares, NPS and bank deposits. `account_id` is optional when only NPS and deposits are to be imported. |
 | POST | `/portfolio/cas/confirm` | W | Confirm a parsed CAS. `scheme`, `nps` and `deposit` name the ticked lines; `nps_target_<i>` (an account id or `new`) and `nps_sector_<i>` (`non-government` or `government`) go with each NPS line. |
 | GET/POST | `/portfolio/safegold` | R/W | Import a SafeGold statement (digital gold). A SafeGold PDF posted to `/import/pdf` lands on the same review. |

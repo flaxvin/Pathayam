@@ -1629,6 +1629,65 @@ function assertSaleInput(
 }
 
 /**
+ * W23-3 · A trade typed behind a sale already recorded.
+ *
+ * FIFO runs over the lots open when a sale is typed, so trades entered out of
+ * date order are matched in entry order: 10 bought on 10-03-2025 and sold on
+ * 01-10-2025 (a short-term gain of ₹1,000), then a forgotten purchase of 10
+ * dated 10-05-2020. By date the sale took the 2020 units (long-term, ₹3,000);
+ * on the books it stays short-term against the 2025 lot. A sale cannot be
+ * undone or re-matched (it would rewrite a year already filed), so the forms
+ * say so and ask before saving. Imports, which go in statement order, do not
+ * ask.
+ */
+export class TradeOrderUnconfirmed extends Refusal {
+  readonly sale: { date: IsoDate; units: number | null };
+  constructor(message: string, sale: { date: IsoDate; units: number | null }) {
+    super(message);
+    this.name = "TradeOrderUnconfirmed";
+    this.sale = sale;
+  }
+}
+
+/**
+ * Throws unless `confirmed` when a purchase is dated on or before, or a sale
+ * before, a sale already recorded on the same holding.
+ */
+export function assertTradeOrder(
+  db: DB,
+  trade: { kind: "purchase"; accountId: string; instrumentId: string; date: IsoDate }
+       | { kind: "sale"; holdingId: string; date: IsoDate },
+  confirmed: boolean,
+): void {
+  if (confirmed) return;
+  const sale = trade.kind === "purchase"
+    ? queryOne<{ date: IsoDate; units: number | null }>(
+        db,
+        `SELECT e.date, e.units FROM holding_events e JOIN holdings h ON h.id = e.holding_id
+          WHERE h.account_id = ? AND h.instrument_id = ? AND h.closed_at IS NULL
+            AND e.kind = 'sale' AND e.date >= ?
+          ORDER BY e.date, e.created_at LIMIT 1`,
+        trade.accountId, trade.instrumentId, trade.date,
+      )
+    : queryOne<{ date: IsoDate; units: number | null }>(
+        db,
+        `SELECT date, units FROM holding_events WHERE holding_id = ? AND kind = 'sale' AND date > ?
+          ORDER BY date, created_at LIMIT 1`,
+        trade.holdingId, trade.date,
+      );
+  if (!sale) return;
+  const sold = sale.units ? `A sale of ${formatUnits(sale.units)} units` : "A sale";
+  throw new TradeOrderUnconfirmed(
+    `${sold} on ${formatDate(sale.date)} is already recorded for this holding, and this ` +
+    `${trade.kind} is dated ${formatDate(trade.date)}, ${trade.kind === "purchase" && sale.date === trade.date ? "the same day" : "before it"}. ` +
+    `Recording it will not change which units that sale took, how long they were held, or its gain: ` +
+    `units are matched oldest first among those recorded when a sale is entered. ` +
+    `Confirm to record it anyway.`,
+    sale,
+  );
+}
+
+/**
  * FW5 · Sale proceeds landing in a Budget account are income to Ready to
  * Assign — **the full proceeds, not the gain**. Cash is cash.
  */

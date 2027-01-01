@@ -1276,6 +1276,38 @@ export function renderSalePreview(opts: {
   `;
 }
 
+/**
+ * W23-3 · A purchase or sale dated behind a sale already recorded: what it
+ * will not change, and a button to record it anyway with what was typed.
+ */
+export function renderTradeOrderConfirmation(opts: {
+  message: string;
+  action: string;
+  hiddenFields: Record<string, string>;
+  cancelHref: string;
+}): SafeHtml {
+  return html`
+    <h1>This is dated before a sale already recorded</h1>
+    <div class="card">
+      <p>${opts.message.replace(/ Confirm to record it anyway\.$/, "")}</p>
+      <p class="muted">
+        So a capital gain already worked out for that sale stays as it is, and may
+        differ from what selling the oldest units by date would give. If the sale
+        was the one typed wrongly, nothing here can re-match it; the gain for the
+        year is yours to correct in your return.
+      </p>
+      <form method="post" action="${opts.action}">
+        ${Object.entries(opts.hiddenFields).map(
+          ([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`,
+        )}
+        <input type="hidden" name="confirm_trade_order" value="1">
+        <button class="button-danger" type="submit">Record it anyway</button>
+        <a class="button button-quiet" href="${opts.cancelHref}">Leave it</a>
+      </form>
+    </div>
+  `;
+}
+
 // ---------------------------------------------------------------------------
 // S14 · Net worth
 // ---------------------------------------------------------------------------
