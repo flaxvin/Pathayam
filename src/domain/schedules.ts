@@ -22,7 +22,7 @@ import { formatPaise, type Paise } from "../core/money.ts";
 import { accountBalances } from "../engine/repository.ts";
 import { listLoans, projectLoan } from "./loans.ts";
 import { listMaturities, listInterestPayouts } from "./deposits.ts";
-import { loanFlowsAhead } from "./forecast-loans.ts";
+import { loanFlowsAhead, cardEmiFlowsAhead, cardOfEmiPlan } from "./forecast-loans.ts";
 import { nextDueByDay, cycleChangesFor, lastCardStatement, creditedSinceStatement } from "./accounts.ts";
 import { Refusal, Missing } from "../core/refusal.ts";
 import { baseCurrency, budgetCurrency, rateOn } from "./fx.ts";
@@ -1298,6 +1298,26 @@ export function cashflowItems(db: DB, opts: CashflowScope = {}): CashflowInputs 
     if (opts.budgetId && repaidFrom && !inScope.has(repaidFrom) && !cards.has(repaidFrom)) continue;
     const projection = projectLoan(db, loan.id);
     if (!projection) continue;
+    /*
+     * DEC-W23-1 · A card-EMI plan is charged to its card, so it moves this
+     * cash when that card is in scope, on the card's payment dates.
+     */
+    if (loan.loan_type === "credit-card-emi") {
+      const cardId = cardOfEmiPlan(db, loan.id);
+      const card = cardId ? cards.get(cardId) : undefined;
+      if (!card) continue;
+      for (const flow of cardEmiFlowsAhead(db, loan, projection, today, end, (d) => cardPaymentDate(card, d))) {
+        items.push({
+          date: flow.date,
+          amount: -flow.amount as Paise,
+          label: `${loan.nickname || loan.lender} instalment (${card.name})`,
+          confirmed: true,
+          accountId: null,
+          source: { kind: "loan", id: loan.id },
+        });
+      }
+      continue;
+    }
     // FORECAST-1 · A rate change recorded ahead re-prices the instalments from its date.
     for (const flow of loanFlowsAhead(db, loan, projection, today, end)) {
       items.push({
