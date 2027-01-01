@@ -413,6 +413,7 @@ export function renderLoanDetail(opts: {
   const p = opts.projection;
   const loan = p.loan;
   const removable = opts.removable ?? new Map<string, string>();
+  const cardEmi = loan.loan_type === "credit-card-emi";
   /*
    * UI-9 · A loan sanctioned ₹8 lakh in 2025 and added today owing ₹6.3 lakh
    * read "0.0% of the principal is repaid", "Interest paid ₹0" — lifetime
@@ -561,12 +562,27 @@ export function renderLoanDetail(opts: {
             <div class="field">
               <label for="settle-amount">Settlement amount</label>
               <input id="settle-amount" name="settlement" class="amount-input" type="text"
-                     inputmode="decimal" value="${(p.outstanding / 100).toFixed(2)}">
+                     inputmode="decimal" value="${(p.outstanding / 100).toFixed(2)}"
+                     ${raw(cardEmi ? 'aria-describedby="settle-amount-hint"' : "")}>
+              ${when(cardEmi, () => html`
+                <!-- DEC-W23-13 · Which figure carries GST was not said on either box. -->
+                <p class="field-hint" id="settle-amount-hint">
+                  The principal and interest, before GST. Anything above the
+                  ${formatPaise(p.outstanding)} outstanding is recorded as interest, and ${GST_PCT}% GST on
+                  that interest is added as a line of its own on the card.
+                </p>
+              `)}
             </div>
             <div class="field">
-              <label for="settle-charge">Foreclosure charge</label>
+              <label for="settle-charge">${cardEmi ? "Foreclosure fee, including GST" : "Foreclosure charge"}</label>
               <input id="settle-charge" name="charge" class="amount-input" type="text"
-                     inputmode="decimal" placeholder="0.00">
+                     inputmode="decimal" placeholder="0.00"
+                     ${raw(cardEmi ? 'aria-describedby="settle-charge-hint"' : "")}>
+              ${when(cardEmi, () => html`
+                <p class="field-hint" id="settle-charge-hint">
+                  As the statement shows it, with its GST: nothing is added to this figure.
+                </p>
+              `)}
             </div>
           </div>
           <div class="grid-2">
