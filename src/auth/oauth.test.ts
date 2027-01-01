@@ -7,7 +7,7 @@ import {
   protectedResourceMetadata, authorizationServerMetadata, mcpUnauthorized, mcpResource,
   redirectUriProblem, redirectUriMatches, registerClient, pruneOAuth, pkceMatches,
   isOurResource, parseAuthorizeRequest, approveAuthorization, tokenRequest, getClient,
-  clientIdFrom, MAX_CLIENTS, OAuthError,
+  clientIdFrom, MAX_CLIENTS, OAuthError, REFRESH_GRACE_SECONDS,
 } from "./oauth.ts";
 import { tokenMayReach, authenticateToken, listTokens } from "./tokens.ts";
 
@@ -270,6 +270,84 @@ describe("OAUTH · codes and tokens", () => {
         grant_type: "authorization_code", code, redirect_uri: CALLBACK, code_verifier: verifier,
       }, client_id, late), (e: unknown) => e instanceof OAuthError && e.code === "invalid_grant");
     }
+  });
+
+  /** A connection, and a way to refresh it at a chosen moment. */
+  function connected() {
+    const db = setup();
+    const { client_id } = registerClient(db, { client_name: "Claude", redirect_uris: [CALLBACK] }) as { client_id: string };
+    const verifier = "g".repeat(43);
+    const params: Record<string, string> = {
+      client_id, redirect_uri: CALLBACK, response_type: "code",
+      code_challenge: createHash("sha256").update(verifier).digest("base64url"), code_challenge_method: "S256",
+    };
+    const parsed = parseAuthorizeRequest(db, BASE, (n) => params[n]);
+    assert.ok("ok" in parsed);
+    const t0 = new Date();
+    const code = approveAuthorization(db, { memberId: "m-ravi", source: "ui" }, parsed.ok, { redact: false }, t0);
+    const first = tokenRequest(db, BASE, {
+      grant_type: "authorization_code", code, redirect_uri: CALLBACK, code_verifier: verifier,
+    }, client_id, t0);
+    const refresh = (token: string, plusSeconds: number) => tokenRequest(
+      db, BASE, { grant_type: "refresh_token", refresh_token: token }, client_id, new Date(t0.getTime() + plusSeconds * 1000),
+    );
+    const live = (access: string) => authenticateToken(db, `Bearer ${access}`) !== null;
+    const revoked = () => queryOne<{ revoked_at: string | null }>(db, `SELECT revoked_at FROM oauth_grants`)!.revoked_at !== null;
+    return { db, first, refresh, live, revoked };
+  }
+
+  test("a refresh whose answer was lost can be retried within the grace window", () => {
+    const { first, refresh, live, revoked } = connected();
+    const lost = refresh(first.refresh_token, 60);
+    // The app never heard that answer, and asks again with what it still has.
+    const retry = refresh(first.refresh_token, 60 + REFRESH_GRACE_SECONDS - 1);
+    assert.notEqual(retry.refresh_token, lost.refresh_token);
+    assert.ok(!revoked(), "the connection stays");
+    assert.ok(live(retry.access_token));
+    assert.ok(!live(lost.access_token), "what the unheard answer carried no longer works");
+    // The chain goes on from the retry's pair.
+    const next = refresh(retry.refresh_token, 4000);
+    assert.ok(live(next.access_token));
+    assert.ok(!revoked());
+  });
+
+  test("the grace is one retry per token: the replaced pair turning up later is a reuse", () => {
+    const { first, refresh, live, revoked } = connected();
+    const lost = refresh(first.refresh_token, 60);
+    const retry = refresh(first.refresh_token, 61);
+    // A third use of the first token, still inside the window.
+    expectOAuthError(() => refresh(first.refresh_token, 62), "invalid_grant");
+    assert.ok(revoked());
+    assert.ok(!live(retry.access_token));
+    expectOAuthError(() => refresh(lost.refresh_token, 63), "invalid_grant");
+
+    // And the refresh token the retry replaced, presented after the window.
+    const b = connected();
+    const bLost = b.refresh(b.first.refresh_token, 60);
+    const bRetry = b.refresh(b.first.refresh_token, 61);
+    expectOAuthError(() => b.refresh(bLost.refresh_token, 61 + REFRESH_GRACE_SECONDS + 1), "invalid_grant");
+    assert.ok(b.revoked(), "two holders: the connection ends");
+    assert.ok(!b.live(bRetry.access_token));
+  });
+
+  test("outside the window, or once the new pair was used, a rotated token again still ends the connection", () => {
+    const late = connected();
+    late.refresh(late.first.refresh_token, 60);
+    expectOAuthError(() => late.refresh(late.first.refresh_token, 60 + REFRESH_GRACE_SECONDS + 1), "invalid_grant");
+    assert.ok(late.revoked());
+
+    const usedAccess = connected();
+    const second = usedAccess.refresh(usedAccess.first.refresh_token, 60);
+    assert.ok(usedAccess.live(second.access_token)); // the app did hear the answer, and used it
+    expectOAuthError(() => usedAccess.refresh(usedAccess.first.refresh_token, 61), "invalid_grant");
+    assert.ok(usedAccess.revoked());
+    assert.ok(!usedAccess.live(second.access_token));
+
+    const usedRefresh = connected();
+    const s2 = usedRefresh.refresh(usedRefresh.first.refresh_token, 60);
+    usedRefresh.refresh(s2.refresh_token, 61);
+    expectOAuthError(() => usedRefresh.refresh(usedRefresh.first.refresh_token, 62), "invalid_grant");
+    assert.ok(usedRefresh.revoked());
   });
 
   test("an unknown grant type, client or resource is refused in OAuth's words", () => {

@@ -208,8 +208,12 @@ connection chose about masking (only `/export/analysis.json` is masked for it),
 and they are not in the AI access log, which records `/mcp`. The consent page
 and Connect an AI say so when the key is made. Everything above applies to it
 unchanged: the deny-list, the rate limit, revocation and member removal. Refresh tokens last 90 days and rotate on every
-use; presenting an old one again ends the connection, as does using a code
-twice. Errors are RFC 6749 JSON (`invalid_grant`, `invalid_client`, …).
+use; presenting an old one again ends the connection, with one exception: for
+30 seconds after a refresh, the token it replaced is accepted once more if
+nothing was done with the new pair (an app retrying a refresh whose answer it
+never received); it gets another new pair and the unheard one stops working.
+Using a code twice, with its PKCE verifier both times, ends the connection too;
+a used code offered without the verifier is only refused. Errors are RFC 6749 JSON (`invalid_grant`, `invalid_client`, …).
 
 More → Connect an AI (`/tokens/ai`) lists each approval, and so does the API
 tokens page (`/tokens`) under **Connected AI apps**;

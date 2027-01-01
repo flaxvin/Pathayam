@@ -53,6 +53,14 @@ an hour and renews itself; a token made on the page expires after 30, 90 or
 365 days. Either is ended from the page with **Disconnect**. A view-only
 member cannot connect one, and making a member view only disconnects theirs.
 
+Each renewal replaces the app's refresh token, and an old one presented again
+ends the connection (Activity says why), because it may have been copied. An
+app that renewed but never received the answer is not cut off for it: for 30
+seconds after a renewal the token it replaced is accepted one more time, as
+long as nothing was done with the new one, and the app gets a fresh pair. After
+30 seconds, or once the new token was used, an old token ends the connection
+and the member connects the app again.
+
 ## Tools
 
 Money is rupees as decimal numbers, dates are `YYYY-MM-DD` in IST, and a
