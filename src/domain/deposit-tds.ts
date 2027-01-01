@@ -99,28 +99,36 @@ export const FORM121_FROM_FY = 2026;
 export function depositInterestInYear(terms: DepositTerms, fy: number, closedOn: IsoDate | null = null): Paise {
   const { from, to } = fiscalYearRange(fy);
   /*
-   * RECENT-72 (weekly 23-12-2026) · A year is measured from the deposit's
-   * value on 31 March to its value on the next 31 March (the cumulative branch
-   * below always was). A periodic-payout deposit was measured from 1 April,
-   * which is 364 days: ₹10,00,000 at 7% read ₹69,808.22 for a whole year, not
-   * ₹70,000, a day's interest lost in every year. And a deposit maturing or
-   * closed on 1 April lost its last day, which belongs to the year starting
-   * then. Each year's figures now add up to the deposit's whole interest.
+   * RECENT-72 (weekly 23-12-2026) · Each year's figures add up to the
+   * deposit's whole interest: a periodic-payout deposit was measured over 364
+   * days (₹10,00,000 at 7% read ₹69,808.22 for a whole year, not ₹70,000), and
+   * one maturing or closed on 1 April lost its last day.
+   *
+   * DEC-W23-9 (01-01-2027) · A year is measured from the deposit's value on
+   * 1 April to its value on the next 1 April, as a bank's interest
+   * certificate has it: the interest of 31 March itself is in the year ending
+   * that day. RECENT-72 measured from the value on 31 March to the next
+   * 31 March, which left a deposit opened on 1 April one day short in its
+   * first year (₹69,808.22 paid out, ₹71,404.47 cumulative, on ₹10,00,000 at
+   * 7%, against ₹70,000 and ₹71,859.03) and gave that day to its last year.
    */
-  const begin = terms.startDate >= from ? terms.startDate : addDays(from, -1);
-  let end = terms.maturityDate && terms.maturityDate < to ? terms.maturityDate : to;
+  const yearEnd = addDays(to, 1);
+  const begin = terms.startDate >= from ? terms.startDate : from;
+  let end = terms.maturityDate && terms.maturityDate < yearEnd ? terms.maturityDate : yearEnd;
   if (closedOn && closedOn < end) end = closedOn;
   if (end <= begin) return 0 as Paise;
+  const startsInYear = terms.startDate >= from;
   if (terms.kind === "fd") {
     if (terms.payout === "periodic") {
       return Math.max(0, Math.round(grow(terms.principal, begin, end, terms.rateBp, "simple") - terms.principal)) as Paise;
     }
-    const opening = terms.startDate >= from ? terms.principal : depositValueOn(terms, addDays(from, -1));
+    const opening = startsInYear ? terms.principal : depositValueOn(terms, from);
     return Math.max(0, depositValueOn(terms, end) - opening) as Paise;
   }
   if (terms.kind === "rd") {
-    const opening = terms.startDate >= from ? 0 : depositValueOn(terms, addDays(from, -1));
-    const paidIn = instalmentDates(terms, end).filter((d) => d >= from).length * (terms.instalment ?? 0);
+    // An instalment paid on 1 April is already in that day's opening value.
+    const opening = startsInYear ? 0 : depositValueOn(terms, from);
+    const paidIn = instalmentDates(terms, end).filter((d) => startsInYear || d > from).length * (terms.instalment ?? 0);
     return Math.max(0, depositValueOn(terms, end) - opening - paidIn) as Paise;
   }
   return 0 as Paise;
