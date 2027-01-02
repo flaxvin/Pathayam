@@ -14,6 +14,13 @@ or tests are not listed here and never change the version. See
 ## Unreleased
 
 <!-- One line per app change merged into dev, in the style of the sections below. -->
+
+## 8.0.0 · 02-01-2027
+
+[#87](https://github.com/flaxvin/Pathayam/pull/87), [#88](https://github.com/flaxvin/Pathayam/pull/88)
+
+**Breaking.** `/export.csv` now writes amounts in rupees with two decimals (they were whole paise), one row for each line of a split, and each account's opening balance as a row. Some requests accepted before are now refused: a chit's prize, a portfolio purchase, sale or dividend, a hand-valued asset's payment, and family lending or repayment through an account kept in another currency; deleting a vest that a later bonus issue was sized from; a merger at a ratio other than 1 dated behind a sale or bonus already recorded; a tax form for a tax year outside 2000 to 9998; an undo that would discard a later change private to another member; a trade dated before a sale already recorded on the same holding, until confirmed; a share, ETF unit or REIT or InvIT unit added with an amount and no units; converting a reconciliation adjustment to a card EMI; and changing, deleting or undoing on its own the bank leg of a loan draw. Migration 0098 is added.
+
 - Chit funds: clearing a chit's win after its prize was recorded in the bank says the bank row stays ("The prize recorded in Joint Bank on 06-07-2026 stays in that account"), and the chit's page shows it with a link to that row until it is deleted or the win is saved again. It answered "Cleared." and the ₹3,98,500 stayed in the account with nothing on the chit pointing at it.
 - Chit funds: whether a chit's prize is recorded is told by a short reference to the chit in the bank row's memo ("Chit prize, month 2 (ref 3f9a1c)", which names nothing), not by the memo's words. Every private chit's memo was "Chit prize, month N", so one member's recorded prize made another member's private chit won in the same month number read as recorded, with no form to record its own. Rows recorded before this are still read: a private chit's only when its own holder recorded it.
 - Budget: a loan prepayment paid from what the loan's own envelope had saved in earlier months no longer makes this month's instalment read unfunded; only what was assigned or moved in this month for the prepayment is left out of the target. With the instalment assigned and ₹1,00,000 saved last month, prepaying ₹1,00,000 from that envelope showed the instalment as not funded while the envelope still held it.
