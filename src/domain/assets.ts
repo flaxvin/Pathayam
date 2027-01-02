@@ -27,12 +27,13 @@ import type { DB } from "../db/db.ts";
 import { newId, transact, queryAll, queryOne, execute } from "../db/db.ts";
 import { Refusal, Missing } from "../core/refusal.ts";
 import { appendEvent, registerUndoHandler, type Actor, type LoggedEvent } from "../core/events.ts";
-import { nowIST, todayIST, formatDate, daysBetween, type IsoDate } from "../core/dates.ts";
+import { nowIST, todayIST, formatDate, daysBetween, addDays, type IsoDate } from "../core/dates.ts";
 import { allocateByWeight, formatPaise, type Paise } from "../core/money.ts";
 import { convertMinor, isCurrency } from "../core/currency.ts";
 import { SIMPLE_TRACKING_SUBTYPES, createAccount, getAccount } from "./accounts.ts";
 import { createTransaction, UndoRefused } from "./transactions.ts";
 import { dependantsOf } from "./dependants.ts";
+import { baseCurrency, refuseFigureInOtherCurrency } from "./fx.ts";
 import { parseIdentifier } from "../portfolio/bhavcopy.ts";
 import { computedDepositValue } from "./deposits.ts";
 import { undoHandbookDetails } from "./handbook-fields.ts";
@@ -920,10 +921,155 @@ export function tradeFxRate(
 }
 
 /**
+ * W23-7 · The rate a foreign instrument's sale is turned into rupees at, and
+ * where it came from.
+ *
+ * A capital gain in a foreign currency is converted at SBI's telegraphic
+ * transfer buying rate on the last day of the month before the month the asset
+ * is transferred: Income-tax Rules 1962 r.115(1) with Explanation (2)(f), and
+ * Income-tax Rules 2026 r.206 (Table, Sl. 6) in the same words; "telegraphic
+ * transfer buying rate" is SBI's (r.207(3)(b)). Read on 01-01-2027 at
+ * incometaxindia.gov.in/w/rule-115-2, /w/rule-206-1 and /w/rule-207-1.
+ *
+ * A vest and a dividend already used that rate (equity-comp.ts `rupeeRate`),
+ * while a sale took the stored reference rate of the sale date, so an RSU
+ * lot's cost and its sale's proceeds came from two sources. A sale now looks
+ * for SBI's rate first (entered by hand at /portfolio/rates/sbi, that day or
+ * up to a week before it, as for a vest), then the reference rate on or before
+ * the sale date as before, and says which it used. A typed rate still wins.
+ * Lots keep the rate they were booked at.
+ */
+export interface SaleRate {
+  rate: number;
+  source: "given" | "sbi-tt" | "reference";
+  /** The date the rate is for; the sale date for a typed one. */
+  asOf: IsoDate;
+}
+
+/** Days before the specified date an SBI rate is still taken from (a bank holiday). */
+const SALE_TT_LOOKBACK_DAYS = 7;
+
+export function saleFxRate(
+  db: DB, instrumentId: string, date: IsoDate, given?: number | null,
+): SaleRate | null {
+  const instrument = getInstrument(db, instrumentId);
+  if (!instrument || instrument.currency === "INR") return null;
+  if (given !== undefined && given !== null) {
+    return { rate: tradeFxRate(db, instrumentId, date, given)!, source: "given", asOf: date };
+  }
+  // The last day of the month before the month of the sale.
+  const specified = addDays(`${date.slice(0, 8)}01` as IsoDate, -1);
+  const tt = queryOne<{ rate: number; as_of: IsoDate }>(
+    db,
+    `SELECT rate, as_of FROM tt_buying_rates WHERE currency = ? AND as_of <= ? AND as_of >= ?
+      ORDER BY as_of DESC LIMIT 1`,
+    instrument.currency, specified, addDays(specified, -SALE_TT_LOOKBACK_DAYS),
+  );
+  if (tt) return { rate: tt.rate, source: "sbi-tt", asOf: tt.as_of };
+  const stored = fxRate(db, instrument.currency, "INR", date);
+  if (!stored) {
+    tradeFxRate(db, instrumentId, date, null); // refuses, naming the currency and date
+    return null;
+  }
+  return { rate: stored.rate, source: "reference", asOf: stored.asOf };
+}
+
+/** W23-7 · The sentence the sale form and the saved message carry. */
+export function describeSaleRate(r: SaleRate, currency: string): string {
+  const rate = `₹${r.rate.toFixed(4)} per ${currency}`;
+  switch (r.source) {
+    case "given": return `${rate}, the rate you entered`;
+    case "sbi-tt":
+      return `${rate}, SBI's TT buying rate of ${formatDate(r.asOf)} ` +
+        `(the last day of the month before the sale, as the Income-tax Rules convert a capital gain)`;
+    case "reference":
+      return `${rate}, the reference rate of ${formatDate(r.asOf)}, not SBI's TT buying rate: ` +
+        `none is entered for the last day of the month before the sale`;
+  }
+}
+
+/**
+ * W23-6 · The rate typed on a foreign purchase or sale is kept as that day's
+ * rate when none is stored within a few days of it.
+ *
+ * The typed rate was frozen into the lot and nowhere else. With no rate stored
+ * for the currency (the first foreign share, before any fetch, or a currency
+ * the daily job does not carry) the holding was then valued 1:1: 10 shares at
+ * $100 bought at ₹83 cost ₹83,000 and read ₹1,000 in net worth until a rate
+ * arrived. A rate the person was charged on the day is a fair rate for the
+ * day, so it is stored, marked as from a trade. Never over a stored rate, and
+ * not when it is more than half as far again from the nearest stored one (a
+ * slipped digit).
+ */
+function keepTypedRate(db: DB, instrumentId: string, date: IsoDate, given: number | null | undefined): void {
+  if (given === undefined || given === null || !(Number.isFinite(given) && given > 0)) return;
+  const currency = getInstrument(db, instrumentId)?.currency;
+  if (!currency || currency === "INR") return;
+  const near = queryOne(
+    db,
+    `SELECT 1 FROM fx_rates WHERE base = ? AND quote = 'INR' AND as_of BETWEEN ? AND ?`,
+    currency, addDays(date, -FX_STALE_DAYS), addDays(date, FX_STALE_DAYS),
+  );
+  if (near) return;
+  const nearest = queryOne<{ rate: number }>(
+    db,
+    `SELECT rate FROM fx_rates WHERE base = ? AND quote = 'INR'
+      ORDER BY ABS(julianday(as_of) - julianday(?)) LIMIT 1`,
+    currency, date,
+  );
+  if (nearest && nearest.rate > 0 && Math.abs(given / nearest.rate - 1) > 0.5) return;
+  recordFxRate(db, { base: currency, quote: "INR", rate: given, asOf: date, source: "trade" });
+}
+
+/**
  * FW4 · Buying an investment is money **leaving the budget**: a transfer from
  * a Budget account, consuming a savings/investment category, so envelope
  * arithmetic stays whole and reports do not count it as consumption.
  */
+/**
+ * W30-3 · What a purchase dated before a split or bonus already recorded on its
+ * instrument is held as today.
+ *
+ * recordSplit rescales the lots that exist when the split is entered, and a
+ * bonus is sized from the units held then. A purchase entered afterwards but
+ * dated before it was stored as typed: 10 bought, a 2-for-1 split recorded,
+ * then a forgotten 10 dated before the split read 20 + 10 = 30 units where 40
+ * are held (₹15,000 in net worth at ₹500 where ₹20,000 is held). So the later
+ * actions are walked in date order: a split multiplies the lot's units and
+ * divides its price (the cost stays, as WEALTH-5 treats every lot held before
+ * a split), and a bonus adds this lot's bonus units as a lot of its own at nil
+ * cost dated the bonus, as `bonusLot` does for the units held then.
+ */
+interface LaterAction { date: IsoDate; kind: "split" | "bonus"; ratio: number }
+
+function actionsAfter(db: DB, instrumentId: string, date: IsoDate): LaterAction[] {
+  return queryAll<LaterAction>(
+    db,
+    `SELECT e.date AS date, e.kind AS kind, MAX(e.ratio) AS ratio
+       FROM holding_events e JOIN holdings h ON h.id = e.holding_id
+      WHERE h.instrument_id = ? AND e.kind IN ('split','bonus') AND e.date > ? AND e.ratio > 0
+      GROUP BY e.kind, e.date ORDER BY e.date, e.kind DESC`,
+    instrumentId, date,
+  );
+}
+
+/** A lot as recordPurchase stored it, with what it was typed as when that differs. */
+export interface PurchasedLot extends Lot {
+  /** Units and price as typed, before any later split already recorded. */
+  typedUnits: Milliunits;
+  typedPrice: MicroRupees;
+  /**
+   * The price to seed the price history with on the trade date: the typed
+   * price over every later split and bonus ratio, as the history before them
+   * was divided when they were recorded.
+   */
+  historyPrice: MicroRupees;
+  /** Bonus units added for this lot, one lot per bonus already recorded after its date. */
+  bonusLots: { id: string; date: IsoDate; units: Milliunits }[];
+  /** A sentence for the person when the lot is held as something other than typed. */
+  heldNote: string | null;
+}
+
 export function recordPurchase(
   db: DB, actor: Actor,
   input: {
@@ -946,7 +1092,7 @@ export function recordPurchase(
      */
     sourceRef?: string | null;
   },
-): Lot {
+): PurchasedLot {
   /*
    * A purchase of nothing, or of less than nothing, is refused here rather
    * than reaching makeLot: 0 units made an empty lot, and −5 units a lot that
@@ -982,6 +1128,7 @@ export function recordPurchase(
   }
   return transact(db, () => {
     const fx = tradeFxRate(db, input.instrumentId, input.tradeDate, input.fxRate);
+    keepTypedRate(db, input.instrumentId, input.tradeDate, input.fxRate);
     const holding = findOrCreateHolding(db, actor, input.accountId, input.instrumentId);
     const lot = makeLot({
       id: newId(),
@@ -993,17 +1140,51 @@ export function recordPurchase(
       capitaliseFees: input.capitaliseFees,
       fxRate: fx,
     });
+    const typed = { units: lot.units, price: lot.price };
+
+    // W30-3 · Splits and bonuses already recorded after the trade date.
+    const bonusLots: PurchasedLot["bonusLots"] = [];
+    const notes: string[] = [];
+    let historyPrice: number = lot.price;
+    for (const action of actionsAfter(db, input.instrumentId, lot.tradeDate)) {
+      historyPrice = Math.max(1, Math.round(historyPrice / action.ratio));
+      if (action.kind === "split") {
+        const before = lot.units;
+        lot.units = Math.round(lot.units * action.ratio);
+        lot.price = Math.max(1, Math.round(lot.price / action.ratio));
+        for (const b of bonusLots) b.units = Math.round(b.units * action.ratio);
+        notes.push(
+          `${formatUnits(before)} units bought before the ${action.ratio}-for-1 split of ` +
+          `${formatDate(action.date)} are held as ${formatUnits(lot.units)}`,
+        );
+      } else if (action.ratio > 1) {
+        const units = Math.round(lot.units * (action.ratio - 1));
+        if (units > 0) {
+          bonusLots.push({ id: newId(), date: action.date, units });
+          notes.push(
+            `the ${action.ratio}-for-1 bonus of ${formatDate(action.date)} adds ${formatUnits(units)} units at no cost`,
+          );
+        }
+      }
+    }
+    assertLotUnits([lot, ...bonusLots], "purchase");
 
     let transactionId: string | null = null;
     if (input.fromAccountId) {
       // FW4 in practice: the budget sees money leaving a category, never a
       // portfolio value arriving.
+      /*
+       * ENGINE-91 · What the lot cost is in the household's currency, and the
+       * account takes its amount in its own: 100 units at ₹100 paid from a
+       * dollar account left it as $10,000 (₹8,50,000 at 85).
+       */
+      refuseFigureInOtherCurrency(db, input.fromAccountId, baseCurrency(db), "what the units cost");
       const paid = createTransaction(db, actor, {
         accountId: input.fromAccountId,
         amount: -lot.cost,
         date: input.tradeDate,
         categoryId: input.categoryId ?? null,
-        memo: `Bought ${formatUnits(lot.units)} units`,
+        memo: `Bought ${formatUnits(typed.units)} units`,
         cleared: true,
       });
       transactionId = paid.id;
@@ -1016,16 +1197,31 @@ export function recordPurchase(
       lot.id, holding.id, lot.tradeDate, lot.units, lot.price, lot.fees, lot.cost,
       lot.fxRate, transactionId, input.sourceRef ?? null, nowIST(),
     );
+    for (const b of bonusLots) {
+      execute(
+        db,
+        `INSERT INTO lots (id,holding_id,trade_date,units,price,fees,cost,fx_rate,created_at)
+         VALUES (?,?,?,?,0,0,0,?,?)`,
+        b.id, holding.id, b.date, b.units, lot.fxRate, nowIST(),
+      );
+    }
 
+    const heldNote = notes.length > 0
+      ? `${notes.join("; ").replace(/^./, (c) => c.toUpperCase())}.`
+      : null;
+    const purchased: PurchasedLot = {
+      ...lot, typedUnits: typed.units, typedPrice: typed.price, historyPrice, bonusLots, heldNote,
+    };
     const instrument = getInstrument(db, input.instrumentId);
     appendEvent(db, actor, {
-      entity: "holding", entityId: holding.id, action: "purchase", after: lot,
+      entity: "holding", entityId: holding.id, action: "purchase", after: purchased,
       summary:
-        `Bought ${formatUnits(lot.units)} units of ${instrument?.name ?? "an instrument"} ` +
-        `for ${formatPaise(lot.cost)} on ${formatDate(lot.tradeDate)}`,
+        `Bought ${formatUnits(typed.units)} units of ${instrument?.name ?? "an instrument"} ` +
+        `for ${formatPaise(lot.cost)} on ${formatDate(lot.tradeDate)}` +
+        (heldNote ? `. ${heldNote.replace(/\.$/, "")}` : ""),
     });
 
-    return lot;
+    return purchased;
   });
 }
 
@@ -1179,7 +1375,8 @@ export function implausibleFxRate(
 ): string | null {
   const last = queryOne<{ rate: number; as_of: string }>(
     db,
-    `SELECT rate, as_of FROM fx_rates WHERE base = ? AND quote = ? AND as_of <= ?
+    // W23-6 · A rate typed on a trade is not the yardstick a feed is held to.
+    `SELECT rate, as_of FROM fx_rates WHERE base = ? AND quote = ? AND as_of <= ? AND source <> 'trade'
       ORDER BY as_of DESC LIMIT 1`,
     input.base, input.quote, input.asOf,
   );
@@ -1471,14 +1668,15 @@ export function holdingValueOn(
 export function previewHoldingSale(
   db: DB, holdingId: string, quantity: Milliunits, unitPrice: MicroRupees,
   opts: { charges?: Paise; saleDate?: IsoDate; fxRate?: number | null } = {},
-): SalePreview {
+): SalePreview & { rateUsed: SaleRate | null } {
   const holding = holdingOf(db, holdingId);
-  const fx = tradeFxRate(db, instrumentOfHolding(db, holdingId), opts.saleDate ?? todayIST(), opts.fxRate);
+  const rateUsed = saleFxRate(db, instrumentOfHolding(db, holdingId), opts.saleDate ?? todayIST(), opts.fxRate);
+  const fx = rateUsed?.rate ?? opts.fxRate ?? null;
   assertSaleInput(holding, quantity, unitPrice, { ...opts, fxRate: fx });
   // UI-70 · The lots' prices are in the instrument's currency, and said so.
   const currency = getInstrument(db, instrumentOfHolding(db, holdingId))?.currency ?? "INR";
   const priceSign = currency === "INR" ? "₹" : currency === "USD" ? "$" : `${currency} `;
-  return previewSale(holding, quantity, unitPrice, { ...opts, fxRate: fx, priceSign });
+  return { ...previewSale(holding, quantity, unitPrice, { ...opts, fxRate: fx, priceSign }), rateUsed };
 }
 
 function instrumentOfHolding(db: DB, holdingId: string): string {
@@ -1535,6 +1733,65 @@ function assertSaleInput(
 }
 
 /**
+ * W23-3 · A trade typed behind a sale already recorded.
+ *
+ * FIFO runs over the lots open when a sale is typed, so trades entered out of
+ * date order are matched in entry order: 10 bought on 10-03-2025 and sold on
+ * 01-10-2025 (a short-term gain of ₹1,000), then a forgotten purchase of 10
+ * dated 10-05-2020. By date the sale took the 2020 units (long-term, ₹3,000);
+ * on the books it stays short-term against the 2025 lot. A sale cannot be
+ * undone or re-matched (it would rewrite a year already filed), so the forms
+ * say so and ask before saving. Imports, which go in statement order, do not
+ * ask.
+ */
+export class TradeOrderUnconfirmed extends Refusal {
+  readonly sale: { date: IsoDate; units: number | null };
+  constructor(message: string, sale: { date: IsoDate; units: number | null }) {
+    super(message);
+    this.name = "TradeOrderUnconfirmed";
+    this.sale = sale;
+  }
+}
+
+/**
+ * Throws unless `confirmed` when a purchase is dated on or before, or a sale
+ * before, a sale already recorded on the same holding.
+ */
+export function assertTradeOrder(
+  db: DB,
+  trade: { kind: "purchase"; accountId: string; instrumentId: string; date: IsoDate }
+       | { kind: "sale"; holdingId: string; date: IsoDate },
+  confirmed: boolean,
+): void {
+  if (confirmed) return;
+  const sale = trade.kind === "purchase"
+    ? queryOne<{ date: IsoDate; units: number | null }>(
+        db,
+        `SELECT e.date, e.units FROM holding_events e JOIN holdings h ON h.id = e.holding_id
+          WHERE h.account_id = ? AND h.instrument_id = ? AND h.closed_at IS NULL
+            AND e.kind = 'sale' AND e.date >= ?
+          ORDER BY e.date, e.created_at LIMIT 1`,
+        trade.accountId, trade.instrumentId, trade.date,
+      )
+    : queryOne<{ date: IsoDate; units: number | null }>(
+        db,
+        `SELECT date, units FROM holding_events WHERE holding_id = ? AND kind = 'sale' AND date > ?
+          ORDER BY date, created_at LIMIT 1`,
+        trade.holdingId, trade.date,
+      );
+  if (!sale) return;
+  const sold = sale.units ? `A sale of ${formatUnits(sale.units)} units` : "A sale";
+  throw new TradeOrderUnconfirmed(
+    `${sold} on ${formatDate(sale.date)} is already recorded for this holding, and this ` +
+    `${trade.kind} is dated ${formatDate(trade.date)}, ${trade.kind === "purchase" && sale.date === trade.date ? "the same day" : "before it"}. ` +
+    `Recording it will not change which units that sale took, how long they were held, or its gain: ` +
+    `units are matched oldest first among those recorded when a sale is entered. ` +
+    `Confirm to record it anyway.`,
+    sale,
+  );
+}
+
+/**
  * FW5 · Sale proceeds landing in a Budget account are income to Ready to
  * Assign — **the full proceeds, not the gain**. Cash is cash.
  */
@@ -1558,16 +1815,19 @@ export function recordSale(
      */
     buyback?: boolean;
   },
-): SalePreview {
+): SalePreview & { rateUsed: SaleRate | null } {
   return transact(db, () => {
     if (input.buyback && getInstrument(db, instrumentOfHolding(db, input.holdingId))?.kind !== "equity") {
       throw new Refusal("Only shares are bought back by their company. Record this as an ordinary sale.");
     }
     const holding = holdingOf(db, input.holdingId);
-    const fx = tradeFxRate(db, instrumentOfHolding(db, input.holdingId), input.date, input.fxRate);
+    // W23-7 · SBI's TT buying rate first, for a foreign instrument.
+    const rateUsed = saleFxRate(db, instrumentOfHolding(db, input.holdingId), input.date, input.fxRate);
+    const fx = rateUsed?.rate ?? input.fxRate ?? null;
     assertSaleInput(holding, input.units, input.price, {
       charges: input.charges, saleDate: input.date, fxRate: fx,
     });
+    keepTypedRate(db, instrumentOfHolding(db, input.holdingId), input.date, input.fxRate);
     const preview = previewSale(holding, input.units, input.price, {
       charges: input.charges,
       saleDate: input.date,
@@ -1592,6 +1852,8 @@ export function recordSale(
     if (input.toAccountId) {
       // Uncategorised on purpose: that is what makes it reach Ready to Assign
       // as income needing assignment (FW5, derivation §3).
+      // ENGINE-91 · The proceeds are in the household's currency, not the account's.
+      refuseFigureInOtherCurrency(db, input.toAccountId, baseCurrency(db), "what the sale brought in");
       const received = createTransaction(db, actor, {
         accountId: input.toAccountId,
         amount: preview.proceeds,
@@ -1643,6 +1905,8 @@ export function recordSale(
           holdingPeriodDays: c.holdingPeriodDays,
         })),
         ...(input.buyback ? { buyback: true } : {}),
+        // W23-7 · Which rate turned a foreign sale into rupees.
+        ...(rateUsed ? { fx: rateUsed } : {}),
       }),
       transactionId,
       input.sourceRef ?? null, nowIST(), actor.memberId,
@@ -1658,7 +1922,7 @@ export function recordSale(
         `${formatPaise(Math.abs(preview.realisedGain))}`,
     });
 
-    return preview;
+    return { ...preview, rateUsed };
   });
 }
 
@@ -1691,6 +1955,8 @@ export function recordDividend(
     let transactionId: string | null = null;
 
     if (!reinvested && input.toAccountId) {
+      // ENGINE-91 · The dividend is in the household's currency, not the account's.
+      refuseFigureInOtherCurrency(db, input.toAccountId, baseCurrency(db), "the dividend");
       const received = createTransaction(db, actor, {
         accountId: input.toAccountId,
         amount: input.amount,
@@ -1903,7 +2169,7 @@ export function recordSplit(
 
     appendEvent(db, actor, {
       entity: "holding", entityId: input.holdingId, action: "split",
-      after: { ratio: input.ratio },
+      after: { ratio: input.ratio, kind, date: input.date },
       summary: kind === "bonus"
         ? `Recorded a ${input.ratio}-for-1 bonus. The new units cost nothing and are held from ` +
           `${formatDate(input.date)}; the units already held keep their cost and date.`
@@ -1957,6 +2223,53 @@ export function recordMerger(
         `Nothing in this holding was bought on or before ${formatDate(input.date)}, so a merger ` +
           `on that date has nothing to change. Check the date.`,
       );
+    }
+    /*
+     * WEALTH-92 (31-12-2026) · A merger that changes the unit count has to be
+     * recorded before the sales and bonus issues that follow it, as a split
+     * does (WEALTH-3). A sale already recorded took its units from the lots as
+     * they stood then; a merger dated behind it re-counted only what the sale
+     * left. 100 bought at ₹100, 50 sold on 01-06-2024, then a 2-for-1 merger
+     * dated 01-06-2023: 100 units (₹5,000 at ₹50) where 150 are held (₹7,500),
+     * and the sale keeps the cost of 50 old units. A bonus lot dated after the
+     * merger was sized from the old count and is not reissued either: 100
+     * bought, a 1:1 bonus, then a 1-for-2 merger dated before it left 150
+     * units where 100 are held. A sale on the merger's own day was of the old
+     * scheme's units, as a lot bought that day is; a sale that took only units
+     * bought after the merger (a sell-to-cover of a later vest) is untouched
+     * by it; and at a ratio of 1 nothing is re-counted.
+     */
+    if (input.ratio !== 1 && before.lots.length > 0) {
+      for (const sale of queryAll<{ date: IsoDate; units: number | null; detail_json: string | null }>(
+        db,
+        `SELECT date, units, detail_json FROM holding_events
+          WHERE holding_id = ? AND kind = 'sale' AND date > ? ORDER BY date, created_at`,
+        input.holdingId, input.date,
+      )) {
+        const parcels = (() => {
+          try { return (JSON.parse(sale.detail_json ?? "{}").parcels ?? null) as { tradeDate: string }[] | null; }
+          catch { return null; }
+        })();
+        if (parcels && !parcels.some((p) => p.tradeDate <= input.date)) continue;
+        const sold = sale.units ? `A sale of ${formatUnits(sale.units)} units` : "A sale";
+        throw new Refusal(
+          `${sold} on ${formatDate(sale.date)} is already recorded on this holding. ` +
+            `A merger dated ${formatDate(input.date)} would re-count only the units left after that sale, ` +
+            `not the ones it sold, so it cannot be recorded behind it. Record a merger before the sales that follow it.`,
+        );
+      }
+      const laterBonus = queryOne<{ date: IsoDate }>(
+        db,
+        `SELECT date FROM holding_events WHERE holding_id = ? AND kind = 'bonus' AND date > ? ORDER BY date LIMIT 1`,
+        input.holdingId, input.date,
+      );
+      if (laterBonus) {
+        throw new Refusal(
+          `A bonus issue on ${formatDate(laterBonus.date)} is already recorded on this holding, sized from the units ` +
+            `as they were counted then. A merger dated ${formatDate(input.date)} would re-count the units it was sized ` +
+            `from and not the bonus units, so it cannot be recorded behind it.`,
+        );
+      }
     }
     const after = applyMerger(before, input.ratio);
     assertLotUnits(after.lots, "merger");
@@ -2071,7 +2384,7 @@ registerUndoHandler("holding", (db, event) => {
     return `Put back whether the holding is a Sovereign Gold Bond`;
   }
   if (event.action === "purchase") {
-    const lot = event.after as Lot;
+    const lot = event.after as Lot & Partial<Pick<PurchasedLot, "bonusLots">>;
     /*
      * WEALTH-3 · The purchase goes with the money that paid for it, and only
      * while its lot is still the lot it bought.
@@ -2100,19 +2413,40 @@ registerUndoHandler("holding", (db, event) => {
      * it. Undoing one of two 100-unit purchases after a 1:1 bonus left the 200
      * bonus units standing on 100 bought: 300 units where 200 are held.
      */
-    const bonus = queryOne<{ date: IsoDate }>(
+    /*
+     * W30-3 · Unless the bonus was already recorded when this purchase was
+     * entered: then it was not sized from these units, the purchase added its
+     * own bonus units, and they go with it. The refusal said "these among
+     * them" of a lot the bonus never saw.
+     */
+    const own = lot.bonusLots ?? [];
+    const bonus = queryAll<{ date: IsoDate }>(
       db,
-      `SELECT date FROM holding_events WHERE holding_id = ? AND kind = 'bonus' AND date > ? ORDER BY date LIMIT 1`,
+      `SELECT date FROM holding_events WHERE holding_id = ? AND kind = 'bonus' AND date > ? ORDER BY date`,
       event.entityId!, lot.tradeDate,
-    );
+    ).find((b) => !own.some((o) => o.date === b.date));
+    const ownRows = own.map((o) => ({
+      ...o,
+      row: queryOne<{ units: number; closed_at: string | null }>(
+        db, `SELECT units, closed_at FROM lots WHERE id = ?`, o.id,
+      ),
+    }));
+    // A bonus lot already gone went with its bonus being undone (T31-12).
+    if (ownRows.some((o) => o.row && (o.row.closed_at !== null || o.row.units !== o.units))) {
+      throw new UndoRefused(
+        "Bonus units that came with this purchase have since been sold or split, so removing it would leave " +
+        "those records pointing at units that were never held. Undo the later change first, if it can be.",
+      );
+    }
     if (bonus) {
       throw new UndoRefused(
         `A bonus issue on ${formatDate(bonus.date)} was sized from the units held then, these among them, ` +
         "so removing this purchase would leave bonus units for shares that were never bought. " +
-        "A bonus cannot be undone from here.",
+        "Undo the bonus first, from Activity, which can be done while its units are unsold.",
       );
     }
     execute(db, `DELETE FROM lots WHERE id = ?`, lot.id);
+    for (const o of ownRows) execute(db, `DELETE FROM lots WHERE id = ?`, o.id);
     if (row.transaction_id) {
       // Soft, like a delete: it can be restored from the transaction for 30 days.
       execute(
@@ -2122,6 +2456,10 @@ registerUndoHandler("holding", (db, event) => {
     }
     return `Removed the purchase of ${formatUnits(lot.units)} units` +
       (row.transaction_id ? `, and the payment for it` : ``);
+  }
+  if (event.action === "split") {
+    const undone = undoBonus(db, event);
+    if (undone) return undone;
   }
   /*
    * WEALTH-2 · Everything else is refused rather than "reversed".
@@ -2140,6 +2478,97 @@ registerUndoHandler("holding", (db, event) => {
       "That change to the holding cannot be undone from here. Record the opposite change on the holding instead.",
   );
 });
+
+/**
+ * T31-12 · A bonus issue, undone while its units are whole and unsold.
+ *
+ * Purchase undo (WEALTH-72) and vest delete (WEALTH-91) both stop at a bonus
+ * sized from the units, and the bonus itself could not be undone, so a bonus
+ * typed with the wrong ratio or date had no way back short of a restore. A
+ * bonus, unlike a split, rewrites nothing it did not make: it added one
+ * nil-cost lot per holding of the instrument and divided the earlier prices.
+ * So it can go while every such lot is still as it was made: not sold from,
+ * and with no split, merger, return of capital, later bonus or statement
+ * import recorded on those holdings since. The lots go, each holding's bonus
+ * event goes, and the prices before its date are multiplied back.
+ *
+ * Returns null for a split (which rescaled every lot and is still refused).
+ */
+function undoBonus(db: DB, event: LoggedEvent): string | null {
+  const after = (event.after ?? {}) as { ratio?: number; kind?: string; date?: string };
+  if (after.kind === "split") return null;
+  const holdingId = event.entityId!;
+  // An entry from before the kind and date were kept: the bonus event of this
+  // holding at that ratio whose date the summary names.
+  const own = queryAll<{ date: IsoDate; ratio: number }>(
+    db, `SELECT date, ratio FROM holding_events WHERE holding_id = ? AND kind = 'bonus'`, holdingId,
+  ).filter((b) => after.kind === "bonus"
+    ? b.date === after.date
+    : b.ratio === after.ratio && /bonus/.test(event.summary ?? "") && (event.summary ?? "").includes(formatDate(b.date)));
+  if (own.length !== 1) return null;
+  const { date, ratio } = own[0]!;
+  const instrumentId = instrumentOfHolding(db, holdingId);
+  const holdings = queryAll<{ id: string }>(
+    db,
+    `SELECT DISTINCT e.holding_id AS id FROM holding_events e JOIN holdings h ON h.id = e.holding_id
+      WHERE h.instrument_id = ? AND e.kind = 'bonus' AND e.date = ?`,
+    instrumentId, date,
+  ).map((h) => h.id);
+
+  for (const id of holdings) {
+    const later = queryOne<{ action: string }>(
+      db,
+      `SELECT action FROM events
+        WHERE entity = 'holding' AND entity_id = ? AND seq > ?
+          AND action IN ('sale','split','merger','return-of-capital','statement-import')
+          AND undo_of_event_id IS NULL AND undone_by_event_id IS NULL
+        ORDER BY seq LIMIT 1`,
+      id, event.seq,
+    );
+    const laterEvent = queryOne<{ kind: string; date: IsoDate }>(
+      db,
+      `SELECT kind, date FROM holding_events
+        WHERE holding_id = ? AND kind IN ('sale','split','bonus','merger','return-of-capital')
+          AND date >= ? AND NOT (kind = 'bonus' AND date = ?)
+        ORDER BY date LIMIT 1`,
+      id, date, date,
+    );
+    const closed = queryOne(
+      db,
+      `SELECT 1 FROM lots WHERE holding_id = ? AND trade_date = ? AND cost = 0 AND price = 0 AND closed_at IS NOT NULL`,
+      id, date,
+    );
+    if (later || laterEvent || closed) {
+      const what = laterEvent
+        ? `a ${laterEvent.kind.replace(/-/g, " ")} on ${formatDate(laterEvent.date)}`
+        : later ? `a later ${later.action === "statement-import" ? "statement import" : later.action.replace(/-/g, " ")}` : "a sale";
+      throw new UndoRefused(
+        `This bonus issue can no longer be undone: ${what} is recorded on the holding after it, ` +
+        "and may have sold or re-counted the bonus units. A bonus can be undone only while its units are whole and unsold.",
+      );
+    }
+  }
+
+  let removed = 0;
+  for (const id of holdings) {
+    const lots = queryAll<{ id: string; units: number }>(
+      db,
+      `SELECT id, units FROM lots WHERE holding_id = ? AND trade_date = ? AND cost = 0 AND price = 0 AND closed_at IS NULL`,
+      id, date,
+    );
+    for (const lot of lots) {
+      removed += lot.units;
+      execute(db, `DELETE FROM lots WHERE id = ?`, lot.id);
+    }
+    execute(db, `DELETE FROM holding_events WHERE holding_id = ? AND kind = 'bonus' AND date = ?`, id, date);
+  }
+  execute(
+    db, `UPDATE prices SET price = CAST(ROUND(price * ?) AS INTEGER) WHERE instrument_id = ? AND as_of < ?`,
+    ratio, instrumentId, date,
+  );
+  return `Removed the bonus issue of ${formatDate(date)}: ${formatUnits(removed)} bonus units, ` +
+    `and the earlier prices are as they were before it`;
+}
 
 /**
  * IMP-31 · A statement import on one holding, undone as one action.
@@ -2189,10 +2618,9 @@ const HOLDING_UNDO_REFUSALS: Record<string, string> = {
   sale:
     "A sale cannot be undone: the lots it closed were rewritten, and nothing kept them as they were. " +
     "If it was recorded by mistake, add the units back as purchases on their original dates.",
-  // A bonus issue is logged as a "split" too; recordSplit tells them apart.
+  // A bonus issue is undone by undoBonus while its units are whole (T31-12).
   split:
-    "A split or bonus issue cannot be undone from here: it rescaled the lots, or added one, " +
-    "and they may have been sold from since.",
+    "A split cannot be undone from here: it rescaled every lot, and nothing kept them as they were.",
   merger:
     "A merger cannot be undone from here: the holding it moved into may have changed since.",
   dividend:

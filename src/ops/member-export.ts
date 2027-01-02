@@ -200,6 +200,6 @@ function totalsOf(data: Record<string, Row[]>): Record<string, unknown> {
 
 /** F15.3 · The transactions CSV, holding only what the member can see. */
 export function exportTransactionsCsvForMember(db: DB, memberId: string): string {
-  const hidden = memberScope(db, memberId).transactions;
-  return exportTransactionsCsv(db, (id) => !hidden.has(id));
+  const scope = memberScope(db, memberId);
+  return exportTransactionsCsv(db, (id) => !scope.transactions.has(id), (id) => !scope.accounts.has(id));
 }

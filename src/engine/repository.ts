@@ -849,6 +849,19 @@ function dataBounds(db: DB): { earliest: MonthKey | null; latestAssignment: Mont
   return { earliest, latestAssignment };
 }
 
+/** The earliest month carrying any data that is not before `floor`. */
+function earliestFrom(db: DB, floor: MonthKey): MonthKey | null {
+  return queryValue<string>(
+    db,
+    `SELECT MIN(m) FROM (
+       SELECT substr(MIN(date),1,7) AS m FROM transactions WHERE deleted_at IS NULL AND date >= ?
+       UNION ALL SELECT MIN(month) FROM assignments WHERE month >= ?
+       UNION ALL SELECT substr(MIN(opening_date),1,7) FROM accounts WHERE opening_date >= ?
+     )`,
+    `${floor}-01`, floor, `${floor}-01`,
+  ) ?? null;
+}
+
 /**
  * The contiguous span the engine must walk: from the earliest month carrying
  * any data through the later of `through` and the last month with an
@@ -905,7 +918,15 @@ export function monthInReach(db: DB, month: MonthKey, opts: { writing?: boolean 
    * budget" for the whole household, and nothing could be assigned this month.
    */
   const floor = addMonths(monthOf(todayIST()), -(MONTH_SPAN - 1));
-  const counted = earliest && earliest < floor && month >= floor ? floor : earliest;
+  /*
+   * WEB-90 · … and what counts instead is the first row inside that window,
+   * not the window's own first month. Counted from the floor, the present was
+   * the last month in reach: after that one 1926 row, next month's budget
+   * answered 422 "January 2027 is too far from the rest of this budget" and
+   * nothing could be assigned ahead, though the engine walks next month from
+   * the same rows as this one.
+   */
+  const counted = earliest && earliest < floor && month >= floor ? earliestFrom(db, floor) : earliest;
   const first = counted && counted < month ? counted : month;
   if (monthsBetween(first, month) >= MONTH_SPAN) return false;
   /*
@@ -1154,12 +1175,16 @@ export function averageDailySpend(
    * divided by 90: ₹38 a day, so ₹5 lakh unassigned was "about 443.8 months of
    * typical spending" and the buffer "more than 13 years". Until the ledger
    * (its accounts' opening dates and its rows) covers MIN_SPEND_HISTORY_DAYS,
-   * there is no typical spending yet to measure against.
+   * there is no typical spending yet to measure against. A row dated before
+   * its own account's opening date (an old purchase recorded late) is not
+   * ledger history either: one such row gave a week-old household its
+   * thirty days, and the buffer read in years again.
    */
   const earliest = queryOne<{ d: IsoDate | null }>(
     db,
     `SELECT MIN(d) AS d FROM (
-       SELECT MIN(date) AS d FROM transactions WHERE deleted_at IS NULL
+       SELECT MIN(t.date) AS d FROM transactions t JOIN accounts a ON a.id = t.account_id
+        WHERE t.deleted_at IS NULL AND t.date >= a.opening_date
        UNION ALL SELECT MIN(opening_date) FROM accounts
      )`,
   )?.d ?? null;

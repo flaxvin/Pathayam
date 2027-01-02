@@ -128,12 +128,13 @@ describe("the pages keep up with what the app does", () => {
    * something the software does is the worst kind of stale.
    */
   for (const mode of ["self-hosted", "demo"] as const) {
-    test(`${mode}: TD3-9 · the terms disclaim surcharge relief only where gains alone cross the line`, () => {
-      // ENGINE-2 models marginal relief on the surcharge; only the case where
-      // capital gains alone take income over a threshold is left out.
+    test(`${mode}: DEC-T31-4 · the terms no longer disclaim surcharge relief, which is modelled in every case`, () => {
+      // ENGINE-2 modelled marginal relief on the surcharge except where capital
+      // gains alone took income over a threshold; DEC-T31-4 models that too.
       const html = terms(mode).replace(/\s+/g, " ");
-      assert.doesNotMatch(html, /does not model marginal relief,/);
-      assert.match(html, /marginal relief on surcharge where capital gains alone take income over a surcharge threshold/);
+      assert.doesNotMatch(html, /does not model marginal relief/);
+      assert.doesNotMatch(html, /capital gains alone take income over a surcharge threshold/);
+      assert.match(html, /does not model tax deducted at source line by line/);
     });
     test(`${mode}: the tax estimate is disclaimed where the advice clause is`, () => {
       const html = terms(mode);

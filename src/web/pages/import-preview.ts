@@ -29,6 +29,8 @@ export function renderImportPreview(opts: {
   summary: PreviewSummary;
   /** td 06-12 · Some of the file was not UTF-8: said before importing, not only after. */
   encodingNote?: string | null;
+  /** 01-01-2027 · The PDF looks cut short, so rows may be missing from these counts. */
+  cutShortNote?: string | null;
 }): SafeHtml {
   const s = opts.summary;
   const n = (v: number) => v.toLocaleString("en-IN");
@@ -46,6 +48,7 @@ export function renderImportPreview(opts: {
       ${s.rowsRead === 1 ? "row" : "rows"} read. Nothing from it is in Review or your ledger yet.
     </p>
     ${when(opts.encodingNote, () => html`<p class="notice notice-warning" data-encoding-note>${opts.encodingNote}</p>`)}
+    ${when(opts.cutShortNote, () => html`<p class="notice notice-warning" data-cut-short-note>${opts.cutShortNote}</p>`)}
 
     <section class="card" aria-labelledby="preview-counts">
       <h2 id="preview-counts">What importing will do</h2>

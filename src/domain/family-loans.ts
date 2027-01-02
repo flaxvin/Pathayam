@@ -36,6 +36,7 @@ import { formatPaise, type Paise } from "../core/money.ts";
 import { createAccount, getAccount } from "./accounts.ts";
 import { createTransfer, createTransaction, deleteTransaction, eraseTransaction, getTransaction, UndoRefused } from "./transactions.ts";
 import { dependantsOf } from "./dependants.ts";
+import { baseCurrency, refuseFigureInOtherCurrency } from "./fx.ts";
 import { accountBalances } from "../engine/repository.ts";
 import { Missing, Refusal } from "../core/refusal.ts";
 
@@ -182,6 +183,14 @@ export function recordAdvance(
     if (input.amount <= 0) throw new Refusal("Enter an amount greater than zero.");
     const date = input.date ?? todayIST();
 
+    /*
+     * ENGINE-93 · The amount is the arrangement's, in its own account's
+     * currency, and one figure was handed to a transfer between two
+     * currencies: ₹50,000 lent from a dollar account took $50,000 off its
+     * dollar balance (₹50,000 in the budget, so the account read at ₹1 a
+     * dollar). The transfer form asks for both figures; this one has one.
+     */
+    refuseFigureInOtherCurrency(db, input.fromAccountId, ownCurrency(db, loan), "what is lent", "transfer-first");
     const legs = createTransfer(db, actor, {
       fromAccountId: input.fromAccountId,
       toAccountId: loan.account_id,
@@ -198,6 +207,10 @@ export function recordAdvance(
   });
 }
 
+function ownCurrency(db: DB, loan: { account_id: string }): string {
+  return getAccount(db, loan.account_id)?.currency ?? baseCurrency(db);
+}
+
 /**
  * FL3 · Money they paid you — it lands in a Budget account and moves the
  * balance toward "you owe them". Always money IN (B54).
@@ -211,6 +224,8 @@ export function recordRepayment(
     if (input.amount <= 0) throw new Refusal("Enter an amount greater than zero.");
     const date = input.date ?? todayIST();
 
+    // ENGINE-93 · One figure, in the arrangement's currency; see recordAdvance.
+    refuseFigureInOtherCurrency(db, input.accountId, ownCurrency(db, loan), "what came back", "transfer-first");
     const legs = createTransfer(db, actor, {
       fromAccountId: loan.account_id,
       toAccountId: input.accountId,

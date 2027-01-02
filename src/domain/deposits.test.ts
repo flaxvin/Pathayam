@@ -219,7 +219,9 @@ describe("RATES-1 · a PPF following the government's rate", () => {
     const c = computedDepositValue(db, ppf, "2025-03-31")!;
     assert.equal(c.terms.rateSource, "government");
     assert.equal(c.value, 1_60_650_00);
-    assert.deepEqual(c.rateNotes, []);
+    // Once today is past the last quarter in the table, every answer carries the
+    // "table runs to" note; it is about today, not about the months valued here.
+    assert.deepEqual(c.rateNotes.filter((n) => !n.startsWith("The government rate table runs to")), []);
     // Two years on, beyond the table: the months are named as assumed.
     const later = computedDepositValue(db, ppf, "2027-03-31")!;
     assert.ok(later.rateNotes.some((n) => /January 2027 to March 2027: no published rate/.test(n)), later.rateNotes.join("|"));

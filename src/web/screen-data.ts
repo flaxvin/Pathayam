@@ -25,7 +25,7 @@ import {
   todayIST, fiscalYearOf, addDays, addMonths, monthOf, lastDayOfMonth, daysBetween, statementPeriodOf,
   type MonthKey, type IsoDate,
 } from "../core/dates.ts";
-import { exponentOf, isCurrency, type CurrencyCode } from "../core/currency.ts";
+import { convertMinor, exponentOf, isCurrency, type CurrencyCode } from "../core/currency.ts";
 import { listMembers } from "../auth/sessions.ts";
 import {
   listAccounts, paymentCategoryFor, lastCardStatement, creditedSinceStatement, nextDueByDay, hiddenAccountIds,
@@ -40,7 +40,7 @@ import {
 } from "../domain/assets.ts";
 import { getDepositTerms, listMaturities } from "../domain/deposits.ts";
 import { netWorthStatement, netWorthHistory } from "../domain/networth.ts";
-import { listSchedules, projectCashflow, describeCashflow, cycleSplit } from "../domain/schedules.ts";
+import { listSchedules, projectCashflow, describeCashflow, cycleSplit, overdueCardStatements } from "../domain/schedules.ts";
 // MONEY-62 · cycleSplit lives with the cashflow projection, which now uses it too.
 export { cycleSplit };
 import { policiesDueBy, policyTaxSuggestion, applyPolicySuggestion } from "../domain/insurance.ts";
@@ -63,6 +63,7 @@ import { taxInterest, taxYearDeadlines } from "../domain/tax-interest.ts";
 import { projectedDepositTds, form121Hint, jointDepositsLeftOut } from "../domain/deposit-tds.ts";
 import { accountBalances, creditOutstanding } from "../engine/repository.ts";
 import { fxPosition } from "../domain/revalue.ts";
+import { rateOn } from "../domain/fx.ts";
 import { cardFunding } from "../engine/engine.ts";
 import { xirr, heldSince, oldEnoughForXirr } from "../portfolio/holdings.ts";
 import { buildBudgetView } from "./viewmodel.ts";
@@ -162,6 +163,30 @@ export function foreignAssetValue(
 }
 
 /**
+ * UI-90 · A tracking account kept in another currency and worth what its
+ * register adds up to (a savings account abroad): that balance in its own
+ * currency, and in rupees at today's rate, as net worth counts it. It has no
+ * valuation, so `foreignAssetValue` gave it nothing and its balance was printed
+ * with the rupee sign: SGD 42,609.05 read "₹42,609.05" on Accounts and on its
+ * own page while net worth counted ₹30,63,207.21.
+ */
+export function foreignRegisterValue(
+  db: DB, account: { id: string; kind: string; subtype: string; currency: string }, balance: number,
+  baseCurrency: string = "INR",
+): ForeignAssetValue | null {
+  if (account.kind !== "tracking" || DERIVED_VALUE_SUBTYPES.has(account.subtype)) return null;
+  if (account.currency === baseCurrency || !isCurrency(account.currency) || !isCurrency(baseCurrency)) return null;
+  if (standingValuation(db, account.id)) return null;
+  const today = todayIST();
+  const quote = rateOn(db, account.currency, baseCurrency, today);
+  return {
+    currency: account.currency, native: balance, baseCurrency,
+    base: quote ? convertMinor(balance, account.currency, baseCurrency, quote.rate) as Paise : null,
+    asOf: today,
+  };
+}
+
+/**
  * S2 · The rows of the accounts list: the accounts of one budget, plus the
  * tracking accounts, which fund no budget and so belong to the household's
  * picture whichever one is selected (FW1).
@@ -199,7 +224,7 @@ export function accountRows(
           || (DERIVED_VALUE_SUBTYPES.has(account.subtype)
             && !["loan", "emi", "family-loan", "investment"].includes(account.subtype)))
           ? foreignAssetValue(db, account)
-          : null,
+          : foreignRegisterValue(db, account, balances.get(account.id)?.working ?? 0),
         // DEPOSITS · A deposit with terms is worth what they say, as on net worth.
         deposit: getDepositTerms(db, account.id)
           ? (() => {
@@ -462,6 +487,9 @@ export function overviewData(
       .map((p) => ({ ...p, policy: true })))
     .sort((x, y) => x.nextDue.localeCompare(y.nextDue))
     .slice(0, 6);
+  // DEC-W30-5 · An unpaid card statement past its due date comes first.
+  const overdueCards = overdueCardStatements(db, { budgetId: scope, viewerMemberId })
+    .map((c) => ({ id: c.accountId, name: c.name, amount: c.amount, nextDue: c.due, overdueCard: true }));
 
   return {
     month,
@@ -488,7 +516,7 @@ export function overviewData(
     monthSpend,
     cash: cash as Paise,
     runwayMonths,
-    dueSoon,
+    dueSoon: [...overdueCards, ...dueSoon],
     // DEPOSITS · Maturities in the same fortnight, from accounts this
     // member can see. Shown, never posted.
     maturing: (opts.deposits === false ? [] : listMaturities(db, { from: todayIST(), to: soon, viewerMemberId }))
@@ -611,7 +639,7 @@ export function taxPageModel(
   /** TAX-61 · The page's "use the projected bank TDS": raises the TDS box to it, saves nothing. */
   applyDepositTds = false,
 ): TaxPageProps {
-  const stored = getDeclaration(db, memberId, fy);
+  const savedDeclaration = getDeclaration(db, memberId, fy);
   // INSURANCE-1 · What the member's policies come to; filled in only when asked.
   const fromPolicies = policyTaxSuggestion(db, memberId, fy);
   const apply = applyPolicies && fromPolicies.lines.length > 0;
@@ -630,6 +658,19 @@ export function taxPageModel(
   // credited in the ledger is taken off the starting figure; a saved figure is
   // the member's own, and the card says what to leave out.
   const residence = residenceFor(db, memberId, fy);
+  /*
+   * DEC-W30-16 · 80D's higher ceiling (₹50,000) is for a group with a senior
+   * citizen in it, "an individual resident in India who is of the age of
+   * sixty years or more at any time during the relevant previous year"
+   * [verified 01-01-2027, incometaxindia.gov.in/w/section-80d-58]. The member
+   * is in their own group, so a date of birth in Settings that makes them 60
+   * or over answers the box: it was left for them to tick, and a 65-year-old
+   * who did not was held to ₹25,000. A non-resident is not one; a box the
+   * member ticked (a senior spouse) stays ticked.
+   */
+  const s80dSeniorFromDob = !savedDeclaration.s80dSenior
+    && seniorInYear(getIdentity(db, memberId)?.dob, fy) === true && residence?.status !== "non-resident";
+  const stored = s80dSeniorFromDob ? { ...savedDeclaration, s80dSenior: true } : savedDeclaration;
   const residencyProfile = getResidencyProfile(db, memberId);
   const tagged = taggedInterest(db, memberId, fy, { status: residence?.status ?? null, profile: residencyProfile });
   const exemptFromLedger = tagged.filter((t) => t.inLedgerIncome && t.treatment === "exempt")
@@ -755,6 +796,21 @@ export function taxPageModel(
             }
           : {}),
       };
+  /*
+   * DEC-W30-2 · 80TTB (s153) is for interest on deposits with a bank, a
+   * co-operative bank or a post office [verified 01-01-2027,
+   * incometaxindia.gov.in/w/section-80ttb-7 and /w/section-153-90]. Every FD
+   * and RD in the line was its base, a company's (an NBFC's) among them. The
+   * base is now the bank deposits' part; the member's own figure for the line,
+   * which is not split, counts as bank interest only up to what the bank
+   * deposits are projected to earn, which can only understate the deduction.
+   */
+  const projectedCompanyInterest = lines.filter((d) => !ledgerHolds(d) && d.company)
+    .reduce((t, d) => t + d.interest, 0);
+  const bankDepositInterest = Math.min(
+    depositInterest?.used ?? 0,
+    projectedCompanyInterest > 0 ? projectedInterest - projectedCompanyInterest : depositInterest?.used ?? 0,
+  ) as Paise;
   const beforeInterest = (gross + (foreignIncome?.added ?? 0)) as Paise;
   const estimateGross = (beforeInterest + (depositInterest?.used ?? 0)) as Paise;
 
@@ -779,7 +835,7 @@ export function taxPageModel(
       ? { salary: (fromAisDeductions.salary + perquisiteSalary) as Paise }
       : (depositInterest?.used ?? 0) > 0
         ? {
-            salary: beforeInterest, interestDeposits: depositInterest!.used,
+            salary: beforeInterest, interestDeposits: bankDepositInterest,
             senior: seniorInYear(getIdentity(db, memberId)?.dob, fy),
           }
         : {};
@@ -835,6 +891,16 @@ export function taxPageModel(
    */
   const depositTdsOffer = !fromAis && depositTds.tds > paid.tds ? depositTds.tds : null;
   const depositTdsApplied = applyDepositTds && depositTdsOffer !== null;
+  /*
+   * DEC-W23-8 · That offer only shows while the projection is more than the
+   * whole saved figure, and replaces it: with ₹50,000 of salary TDS saved and
+   * ₹7,000 projected at the banks it never appeared, and the balance due
+   * stayed ₹7,000 too high. The form now has a tick box, "this figure is
+   * salary TDS only", which adds the projected bank TDS on top when saving.
+   * This is what it would add; null with an AIS (its TDS is the one offered)
+   * or with nothing projected.
+   */
+  const depositTdsOnTop = !fromAis && depositTds.tds > 0 ? depositTds.tds : null;
 
   return {
     fy, gross, ledgerIncome, ledgerIncomeAccounts, foreignIncome, estimate, advance, advanceSeniorExempt, gains, gainsRefusal, slabsRefusal, fromPolicies, harvest,
@@ -847,8 +913,9 @@ export function taxPageModel(
     aisSplit: aisSplit ? { salary: aisSplit.salary, other: aisSplit.other, senior } : null,
     formGross: offered?.gross ?? gross,
     formTds: offered?.tds ?? (depositTdsApplied ? depositTdsOffer! : paid.tds),
-    depositTdsOffer, applyDepositTds: depositTdsApplied,
+    depositTdsOffer, applyDepositTds: depositTdsApplied, depositTdsOnTop,
     deductions: apply ? applyPolicySuggestion(stored, fromPolicies) : stored,
+    s80dSeniorFromDob,
     homeLoan, s24bOverride: stored.s24bOverride ?? null, payments, paid, settlement,
     advanceThreshold: (ADVANCE_TAX_RULES[fy] ?? ADVANCE_TAX_RULES[2025]!).threshold,
     staleWarning: staleRatesWarning(fy),

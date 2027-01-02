@@ -208,8 +208,12 @@ connection chose about masking (only `/export/analysis.json` is masked for it),
 and they are not in the AI access log, which records `/mcp`. The consent page
 and Connect an AI say so when the key is made. Everything above applies to it
 unchanged: the deny-list, the rate limit, revocation and member removal. Refresh tokens last 90 days and rotate on every
-use; presenting an old one again ends the connection, as does using a code
-twice. Errors are RFC 6749 JSON (`invalid_grant`, `invalid_client`, …).
+use; presenting an old one again ends the connection, with one exception: for
+30 seconds after a refresh, the token it replaced is accepted once more if
+nothing was done with the new pair (an app retrying a refresh whose answer it
+never received); it gets another new pair and the unheard one stops working.
+Using a code twice, with its PKCE verifier both times, ends the connection too;
+a used code offered without the verifier is only refused. Errors are RFC 6749 JSON (`invalid_grant`, `invalid_client`, …).
 
 More → Connect an AI (`/tokens/ai`) lists each approval, and so does the API
 tokens page (`/tokens`) under **Connected AI apps**;
@@ -426,7 +430,30 @@ curl -sS https://pathayam.example.com/export.json \
 
 ### `GET /export.csv`
 
-Every transaction as CSV, for a spreadsheet.
+Every transaction as CSV, for a spreadsheet. Settings → Export and Health both
+link to it.
+
+| Column | Contents |
+|---|---|
+| `date` | `YYYY-MM-DD`. |
+| `account`, `payee`, `category` | Names. `category` is the envelope; empty for a transfer, unfiled spending or money in. |
+| `amount` | **Rupees with two decimals**, signed: `-450.00` is ₹450 spent. (In a budget kept in another currency, that currency with its own decimals.) |
+| `memo`, `cleared`, `owner`, `source` | As recorded. `source` is `opening` on an opening-balance row. |
+| `raw_payee`, `raw_amount`, `raw_date`, `raw_narration` | What the statement or alert said, untouched. |
+
+- **A split transaction is one row per envelope line**, each with that line's
+  `category` and `amount` (and the line's memo, or the transaction's when the
+  line has none). The rows add up to the transaction.
+- **Each account's opening balance is a row**, before the transactions: its
+  opening date, the account, memo `Opening balance`, source `opening`. So the
+  `amount` column summed per account is the balance the app shows.
+- With anything in another currency, four more columns follow: `currency` (what
+  `amount` is in), `account_currency`, `account_amount` (the bank's figure, in
+  decimals of that currency) and `fx_rate`.
+
+Up to and including 7.0.0 `amount` was integer paise (`-45000`), a split was one row with no
+category, and there were no opening rows. A script that divided by 100 or
+summed the file must be changed.
 
 ```bash
 curl -sS https://pathayam.example.com/export.csv \
@@ -565,8 +592,9 @@ An amount posted to a route is **rupees, as a person types them on the form**
 (`450`, `1,250.50`), never paise: `amount=45000` records ₹45,000. Its sign is
 ignored; `direction` (`out`, the default, or `in`) says which way the money
 went. In an account kept in another currency it is an amount of that currency.
-The files the app writes are the other way round: `/export.json` and
-`/export.csv` give **integer paise** (`-45000` = −₹450.00). See
+`/export.json` is the other way round: it gives **integer paise**
+(`-45000` = −₹450.00), as the database holds them. `/export.csv` is for a
+spreadsheet and gives rupees with two decimals (`-450.00`). See
 [`docs/02-*`](README.md) for the money model.
 
 ---
@@ -607,7 +635,7 @@ only (out of a token's reach).
 | GET/POST | `/accounts/new` | R/W | Create an account. With `FEATURE_MULTI_CURRENCY` on it also takes `currency` (the account's own; default its budget's) and `opening_rate` (blank uses the stored rate for the opening date); the opening balance is then in that currency. Off, any `currency` but the base is a 400. |
 | GET | `/accounts/:id` | R | One account's register. |
 | POST | `/accounts/:id/edit` · `/accounts/:id/close` · `/accounts/:id/reopen` | W | Rename, close (never delete) and reopen an account. |
-| POST | `/accounts/:id/deposit` | W | Set or change a deposit's terms (`deposit_kind` `fd`/`rd`/`ppf`/`epf`/`other`, `deposit_principal`, `deposit_instalment`, `deposit_rate` as a percentage (empty on a `ppf` or `epf` to follow the government's rate), `deposit_compounding`, `deposit_start_date`, `deposit_maturity_date`, `deposit_payout` `cumulative`/`periodic`). A fixed deposit, recurring deposit or other-asset tracking account only. `/accounts/new` takes the same fields. |
+| POST | `/accounts/:id/deposit` | W | Set or change a deposit's terms (`deposit_kind` `fd`/`rd`/`ppf`/`epf`/`other`, `deposit_principal`, `deposit_instalment`, `deposit_rate` as a percentage (empty on a `ppf` or `epf` to follow the government's rate), `deposit_compounding`, `deposit_start_date`, `deposit_maturity_date`, `deposit_payout` `cumulative`/`periodic`, `deposit_payer` `bank` (a bank, co-operative bank or post office; the default) or `company` (an NBFC or housing finance company), for an `fd` or `rd`; left out, a deposit keeps what it had). A fixed deposit, recurring deposit or other-asset tracking account only. `/accounts/new` takes the same fields. |
 | POST | `/accounts/:id/deposit/remove` | W | Take a deposit's terms off; it is worth its balance again. |
 | POST | `/accounts/:id/deposit/epf-ids` | W | EPF-2 · Add a member ID to an EPF (`member_id`, `uan` of 12 digits, `employer`, `joined`, `left`, `transferred`, and the passbook's `employee_share`, `employer_share`, `pension_share` with `shares_as_of`). Refused on an account whose terms are not EPF. |
 | POST | `/accounts/:id/deposit/epf-ids/:mid/transferred` · `/accounts/:id/deposit/epf-ids/:mid/delete` | W | Mark a member ID transferred (`transferred` = `1` or `0`), or remove it. A member ID not on that account is 404. Undone from Activity. |
@@ -667,7 +695,7 @@ only (out of a token's reach).
 | GET | `/categories` | R | Categories, for the budget being viewed (`?budget=`). |
 | POST | `/groups/new` · `/groups/:id/rename` · `/groups/:id/delete` | W | Add, rename or remove a category group. A group must be empty to be deleted. |
 | POST | `/categories/new` · `/categories/:id/rename` · `/categories/:id/hide` · `/categories/:id/delete` | W | Manage categories. |
-| GET/POST | `/tax` | R/W | Income tax estimate for the signed-in member and one financial year (`fy`). POST saves gross income, deductions, TDS (`tds`) and an optional own figure for home loan interest under section 24(b) (`s24b`; blank uses the interest accrued on loans marked as for a self-occupied house). `deposit_interest` is an own figure for FD/RD interest in the year, income from other sources (blank uses the interest projected from the deposits' terms; not used for a year with an AIS imported). Refuses a year whose rates the app does not have. |
+| GET/POST | `/tax` | R/W | Income tax estimate for the signed-in member and one financial year (`fy`). POST saves gross income, deductions, TDS (`tds`) and an optional own figure for home loan interest under section 24(b) (`s24b`; blank uses the interest accrued on loans marked as for a self-occupied house). `deposit_interest` is an own figure for FD/RD interest in the year, income from other sources (blank uses the interest projected from the deposits' terms; not used for a year with an AIS imported). `tds_salary_only=1` saves `tds` plus the TDS projected on the member's deposits for the year (worked out by the server; nothing is added for a year with an AIS imported or with no TDS projected). Refuses a year whose rates the app does not have. |
 | POST | `/tax/ais` · `/tax/ais/delete` | W | Read the signed-in member's own Annual Information Statement from its PDF (multipart: `statement`, `fy`, optional `password`; without one, the password is worked out from the saved PAN and date of birth) and keep its figures for that year, replacing any earlier import; or forget them (`fy`). Refuses another PAN than the member's saved one, a file for a year other than `fy`, and a year whose rates the app does not have; reading one (`/tax/ais`) is also refused on the demo, while forgetting (`/tax/ais/delete`) is not. `GET /tax?fy=…&from=ais` offers its TDS and income into the form; without an AIS, `?from=deposit-tds` offers the TDS projected on deposit interest (TAX-61). |
 | POST | `/tax/foreign-income` | W | The signed-in member's choices for `fy`: `add_perquisite` (off by default, since Form 16 normally has it) and `add_dividends` (foreign dividends, on by default), as `1` or absent. |
 | POST | `/tax/payments` · `/tax/payments/:id/delete` | W | Record (`fy`, `kind` = `advance` or `self-assessment`, `date`, `amount`, `note`) or remove a tax payment of the signed-in member's own. Advance tax must be dated inside its financial year. Another member's payment is not found. |
@@ -701,6 +729,7 @@ only (out of a token's reach).
 | POST | `/loans/:id/disburse` | W | Record a tranche drawdown. |
 | GET/POST | `/loans/:id/pay` | R/W | Record an instalment. |
 | GET/POST | `/loans/:id/prepay` | R/W | Record a prepayment. |
+| POST | `/loans/:id/payments/:paymentId/remove` | W | Remove one recorded payment (instalment, prepayment, settlement payment) with the money it moved and any GST line recorded with it, at any age. It is the payment's undo without the 30-day window; a fee or GST line on its own answers 422. A refused edit or delete of a loan payment's transaction carries `link: { href, label }` beside `error`, pointing at the loan's page. |
 | GET/POST | `/loans/:id/rate` | R/W | Record a rate reset. |
 | POST | `/loans/:id/holder` | W | Change whose loan it is and whether it is private (H2, H2.2). |
 | POST | `/loans/:id/property` | W | Say what the house the loan paid for is used for (`property_use` = `self-occupied`, `let-out`, or empty for neither). A self-occupied house's accrued interest is carried into its holder's tax estimate (TAX-1). Undoable from the activity log. |
@@ -753,8 +782,8 @@ only (out of a token's reach).
 |---|---|---|---|
 | GET | `/portfolio` | R | Holdings, XIRR, other assets, and (tax on) the signed-in member's unused s112A exemption this year, linking to the Tax page's card. |
 | GET | `/portfolio/:id` | R | One instrument. |
-| GET/POST | `/portfolio/add` | R/W | Add a holding. `?instrument=<id>` (where "Choose" on a searched scheme lands) buys that instrument; the POST takes `instrument_id` for it. |
-| GET/POST | `/portfolio/:id/sell` | R/W | Record a sale. |
+| GET/POST | `/portfolio/add` | R/W | Add a holding. `?instrument=<id>` (where "Choose" on a searched scheme lands) buys that instrument; the POST takes `instrument_id` for it. The purchase is `unit_price` with `amount` (units worked out from the price) or `units`; a share, an ETF unit or a REIT or InvIT unit (`kind` `equity`, `etf`, `business-trust`) needs `units` and is a 422 without, and `amount` is ignored for it. Optional `fund_type` (`equity`, `debt`, `hybrid`, `gold`) sets the asset class of a mutual fund or ETF that has none (an ETF: before anything is held in it). A purchase dated on or before a sale already recorded on the same holding is not saved without `confirm_trade_order=1`: a browser gets a page that asks and re-posts the form, a JSON caller a 422 with the sentence. With `from_account_id` and a trade date before that account's opening date, the POST answers with a page asking whether the money is already in the opening balance; send `paid_before_opening=record` to record the payment, or leave `from_account_id` out. |
+| GET/POST | `/portfolio/:id/sell` | R/W | Record a sale. For an instrument in another currency, optional `fx_rate`; blank takes SBI's TT buying rate for the last day of the month before the sale when one is entered, else the stored reference rate for the sale date. A sale dated before a sale already recorded on the holding is not saved without `confirm_trade_order=1`, as above. |
 | GET/POST | `/portfolio/cas` | R/W | Import a CDSL or NSDL CAS: funds, shares, NPS and bank deposits. `account_id` is optional when only NPS and deposits are to be imported. |
 | POST | `/portfolio/cas/confirm` | W | Confirm a parsed CAS. `scheme`, `nps` and `deposit` name the ticked lines; `nps_target_<i>` (an account id or `new`) and `nps_sector_<i>` (`non-government` or `government`) go with each NPS line. |
 | GET/POST | `/portfolio/safegold` | R/W | Import a SafeGold statement (digital gold). A SafeGold PDF posted to `/import/pdf` lands on the same review. |

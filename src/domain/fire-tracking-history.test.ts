@@ -45,4 +45,26 @@ describe("FIRE history and tracking accounts", () => {
     assert.equal(p.annualExpenses, Math.round((rupees(90_000) / 93) * 365));
     db.close();
   });
+
+  test("nor does a row dated before its own account's opening date", () => {
+    const db = openDatabase({ path: ":memory:", verbose: false });
+    ensureHousehold(db);
+    execute(db, `INSERT INTO members (id,email,name,created_at) VALUES (?,?,?,?)`,
+      "m", "ravi@example.com", "Ravi", nowIST());
+    const bank = createAccount(db, actor, {
+      name: "Bank", kind: "budget", subtype: "savings", openingDate: "2026-06-01", openingBalance: rupees(5_00_000),
+    }).id;
+    // A share bought in 2024, recorded late as paid from the bank.
+    createTransaction(db, actor, { accountId: bank, amount: -rupees(75_020), date: "2024-11-10", cleared: true });
+    const group = createGroup(db, actor, "Living");
+    const groceries = createCategory(db, actor, { groupId: group.id, name: "Groceries" }).id;
+    for (const date of ["2026-06-15", "2026-07-15", "2026-08-15"]) {
+      createTransaction(db, actor, { accountId: bank, amount: -rupees(30_000), date, categoryId: groceries, cleared: true });
+    }
+    const p = fireProjection(db, { asOf: "2026-09-01" });
+    assert.equal(p.windowIsShort, true, "three months of history, not a year and ten months");
+    assert.equal(p.observedDays, 93);
+    assert.equal(p.annualExpenses, Math.round((rupees(90_000) / 93) * 365), "not ₹90,000 a year");
+    db.close();
+  });
 });

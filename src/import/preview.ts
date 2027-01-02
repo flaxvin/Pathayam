@@ -32,6 +32,8 @@ export interface PreviewExtras {
   note?: string | null;
   /** IMP-6 · The file was not all UTF-8. */
   encodingNote?: string | null;
+  /** 01-01-2027 · The PDF looks cut short: said on Check, and again once imported. */
+  cutShortNote?: string | null;
 }
 
 export interface StoredPreview {

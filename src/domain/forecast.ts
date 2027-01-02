@@ -363,6 +363,9 @@ function applyChanges(
       const old = items.filter((i) => i.source.kind === "loan" && i.source.id === loan.id);
       const projection = projectLoan(db, loan.id);
       if (!projection) continue;
+      // DEC-W23-1 · A card-EMI plan's instalments are dated by its card's cycle
+      // (cashflowItems); a what-if lump on one is not re-priced here.
+      if (loan.loan_type === "credit-card-emi") continue;
       // Out of this budget's view altogether: the lump has nowhere to come from.
       if (old.length === 0 && ctx.budgetId && loan.repayment_account_id && !ctx.accountIds.has(loan.repayment_account_id)) continue;
       const accountId = old[0]?.accountId

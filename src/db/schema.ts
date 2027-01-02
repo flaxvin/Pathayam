@@ -4177,4 +4177,19 @@ ALTER TABLE instruments_new RENAME TO instruments;
 CREATE INDEX idx_instruments_isin ON instruments(isin);
 `,
   },
+  {
+    name: "0098-who-holds-a-deposit",
+    sql: `
+--------------------------------------------------------------------------------
+-- DEC-W30-2 · Who a fixed or recurring deposit is with: a bank, co-operative
+-- bank or post office ('bank'), or a company such as an NBFC or a housing
+-- finance company ('company'). 80TTB (s153 of the 2025 Act) covers interest on
+-- deposits with the first three only, and a company deducts tax once the
+-- year's interest passes 10,000 rupees, not 50,000 or 1,00,000. Every deposit
+-- saved before this is taken to be with a bank, as the estimate took it.
+--------------------------------------------------------------------------------
+ALTER TABLE deposit_terms ADD COLUMN payer_type TEXT NOT NULL DEFAULT 'bank'
+  CHECK (payer_type IN ('bank', 'company'));
+`,
+  },
 ];

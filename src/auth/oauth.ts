@@ -677,6 +677,56 @@ function revokeForReuse(db: DB, grant: GrantRow, what: string): void {
   });
 }
 
+/**
+ * How long after a refresh the token it rotated may be presented once more.
+ * An app whose refresh was answered but never heard the answer (a dropped
+ * connection), or which sent two refreshes at once, retries with the token it
+ * still has; without this it disconnected itself and the member had to connect
+ * again.
+ */
+export const REFRESH_GRACE_SECONDS = 30;
+
+/**
+ * Whether a rotated refresh token, presented again, is a retry to answer
+ * rather than a theft: it was rotated within the grace window, and nothing has
+ * been done with what that rotation issued (its refresh token not presented,
+ * its access token never used). If so, what the rotation issued stops working
+ * here, and the caller issues a fresh pair in its place.
+ *
+ * The replaced refresh token is marked used, not revoked: should it turn up
+ * later, that is a rotated token used again, and ends the connection as any
+ * other. So a thief who replays a stolen token inside the window gains a pair
+ * only until the app next refreshes with the one it holds.
+ */
+function supersedeUnusedSuccessor(db: DB, grant: GrantRow, row: RefreshRow, now: Date): boolean {
+  const rotatedAt = row.used_at!;
+  const age = now.getTime() - new Date(rotatedAt).getTime();
+  if (!(age >= 0 && age <= REFRESH_GRACE_SECONDS * 1000)) return false;
+  // Everything the connection was issued from that rotation on: exactly the
+  // one pair, untouched. (Timestamps are to the millisecond; two rotations in
+  // one are read as "something was done", the strict way.)
+  const successors = queryAll<RefreshRow & { created_at: string }>(
+    db, `SELECT * FROM oauth_refresh_tokens WHERE grant_id = ? AND created_at >= ? AND token_hash <> ?`,
+    grant.id, rotatedAt, row.token_hash,
+  );
+  if (successors.length !== 1) return false;
+  const next = successors[0]!;
+  if (next.created_at !== rotatedAt || next.used_at || next.revoked_at) return false;
+  const touched = queryOne<{ n: number }>(
+    db,
+    `SELECT COUNT(*) AS n FROM api_tokens
+      WHERE oauth_grant_id = ? AND created_at >= ? AND (last_used_at IS NOT NULL OR revoked_at IS NOT NULL)`,
+    grant.id, rotatedAt,
+  )!.n;
+  if (touched > 0) return false;
+  execute(db, `UPDATE oauth_refresh_tokens SET used_at = ? WHERE token_hash = ?`, at(now), next.token_hash);
+  execute(
+    db, `UPDATE api_tokens SET revoked_at = ? WHERE oauth_grant_id = ? AND created_at >= ? AND revoked_at IS NULL`,
+    at(now), grant.id, rotatedAt,
+  );
+  return true;
+}
+
 /** The member a connection acts for, if they still may. */
 function memberStillIn(db: DB, memberId: string): boolean {
   const member = getMember(db, memberId);
@@ -761,9 +811,19 @@ export function tokenRequest(
       }
       const grant = getGrant(db, row.grant_id);
       if (!grant) return new OAuthError("invalid_grant", "That code is not valid.");
+      const verifier = one("code_verifier");
+      const proved = Boolean(verifier && pkceMatches(verifier, row.code_challenge));
       if (row.used_at) {
-        // RFC 6749 §4.1.2 · A second use means somebody else has the code;
-        // what the first use issued is revoked with it.
+        /*
+         * RFC 6749 §4.1.2 · A second use by somebody who also holds the
+         * verifier means the tokens the first use issued may be in two hands,
+         * and they are revoked. A second use without it is only somebody who
+         * saw the code (it is in the redirect URL: browser history, a proxy
+         * log); they were never given a token, so there is nothing to revoke,
+         * and ending the connection would hand them a way to end it for the
+         * day a used code is remembered.
+         */
+        if (!proved) return new OAuthError("invalid_grant", "The PKCE code_verifier does not match.");
         revokeForReuse(db, grant, "its authorization code");
         return new OAuthError("invalid_grant", "That code was already used.");
       }
@@ -771,10 +831,7 @@ export function tokenRequest(
       if (one("redirect_uri") !== row.redirect_uri) {
         return new OAuthError("invalid_grant", "redirect_uri does not match the one the code was issued to.");
       }
-      const verifier = one("code_verifier");
-      if (!verifier || !pkceMatches(verifier, row.code_challenge)) {
-        return new OAuthError("invalid_grant", "The PKCE code_verifier does not match.");
-      }
+      if (!proved) return new OAuthError("invalid_grant", "The PKCE code_verifier does not match.");
       /*
        * OPS-7 · Used only now, once the caller has shown the verifier. Marked
        * before these checks, anyone who had seen the code and nothing else
@@ -800,6 +857,9 @@ export function tokenRequest(
         return new OAuthError("invalid_grant", "That refresh token is not valid.");
       }
       if (row.used_at && !row.revoked_at) {
+        if (!grant.revoked_at && memberStillIn(db, grant.member_id) && supersedeUnusedSuccessor(db, grant, row, now)) {
+          return issueTokens(db, grant, now, opts);
+        }
         // OAuth 2.1 §4.3.1 · A rotated token used again: one of the two
         // holders is not the app, and there is no telling which.
         revokeForReuse(db, grant, "an old refresh token");

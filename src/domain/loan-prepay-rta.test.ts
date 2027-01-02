@@ -141,4 +141,29 @@ describe("MONEY-65 · a prepayment does not fund the instalment target", () => {
     assert.equal(row().progress!.state, "funded");
     db.close();
   });
+
+  /*
+   * DEC-W23-14 · Weekly 23-12-2026: the whole prepayment was taken off this
+   * month's assigned even when it was paid from what the loan's own envelope
+   * had saved in earlier months (funding_category_id = the loan's envelope).
+   */
+  test("DEC-W23-14 · a prepayment from the envelope's own savings leaves this month's instalment funded", async () => {
+    const { buildBudgetView } = await import("../web/viewmodel.ts");
+    const { setAssigned } = await import("./budget.ts");
+    const { db, loan, month, envelope } = setup(rupees(10_00_000));
+    const row = () => buildBudgetView(db, month, "budget-household").categories.get(envelope)!;
+    const instalment = row().progress!.needed;
+    // ₹1,00,000 saved in the envelope last month; this month the instalment.
+    setAssigned(db, actor, addMonths(month, -1), envelope, rupees(1_00_000) as Paise);
+    setAssigned(db, actor, month, envelope, instalment as Paise);
+    assert.equal(row().progress!.state, "funded");
+    recordPrepayment(db, actor, {
+      loanId: loan.id, date: todayIST(), amount: rupees(1_00_000), mode: "tenure", fundingCategoryId: envelope,
+    });
+    const after = row();
+    assert.equal(after.state.balance, instalment, "the savings paid the prepayment; the instalment is still in it");
+    assert.ok(["funded", "over-funded"].includes(after.progress!.state), `and the target says so (${after.progress!.state})`);
+    assert.equal(after.progress!.underfunded, 0);
+    db.close();
+  });
 });

@@ -804,7 +804,17 @@ export function renderSchedules(opts: {
   splits?: Map<string, { category_id: string | null; amount: Paise }[]>;
   /** MONEY-63 · For the "overdue since" chip; today in IST when left out. */
   today?: IsoDate;
+  /**
+   * DEC-T31-2 · The currency of each account kept in another currency than
+   * the rupee figures on this page, by account id. A schedule's amount is in
+   * its account's currency: a $1,000 bill on a dollar account read ₹1,000.
+   */
+  foreignAccounts?: Map<string, string>;
 }): SafeHtml {
+  const inOwn = (amount: number, accountId: string | null | undefined): string => {
+    const code = accountId ? opts.foreignAccounts?.get(accountId) : undefined;
+    return code ? formatIn(amount, code) : formatPaise(amount as Paise);
+  };
   /*
    * IMPORTS-SCHEDULES-17 · A schedule's own envelopes stay on its own form.
    * The list offered leaves out hidden envelopes, so a schedule filed to one
@@ -880,7 +890,7 @@ export function renderSchedules(opts: {
                   </div>
                   <div class="row">
                     <span class="amount ${(s.amount ?? 0) > 0 ? "amount-positive" : ""}">
-                      ${s.amount !== null ? formatPaise(Math.abs(s.amount)) : "—"}
+                      ${s.amount !== null ? inOwn(Math.abs(s.amount), s.account_id) : "—"}
                     </span>
                     <form method="post" action="/schedules/${s.id}/paid">
                       <button class="button-small" type="submit">
@@ -993,7 +1003,7 @@ export function renderSchedules(opts: {
                   ${d.confidence} confidence
                 </span>
                 <div class="faint">
-                  ${formatPaise(Math.abs(d.amount))} ${d.amount > 0 ? "coming in" : "going out"} ${d.recurrence}, seen ${d.occurrences} times ·
+                  ${inOwn(Math.abs(d.amount), d.accountId)} ${d.amount > 0 ? "coming in" : "going out"} ${d.recurrence}, seen ${d.occurrences} times ·
                   next ${formatDate(d.nextDue)}
                 </div>
               </div>

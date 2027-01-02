@@ -84,7 +84,10 @@ describe("FX-8 · currency in AI answers and downloads", () => {
     const { db } = household();
     const [header, ...lines] = exportTransactionsCsv(db).split("\n");
     assert.ok(header!.endsWith(",currency,account_currency,account_amount,fx_rate"));
-    assert.ok(lines.some((l) => l.endsWith(",INR,USD,-1234,84.12")));
+    assert.ok(lines.some((l) => l.endsWith(",INR,USD,-12.34,84.12")), "the bank's figure, in dollars and cents");
+    assert.ok(lines.some((l) => l.includes(",-1038.04,")), "and the budget's, in rupees");
+    assert.ok(lines.some((l) => l.includes(",Opening balance,") && l.includes(",INR,USD,1000.00,")),
+      "the opening balance has its row, in both currencies");
 
     const plain = freshHousehold();
     assert.equal(exportTransactionsCsv(plain).split("\n")[0]!.includes("currency"), false);

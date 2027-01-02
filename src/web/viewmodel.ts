@@ -237,7 +237,16 @@ function buildBudgetViewNow(
      * left in it for the EMI. What this month's prepayments (and their charges)
      * took out is left out of what the target counts as assigned.
      */
-    const prepaid = t ? prepaidThisMonth().get(meta.id) ?? 0 : 0;
+    /*
+     * DEC-W23-14 · Only what was assigned (or moved in) this month for the
+     * prepayment. One paid from what the loan's own envelope had saved in
+     * earlier months took nothing from this month's assigned, yet the whole
+     * of it was taken off: the instalment assigned, ₹1,00,000 saved last
+     * month and prepaid, and the target read unfunded. What the envelope
+     * carried in pays the prepayment first; the rest came from this month.
+     */
+    const prepaidInMonth = t ? prepaidThisMonth().get(meta.id) ?? 0 : 0;
+    const prepaid = Math.min(state.assigned, Math.max(0, prepaidInMonth - Math.max(0, state.opening)));
     const forTarget = prepaid > 0
       ? { ...state, assigned: Math.max(0, state.assigned - prepaid) as Paise }
       : state;
@@ -421,6 +430,48 @@ function describeState(
  * S4's badge: everything that needs a human, counted in one place so the
  * number in the nav and the number on the page cannot disagree.
  */
+/** How far before an account's opening date a date has to be for Review to ask about it. */
+export const FAR_BACK_YEARS = 10;
+/** For how long after it was last saved such a row is asked about. */
+export const FAR_BACK_DAYS = 30;
+
+export interface FarBackDate {
+  id: string; date: IsoDate; amount: Paise; payee: string | null;
+  accountName: string; openingDate: IsoDate;
+}
+
+/**
+ * A transaction dated more than ten years before its account's opening date,
+ * saved in the last thirty days: most likely a typed year (1926 or 2016 for
+ * 2026). It is accepted, because history older than the account is a real
+ * thing (a purchase recorded late), and it falls out of the budget's months
+ * without a word, so Review asks while the entry is fresh. Nothing is refused,
+ * and a row left as it is stops being asked about after thirty days.
+ */
+export function farBackDates(
+  db: DB, viewerMemberId: string | null, today: IsoDate = todayIST(), limit = 20,
+): { rows: FarBackDate[]; total: number } {
+  const hidden = hiddenTransactionSql("t", viewerMemberId);
+  const where =
+    `t.deleted_at IS NULL AND t.date < date(a.opening_date, '-${FAR_BACK_YEARS} years')
+       AND substr(t.updated_at, 1, 10) >= date(?, '-${FAR_BACK_DAYS} days') AND NOT ${hidden.sql}`;
+  const total = queryAll<{ n: number }>(
+    db, `SELECT COUNT(*) AS n FROM transactions t JOIN accounts a ON a.id = t.account_id WHERE ${where}`,
+    today, ...hidden.params,
+  )[0]?.n ?? 0;
+  if (total === 0) return { rows: [], total };
+  const rows = queryAll<FarBackDate>(
+    db,
+    `SELECT t.id, t.date, t.amount, p.name AS payee,
+            COALESCE(NULLIF(a.nickname, ''), a.name) AS accountName, a.opening_date AS openingDate
+       FROM transactions t JOIN accounts a ON a.id = t.account_id
+       LEFT JOIN payees p ON p.id = t.payee_id
+      WHERE ${where} ORDER BY t.date, t.id LIMIT ?`,
+    today, ...hidden.params, limit,
+  );
+  return { rows, total };
+}
+
 export function reviewCount(db: DB, viewerMemberId: string | null, opts: { ai?: boolean } = {}): number {
   /*
    * 15 · The same reader as the page. Counting the whole household put another
@@ -514,7 +565,9 @@ export function reviewCount(db: DB, viewerMemberId: string | null, opts: { ai?: 
     db, `SELECT COUNT(*) AS n FROM ai_suggestions WHERE member_id = ? AND status = 'pending'`, viewerMemberId,
   )[0]?.n ?? 0;
 
-  return staged + uncategorised + brokenCheckpoints + proposedRules + overspent + unfundedCards + aiSuggestions;
+  const farBack = farBackDates(db, viewerMemberId, todayIST(), 0).total;
+
+  return staged + uncategorised + brokenCheckpoints + proposedRules + overspent + unfundedCards + aiSuggestions + farBack;
 }
 
 export function isSetupComplete(db: DB): boolean {

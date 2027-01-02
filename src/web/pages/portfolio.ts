@@ -20,8 +20,8 @@ import type { HarvestHint } from "../../domain/ltcg-harvest.ts";
 import type { PlannedNps, PlannedDeposit } from "../../import/cas-plan.ts";
 import type { CasNotRead } from "../../import/cas.ts";
 import { NPS_SECTOR_LABELS, type NpsSector } from "../../domain/nps.ts";
-import type { HoldingView, AssetEvent } from "../../domain/assets.ts";
-import { ASSET_LABELS, ASSET_SUBTYPES, exchangeTraded, sgbKind, type AssetSubtype } from "../../domain/assets.ts";
+import type { HoldingView, AssetEvent, SaleRate } from "../../domain/assets.ts";
+import { ASSET_LABELS, ASSET_SUBTYPES, exchangeTraded, sgbKind, describeSaleRate, type AssetSubtype } from "../../domain/assets.ts";
 import { SUBTYPE_LABELS, REVALUABLE_SUBTYPES } from "../../domain/accounts.ts";
 import { donutChart, lineChart, seriesColor, waterfall } from "../charts.ts";
 import { digitalGoldNote, isDigitalGold } from "./safegold.ts";
@@ -1135,6 +1135,8 @@ export function renderSalePreview(opts: {
     realisedGain: Paise;
     unitsRemaining: number;
     description: string;
+    /** W23-7 · The rate a foreign sale dated today is converted at, and its source. */
+    rateUsed?: SaleRate | null;
   } | null;
   unitsToSell: string;
   priceInput: string;
@@ -1172,7 +1174,11 @@ export function renderSalePreview(opts: {
                  value="${opts.fxInput ?? ""}" placeholder="the stored rate">
           <p class="field-hint">
             The price is in ${v.instrument.currency}; the proceeds reach the bank in rupees.
-            Leave it blank to use the rate recorded for that day.
+            Leave it blank to use SBI's TT buying rate for the last day of the month
+            before the sale, which is the rate the Income-tax Rules convert a capital
+            gain at, when one is <a href="/portfolio/rates/sbi">entered</a>; otherwise
+            the reference rate recorded for the sale date. Type the rate your bank
+            gave you to use that instead.
           </p>
         </div>
       `)}
@@ -1186,6 +1192,11 @@ export function renderSalePreview(opts: {
         <h2>What this sells</h2>
         <!-- S13c: exactly which lots are consumed, before confirming. -->
         <p class="notice notice-info">${opts.preview!.description}</p>
+        ${when(opts.preview!.rateUsed, () => html`
+          <p class="field-hint" data-testid="sale-rate">
+            Dated today, converted at ${describeSaleRate(opts.preview!.rateUsed!, v.instrument.currency)}.
+            A sale dated in another month takes that month's rate.
+          </p>`)}
 
         <div class="table-scroll">
           <table>
@@ -1276,6 +1287,38 @@ export function renderSalePreview(opts: {
   `;
 }
 
+/**
+ * W23-3 · A purchase or sale dated behind a sale already recorded: what it
+ * will not change, and a button to record it anyway with what was typed.
+ */
+export function renderTradeOrderConfirmation(opts: {
+  message: string;
+  action: string;
+  hiddenFields: Record<string, string>;
+  cancelHref: string;
+}): SafeHtml {
+  return html`
+    <h1>This is dated before a sale already recorded</h1>
+    <div class="card">
+      <p>${opts.message.replace(/ Confirm to record it anyway\.$/, "")}</p>
+      <p class="muted">
+        So a capital gain already worked out for that sale stays as it is, and may
+        differ from what selling the oldest units by date would give. If the sale
+        was the one typed wrongly, nothing here can re-match it; the gain for the
+        year is yours to correct in your return.
+      </p>
+      <form method="post" action="${opts.action}">
+        ${Object.entries(opts.hiddenFields).map(
+          ([name, value]) => html`<input type="hidden" name="${name}" value="${value}">`,
+        )}
+        <input type="hidden" name="confirm_trade_order" value="1">
+        <button class="button-danger" type="submit">Record it anyway</button>
+        <a class="button button-quiet" href="${opts.cancelHref}">Leave it</a>
+      </form>
+    </div>
+  `;
+}
+
 // ---------------------------------------------------------------------------
 // S14 · Net worth
 // ---------------------------------------------------------------------------
@@ -1331,7 +1374,7 @@ export function renderNetWorth(opts: {
       <div class="rta-figure ${s.netWorth < 0 ? "amount-negative" : ""}">
         ${formatPaise(s.netWorth)}
       </div>
-      ${when(s.hasStaleInputs, () => html`
+      ${when(s.hasStaleInputs && s.worstInputDate !== null, () => html`
         <!-- R29.1: the figure carries the staleness of its worst input. -->
         <p class="faint">
           Some inputs haven't been updated recently — the oldest is from
@@ -1522,7 +1565,7 @@ export function renderAddHolding(opts: {
    * WEALTH-12 · An instrument already chosen — a scheme picked from the
    * search — which the purchase goes to instead of a new one typed by hand.
    */
-  chosen?: { id: string; name: string; kind: string; currency: string } | null;
+  chosen?: { id: string; name: string; kind: string; currency: string; assetClass?: string | null } | null;
   /** The account to offer first — the holding's own, from its "Buy more". */
   accountId?: string | null;
 }): SafeHtml {
@@ -1658,6 +1701,26 @@ export function renderAddHolding(opts: {
                 </p>
               </div>`}
 
+        ${when(!chosen || ((chosen.kind === "mutual-fund" || chosen.kind === "etf") && !chosen.assetClass), () => html`
+          <!-- W23-5 · A fund typed by hand was never asked its type, so its
+               first sale landed in Tax's "could not be placed". -->
+          <div class="field">
+            <label for="fund_type">Fund type <span class="faint">(mutual funds and ETFs)</span></label>
+            <select id="fund_type" name="fund_type">
+              <option value="">Not sure yet</option>
+              <option value="equity">Equity: mostly Indian shares</option>
+              <option value="debt">Debt: bonds, liquid, gilt, money market</option>
+              <option value="hybrid">Hybrid: a mix of shares and debt</option>
+              <option value="gold">Gold or silver</option>
+            </select>
+            <p class="field-hint">
+              What the fund invests in decides how a gain on it is taxed and where
+              it sits in Allocation; the app cannot read it from the name. Left at
+              "Not sure yet", an ETF counts as equity and a mutual fund waits to be
+              classified on Allocation.
+            </p>
+          </div>`)}
+
         <div class="grid-2">
           <div class="field">
             <label for="account_id">Held in</label>
@@ -1700,6 +1763,17 @@ export function renderAddHolding(opts: {
               <label for="unit_price">Price per unit</label>
               <input id="unit_price" name="unit_price" type="text" inputmode="decimal" required>
             </div>
+          </div>
+          <!-- W30-14 · A share is bought as a count at a price; from an amount
+               alone ₹50 at ₹1,500 was recorded as 0.033 units. -->
+          <div class="field">
+            <label for="units">Units bought <span class="faint">(shares, ETFs, REIT and InvIT units)</span></label>
+            <input id="units" name="units" type="text" inputmode="decimal" autocomplete="off">
+            <p class="field-hint">
+              A share, an ETF unit or a REIT or InvIT unit is bought as a number of
+              units at a price, so say how many and leave the amount blank. For a
+              mutual fund, give the amount or the units.
+            </p>
           </div>
           <div class="grid-2">
             <div class="field">
@@ -2275,14 +2349,14 @@ export function renderAllocation(opts: {
     ${when((opts.fxRates ?? []).length > 0, () => html`
       <div class="card">${renderRateNotes(opts.fxRates!, { lead: `Balances in other currencies are counted in ${opts.fxRates![0]!.base} at today's rates:` })}</div>`)}
 
-    ${when(opts.total === 0 && opts.unclassified.value === 0, () => html`
+    ${when(opts.total === 0 && opts.unclassified.holdings.length === 0, () => html`
       <div class="card empty-state">
         <p>Nothing to allocate yet. Add a holding and it appears here.</p>
       </div>
     `)}
 
-    ${when(opts.unclassified.value > 0, () => html`
-      <section class="card">
+    ${when(opts.unclassified.holdings.length > 0, () => html`
+      <section class="card" id="unclassified">
         <h2>Not yet classified <span class="chip chip-warning">${formatPaise(opts.unclassified.value)}</span></h2>
         <p class="faint" style="margin-top:-.25rem">
           A mutual fund's type is not something the app can read from its name,
@@ -2293,7 +2367,7 @@ export function renderAllocation(opts: {
           (h) => html`
             <form method="post" action="/portfolio/instrument/${h.instrumentId}/classify"
                   class="row-between" style="padding:.5rem 0;border-top:1px solid var(--border);gap:.6rem;flex-wrap:wrap">
-              <span><strong>${h.name}</strong> <span class="faint">${formatPaise(h.value)}</span></span>
+              <span><strong>${h.name}</strong> <span class="faint">${h.value > 0 ? formatPaise(h.value) : "sold; its gain waits on this for Tax"}</span></span>
               <span class="row" style="gap:.4rem">
                 <label class="sr-only" for="class-${h.instrumentId}">
                   What kind of thing is ${h.name}?

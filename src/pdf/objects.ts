@@ -81,6 +81,8 @@ export class Lexer {
   readonly bytes: Uint8Array;
   pos = 0;
   private depth = 0;
+  /** A stream was read that has no `endstream`: it ran to the end of the bytes. */
+  unterminated = false;
 
   constructor(bytes: Uint8Array, pos = 0) {
     this.bytes = bytes;
@@ -252,6 +254,8 @@ export class Lexer {
       this.pos = end;
       this.skipSpace();
       if (this.peekKeyword() === "endstream") this.takeKeyword();
+      // Read to the end of what there was: the file stops inside this stream.
+      else this.unterminated = true;
       return { dict, raw: this.bytes.subarray(start, end) };
     }
 
@@ -373,6 +377,15 @@ export interface PdfDocument {
   trailer: PdfDict;
   /** The raw bytes, kept because decryption needs the file's /ID. */
   bytes: Uint8Array;
+  /**
+   * 01-01-2027 · The file looks cut short: no `%%EOF` after its last object,
+   * a stream with no `endstream`, or (found when the pages are read, see
+   * `text.ts`) a page or a page's content that is referred to and is not in
+   * the file. What can still be reached is read all the same, as before: an
+   * interrupted download of a two-page statement gave its first page's rows
+   * and nothing said the second page was gone.
+   */
+  cutShort?: boolean;
 }
 
 /**
@@ -404,10 +417,13 @@ export function readDocument(bytes: Uint8Array): PdfDocument {
 
   const objRe = /(\d+)\s+(\d+)\s+obj\b/g;
   let m: RegExpExecArray | null;
+  let lastObjectAt = -1;
+  let unterminated = false;
   while ((m = objRe.exec(text)) !== null) {
     const num = Number(m[1]);
     const gen = Number(m[2]);
     const start = m.index + m[0].length;
+    lastObjectAt = m.index;
     const lexer = new Lexer(bytes.subarray(0, endOfObject(start)), start);
     try {
       objects.set(num, lexer.parseValue());
@@ -416,6 +432,7 @@ export function readDocument(bytes: Uint8Array): PdfDocument {
     } catch {
       // One unreadable object must not cost the whole document.
     }
+    if (lexer.unterminated) unterminated = true;
     if (lexer.pos > objRe.lastIndex) objRe.lastIndex = lexer.pos;
   }
 
@@ -439,7 +456,10 @@ export function readDocument(bytes: Uint8Array): PdfDocument {
     }
   }
 
-  return { objects, trailer, bytes, generations };
+  // Every writer ends the file, and each incremental update of it, with
+  // %%EOF; one that stops before the marker after its last object stopped early.
+  const cutShort = unterminated || (lastObjectAt >= 0 && text.lastIndexOf("%%EOF") < lastObjectAt);
+  return cutShort ? { objects, trailer, bytes, generations, cutShort } : { objects, trailer, bytes, generations };
 }
 
 /** Follow a reference, as many times as it takes. */

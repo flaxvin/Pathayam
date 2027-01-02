@@ -44,8 +44,16 @@ export function renderAddTransaction(opts: {
    * rate fields can be offered.
    */
   foreign?: Record<string, { currency: string; ledger: string }>;
+  /**
+   * DEC-T31-11 · The currency of each account kept in another currency than
+   * the rupee figures around it (a savings account abroad kept as a tracking
+   * account too), by account id: the amount typed for it is in that currency,
+   * and the form said nothing, so SGD 100 was typed under a bare "Amount".
+   */
+  accountCurrencies?: Record<string, string>;
 }): SafeHtml {
   const { accounts, categories, payees, defaultAccountId, today } = opts;
+  const currencyOf = (id: string | null | undefined) => (id ? opts.accountCurrencies?.[id] : undefined);
   const budgets = opts.budgets ?? [];
   const members = opts.members ?? [];
 
@@ -108,6 +116,14 @@ export function renderAddTransaction(opts: {
         <p class="field-hint">
           Sums work too — type <code>450+120*2</code> and it will be worked out before saving.
         </p>
+        ${when(Object.keys(opts.accountCurrencies ?? {}).length > 0, () => html`
+          <!-- DEC-T31-11 · Follows the account picked (client.ts). -->
+          <p class="field-hint" data-amount-currency ${raw(currencyOf(defaultAccountId) ? "" : "hidden")}>
+            ${currencyOf(defaultAccountId)
+              ? `This account is kept in ${currencyOf(defaultAccountId)}: type the amount in ${currencyOf(defaultAccountId)}, as the bank shows it.`
+              : ""}
+          </p>
+        `)}
       </div>
       ${renderForeignEntry(opts.foreign)}
 
@@ -189,8 +205,9 @@ export function renderAddTransaction(opts: {
               (a) => html`
                 <option value="${a.id}" ${raw(a.id === defaultAccountId ? "selected" : "")}
                         data-holder="${a.holder_member_id ?? ""}"
-                        data-budget="${a.budget_id ?? ""}">
-                  ${a.nickname || a.name}
+                        data-budget="${a.budget_id ?? ""}"
+                        data-currency="${currencyOf(a.id) ?? ""}">
+                  ${a.nickname || a.name}${currencyOf(a.id) ? ` (${currencyOf(a.id)})` : ""}
                 </option>
               `,
             )}

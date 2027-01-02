@@ -474,6 +474,8 @@ export function comparePrepayment(input: {
    * over the whole months left (UI-51).
    */
   emi?: Paise;
+  /** DEC-W30-13 · Accept `atMonth: 0`, a prepayment made now, before the next instalment. */
+  allowNow?: boolean;
 }): PrepaymentComparison {
   const { principal, annualRatePct, months, prepayment, atMonth } = input;
   const prepaymentCharge = input.prepaymentCharge ?? 0;
@@ -495,7 +497,14 @@ export function comparePrepayment(input: {
   if (!Number.isFinite(annualRatePct) || annualRatePct < 0 || annualRatePct > MAX_ANNUAL_RATE_PCT) {
     throw new Refusal(`Enter the rate as a percentage a year, from 0 to ${MAX_ANNUAL_RATE_PCT}.`);
   }
-  if (!Number.isInteger(atMonth) || atMonth < 1 || atMonth > months) {
+  /*
+   * DEC-W30-13 · Month 0 is "now, before the next instalment": the date a
+   * prepayment on a loan is recorded on. The loan's page previewed at
+   * instalment 1 (after it) and recorded today (before it): ₹1,00,000 showed
+   * ₹17,150.07 of interest saved and the prepayment recorded saved ₹17,644.47.
+   */
+  const now = atMonth === 0 && input.allowNow === true;
+  if (!now && (!Number.isInteger(atMonth) || atMonth < 1 || atMonth > months)) {
     throw new Refusal(`The prepayment month is a whole number from 1 to ${months}, within the tenure.`);
   }
   if (!(Number.isFinite(prepayment) && prepayment > 0)) {
@@ -518,22 +527,27 @@ export function comparePrepayment(input: {
     : {};
   const base = buildSchedule({ principal, annualRatePct, months, ...pinned });
   // What is still owed when the prepayment is made — after that month's instalment.
-  const owedThen = base.instalments[atMonth - 1]?.closing ?? 0;
+  const owedThen = now ? principal : base.instalments[atMonth - 1]?.closing ?? 0;
   if (prepayment >= owedThen) {
     throw new Refusal(
-      `By instalment ${atMonth} only ${formatPaise(owedThen)} is left, so ` +
+      (now ? `Only ${formatPaise(owedThen)} is owed, so ` : `By instalment ${atMonth} only ${formatPaise(owedThen)} is left, so `) +
       `${formatPaise(prepayment)} would clear the loan outright — that is settling it, ` +
       `not prepaying. Try a smaller amount or an earlier month.`,
     );
   }
   const prepayments = new Map([[atMonth, prepayment]]);
 
-  const tenure = buildSchedule({
-    principal, annualRatePct, months, prepayments, prepayMode: "tenure", ...pinned,
-  });
-  const emi = buildSchedule({
-    principal, annualRatePct, months: base.months, prepayments, prepayMode: "emi", ...pinned,
-  });
+  // Paid now: the same instalment on what is left (tenure), or a fresh one over
+  // the same months (EMI).
+  const tenure = now
+    ? buildSchedule({
+        principal: (principal - prepayment) as Paise, annualRatePct, months,
+        emi: pinned.emi ?? exactEmi(principal, annualRatePct, months),
+      })
+    : buildSchedule({ principal, annualRatePct, months, prepayments, prepayMode: "tenure", ...pinned });
+  const emi = now
+    ? buildSchedule({ principal: (principal - prepayment) as Paise, annualRatePct, months: base.months })
+    : buildSchedule({ principal, annualRatePct, months: base.months, prepayments, prepayMode: "emi", ...pinned });
 
   const tenureSaved = base.totalInterest - tenure.totalInterest - prepaymentCharge;
   const emiSaved = base.totalInterest - emi.totalInterest - prepaymentCharge;

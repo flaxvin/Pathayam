@@ -4,7 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { openDatabase, ensureHousehold, execute, type DB } from "../db/db.ts";
+import { openDatabase, ensureHousehold, execute, queryOne, type DB } from "../db/db.ts";
 import type { Actor } from "../core/events.ts";
 import { nowIST } from "../core/dates.ts";
 import { rupees } from "../core/money.ts";
@@ -345,6 +345,55 @@ describe("F15 · export", () => {
     });
   });
 
+  test("CSV is in rupees, one row per split line, with each account's opening balance", () => {
+    withTempDir((dir) => {
+      const { db, accountId } = setup(dir);
+      const group = createGroup(db, actor, "Home");
+      const household = createCategory(db, actor, { groupId: group.id, name: "Household" });
+      const groceries = queryOne<{ id: string }>(db, `SELECT id FROM categories WHERE name = 'Groceries'`)!.id;
+      createTransaction(db, actor, {
+        accountId, amount: rupees(120_000), date: "2026-08-02", payeeName: "Employer",
+      });
+      createTransaction(db, actor, {
+        accountId, amount: rupees(-3_000), date: "2026-08-12", payeeName: "Reliance", memo: "weekly shop",
+        splits: [
+          { categoryId: groceries, amount: rupees(-2_000) },
+          { categoryId: household.id, amount: rupees(-1_000), memo: "detergent" },
+        ],
+      });
+      const [header, ...lines] = exportTransactionsCsv(db).split("\n");
+      const col = (name: string) => header!.split(",").indexOf(name);
+      const cells = lines.map((l) => l.split(","));
+
+      // The opening balance first, so the amounts add up to the balance.
+      assert.equal(cells[0]![col("date")], "2026-08-01");
+      assert.equal(cells[0]![col("memo")], "Opening balance");
+      assert.equal(cells[0]![col("source")], "opening");
+      assert.equal(cells[0]![col("amount")], "100000.00");
+
+      // Rupees with two decimals, not paise.
+      assert.equal(cells.find((c) => c[col("payee")] === "Employer")![col("amount")], "120000.00");
+      assert.equal(cells.find((c) => c[col("payee")] === "DMart")![col("amount")], "-1450.00");
+
+      // One row per line of the split, each with its envelope.
+      const split = cells.filter((c) => c[col("payee")] === "Reliance");
+      assert.deepEqual(
+        split.map((c) => [c[col("category")], c[col("amount")], c[col("memo")]]),
+        [["Groceries", "-2000.00", "weekly shop"], ["Household", "-1000.00", "detergent"]],
+      );
+
+      const total = cells.reduce((n, c) => n + Math.round(Number(c[col("amount")]) * 100), 0);
+      const balance = queryOne<{ n: number }>(
+        db,
+        `SELECT a.opening_balance + (SELECT COALESCE(SUM(amount), 0) FROM transactions WHERE account_id = a.id AND deleted_at IS NULL) AS n
+           FROM accounts a WHERE a.id = ?`, accountId,
+      )!.n;
+      assert.equal(total, balance, "the file reconciles to the account's balance");
+      assert.equal(total, rupees(215_550));
+      db.close();
+    });
+  });
+
   test("CSV escapes a memo containing a comma", () => {
     withTempDir((dir) => {
       const { db, accountId } = setup(dir);
@@ -373,7 +422,7 @@ describe("F15 · export", () => {
       assert.ok(cells.includes(",'@Refund desk,"), cells);
       assert.ok(cells.includes(",'+91 call back,"), cells);
       // An amount is a number, not a formula, and stays summable.
-      assert.ok(cells.includes(",-45000,"), cells);
+      assert.ok(cells.includes(",-450.00,"), cells);
       db.close();
     });
   });

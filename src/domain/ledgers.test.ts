@@ -188,6 +188,31 @@ describe("LEDGERS-1 · chit funds", () => {
     assert.equal(s.liability, 0);
   });
 
+  test("UI-91 · a prize taken part-way through has a rate: the one nearest nought", () => {
+    // ₹5,00,000 over 25 members and months; won in month 9 at a ₹56,000 discount,
+    // fourteen instalments paid, eleven to come. Money in, the prize, money in
+    // again: worth less than nothing at -99.99% and at 10,000% alike, so the
+    // whole-span search found no rate and the page said "Not enough dated payments".
+    const db = household();
+    const chit = createChit(db, ravi, { name: "Group 14", chitValue: rupees(5_00_000) as Paise, membersCount: 25, startMonth: "2025-11", commissionBp: 500 });
+    const dividends = [3160, 2920, 2680, 2440, 2200, 1960, 1720, 1480, 1240, 1000, 760, 520, 280, 200];
+    dividends.forEach((d, i) => {
+      const month = `${2025 + Math.floor((10 + i) / 12)}-${String(((10 + i) % 12) + 1).padStart(2, "0")}`;
+      recordChitMonth(db, ravi, chit.id, {
+        monthNo: i + 1, dividend: rupees(d) as Paise, paid: rupees(20_000 - d) as Paise, paidOn: `${month}-05`,
+      });
+    });
+    recordChitWin(db, ravi, chit.id, { monthNo: 9, bidDiscount: rupees(56_000) as Paise, prizeDate: "2026-07-07" });
+    const s = chitSummary(db, getChit(db, chit.id)!, "2026-12-31");
+    assert.equal(s.paid, rupees(2_57_440));
+    assert.equal(s.received, rupees(4_44_000));
+    assert.equal(s.liability, rupees(2_20_000));
+    assert.equal(s.rateKind, "cost");
+    assert.equal(s.rateNote, null);
+    // ₹33,440 more goes in than comes out; about 26% a year on the money held meanwhile.
+    assert.ok(s.rate !== null && s.rate > 25 && s.rate < 27, `rate ${s.rate}`);
+  });
+
   test("refuses what cannot be", () => {
     const db = household();
     const chit = createChit(db, ravi, terms);

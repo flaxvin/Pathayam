@@ -510,12 +510,30 @@ export function deleteVest(db: DB, actor: Actor, vestId: string): void {
     const vest = queryOne<Vest>(db, `SELECT * FROM equity_vests WHERE id = ?`, vestId);
     if (!vest) throw new Missing("That vest does not exist.");
     if (vest.lot_id) {
-      const lot = queryOne<{ units: number; closed_at: string | null }>(
-        db, `SELECT units, closed_at FROM lots WHERE id = ?`, vest.lot_id,
+      const lot = queryOne<{ units: number; closed_at: string | null; holding_id: string }>(
+        db, `SELECT units, closed_at, holding_id FROM lots WHERE id = ?`, vest.lot_id,
       );
       if (!lot || lot.closed_at || lot.units !== vest.units - vest.cover_units) {
         throw new Refusal(
           "Some of these units have been sold, split or merged since. Undo that first, then delete the vest.",
+        );
+      }
+      /*
+       * WEALTH-91 (31-12-2026) · A bonus issue leaves the lots it was sized
+       * from as they were and adds a lot of its own, so the check above did
+       * not see it (WEALTH-72 closed the same gap for a purchase's undo). Two
+       * vests of 100 and a 1:1 bonus (200 bonus units), one vest deleted: 300
+       * units where 200 are held, the extra 100 in net worth.
+       */
+      const bonus = queryOne<{ date: IsoDate }>(
+        db,
+        `SELECT date FROM holding_events WHERE holding_id = ? AND kind = 'bonus' AND date > ? ORDER BY date LIMIT 1`,
+        lot.holding_id, vest.vest_date,
+      );
+      if (bonus) {
+        throw new Refusal(
+          `A bonus issue on ${formatDate(bonus.date)} was sized from the units held then, these among them, ` +
+          "so deleting this vest would leave bonus units for shares that never vested. Undo the bonus first, from Activity, which can be done while its units are unsold.",
         );
       }
     }

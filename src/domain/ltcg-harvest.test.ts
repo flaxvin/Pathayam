@@ -335,3 +335,76 @@ describe("LOSSES-1 · the hint with losses set off", () => {
     assert.deepEqual(ltcgHarvestHint(db, "m", TODAY).lossLines, []);
   });
 });
+
+/*
+ * DEC-W23-4 (01-01-2027) · A REIT or InvIT unit listed in India is s112A
+ * whatever its asset class: it was "Left out: no asset class is set", and
+ * dropped without a word once classed Real estate.
+ */
+describe("DEC-W23-4 · listed REIT and InvIT units use the same exemption", () => {
+  function trust(db: DB, name: string, opts: { cls?: "real-estate" | "other"; listed?: boolean; currency?: string } = {}): string {
+    const id = findOrCreateInstrument(db, ravi, {
+      name, kind: "business-trust", symbol: name.toUpperCase().replace(/\W/g, ""), provider: "manual",
+      ...(opts.listed !== undefined ? { listed: opts.listed } : {}),
+      ...(opts.currency ? { currency: opts.currency } : {}),
+    }).id;
+    if (opts.cls) classifyInstrument(db, ravi, id, { assetClass: opts.cls });
+    return id;
+  }
+
+  for (const cls of [undefined, "real-estate"] as const) {
+    test(`${cls ?? "no asset class"}: its long-term units are listed and suggested in whole units`, () => {
+      const { db, bank } = household();
+      const d = demat(db);
+      const r = trust(db, "Fictional Office REIT", cls ? { cls } : {});
+      buy(db, bank, d, r, "2024-01-02", 1_000, 300);
+      priced(db, r, 500); // ₹200 a unit: ₹2,00,000 in all, over the ₹1,25,000
+
+      const h = ltcgHarvestHint(db, "m", TODAY);
+      assert.deepEqual(h.excluded, []);
+      const line = h.lines.find((l) => l.instrument === "Fictional Office REIT")!;
+      assert.equal(line.kind, "business-trust");
+      assert.equal(line.longTermGain, rupees(2_00_000));
+      // ₹1,25,000 ÷ ₹200 = 625 units exactly.
+      assert.equal(line.suggestUnits, units(625));
+      assert.equal(line.suggestGain, rupees(1_25_000));
+      assert.equal(line.suggestProceeds, rupees(3_12_500));
+    });
+  }
+
+  test("it shares the one exemption with shares, and a unit held under 12 months is not suggested", () => {
+    const { db, bank } = household();
+    const d = demat(db);
+    realise(db, bank, d, 1_00_000);
+    const r = trust(db, "Fictional Roads InvIT", { cls: "other" });
+    buy(db, bank, d, r, "2024-01-02", 100, 100);
+    buy(db, bank, d, r, "2026-06-01", 100, 100);
+    priced(db, r, 600); // ₹500 a unit
+    const h = ltcgHarvestHint(db, "m", TODAY);
+    assert.equal(h.unused, rupees(25_000));
+    const line = h.lines.find((l) => l.instrument === "Fictional Roads InvIT")!;
+    assert.equal(line.longTermUnits, units(100));
+    assert.equal(line.shortTermUnits, units(100));
+    // ₹25,000 ÷ ₹500 = 50 units.
+    assert.equal(line.suggestUnits, units(50));
+    assert.equal(line.suggestGain, rupees(25_000));
+  });
+
+  test("a unit recorded as not listed, or marked international, is left out with its reason", () => {
+    const { db, bank } = household();
+    const d = demat(db);
+    const off = trust(db, "Private Trust");
+    // No screen sets this for a unit yet; the gains engine reads it all the same.
+    db.prepare(`UPDATE instruments SET listed = 0 WHERE id = ?`).run(off);
+    const abroad = trust(db, "World REIT");
+    classifyInstrument(db, ravi, abroad, { assetClass: "real-estate", region: "international" });
+    buy(db, bank, d, abroad, "2024-01-02", 10, 100);
+    priced(db, abroad, 200);
+    buy(db, bank, d, off, "2024-01-02", 10, 100);
+    priced(db, off, 200);
+    const h = ltcgHarvestHint(db, "m", TODAY);
+    assert.equal(h.lines.length, 0);
+    assert.match(h.excluded.find((e) => e.instrument === "Private Trust")!.reason, /not listed/);
+    assert.match(h.excluded.find((e) => e.instrument === "World REIT")!.reason, /international/);
+  });
+});

@@ -263,6 +263,13 @@ function readNps(lines: string[], start: number, out: CasNpsAccount[], notRead: 
   out.push(account);
   let mode: "head" | "txn" | "holding" = "head";
   let row: RowBuffer | null = null;
+  /*
+   * W23-15 · What the holding table's column headings name. A row with two
+   * figures is read as units and NAV; under headings that name a value and no
+   * NAV ("Units / Value") the second figure is the value, and 100.0000 units
+   * beside 2,000.00 became ₹2,00,000. Such a row goes to "not read".
+   */
+  const headings = { value: false, nav: false };
 
   const identify = (text: string): void => {
     const pran = PRAN.exec(text);
@@ -276,7 +283,7 @@ function readNps(lines: string[], start: number, out: CasNpsAccount[], notRead: 
 
   const flush = (): void => {
     if (!row) return;
-    const scheme = buildScheme(row);
+    const scheme = buildScheme(row, headings);
     if (typeof scheme === "string") {
       notRead.push({ section: "nps", line: maskDigits(row.lines.join(" / ")), reason: scheme });
     } else {
@@ -313,6 +320,8 @@ function readNps(lines: string[], start: number, out: CasNpsAccount[], notRead: 
       if (!npsTableFollows(lines, i)) break;
       flush();
       mode = "holding";
+      headings.value = false;
+      headings.nav = false;
       account.asOn = readDate(text.slice(text.search(HOLDING_HEADING))) ?? account.asOn;
       continue;
     }
@@ -346,6 +355,13 @@ function readNps(lines: string[], start: number, out: CasNpsAccount[], notRead: 
     const idCell = /^SM\d{6}$/.test(allWords[0] ?? "");
     const words = idCell ? allWords.slice(1) : allWords;
     const joined = words.join(" ");
+
+    // W23-15 · What the headings name, on any line of words that carries a
+    // column word and is not a scheme's own row.
+    if (figures.length === 0 && /\b(?:units?|nav|value|price)\b/i.test(joined) && !/^NPS\s*TRUST/i.test(joined)) {
+      if (/\bnav\b|net\s+asset\s+value|\bprice\b/i.test(joined)) headings.nav = true;
+      if (/\bvalue\b/i.test(joined.replace(/net\s+asset\s+value/gi, " "))) headings.value = true;
+    }
 
     // Column headings, and nothing else on the line.
     if (figures.length === 0 && /^(?:scheme(?:\s+name)?|fund\s+manager|pfm|units?|nav|value|tier|\(?[`₹]\)?|\s)+$/i.test(joined)) {
@@ -400,7 +416,7 @@ function npsTableFollows(lines: string[], at: number): boolean {
 }
 
 /** A scheme from its row, or why it could not be read. */
-function buildScheme(row: RowBuffer): CasNpsScheme | string {
+function buildScheme(row: RowBuffer, headings: { value: boolean; nav: boolean } = { value: false, nav: false }): CasNpsScheme | string {
   const asPrinted = row.name.join(" ").replace(/\s+/g, " ").trim();
   const schemeId = NPS_SCHEME_ID.exec(row.lines.join(" "))?.[1] ?? null;
   // The ID, when it is a column of its own, is not part of the name.
@@ -410,6 +426,9 @@ function buildScheme(row: RowBuffer): CasNpsScheme | string {
   // A name in the new form with no tier is Tier I: the circular gives Tier I no suffix.
   if (!tierMatch && !newStyle) return "No tier (I or II) is printed for this scheme.";
   if (row.figures.length < 2) return "The units or the NAV is missing.";
+  if (row.figures.length === 2 && headings.value && !headings.nav) {
+    return "Two figures under column headings that name a value and no NAV: the second may be the value, not the NAV.";
+  }
   const [units, nav, printed] = row.figures as [number, number, number | undefined];
   const computed = units * nav;
   if (printed !== undefined && Math.abs(computed - printed) > Math.max(1, printed * 0.01)) {
@@ -587,7 +606,23 @@ function readDeposits(lines: string[], start: number, out: CasDeposit[], notRead
        */
       const whole = parts.filter((c) => /^[₹`]?\d[\d,]*$/.test(c.text));
       const maskedCell = parts.some((c) => /[Xx*•]{2,}[-\s]?\d{3,6}\b/.test(c.text));
-      if (figures[0]!.text.endsWith("%") || (whole.length > 0 && (maskedCell || whole.length > 1))) {
+      /*
+       * WEALTH-90 (31-12-2026) · The whole-rupee amount is not always a cell
+       * of bare digits beside a masked number. "Other Bank Ltd  A/c
+       * 123456789012  Savings  3.50  52310" has its account number in a cell
+       * with a label, so the one whole cell passed as the account number and
+       * the row read as a Rs 3.50 deposit; "XXXXXX9876  Fixed Deposit  7.25
+       * Rs. 52310" and "52310/-" were not whole cells at all (Rs 7.25). So,
+       * with the account number and any date taken out, a whole number of
+       * three digits or more left anywhere on the row is an amount printed
+       * without paise.
+       */
+      const leftover = text
+        .replace(MASKED, " ")
+        .replace(/\b\d{1,2}[-/. ](?:\d{1,2}|[A-Za-z]{3,9})[-/., ]+\d{2,4}\b/g, " ");
+      const wholeAmount = leftover.split(/\s+/)
+        .some((t) => /^(?:₹|`|Rs\.?|INR)?\d[\d,]*(?:\/-)?$/i.test(t) && t.replace(/\D/g, "").length >= 3);
+      if (figures[0]!.text.endsWith("%") || wholeAmount || (whole.length > 0 && (maskedCell || whole.length > 1))) {
         notRead.push({
           section: "deposits", line: maskDigits(text),
           reason: "Amounts printed without paise and no column headings: which figure is the balance is not clear.",

@@ -135,6 +135,12 @@ export interface AisSummary {
    * `securitiesSold`. The app's gains engine stays the source for gains.
    */
   appSaleProceeds: Paise;
+  /**
+   * DEC-W30-2 · Deposit interest from payers that are not a bank, co-operative
+   * bank or post office, as far as the app can tell: counted in
+   * `interestOther`, not `interestDeposit`, so 80TTB is not taken on it.
+   */
+  companyDepositInterest: { source: string; amount: Paise; why: "marked" | "tds-only" }[];
   /** Lines of a category the estimate does not use, kept so the page can list them. */
   unread: { label: string; source: string; amount: Paise }[];
   /** Salary + interest + dividends: what the gross income is raised to, at least. */
@@ -149,6 +155,29 @@ interface Row {
 /** "STATE BANK OF INDIA (MUMS12345A)" and "State Bank of India" are one source. */
 function sourceKey(source: string): string {
   return source.replace(/\([^)]*\)/g, "").replace(/[^A-Za-z0-9]+/g, " ").trim().toUpperCase();
+}
+
+/** "BAJAJ FINANCE LIMITED" and "Bajaj Finance" are one company. */
+function companyKey(name: string): string {
+  return sourceKey(name).replace(/\b(?:THE|LIMITED|LTD|PRIVATE|PVT|COMPANY|CO|CORPORATION|CORP)\b/g, " ")
+    .replace(/\s+/g, " ").trim();
+}
+
+/**
+ * DEC-W30-2 · The payers of the member's own deposits marked as with a
+ * company: the account's institution, or its name where none is set (as the
+ * TDS projection names a payer).
+ */
+function companyPayerNames(db: DB, memberId: string): string[] {
+  const soleMember = fullMemberCount(db) <= 1;
+  return queryAll<{ institution: string | null; nickname: string | null; name: string }>(
+    db,
+    `SELECT a.institution, a.nickname, a.name
+       FROM deposit_terms d JOIN accounts a ON a.id = d.account_id
+      WHERE d.payer_type = 'company' AND d.kind IN ('fd', 'rd')
+        AND (a.holder_member_id = ? OR (a.holder_member_id IS NULL AND ? = 1 AND a.visibility = 'household'))`,
+    memberId, soleMember ? 1 : 0,
+  ).map((r) => (r.institution ?? "").trim() || r.nickname || r.name).filter((n) => companyKey(n) !== "");
 }
 
 /**
@@ -188,7 +217,7 @@ export function aisSummary(db: DB, memberId: string, fy: number): AisSummary | n
   const tdsBySource = [...tds.values()].sort((a, b) => b.tds - a.tds);
 
   // Per category, per source, per section; then the higher section per source.
-  const income = (category: AisCategory): Paise => {
+  const perSource = (category: AisCategory): Map<string, number> => {
     const bySource = new Map<string, Map<string, number>>();
     for (const r of rows.filter((x) => x.category === category)) {
       const key = sourceKey(r.source);
@@ -196,10 +225,47 @@ export function aisSummary(db: DB, memberId: string, fy: number): AisSummary | n
       sections.set(r.section, (sections.get(r.section) ?? 0) + r.amount);
       bySource.set(key, sections);
     }
-    let total = 0;
-    for (const sections of bySource.values()) total += Math.max(...sections.values());
-    return total as Paise;
+    return new Map([...bySource].map(([key, sections]) => [key, Math.max(...sections.values())]));
   };
+  const income = (category: AisCategory): Paise =>
+    [...perSource(category).values()].reduce((t, x) => t + x, 0) as Paise;
+
+  /*
+   * DEC-W30-2 · A 194A deduction is filed under "Interest from deposit"
+   * whoever deducted it, and 80TTB was then taken on all of it. It covers a
+   * bank's, a co-operative bank's and a post office's deposits only (s80TTB;
+   * s153 of the 2025 Act) [verified 01-01-2027], so a senior with ₹50,000 of
+   * NBFC deposit interest was shown ₹52,000 under the old regime against
+   * ₹62,400. The AIS does not say what kind of payer a source is. Two signs
+   * are used, and both can only lose a deduction, never add one:
+   *
+   *  - the member marked a deposit with that payer as with a company;
+   *  - the source appears only as TDS-194A lines, with no interest statement
+   *    (SFT-016) behind it, and its name has no "bank" or "post" in it. Banks
+   *    and post offices file that statement for interest over ₹5,000
+   *    (Rule 114E(5A), Table Sl. 3(i), (ii)).
+   *
+   * Deposit-taking NBFCs file the statement too (Sl. 3(iii)) [verified
+   * 01-01-2027, incometaxindia.gov.in/w/rule-114e], so the second sign
+   * misses them: marking the deposit is what catches those.
+   */
+  const marked = new Set(companyPayerNames(db, memberId).map(companyKey));
+  const hasStatement = new Set(rows
+    .filter((r) => r.section !== "tds" && (r.category === "interest-deposit" || r.category === "interest-savings"))
+    .map((r) => sourceKey(r.source)));
+  // Only a line printed with the 194A code is read as "TDS and nothing else".
+  const beyond194A = new Set(rows
+    .filter((r) => r.category === "interest-deposit" && !/^TDS-194A\b/i.test(r.code ?? ""))
+    .map((r) => sourceKey(r.source)));
+  const label = new Map(rows.map((r) => [sourceKey(r.source), r.source]));
+  const companyDepositInterest: AisSummary["companyDepositInterest"] = [];
+  for (const [key, amount] of perSource("interest-deposit")) {
+    const why = marked.has(companyKey(key)) ? "marked" as const
+      : !hasStatement.has(key) && !beyond194A.has(key) && !/\b(?:BANK|POST|POSTS|POSTAL|POSTMASTER|GPO|HPO)\b/.test(key) ? "tds-only" as const
+      : null;
+    if (why && amount > 0) companyDepositInterest.push({ source: label.get(key) ?? key, amount: amount as Paise, why });
+  }
+  const notBank = companyDepositInterest.reduce((t, x) => t + x.amount, 0);
 
   let notRead: { part: string; lines: number }[] = [];
   try {
@@ -212,8 +278,8 @@ export function aisSummary(db: DB, memberId: string, fy: number): AisSummary | n
 
   const salary = income("salary");
   const interestSavings = income("interest-savings");
-  const interestDeposit = income("interest-deposit");
-  const interestOther = income("interest-other");
+  const interestDeposit = (income("interest-deposit") - notBank) as Paise;
+  const interestOther = (income("interest-other") + notBank) as Paise;
   const dividends = income("dividend");
 
   return {
@@ -223,7 +289,7 @@ export function aisSummary(db: DB, memberId: string, fy: number): AisSummary | n
     notRead,
     tdsBySource,
     tdsTotal: tdsBySource.reduce((s, t) => s + t.tds, 0) as Paise,
-    salary, interestSavings, interestDeposit, interestOther, dividends,
+    salary, interestSavings, interestDeposit, interestOther, dividends, companyDepositInterest,
     securitiesSold: income("securities-sale"),
     appSaleProceeds: saleProceedsFor(db, memberId, fy),
     unread: rows.filter((r) => r.category === "unread")

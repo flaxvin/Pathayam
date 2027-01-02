@@ -55,7 +55,9 @@ suggests.
 
 **A short history scales up whatever it has.** With less than a year of data
 the window is annualised from the days that exist (history starts at the first
-transaction or the first budget or card account opened, whichever is earlier).
+transaction or the first budget or card account opened, whichever is earlier; a
+transaction dated before its own account's opening date does not count, and
+the buffer's thirty days of ledger are reckoned the same way).
 The screen says so, but one unusual month still moves the target a long way.
 
 **Investing is not spending.** Units bought through the portfolio are left out
@@ -178,10 +180,14 @@ terms; a deposit paying interest out is counted where the payout lands.
 only when an EPF's register is the member's own share, and the member adds it
 to their gross income.
 
-**What it does not model**, each of which changes the answer: marginal relief
-on surcharge where capital gains alone take income over ₹50 lakh, ₹1 crore,
-₹2 crore or ₹5 crore, so such a figure is overstated (relief is worked out
-otherwise); losses under heads other than capital gains, and a let-out
+**Marginal relief on the surcharge** just over ₹50 lakh, ₹1 crore, ₹2 crore
+or ₹5 crore is worked out in every case. Where capital gains take income over
+the line, the income above it is taken off slab income down to the nil slab
+and then off the lowest-taxed gain (112A, then 112, then 111A), the reading
+that gives the least relief, so the figure can still be a little high.
+
+**What it does not model**, each of which changes the answer: losses under
+heads other than capital gains and a lived-in house's interest, and a let-out
 house's loss and rent; clubbing; foreign income other than employer shares and foreign
 dividends, and the treaty credit for tax withheld abroad (Form 67 is named,
 not computed); and
@@ -195,7 +201,13 @@ Both read on incometaxindia.gov.in on 03-12-2026. The Act fixes no order, so
 the estimate tries every one, under each regime, and keeps the least tax (of
 equal tax, the most left to carry): a loss goes against a slab-rated or 20%
 gain before a 12.5% one, and against long-term listed equity last, because of
-its ₹1,25,000 exemption. This year's losses go before brought-forward ones,
+its ₹1,25,000 exemption. A short-term loss may also be split: besides each
+whole order, the estimate tries stopping the loss against slab-rated gains at
+each slab boundary and sending the rest to the other gains, since a slab rate
+below 12.5% or 20% is worth less to cancel; the page names the boundary when a
+split is kept. Splits at other points (the 112A exemption, the rebate's and
+the surcharge's marginal relief) are not searched, so a slightly lower figure
+can exist. This year's losses go before brought-forward ones,
 and those oldest first. The working and what carries into next year are on
 the page. Limits of this:
 
@@ -247,7 +259,11 @@ its name where none is set). Where a bank's total passes ₹50,000, or ₹1,00,0
 for a senior citizen by the date of birth in Settings, 10% of it is shown as
 likely TDS (s393(1), Table S. No. 5(ii); the department's TDS FAQ, its
 senior-citizen FAQ, "applies to each bank separately", and its TDS rates for
-tax year 2026-27, read 03-12-2026). A Form 121 (s393(6), replacing 15G and 15H
+tax year 2026-27, read 03-12-2026). A deposit whose terms say it is with a
+company (an NBFC, a housing finance company) is held to ₹10,000 whatever the
+age (Table S. No. 5(iii); ₹5,000 before 01-04-2025), and its interest is left
+out of the 80TTB base; every deposit saved before 01-01-2027 is taken to be
+with a bank until its terms say otherwise. A Form 121 (s393(6), replacing 15G and 15H
 from tax year 2026-27; the department's Form 121 FAQ) can be marked as given
 on a deposit, or on every deposit at a bank, for one tax year; that deposit's
 projected TDS is then nil. When the estimate is nil and a bank still crosses
@@ -267,7 +283,11 @@ a resident's (s393(6)). A treaty rate is not modelled, and the same rate is
 used for years before 2026-27. When the year's residence is non-resident, no
 Form 121 is offered or hinted at. With no AIS for the year, when the projected
 TDS is more than the TDS saved, the TDS box offers it (TAX-61): raise-only,
-like the AIS's figure, and counted only once saved.
+like the AIS's figure, and counted only once saved. Under a saved figure that
+is already larger (an employer's TDS, say) that offer never shows, so the box
+also has a tick, *This figure is salary TDS only*, that saves the typed figure
+plus the projected bank TDS; it is applied once, on that save, and ticking it on
+a figure that already includes the banks' TDS counts it twice.
 
 **Deposit interest in gross income (TAX-40).** The same projected interest
 is added to gross income as *Deposit interest projected from terms*, income
@@ -348,7 +368,12 @@ the financial year (each instalment's interest spread over the days it pays
 for, with instalments not yet recorded taken from the projected schedule) to
 its holder's estimate, old regime only (s115BAC allows none under the new),
 capped at ₹2,00,000 across every such house. The cap is keyed by year with the
-slabs. A let-out house's interest is shown and not deducted. Not modelled:
+slabs. Interest that the other income cannot absorb is set against capital
+gains taxed at their own rates (111A, then 112, then 112A), as a
+house-property loss may be (s71; s109 of the 2025 Act), slab income first;
+the Act fixes no order, and where Chapter VI-A deductions are left unused
+another order could be lower. A loss beyond every income is not carried
+forward. A let-out house's interest is shown and not deducted. Not modelled:
 interest before construction is finished (claimed in five parts from the year
 it is; a loan typed "under construction" is not carried), the ₹30,000 limit on
 a loan taken before April 1999 or for repairs, and a joint loan's split between
@@ -419,7 +444,11 @@ AIS's interest and dividends. The standard deduction is "₹75,000 (₹50,000
 old regime) or the amount of salary, whichever is lower", so it is capped at
 that salary and interest and dividends get none. Under the old regime the
 AIS's interest takes 80TTB (bank, post-office and co-operative deposit
-interest, savings and fixed, up to ₹50,000) when the date of birth saved under
+interest, savings and fixed, up to ₹50,000; not a company's: a payer that
+appears only as TDS-194A lines with no interest statement and no "bank" or
+"post" in its name, or one the member marked a deposit with as a company, is
+counted as other interest, and the page names it. A deposit-taking NBFC files
+an interest statement too, so it is told apart only by that mark) when the date of birth saved under
 statement passwords makes the member 60 or over at any time in the year, and
 80TTA (savings-bank interest only, up to ₹10,000) otherwise; with no date of
 birth saved it takes 80TTA and says so. The new regime allows neither. Limits
@@ -459,7 +488,10 @@ senior citizen), and premiums for parents as a second deduction up to ₹25,000
 (₹50,000 for a senior parent), so up to ₹1,00,000 in all, with preventive
 check-ups counted up to ₹5,000 across both, inside each group's ceiling. An
 uninsured senior's medical bills are entered in that group's premium figure,
-under the same ceiling. A declaration saved before migration 0059 had one 80D
+under the same ceiling. The "one of them is a senior citizen" box for the
+first group is filled from the member's own date of birth in Settings when it
+makes them 60 or over in the year and they are not a non-resident; it is never
+unticked by it. A declaration saved before migration 0059 had one 80D
 figure; it is kept as the self-and-family one, and the parents' part has to be
 entered again.
 
@@ -539,8 +571,9 @@ are set off (highest rate first, 112A last); losses no gain has absorbed add
 to what can be realised without tax; and while gains are still taxable after
 set-off, holdings standing at a loss are listed with the units a sale here
 would take, oldest first, to realise the most of it, split short- and
-long-term. It covers only listed equity and
-equity-classed funds and ETFs priced in rupees, in accounts the member is named
+long-term. It covers only listed equity,
+equity-classed funds and ETFs, and REIT or InvIT units listed in India
+(whatever their asset class), priced in rupees, in accounts the member is named
 holder of; unlisted shares, hybrid funds, international holdings, anything
 without a price, and a lot bought before 01-02-2018 with no 31-01-2018 price
 are listed as left out. Whether a fund is "equity-oriented" under s112A is
@@ -718,6 +751,17 @@ naming the currency; on the FIRE page the affected lines carry a "counted 1:1"
 mark. Entering a foreign transaction with no
 rate stored on or before its date is refused until you type one. A purchase or sale of a
 foreign instrument is refused the same way.
+
+**Rows written in the wrong currency before that was refused.** Loan money, a chit prize,
+a portfolio purchase, sale or dividend, a hand-valued asset's payment and
+family lending used to post their rupee figure onto an account kept in another
+currency as that currency's (a ₹1,00,000 loan draw as $1,00,000). Those
+screens refuse it now, but rows already written are not re-priced: what the
+bank really moved is not known. Health lists them under "Figures to check"
+(date, account, amount, what wrote it) and changes nothing. Correct each by
+hand: edit the amount, or for a loan's draw or instalment undo it and record it
+through an account in the loan's currency. A row edited since it was written is
+taken as corrected and only counted.
 
 ## Import
 

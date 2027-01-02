@@ -30,7 +30,8 @@ import type { DB } from "../db/db.ts";
 import { queryAll, queryOne, queryValue, execute } from "../db/db.ts";
 import { nowIST, todayIST } from "../core/dates.ts";
 import type { Paise } from "../core/money.ts";
-import { formatPaise } from "../core/money.ts";
+import { formatPaise, allocateByWeight } from "../core/money.ts";
+import { isCurrency, exponentOf } from "../core/currency.ts";
 import { csvCell } from "../core/csv.ts";
 
 /**
@@ -769,45 +770,86 @@ export function writeExport(db: DB, path: string): { path: string; bytes: number
   return { path, bytes: Buffer.byteLength(payload) };
 }
 
+/** A ledger amount in minor units as a decimal of its currency: -45000 paise is "-450.00". */
+function majorUnits(minor: number, code: string): string {
+  const exponent = isCurrency(code) ? exponentOf(code) : 2;
+  const abs = Math.abs(minor);
+  const scale = 10 ** exponent;
+  const whole = Math.floor(abs / scale);
+  const fraction = exponent === 0 ? "" : `.${String(abs % scale).padStart(exponent, "0")}`;
+  return `${minor < 0 ? "-" : ""}${whole}${fraction}`;
+}
+
+interface CsvCurrency { ledger: string; account: string; native: number | null; rate: number | null }
+
 /**
- * FX-8 · For each transaction, its currencies and the bank's figure, keyed by
- * id. Empty when every budget and every budget account is in rupees.
+ * FX-8 · For each transaction (by id) and each account's opening balance (by
+ * "opening:<account id>"), its currencies and the bank's figure. Null when
+ * every budget and every budget account is in rupees.
  */
-function foreignCurrencyColumns(db: DB): Map<string, Record<string, string | number | null>> {
+function foreignCurrencyColumns(db: DB): Map<string, CsvCurrency> | null {
   let rows: { id: string; ledger: string; currency: string; native_amount: number | null; fx_rate: number | null }[];
   try {
     const any = queryAll<{ n: number }>(db,
       `SELECT COUNT(*) AS n FROM budgets WHERE currency <> 'INR'
         UNION ALL
        SELECT COUNT(*) FROM transactions WHERE native_amount IS NOT NULL`);
-    if (any.every((r) => r.n === 0)) return new Map();
+    if (any.every((r) => r.n === 0)) return null;
     rows = queryAll(db,
       `SELECT t.id, CASE WHEN a.kind = 'tracking' OR b.id IS NULL THEN a.currency ELSE b.currency END AS ledger,
               a.currency, COALESCE(t.native_amount, t.amount) AS native_amount, t.fx_rate
          FROM transactions t JOIN accounts a ON a.id = t.account_id
          LEFT JOIN budgets b ON b.id = a.budget_id
-        WHERE t.deleted_at IS NULL`);
+        WHERE t.deleted_at IS NULL
+        UNION ALL
+       SELECT 'opening:' || a.id, CASE WHEN a.kind = 'tracking' OR b.id IS NULL THEN a.currency ELSE b.currency END,
+              a.currency, COALESCE(a.opening_balance_native, a.opening_balance), a.opening_fx_rate
+         FROM accounts a LEFT JOIN budgets b ON b.id = a.budget_id`);
   } catch (e) {
     // A database from before migrations 0079/0080 is rupees throughout.
-    if (/no such column/.test(String(e))) return new Map();
+    if (/no such column/.test(String(e))) return null;
     throw e;
   }
   return new Map(rows.map((r) => [r.id, {
-    currency: r.ledger, account_currency: r.currency, account_amount: r.native_amount, fx_rate: r.fx_rate,
+    ledger: r.ledger, account: r.currency, native: r.native_amount, rate: r.fx_rate,
   }]));
 }
 
 /**
  * F15.3 · CSV of transactions, including the raw imported values.
  *
+ * Made to open in a spreadsheet and agree with the app: "amount" is in rupees
+ * with two decimals (-450.00), a split transaction is one row per envelope
+ * line with that line's amount and category, and each account's opening
+ * balance is a row of its own at the top (source "opening"), so a column sum
+ * per account is the balance the app shows. It used to write integer paise
+ * under the header "amount" (a ₹1,20,000 salary as 12000000), one row for a
+ * split with no category, and no openings.
+ *
  * Whole-household unless `keep` narrows it — a member's download goes through
  * `exportTransactionsCsvForMember` in member-export.ts, which does.
  */
-export function exportTransactionsCsv(db: DB, keep: (transactionId: string) => boolean = () => true): string {
-  const rows = queryAll<Record<string, string | number | null>>(
+export function exportTransactionsCsv(
+  db: DB,
+  keep: (transactionId: string) => boolean = () => true,
+  keepAccount: (accountId: string) => boolean = () => true,
+): string {
+  const openings = queryAll<Record<string, string | number | null>>(
+    db,
+    `SELECT 'opening:' || a.id AS id, a.id AS account_id, a.opening_date AS date, a.name AS account,
+            a.opening_balance AS amount
+       FROM accounts a
+      WHERE a.opening_balance <> 0
+      ORDER BY a.opening_date, a.name`,
+  ).filter((row) => keepAccount(String(row.account_id)))
+    .map((row): Record<string, string | number | null> => (
+      { ...row, memo: "Opening balance", cleared: 1, source: "opening" }
+    ));
+
+  const transactions = queryAll<Record<string, string | number | null>>(
     db,
     `SELECT t.id, t.date, a.name AS account, p.name AS payee, c.name AS category,
-            t.amount, t.memo, t.cleared, m.name AS owner, t.source,
+            t.amount, t.memo, t.cleared, m.name AS owner, t.source, t.is_split,
             t.raw_payee, t.raw_amount, t.raw_date, t.raw_narration
        FROM transactions t
        JOIN accounts a ON a.id = t.account_id
@@ -818,6 +860,18 @@ export function exportTransactionsCsv(db: DB, keep: (transactionId: string) => b
       ORDER BY t.date, t.created_at`,
   ).filter((row) => keep(String(row.id)));
 
+  const splitLines = new Map<string, { category: string | null; amount: number; memo: string | null }[]>();
+  for (const line of queryAll<{ transaction_id: string; category: string | null; amount: number; memo: string | null }>(
+    db,
+    `SELECT s.transaction_id, c.name AS category, s.amount, s.memo
+       FROM transaction_splits s LEFT JOIN categories c ON c.id = s.category_id
+      ORDER BY s.transaction_id, s.sort, s.id`,
+  )) {
+    const list = splitLines.get(line.transaction_id) ?? [];
+    list.push(line);
+    splitLines.set(line.transaction_id, list);
+  }
+
   const headers = [
     "date", "account", "payee", "category", "amount", "memo", "cleared", "owner",
     "source", "raw_payee", "raw_amount", "raw_date", "raw_narration",
@@ -827,16 +881,56 @@ export function exportTransactionsCsv(db: DB, keep: (transactionId: string) => b
    * FX-8 · A household with anything in another currency gets four more
    * columns: the currency "amount" is in (the budget's), the account's own,
    * the bank's figure in it and the rate fixed on the date. A rupee-only
-   * household's file is exactly as it was.
+   * household's file has none of them.
    */
   const currencies = foreignCurrencyColumns(db);
-  if (currencies.size > 0) {
-    headers.push("currency", "account_currency", "account_amount", "fx_rate");
-    for (const row of rows) Object.assign(row, currencies.get(String(row.id)));
+  if (currencies) headers.push("currency", "account_currency", "account_amount", "fx_rate");
+
+  const out: Record<string, string | number | null>[] = [];
+  const emit = (row: Record<string, string | number | null>, ledgerMinor: number, nativeMinor: number | null) => {
+    const fx = currencies?.get(String(row.id));
+    out.push({
+      ...row,
+      amount: majorUnits(ledgerMinor, fx?.ledger ?? "INR"),
+      ...(fx ? {
+        currency: fx.ledger, account_currency: fx.account,
+        account_amount: nativeMinor === null ? null : majorUnits(nativeMinor, fx.account),
+        fx_rate: fx.rate,
+      } : {}),
+    });
+  };
+  for (const row of [...openings, ...transactions]) {
+    const id = String(row.id);
+    const amount = Number(row.amount);
+    const native = currencies?.get(id)?.native ?? null;
+    const lines = row.is_split ? splitLines.get(id) ?? [] : [];
+    const sum = lines.reduce((n, l) => n + l.amount, 0);
+    /*
+     * One row per envelope line. The lines are kept in the budget's currency
+     * and add up to the transaction; in a foreign account the bank's figure
+     * is shared between them in proportion, to the last unit. Lines that do
+     * not add up to either figure are not guessed at: the transaction is
+     * written whole, with no category, as it always was.
+     */
+    const inLedger = lines.length > 0 && sum === amount;
+    const inNative = !inLedger && lines.length > 0 && native !== null && sum === native;
+    if (!inLedger && !inNative) {
+      emit(row, amount, native);
+      continue;
+    }
+    const weights = lines.map((l) => Math.abs(l.amount));
+    const other = inLedger
+      ? (native === null ? null : allocateByWeight(native as Paise, weights))
+      : allocateByWeight(amount as Paise, weights);
+    lines.forEach((line, i) => emit(
+      { ...row, category: line.category, memo: line.memo ?? row.memo ?? null },
+      inLedger ? line.amount : other![i]!,
+      inLedger ? (other ? other[i]! : null) : line.amount,
+    ));
   }
 
   return [
     headers.join(","),
-    ...rows.map((row) => headers.map((h) => csvCell(row[h])).join(",")),
+    ...out.map((row) => headers.map((h) => csvCell(row[h])).join(",")),
   ].join("\n");
 }
