@@ -183,10 +183,13 @@ function renderBanners(
       demoMode,
       () => html`
         <div class="banner banner-demo" role="status">
-          <span>
+          <!-- MOBILE-1 · Three lines of banner on every phone screen, above a
+               header: one line there says the same. -->
+          <span class="banner-long">
             Demo — every figure, name and account here is invented, and the data
             resets periodically. Nothing you do affects anything real.
           </span>
+          <span class="banner-short">Demo — invented data, reset now and then.</span>
         </div>
       `,
     )}
@@ -296,7 +299,10 @@ function renderHeader(
       </form>
       ${when(
         memberName,
-        () => html`<a class="button button-quiet button-small" href="/settings">${memberName}</a>`,
+        // MOBILE-1 · On a phone the scope switch beside it already says "Ravi",
+        // so the account link shrinks to an initial; its name stays for screen readers.
+        () => html`<a class="button button-quiet button-small member-link" href="/settings"
+                     aria-label="Settings for ${memberName}"><span class="member-name">${memberName}</span><span class="member-initial" aria-hidden="true">${[...memberName!.trim()][0]?.toUpperCase() ?? "?"}</span></a>`,
       )}
     </header>
   `;

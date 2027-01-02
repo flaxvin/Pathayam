@@ -970,4 +970,94 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
   .print-footer p { margin: 0; }
   .print-footer .print-caveat { color: #000; font-weight: 600; margin-top: .15rem; }
 }
+
+/* ---------------------------------------------------------------------------
+   MOBILE-1 · The budget screen on a phone, and the chrome around it.
+
+   Measured at 390px before this block: a 311px Ready to Assign card pinned
+   under an 61px header and over a 49px bottom bar left room for about three
+   envelopes; each envelope row was 120px; the demo banner was three lines; the
+   amount boxes changed width row to row with the balance beside them. Every
+   rule here is screen-only and phone-only (or touch-only), so desktop and
+   paper are exactly what they were.
+   --------------------------------------------------------------------------- */
+.rta-narrow, .spent-inline, .banner-short, .member-initial { display: none; }
+/* The wide card's right-hand column, as its inline styles used to set it. */
+.rta-aside { text-align: right; }
+.rta-aside .rta-chip { margin-bottom: .35rem; }
+@media screen and (max-width: 759px) {
+  .rta-wide, .spent-wide, .banner-long { display: none; }
+  .rta-narrow { display: block; }
+  .spent-inline, .banner-short { display: inline; }
+
+  .banner-demo { padding: .35rem 1rem; font-size: .8rem; font-weight: 500; }
+
+  /* The pinned part: the figure and its wording, nothing else. */
+  .rta-bar { padding: .55rem 1rem; margin-bottom: .6rem; }
+  .rta-bar .row-between { display: block; }
+  .rta-figure { font-size: 1.6rem; line-height: 1.15; }
+  .rta-bar .rta-secondary { margin-top: .15rem; }
+
+  /* What used to be pinned with it now scrolls, left-aligned, one idea a line. */
+  .rta-details { margin: 0 0 1rem; padding: 0 .25rem; }
+  .rta-details .rta-chip { display: inline-flex; margin: 0 .35rem .35rem 0; }
+  .rta-details .rta-secondary { margin: .3rem 0 0; }
+  .rta-actions { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: .75rem; }
+  .rta-actions .button { width: 100%; min-height: var(--tap); justify-content: center; text-align: center; }
+
+  /* One envelope: name and balance on a line, then its status beside a
+     fixed-width amount box, so every box lines up down the page. */
+  .category-row {
+    grid-template-columns: minmax(0, 1fr) 7.5rem;
+    grid-template-areas: "name balance" "meta assign";
+    gap: .2rem .75rem; padding: .5rem 1rem;
+  }
+  .category-name { grid-area: name; min-width: 0; }
+  .category-balance { grid-area: balance; }
+  .category-meta { grid-area: meta; gap: .15rem .5rem; }
+  .assign-cell { grid-area: assign; }
+  .assign-cell input { width: 100%; }
+  /* The chip and "₹x of ₹y" say what the bar says, in less room. */
+  .category-meta .target-bar { display: none; }
+  /* The balance is the figure a row is read for: full size, in the row's own
+     colour (red when overspent), not the faint small print of an explain link. */
+  .category-balance .explain-link { font-size: .95rem; color: inherit; }
+  .rta-actions .button { font-size: .9rem; padding-left: .5rem; padding-right: .5rem; }
+
+  .category-group { margin-bottom: .75rem; }
+  .category-group > summary { flex-wrap: wrap; row-gap: .1rem; }
+  .group-totals { gap: .75rem; }
+
+  /* The scope switch already names the member; the account link is an initial. */
+  .member-link { padding: 0 .2rem; }
+  .member-name { display: none; }
+  .member-initial {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 2rem; height: 2rem; border-radius: 50%;
+    background: var(--accent-soft); color: var(--accent); font-weight: 700;
+  }
+}
+@media screen and (max-width: 480px) {
+  .card { padding: .75rem; }
+  .overview-grid .card { margin-bottom: 0; }
+  .overview-label { text-transform: none; letter-spacing: 0; }
+}
+/* A finger gets 44px on the links inside budget rows too, without making the
+   rows taller: the padding is taken back by an equal negative margin. */
+@media (pointer: coarse) {
+  .category-name a,
+  .category-balance .explain-link,
+  .rta-bar .explain-link,
+  .rta-details .rta-chip a {
+    display: inline-block; padding: .75rem 0; margin: -.75rem 0;
+  }
+  /* The padding would carry a border-bottom 12px under the figure. */
+  .category-balance .explain-link,
+  .rta-bar .explain-link {
+    border-bottom: none; text-decoration: underline dotted; text-underline-offset: 3px;
+  }
+  .budget-filter-toggle { min-height: var(--tap); }
+  .budget-filter-toggle input { width: 1.25rem; height: 1.25rem; }
+  .app-header .brand { min-width: var(--tap); min-height: var(--tap); justify-content: center; }
+}
 `;

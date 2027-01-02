@@ -121,6 +121,14 @@ function renderReadyToAssign(view: BudgetView): SafeHtml {
         ? "Every rupee has a job."
         : "Still to assign.";
 
+  /*
+   * MOBILE-1 · On a phone the whole card was sticky, and at 311px it covered
+   * the top half of every scroll: room for three envelopes between it and the
+   * bottom bar. F3.6 asks for the figure to stay in view, not the paragraph
+   * under it. So below 760px the pinned bar carries the figure and its
+   * wording only, and the rest follows it as an ordinary block that scrolls
+   * away. Desktop renders the wide copy and is unchanged.
+   */
   return html`
     <section class="rta-bar rta-${state}" aria-labelledby="rta-label">
       <div class="row-between">
@@ -138,26 +146,14 @@ function renderReadyToAssign(view: BudgetView): SafeHtml {
             </a>
           </div>
         </div>
-        <div style="text-align:right">
-          ${when(view.monthState.heldForNextMonth > 0, () => html`
-            <div class="chip chip-info" style="margin-bottom:.35rem">
-              ${formatPaise(view.monthState.heldForNextMonth)} held for next month
-            </div>
-          `)}
-          <!-- 15 §3.2 · Part of this budget's means is a commitment rather than
-               cash in an account, and the figure says so rather than folding the
-               two together silently. -->
-          ${when(view.monthState.dueFromOtherBudgets > 0, () => html`
-            <div class="chip chip-info" style="margin-bottom:.35rem">
-              <a href="/household">
-                ${formatPaise(view.monthState.dueFromOtherBudgets)} committed by members
-              </a>
-            </div>
-          `)}
+        <div class="rta-aside rta-wide">${renderRtaChips(view)}
           <div class="faint">${view.buffer.reading}</div>
         </div>
       </div>
-
+      <div class="rta-wide">${renderRtaUnderfunded(view)}</div>
+    </section>
+    <div class="rta-details rta-narrow">
+      ${renderRtaChips(view)}
       ${when(view.underfunded.categoryCount > 0, () => html`
         <p class="rta-secondary">
           <a href="#first-underfunded">
@@ -165,29 +161,81 @@ function renderReadyToAssign(view: BudgetView): SafeHtml {
             ${view.underfunded.categoryCount}
             ${view.underfunded.categoryCount === 1 ? "category" : "categories"}
           </a>
-          <!-- N5: an alarm and a schedule differ by a date. This is the date. -->
-          ${when(view.nextIncome, () => html`<span class="faint">
-            · your next income, ${view.nextIncome!.label},
-            is ${whenItArrives(view.nextIncome!.date, view.today)}
-          </span>`)}
-          ·
-          <a href="/auto-assign?month=${view.month}${raw(inBudget(view.budgetId))}">Auto-assign</a>
-          ·
-          <!-- F3.9: budget like last month, then adjust. -->
-          <button class="linkish" type="submit" form="fill-last-month">Fill from last month</button>
         </p>
-        <form id="fill-last-month" method="post" action="/copy-last-month" hidden>
-          <input type="hidden" name="month" value="${view.month}">
-          ${when(view.budgetId, () => html`<input type="hidden" name="budget" value="${view.budgetId}">`)}
-        </form>
+        ${when(view.nextIncome, () => html`<p class="faint rta-secondary">
+          Your next income, ${view.nextIncome!.label}, is ${whenItArrives(view.nextIncome!.date, view.today)}.
+        </p>`)}
       `)}
+      <p class="faint rta-secondary">${view.buffer.reading}</p>
+      ${when(view.underfunded.categoryCount > 0, () => html`
+        <div class="rta-actions">
+          <a class="button" href="/auto-assign?month=${view.month}${raw(inBudget(view.budgetId))}">Auto-assign</a>
+          <button class="button" type="submit" form="fill-last-month">Fill from last month</button>
+        </div>
+      `)}
+    </div>
+    ${when(view.underfunded.categoryCount > 0, () => html`
+      <form id="fill-last-month" method="post" action="/copy-last-month" hidden>
+        <input type="hidden" name="month" value="${view.month}">
+        ${when(view.budgetId, () => html`<input type="hidden" name="budget" value="${view.budgetId}">`)}
+      </form>
+    `)}
+    ${when(view.fullyFunded, () => html`
+      <p class="notice notice-success rta-narrow">
+        Fully funded — every target met and nothing left to assign.
+      </p>
+    `)}
+  `;
+}
 
-      ${when(view.fullyFunded, () => html`
-        <p class="notice notice-success" style="margin:.6rem 0 0">
-          Fully funded — every target met and nothing left to assign.
-        </p>
-      `)}
-    </section>
+/** The held and committed chips, in whichever copy of the card is showing. */
+function renderRtaChips(view: BudgetView): SafeHtml {
+  return html`
+    ${when(view.monthState.heldForNextMonth > 0, () => html`
+      <div class="chip chip-info rta-chip">
+        ${formatPaise(view.monthState.heldForNextMonth)} held for next month
+      </div>
+    `)}
+    <!-- 15 §3.2 · Part of this budget's means is a commitment rather than
+         cash in an account, and the figure says so rather than folding the
+         two together silently. -->
+    ${when(view.monthState.dueFromOtherBudgets > 0, () => html`
+      <div class="chip chip-info rta-chip">
+        <a href="/household">
+          ${formatPaise(view.monthState.dueFromOtherBudgets)} committed by members
+        </a>
+      </div>
+    `)}
+  `;
+}
+
+/** The desktop card's underfunded line, as it always read. */
+function renderRtaUnderfunded(view: BudgetView): SafeHtml {
+  return html`
+    ${when(view.underfunded.categoryCount > 0, () => html`
+      <p class="rta-secondary">
+        <a href="#first-underfunded">
+          ${formatPaise(view.underfunded.amount)} underfunded across
+          ${view.underfunded.categoryCount}
+          ${view.underfunded.categoryCount === 1 ? "category" : "categories"}
+        </a>
+        <!-- N5: an alarm and a schedule differ by a date. This is the date. -->
+        ${when(view.nextIncome, () => html`<span class="faint">
+          · your next income, ${view.nextIncome!.label},
+          is ${whenItArrives(view.nextIncome!.date, view.today)}
+        </span>`)}
+        ·
+        <a href="/auto-assign?month=${view.month}${raw(inBudget(view.budgetId))}">Auto-assign</a>
+        ·
+        <!-- F3.9: budget like last month, then adjust. -->
+        <button class="linkish" type="submit" form="fill-last-month">Fill from last month</button>
+      </p>
+    `)}
+    ${when(view.fullyFunded, () => html`
+      <p class="notice notice-success" style="margin:.6rem 0 0">
+        Fully funded — every target met and nothing left to assign.
+      </p>
+    `)}
   `;
 }
 
@@ -305,6 +353,9 @@ function renderCategoryRow(
       <div class="category-meta">
         <span class="chip">${category.stateLabel}</span>
         ${when(progress, () => renderTargetBar(progress!, state.assigned))}
+        <!-- MOBILE-1 · On a phone "Spent" moves into this line so the balance can
+             share the name's line: one row of figures instead of two. -->
+        <span class="faint spent-inline">Spent ${formatPaise(-state.activity)}</span>
         <!-- UI-11 · Below zero, a payment envelope has paid the card more than
              it held, and "settles the balance" beside "Cover ₹X" read as money
              still owed on a card that owed nothing. -->
@@ -361,7 +412,7 @@ function renderCategoryRow(
           <span aria-hidden="true">${formatPaise(state.balance)}</span>
           <span class="sr-only">Balance ${speakPaise(state.balance)}. Explain this number.</span>
         </a>
-        <div class="faint">Spent ${formatPaise(-state.activity)}</div>
+        <div class="faint spent-wide">Spent ${formatPaise(-state.activity)}</div>
       </div>
     </div>
   `;
