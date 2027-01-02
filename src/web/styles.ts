@@ -796,6 +796,72 @@ dialog::backdrop { background: rgba(0,0,0,.45); }
 .preview-warn > strong { color: var(--warning); }
 
 /* ---------------------------------------------------------------------------
+   MOBILE-2 · The rest of the app on a phone (the budget screen, header, banner
+   and card padding are MOBILE-1's). Tables that do not fit become cards, a
+   page's own actions sit on one scrolling line, and the bottom bar marks where
+   you are with more than a colour.
+   --------------------------------------------------------------------------- */
+@media (max-width: 639px) {
+  table.table-stacked, table.table-stacked > tbody, table.table-stacked > tfoot,
+  table.table-stacked > tbody > tr > *, table.table-stacked > tfoot > tr > * {
+    display: block;
+  }
+  table.table-stacked { font-size: .9rem; }
+  table.table-stacked > thead { display: none; }
+  table.table-stacked > tbody > tr, table.table-stacked > tfoot > tr {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: .3rem .75rem; padding: .65rem 0; border-bottom: 1px solid var(--border);
+  }
+  table.table-stacked > tbody > tr > *, table.table-stacked > tfoot > tr > * {
+    border: 0; padding: 0; text-align: left; min-width: 0;
+  }
+  table.table-stacked > tbody > tr > [data-label]:not([data-label=""])::before {
+    content: attr(data-label); display: block;
+    font-size: .7rem; font-weight: 600; text-transform: uppercase; letter-spacing: .04em;
+    color: var(--text-faint);
+  }
+  /* The first column names the row, so it heads the card, across it, and
+     needs no label of its own. */
+  table.table-stacked > tbody > tr > :first-child { grid-column: 1 / -1; font-weight: 600; }
+  table.table-stacked > tbody > tr > :first-child::before,
+  table.table-stacked > tbody > tr > :is(:has(> form), :has(> button), :has(> .button))::before { display: none !important; }
+  table.table-stacked > tbody > tr > [colspan], table.table-stacked > tfoot > tr > [colspan] { grid-column: 1 / -1; }
+  table.table-stacked > tbody > tr > :empty { display: none; }
+  .table-scroll:has(> table.table-stacked) { background: none; }
+
+  /*
+   * A page's own actions, beside its heading, on one line that scrolls. They
+   * were full-size buttons wrapping into rows: twelve on Portfolio, six rows
+   * tall before the first figure. The fades say there is more.
+   */
+  .row-between:is(:has(> h1), :has(> div > h1)) { row-gap: .6rem; }
+  .row-between:is(:has(> h1), :has(> div > h1)) > .row:last-child:not(:first-child) {
+    flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; margin-left: 0;
+    gap: .5rem; padding-bottom: 2px; scrollbar-width: none;
+    background:
+      linear-gradient(to right, var(--bg) 30%, transparent) left center / 2rem 100% no-repeat local,
+      linear-gradient(to left, var(--bg) 30%, transparent) right center / 2rem 100% no-repeat local,
+      radial-gradient(farthest-side at 0 50%, rgba(0, 0, 0, .14), transparent) left center / .6rem 100% no-repeat scroll,
+      radial-gradient(farthest-side at 100% 50%, rgba(0, 0, 0, .14), transparent) right center / .6rem 100% no-repeat scroll;
+  }
+  .row-between:is(:has(> h1), :has(> div > h1)) > .row:last-child:not(:first-child)::-webkit-scrollbar { display: none; }
+  .row-between:is(:has(> h1), :has(> div > h1)) > .row:last-child:not(:first-child) > * { flex: 0 0 auto; }
+  .row-between:is(:has(> h1), :has(> div > h1)) > .row:last-child:not(:first-child) :is(.button, button) {
+    padding: .25rem .8rem; font-size: .88rem; white-space: nowrap;
+  }
+
+  h1 { font-size: 1.35rem; }
+  .chip { font-size: .72rem; padding: .1rem .45rem; }
+  th, td { padding: .45rem .4rem; }
+  fieldset { padding: .7rem; }
+}
+
+@media (max-width: 899px) {
+  .bottom-nav .nav-icon { padding: .15rem .9rem; border-radius: 999px; }
+  .bottom-nav a[aria-current="page"] .nav-icon { background: var(--accent-soft); }
+}
+
+/* ---------------------------------------------------------------------------
    PRINT-1 · Paper
 
    Browser print and save-as-PDF, for the screens people take to an accountant,

@@ -148,8 +148,80 @@ export const CLIENT_SCRIPT = String.raw`
     });
     root.querySelectorAll("[data-reveal]").forEach(applyReveal);
     revealPrintButtons(root);
+    fitTables(root);
     queueStart();
   }
+
+  // ---------------------------------------------------------------------------
+  // MOBILE-1 · A table wider than the phone becomes a list of cards.
+  //
+  // A register of six columns squeezed into 358px wrapped every date onto three
+  // lines and pushed the amount — the one column anybody came for — off the
+  // right-hand edge, behind a sideways scroll. Each cell is labelled with its
+  // column's heading, and only a table that does not fit is restacked, so a
+  // two-column table of figures stays a table. Without this script the table
+  // scrolls sideways as it always did. Nothing is stored (R35).
+  // ---------------------------------------------------------------------------
+  var phoneWidth = window.matchMedia ? window.matchMedia("(max-width: 639px)") : null;
+
+  function labelTable(table) {
+    if (table.hasAttribute("data-labelled")) return true;
+    var head = table.tHead;
+    if (!head || !head.rows.length) return false;
+    var labels = [];
+    Array.prototype.forEach.call(head.rows[head.rows.length - 1].cells, function (th) {
+      var text = th.textContent.replace(/\s+/g, " ").trim();
+      for (var i = 0; i < (th.colSpan || 1); i++) labels.push(text);
+    });
+    if (labels.length < 3) return false;
+    Array.prototype.forEach.call(table.tBodies, function (body) {
+      Array.prototype.forEach.call(body.rows, function (row) {
+        var column = 0;
+        Array.prototype.forEach.call(row.cells, function (cell) {
+          if (!cell.hasAttribute("data-label")) cell.setAttribute("data-label", cell.colSpan > 1 ? "" : (labels[column] || ""));
+          column += cell.colSpan || 1;
+        });
+      });
+    });
+    table.setAttribute("data-labelled", "");
+    return true;
+  }
+
+  // A block-level table loses its semantics in some browsers, so the roles say
+  // what the layout no longer does.
+  function setTableRoles(table, on) {
+    var set = function (el, role) { if (on) el.setAttribute("role", role); else el.removeAttribute("role"); };
+    set(table, "table");
+    table.querySelectorAll("tr").forEach(function (row) { set(row, "row"); });
+    table.querySelectorAll("td").forEach(function (cell) { set(cell, "cell"); });
+    table.querySelectorAll("th").forEach(function (cell) { set(cell, cell.closest("thead") ? "columnheader" : "rowheader"); });
+    table.querySelectorAll("thead, tbody, tfoot").forEach(function (group) { set(group, "rowgroup"); });
+  }
+
+  function fitTables(root) {
+    var scope = root && root.querySelectorAll ? root : document;
+    var tables = scope.querySelectorAll("main table:not([data-keep-table])");
+    var phone = phoneWidth ? phoneWidth.matches : false;
+    tables.forEach(function (table) {
+      var was = table.classList.contains("table-stacked");
+      if (was) table.classList.remove("table-stacked");
+      if (!phone || !labelTable(table)) { if (was) setTableRoles(table, false); return; }
+      var box = table.parentElement;
+      var fits = !box || table.offsetWidth <= box.clientWidth + 1;
+      if (!fits) { table.classList.add("table-stacked"); if (!was) setTableRoles(table, true); }
+      else if (was) setTableRoles(table, false);
+    });
+  }
+
+  var fitTimer = 0;
+  window.addEventListener("resize", function () {
+    window.clearTimeout(fitTimer);
+    fitTimer = window.setTimeout(function () { fitTables(document); }, 150);
+  });
+  // A disclosure opened later lays its table out for the first time then.
+  document.addEventListener("toggle", function (event) {
+    if (event.target && event.target.open && event.target.querySelector) fitTables(event.target);
+  }, true);
 
   // ---------------------------------------------------------------------------
   // PRINT-1 · The Print button
@@ -866,6 +938,7 @@ export const CLIENT_SCRIPT = String.raw`
   });
   document.querySelectorAll("[data-reveal]").forEach(applyReveal);
   revealPrintButtons(document);
+  fitTables(document);
 
   document.addEventListener("focusin", function (event) {
     var input = event.target;
