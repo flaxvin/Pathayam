@@ -148,6 +148,7 @@ export const CLIENT_SCRIPT = String.raw`
     });
     root.querySelectorAll("[data-reveal]").forEach(applyReveal);
     revealPrintButtons(root);
+    groupAllAssigned(root);
     queueStart();
   }
 
@@ -867,9 +868,35 @@ export const CLIENT_SCRIPT = String.raw`
   document.querySelectorAll("[data-reveal]").forEach(applyReveal);
   revealPrintButtons(document);
 
+  /*
+   * MOBILE-1 · An assigned amount reads the way every other figure on the
+   * screen does, 1,09,836.55 and not 109836.55, while nobody is typing in it.
+   * Focus takes the grouping off again, so a sum like 450+120*2 is typed into
+   * a plain number, and what is submitted is what was typed (the server reads
+   * commas either way). Only a plain number is grouped; anything else is left
+   * exactly as it is.
+   */
+  function groupAssigned(input) {
+    var raw = (input.value || "").trim();
+    if (!/^-?\d+(\.\d+)?$/.test(raw)) return;
+    var n = Number(raw);
+    if (!isFinite(n)) return;
+    input.value = n.toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+  function ungroupAssigned(input) {
+    if (/^-?[\d,]+(\.\d+)?$/.test(input.value || "")) input.value = input.value.replace(/,/g, "");
+  }
+  function groupAllAssigned(root) {
+    (root || document).querySelectorAll("[data-assign-input]").forEach(function (input) {
+      if (input !== document.activeElement) groupAssigned(input);
+    });
+  }
+  groupAllAssigned(document);
+
   document.addEventListener("focusin", function (event) {
     var input = event.target;
     if (input && input.dataset && input.dataset.assignInput !== undefined) {
+      ungroupAssigned(input);
       input.dataset.originalValue = input.value;
       input.select();
     }
@@ -887,7 +914,7 @@ export const CLIENT_SCRIPT = String.raw`
   document.addEventListener("focusout", function (event) {
     var input = event.target;
     if (!input || !input.dataset || input.dataset.assignInput === undefined) return;
-    if (input.value === input.dataset.originalValue) return;
+    if (input.value === input.dataset.originalValue) { groupAssigned(input); return; }
     var form = input.closest("form");
     if (form) form.requestSubmit();
   });
