@@ -128,15 +128,22 @@ function build(withPrivate: boolean): { db: DB; shared: Record<string, string> }
 const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "app.ts"), "utf8");
 const gets = [...new Set([...src.matchAll(/router\.get\(\s*"([^"]+)"/g)].map((m) => m[1]!))];
 
-/** Ids become U0, U1, … in order of appearance, and clock times are dropped. */
+/** Every id becomes U, and clock times are dropped. */
 function normalise(text: string): string {
-  const ids = new Map<string, string>();
+  // Every id reads the same. Numbering them by first appearance made the text
+  // depend on the order of rows that tie (two transactions on one day sort by
+  // their random ids), which differs from one build of the household to the next.
   return text
-    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, (u) => {
-      if (!ids.has(u)) ids.set(u, `U${ids.size}`);
-      return ids.get(u)!;
-    })
+    .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/g, "U")
     .replace(/\d{4}-\d\d-\d\dT[\d:.+Z-]+/g, "TS").replace(/\d\d:\d\d(:\d\d)?/g, "TM");
+}
+
+/**
+ * A tool's answer with its records in a fixed order, so that two answers
+ * holding the same records compare equal whichever way rows that tie came out.
+ */
+function unordered(text: string): string {
+  return text.split(/(?<=\})\s*,\s*(?=\{)/).sort().join("\n");
 }
 
 /** What only Ravi's private things are called, or amount to. None may appear in a line that differs. */
@@ -291,7 +298,7 @@ test("nor does what a member's AI connection is answered", async () => {
         const ta = normalise(await rpc(a, sa, "tools/call", { name: t.name, arguments: args }));
         const tb = normalise(await rpc(b, sb, "tools/call", { name: t.name, arguments: args }));
         if (!ta.includes('"isError":true')) answered++;
-        if (ta !== tb) {
+        if (ta !== tb && unordered(ta) !== unordered(tb)) {
           let i = 0;
           while (i < ta.length && ta[i] === tb[i]) i++;
           unexpected.push(`${t.name} ${JSON.stringify(args)}\n    - ${ta.slice(Math.max(0, i - 100), i + 200)}\n    + ${tb.slice(Math.max(0, i - 100), i + 200)}`);
