@@ -184,7 +184,7 @@ const ALLOWED: { path: RegExp; why: string; whole?: true; lines?: RegExp[] }[] =
       /^<option value="[a-z-]+" >[a-z-]+<\/option>$/,
       /^<span class="faint" style="text-align:right;max-width:18rem">A later change to this is private to another member, so it cannot be undone here\. Ask them to undo theirs first\.<\/span>$/,
       // The rows it is refused on lose their button, which renumbers the ids after them…
-      /^<form method="post" action="\/activity\/U\d+\/undo">$/,
+      /^<form method="post" action="\/activity\/U\/undo">$/,
       /^<button class="button-small" type="submit">Undo<\/button>$/,
       // …and their list of the household's own later changes.
       /^<li>\d\d-\d\d-\d{4} TM — Pay handed over ₹8,000 for Lakshmi, \d\d-\d\d-\d{4}<\/li>$/,
